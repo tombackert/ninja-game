@@ -9,14 +9,17 @@ with dedicated systems (AssetManager, ParticleSystem, etc.).
 Layer Order (bottom -> top):
 1. Clear primary off-screen buffers (game.display)
 2. Clear display_2 (the background image is composed in step 8, unshifted)
-3. World & entities (tiles, player, enemies, projectiles, particles) via UI helper
+3. World & entities (tiles, player, enemies, projectiles, particles) via UI
+   helper, over the ambient particles behind the level (scripts/atmosphere.py)
 4. Transition / full-screen visual effects pre-compose (optional)
-5. Compose game.display onto display_2
+5. Compose game.display onto display_2, then the particles in front of it
 6. HUD / UI overlay (timer, level info, lives, coins, ammo), on its own
    layer so it does not move with the camera
 7. Screen shake / post effects applied just before blitting to window
-8. Upscale to the window, shifted by the camera's sub-pixel remainder;
-   the perf overlay goes on top, kept scaled between its rebuilds
+8. Background and the world's parallax layers at window pixels, then
+   display_2 upscaled and shifted by the camera's sub-pixel remainder (lit
+   worlds compose background, layers, level and light first, at game
+   resolution); the perf overlay goes on top, kept scaled between rebuilds
 
 Design Notes:
 - Keeps all mutation of game surfaces in one place.
@@ -73,8 +76,12 @@ class Renderer:
         self._bg_src: Optional[pygame.Surface] = None
         # Window-sized opaque buffer the final frame is composed in
         self._frame: Optional[pygame.Surface] = None
+        # display_2 flattened to opaque, when the world drew the background into it
+        self._opaque: Optional[pygame.Surface] = None
         # Perf overlay scaled to the window: (source overlay, window size, scaled, position)
         self._perf: Optional[tuple] = None
+        # Where the world's light was last centered (kept while the player is dead)
+        self._light_at: Optional[tuple] = None
 
     @property
     def last_frame_ms(self) -> float:
@@ -105,6 +112,13 @@ class Renderer:
         from scripts.ui import UI  # local import avoids cycles
 
         render_scroll = (math.floor(game.scroll[0]), math.floor(game.scroll[1]))
+        # The particles behind the level, over the world's parallax layers
+        # (those are drawn in step 8) and under the clouds
+        atmosphere = getattr(game, "atmosphere", None)
+        if atmosphere is not None:
+            player = getattr(game, "player", None)
+            home_y = player.rect().centery - game.BASE_H / 2 if player is not None else None
+            atmosphere.render_back(game.display_2, game.scroll, home_y)
         # Render ghost before world to keep player on top
         replay_mgr = getattr(game, "replay", None)
         if replay_mgr:
@@ -126,6 +140,15 @@ class Renderer:
 
         # 5. Compose
         game.display_2.blit(game.display, (0, 0))
+        # Particles in front of the level; they hold still with the rest of
+        # the picture during hit-stop. The world's light is added in step 8.
+        if atmosphere is not None:
+            if not getattr(game, "hitstop", 0):
+                atmosphere.update()
+            player = getattr(game, "player", None) if not getattr(game, "dead", 0) else None
+            if player is not None:
+                self._light_at = player.rect().center
+            atmosphere.render_front(game.display_2, game.scroll)
         if seq is not None:
             seq.append("compose")
 
@@ -243,13 +266,27 @@ class Renderer:
         if self._frame is None or self._frame.get_size() != size:
             self._frame = pygame.Surface(size)
         frame = self._frame
-        frame.blit(self._background(game, size), (0, 0))
+        atmosphere = getattr(game, "atmosphere", None)
+        world = game.display_2
+        if atmosphere is not None and atmosphere.owns_background:
+            # A pool of light around the player lights background and layers
+            # too: the world composes them, the level and the light at game
+            # resolution into an opaque buffer, which then covers the whole
+            # frame (and blits as a plain copy, cheaper than an alpha blit)
+            if self._opaque is None or self._opaque.get_size() != world.get_size():
+                self._opaque = pygame.Surface(world.get_size())
+            atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at)
+            world = self._opaque
+        else:
+            frame.blit(self._background(game, size), (0, 0))
+            # The world's parallax layers, at window pixels (see scripts/atmosphere.py)
+            if atmosphere is not None:
+                atmosphere.render_layers(frame, game.scroll)
         # Sub-pixel camera: the world was drawn at floor(scroll). Shifting the
         # upscaled image by the rest (in window pixels) makes the camera glide
         # instead of stepping by whole upscaled game pixels.
         ox = -round((game.scroll[0] - render_scroll[0]) * sx)
         oy = -round((game.scroll[1] - render_scroll[1]) * sy)
-        world = game.display_2
         if (sx, sy) != (1, 1):
             w, h = world.get_size()
             world = pygame.transform.scale(world, (round(w * sx), round(h * sy)))

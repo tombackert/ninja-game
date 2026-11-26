@@ -4,6 +4,7 @@ import pygame
 
 from scripts.asset_manager import AssetManager
 from scripts.audio_service import AudioService
+from scripts.atmosphere import Atmosphere
 from scripts.clouds import Clouds
 from scripts.checkpoints import celebrate as celebrate_checkpoint
 from scripts.checkpoints import find_checkpoints
@@ -208,6 +209,9 @@ class Game:
             self.assets["background"] = AssetManager.get().get_image(background)
             # ... and leave the clouds out (e.g. under the sea)
             self.show_clouds = self.tilemap.meta_data.get("clouds", True)
+            # The world's parallax layers, ambient particles and light
+            # (render-only; built on the first drawn frame)
+            self.atmosphere = Atmosphere(background)
 
         # Extract flags
         self.flags = []

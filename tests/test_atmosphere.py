@@ -1,0 +1,110 @@
+"""Per-world atmosphere (scripts/atmosphere.py): layers, particles, light."""
+
+import json
+import os
+
+import pygame
+import pytest
+
+from scripts.atmosphere import WORLDS, Atmosphere, world_for
+from scripts.renderer import Renderer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def pygame_init():
+    pygame.init()
+    yield
+
+
+def test_every_map_background_has_a_world():
+    seen = set()
+    for name in os.listdir(os.path.join(ROOT, "data", "maps")):
+        if not name.endswith(".json"):
+            continue
+        with open(os.path.join(ROOT, "data", "maps", name)) as f:
+            meta = json.load(f).get("meta_data", {})
+        bg = meta.get("background")
+        world = world_for(bg)
+        # An unknown background falls back to the sky: only the default may
+        if bg is not None:
+            assert WORLDS[world]["background"] == bg, name
+        seen.add(world)
+    assert seen == set(WORLDS)
+
+
+def test_every_world_loads_all_its_layers():
+    for name, spec in WORLDS.items():
+        atmo = Atmosphere(spec["background"])
+        atmo._ensure()
+        assert len(atmo._layers) == len(spec["layers"]), name
+        for layer in atmo._layers:
+            assert layer.img.get_width() == 640, name
+            if layer.anchor != "free":
+                assert layer.fill is not None and tuple(layer.fill)[:3] != (0, 0, 0), name
+
+
+def test_open_world_layers_follow_the_camera_at_their_depth():
+    atmo = Atmosphere("background-desert.png")
+    d2 = pygame.Surface((641, 361), pygame.SRCALPHA)
+    atmo.render_back(d2, (0.0, 0.0), home_y=0.0)
+    far = atmo._layers[0]
+    x0, y0 = atmo._place(far, (0.0, 0.0))
+    x1, y1 = atmo._place(far, (100.0, 40.0))
+    assert (x0 - x1) % 640 == pytest.approx(100 * far.depth)
+    assert y0 - y1 == pytest.approx(40 * far.ydepth)
+    # Never further than MAX_SHIFT_Y vertically
+    _, y2 = atmo._place(far, (0.0, 1e6))
+    assert y0 - y2 == pytest.approx(60)
+
+
+def test_cave_light_is_brightest_at_the_player():
+    atmo = Atmosphere("background-cave.png")
+    world = pygame.Surface((641, 361), pygame.SRCALPHA)
+    world.fill((200, 200, 200, 255))
+    out = pygame.Surface((641, 361))
+    atmo.compose_lit(out, world, (0.0, 0.0), light_at=(100, 100))
+    at_player = sum(out.get_at((100, 100))[:3])
+    far_away = sum(out.get_at((600, 340))[:3])
+    assert at_player == 600
+    assert far_away < at_player * 0.75
+
+
+def test_particles_hold_still_during_hitstop():
+    from game import Game
+
+    g = Game()
+    g.load_level(0)
+    r = Renderer(show_perf=False)
+    surface = pygame.Surface((g.BASE_W, g.BASE_H))
+    r.render(g, surface)
+    frame = g.atmosphere.frame
+    g.hitstop = 3
+    r.render(g, surface)
+    assert g.atmosphere.frame == frame
+    g.hitstop = 0
+    r.render(g, surface)
+    assert g.atmosphere.frame == frame + 1
+
+
+def test_layers_have_no_single_pixel_lines():
+    """The layers are drawn as coarse as the tiles: every pixel belongs to a
+    2x2 block of its color (tools/gen_parallax.py, _clean)."""
+    for world in WORLDS:
+        for i in range(len(WORLDS[world]["layers"])):
+            img = pygame.image.load(os.path.join(ROOT, "data", "images", "parallax", world, f"{i}.png"))
+            w, h = img.get_size()
+            raw = pygame.image.tobytes(img, "RGB")
+            px = [raw[k : k + 3] for k in range(0, len(raw), 3)]
+            for y in range(h):
+                for x in range(w):
+                    c = px[y * w + x]
+                    assert any(
+                        px[y * w + (x + dx) % w] == c
+                        and px[(y + dy) * w + (x + dx) % w] == c
+                        and px[(y + dy) * w + x] == c
+                        for dy in (-1, 1)
+                        if 0 <= y + dy < h
+                        for dx in (-1, 1)
+                    ), f"{world}/{i}.png: single pixel at {(x, y)}"

@@ -1,0 +1,419 @@
+"""Per-world atmosphere: parallax layers, ambient particles and light.
+
+A level's world follows from its background image (map meta_data
+"background"). Each world brings
+
+- parallax layers (tools/gen_parallax.py): strips that scroll at a fraction
+  of the camera speed, between the sky and the clouds
+- ambient particles: motes, sand or dust that drift through the picture,
+  most behind the level and some in front of it
+- light (caves, the deep sea): darkness with a pool of light around the
+  player
+
+Where it is drawn (scripts/renderer.py):
+
+- Open worlds draw their layers at window resolution, between the window's
+  background and the upscaled level, so they glide at exact sub-pixel
+  positions like the level does (render_layers). Drawn into the game-sized
+  display_2 they would snap to its pixels and shimmer as the camera glides,
+  and every pixel they cover there makes the alpha blits drawn on top of
+  them (outlines, clouds, water) and the window-sized upscale dearer.
+- Lit worlds have to darken the background and the layers too, so they
+  compose background, layers, level and light at game resolution into an
+  opaque buffer (compose_lit). The light is a multiply blit: ~0.06 ms, where
+  an alpha blend of the same size costs ~0.5 ms.
+
+Everything here is render-only. It keeps its own RNG and never touches the
+simulation, so replays, netcode prediction and training stay deterministic
+(tests/test_render_determinism.py). Nothing is built until the first frame
+is drawn, so headless runs pay nothing for it.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import zlib
+from typing import Dict, List, Optional, Tuple
+
+import pygame
+
+# Game resolution the layers are placed in (DisplayManager.BASE_W/H)
+VIEW_W, VIEW_H = 640, 360
+# Vertical parallax never moves a layer further than this (game px)
+MAX_SHIFT_Y = 60
+
+# depth: share of the camera's movement a layer follows (0 = fixed, 1 = with
+# the level); ydepth the same vertically (default: half of depth).
+# y: top of the strip on screen while the camera is where it settles at the
+# level's start. anchor: "bottom" strips continue in their bottom color
+# below, "top" strips in their top color above (caves), "free" ones end.
+WORLDS: Dict[str, dict] = {
+    "sky": {
+        "background": "background-big.png",
+        "layers": [
+            {"depth": 0.06, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 250, "anchor": "bottom"},
+            {"depth": 0.22, "y": 60, "anchor": "free"},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 26,
+            "colors": [(255, 255, 230), (220, 250, 255)],
+            "vx": (0.05, 0.25),
+            "vy": (-0.12, 0.05),
+        },
+    },
+    "desert": {
+        "background": "background-desert.png",
+        "layers": [
+            {"depth": 0.05, "y": 200, "anchor": "bottom"},
+            {"depth": 0.12, "y": 180, "anchor": "bottom"},
+            {"depth": 0.30, "y": 290, "anchor": "bottom"},
+        ],
+        "particles": {
+            "kind": "streak",
+            "count": 36,
+            "colors": [(250, 226, 170), (236, 204, 146)],
+            "vx": (1.2, 2.6),
+            "vy": (-0.05, 0.15),
+        },
+    },
+    "mars": {
+        "background": "background-mars.png",
+        "layers": [
+            {"depth": 0.05, "y": 170, "anchor": "bottom"},
+            {"depth": 0.13, "y": 140, "anchor": "bottom"},
+            {"depth": 0.30, "y": 290, "anchor": "bottom"},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 34,
+            "colors": [(236, 170, 126), (200, 120, 90)],
+            "vx": (0.4, 1.0),
+            "vy": (0.02, 0.18),
+        },
+    },
+    "lagoon": {
+        "background": "background-lagoon.png",
+        "layers": [
+            # On the background's horizon, which does not move: no vertical parallax
+            {"depth": 0.03, "y": 238, "anchor": "free", "ydepth": 0.0},
+            {"depth": 0.07, "y": 238, "anchor": "free", "ydepth": 0.0},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 18,
+            "colors": [(255, 255, 240), (230, 250, 255)],
+            "vx": (0.05, 0.2),
+            "vy": (-0.1, 0.05),
+        },
+    },
+    "deep": {
+        "background": "background-deep.png",
+        "layers": [
+            {"depth": 0.10, "y": 150, "anchor": "bottom"},
+            {"depth": 0.25, "y": 180, "anchor": "bottom"},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 40,
+            "colors": [(170, 226, 240), (120, 190, 220)],
+            "vx": (-0.1, 0.1),
+            "vy": (-0.35, -0.1),
+        },
+        "light": {"color": (2, 16, 36), "strength": 120, "inner": 80, "outer": 300},
+    },
+    "cave": {
+        "background": "background-cave.png",
+        "layers": [
+            {"depth": 0.12, "y": -20, "anchor": "top"},
+            {"depth": 0.12, "y": 170, "anchor": "bottom"},
+            {"depth": 0.30, "y": 134, "anchor": "bottom"},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 34,
+            "colors": [(250, 226, 180), (200, 180, 160)],
+            "vx": (-0.06, 0.06),
+            "vy": (0.04, 0.16),
+        },
+        # Enemies at the edge of the view stay visible (gunners see ~336 px)
+        "light": {"color": (6, 4, 12), "strength": 150, "inner": 80, "outer": 300},
+    },
+}
+
+# Background image -> world. Maps without a background show the sky.
+_BY_BACKGROUND = {spec["background"]: name for name, spec in WORLDS.items()}
+_BY_BACKGROUND["background.png"] = "sky"
+
+
+def world_for(background: Optional[str]) -> str:
+    return _BY_BACKGROUND.get(background or "", "sky")
+
+
+def _smoothstep(e0: float, e1: float, x: float) -> float:
+    t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+# Light surfaces depend only on their parameters: each is built once per session
+_light_cache: Dict[tuple, pygame.Surface] = {}
+
+
+def glow_light(color, strength: int, inner: int, outer: int) -> pygame.Surface:
+    """Multiply surface twice the view's size: a pool of light in its middle,
+    shading toward `color` (by `strength`/255) from `inner` to `outer` px.
+
+    compose_lit multiplies by the view-sized part that puts the light on the
+    player, so following the player costs one blit and no redraw.
+    """
+    key = (tuple(color), strength, inner, outer)
+    surf = _light_cache.get(key)
+    if surf is None:
+        w, h = 2 * VIEW_W + 2, 2 * VIEW_H + 2
+        cx, cy = w / 2, h / 2
+        # Computed on a coarse grid and smoothly scaled up: a full-resolution
+        # pass in Python takes seconds
+        step = 8
+        cw, ch = w // step + 2, h // step + 2
+        small = pygame.Surface((cw, ch), depth=32)
+        for gy in range(ch):
+            for gx in range(cw):
+                a = strength / 255 * _smoothstep(inner, outer, math.hypot(gx * step - cx, gy * step - cy))
+                small.set_at((gx, gy), tuple(round(255 + (c - 255) * a) for c in color))
+        surf = pygame.transform.smoothscale(small, (cw * step, ch * step)).subsurface((0, 0, w, h)).copy()
+        _light_cache[key] = surf
+    return surf
+
+
+class _Layer:
+    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill")
+
+    def __init__(self, img: pygame.Surface, spec: dict) -> None:
+        self.img = img
+        self.depth = spec["depth"]
+        self.ydepth = spec.get("ydepth", spec["depth"] * 0.5)
+        self.y = spec["y"]
+        self.anchor = spec.get("anchor", "free")
+        # The color the strip continues in past its anchored edge
+        self.fill = None
+        if self.anchor == "bottom":
+            self.fill = img.get_at((img.get_width() // 2, img.get_height() - 1))
+        elif self.anchor == "top":
+            self.fill = img.get_at((img.get_width() // 2, 0))
+
+
+# Particles live on a field a little larger than the view and wrap around it
+_PAD = 16
+_FIELD_W, _FIELD_H = VIEW_W + 2 * _PAD, VIEW_H + 2 * _PAD
+_TWINKLE = (110, 170, 230, 255)  # alpha steps a mote cycles through
+
+
+def _mote_sprites(kind: str, color) -> List[pygame.Surface]:
+    """The same mote at each twinkle brightness (pre-baked, no set_alpha per frame)."""
+    out = []
+    for a in _TWINKLE:
+        if kind == "streak":
+            # 2 px tall like everything else in the picture: a fading dash
+            s = pygame.Surface((6, 2), pygame.SRCALPHA)
+            for i, f in enumerate((0.3, 0.3, 0.7, 0.7, 1.0, 1.0)):
+                s.fill((*color, round(a * f)), (i, 0, 1, 2))
+        else:
+            s = pygame.Surface((2, 2), pygame.SRCALPHA)
+            s.fill((*color, a))
+            s.set_at((1, 1), (*color, a // 2))
+        out.append(s)
+    return out
+
+
+class _Mote:
+    __slots__ = ("x", "y", "vx", "vy", "depth", "phase", "sprites")
+
+    def __init__(self, rng: random.Random, spec: dict, sprites_by_color: List[List[pygame.Surface]]) -> None:
+        self.x = rng.uniform(0, _FIELD_W)
+        self.y = rng.uniform(0, _FIELD_H)
+        # Two in three float behind the level; the rest pass in front of it
+        self.depth = rng.uniform(0.3, 0.8) if rng.random() < 2 / 3 else rng.uniform(1.05, 1.3)
+        self.vx = rng.uniform(*spec["vx"]) * self.depth
+        self.vy = rng.uniform(*spec["vy"]) * self.depth
+        self.phase = rng.uniform(0, math.tau)
+        self.sprites = rng.choice(sprites_by_color)
+
+
+def _frac(v: float) -> float:
+    return v - math.floor(v)
+
+
+class Atmosphere:
+    """The look of one level's world; Game builds one per level load."""
+
+    def __init__(self, background: Optional[str]) -> None:
+        self.world = world_for(background)
+        self.spec = WORLDS[self.world]
+        self.background = background or "background-big.png"
+        self.light = self.spec.get("light")
+        # A lit world draws its background itself, under its light
+        # (compose_lit); the renderer then skips its own
+        self.owns_background = self.light is not None
+        self.frame = 0
+        self._ref_y: Optional[float] = None
+        self._layers: Optional[List[_Layer]] = None
+        self._motes: List[_Mote] = []
+        self._bg: Optional[pygame.Surface] = None
+        self._bg_fill: Tuple[int, ...] = (0, 0, 0)
+        # Layers scaled to the window: (window size, [(scaled image, scaled fill)])
+        self._scaled: Optional[tuple] = None
+
+    # -- setup (lazy: the first rendered frame) --------------------------------
+
+    def _ensure(self) -> None:
+        if self._layers is not None:
+            return
+        from scripts.asset_manager import AssetManager
+
+        am = AssetManager.get()
+        if self.owns_background:
+            # Without the asset's black colorkey: an opaque blit is a plain copy
+            self._bg = am.get_image(self.background).copy()
+            self._bg.set_colorkey(None)
+            self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
+        self._layers = []
+        for i, spec in enumerate(self.spec["layers"]):
+            try:
+                img = am.get_image(f"parallax/{self.world}/{i}.png")
+            except (FileNotFoundError, pygame.error):
+                continue
+            img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
+            self._layers.append(_Layer(img, spec))
+        pspec = self.spec.get("particles")
+        if pspec:
+            rng = random.Random(zlib.crc32(self.world.encode()))
+            sprites = [_mote_sprites(pspec["kind"], c) for c in pspec["colors"]]
+            self._motes = sorted((_Mote(rng, pspec, sprites) for _ in range(pspec["count"])), key=lambda m: m.depth)
+
+    def _place(self, layer: _Layer, scroll: Tuple[float, float]) -> Tuple[float, float]:
+        """Exact screen position (game px) of the strip's left copy and its top."""
+        iw = layer.img.get_width()
+        ref_y = scroll[1] if self._ref_y is None else self._ref_y
+        dy = max(-MAX_SHIFT_Y, min(MAX_SHIFT_Y, (scroll[1] - ref_y) * layer.ydepth))
+        return (-scroll[0] * layer.depth) % iw - iw, layer.y - dy
+
+    @staticmethod
+    def _draw_strip(surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int) -> None:
+        sw, sh = surf.get_size()
+        iw, ih = img.get_size()
+        while x < sw:
+            surf.blit(img, (x, y))
+            x += iw
+        if anchor == "bottom" and y + ih < sh:
+            surf.fill(fill, (0, y + ih, sw, sh - y - ih))
+        elif anchor == "top" and y > 0:
+            surf.fill(fill, (0, 0, sw, y))
+
+    # -- per frame ---------------------------------------------------------------
+
+    def update(self) -> None:
+        """Drift the particles one frame (the renderer skips it during hit-stop)."""
+        self.frame += 1
+        for m in self._motes:
+            m.x = (m.x + m.vx) % _FIELD_W
+            m.y = (m.y + m.vy) % _FIELD_H
+
+    def render_back(self, surf: pygame.Surface, scroll: Tuple[float, float], home_y: Optional[float] = None) -> None:
+        """The particles behind the level, onto display_2 (over the layers,
+        which the renderer draws beneath it).
+
+        `home_y` is where the camera settles at the level's start (centered
+        on the player): the layers sit at their `y` there. The camera itself
+        glides in from the map's origin, so its first position would not do.
+        """
+        self._ensure()
+        if self._ref_y is None:
+            self._ref_y = scroll[1] if home_y is None else home_y
+        self._draw_motes(surf, scroll, front=False)
+
+    def render_front(self, surf: pygame.Surface, scroll: Tuple[float, float]) -> None:
+        """The particles in front of the level, onto display_2."""
+        self._draw_motes(surf, scroll, front=True)
+
+    def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
+        """Open worlds: the layers onto the window-sized `frame`, over its
+        background and under the upscaled level, at exact window pixels."""
+        if self.owns_background or not self._layers or self._ref_y is None:
+            return
+        size = frame.get_size()
+        sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        if self._scaled is None or self._scaled[0] != size:
+            scaled = []
+            for layer in self._layers:
+                w, h = layer.img.get_size()
+                img = pygame.transform.scale(layer.img, (round(w * sx), round(h * sy)))
+                img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
+                scaled.append(img)
+            self._scaled = (size, scaled)
+        for layer, img in zip(self._layers, self._scaled[1]):
+            x, y = self._place(layer, scroll)
+            # Whole copies of the scaled strip: its width, not 640 * sx rounded
+            iw = img.get_width()
+            wx = round(x * sx) % iw - iw
+            self._draw_strip(frame, img, layer.fill, layer.anchor, wx, round(y * sy))
+
+    def compose_lit(
+        self,
+        out: pygame.Surface,
+        world: pygame.Surface,
+        scroll: Tuple[float, float],
+        light_at: Optional[Tuple[float, float]],
+    ) -> None:
+        """Lit worlds: background, layers, `world` (display_2) and the pool of
+        light around `light_at` (the player in the world; None: the view's
+        middle) into the opaque, display_2-sized `out`.
+
+        `out` is shifted by the camera's sub-pixel remainder when upscaled, as
+        display_2 is: positions add that remainder back, so background and
+        layers stay within half a pixel of where they belong.
+        """
+        self._ensure()
+        if self._ref_y is None:
+            self._ref_y = scroll[1]
+        fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        # The fill covers the spare column/row the shift may leave bare
+        out.fill(self._bg_fill)
+        if self._bg is not None:
+            out.blit(self._bg, (round(fx), round(fy)))
+        for layer in self._layers or ():
+            x, y = self._place(layer, scroll)
+            self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy))
+        out.blit(world, (0, 0))
+        light = self.light
+        if light is None:
+            return
+        overlay = glow_light(light["color"], light["strength"], light["inner"], light["outer"])
+        if light_at is None:
+            px, py = VIEW_W / 2, VIEW_H / 2
+        else:
+            px, py = light_at[0] - scroll[0] + fx, light_at[1] - scroll[1] + fy
+        ow, oh = overlay.get_size()
+        sw, sh = out.get_size()
+        # The light's center is the overlay's middle: shift it onto the player
+        ox = min(max(round(ow / 2 - px), 0), ow - sw)
+        oy = min(max(round(oh / 2 - py), 0), oh - sh)
+        out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
+
+    def _draw_motes(self, surf: pygame.Surface, scroll: Tuple[float, float], front: bool) -> None:
+        if not self._motes:
+            return
+        fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        t = self.frame * 0.05
+        steps = len(_TWINKLE)
+        for m in self._motes:
+            if (m.depth > 1.0) != front:
+                continue
+            x = (m.x - scroll[0] * m.depth) % _FIELD_W - _PAD + fx
+            y = (m.y - scroll[1] * m.depth) % _FIELD_H - _PAD + fy + 3 * math.sin(t + m.phase)
+            level = int((math.sin(t * 0.7 + m.phase * 3) * 0.5 + 0.5) * (steps - 0.01))
+            surf.blit(m.sprites[level], (round(x), round(y)))
+
+
+__all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light"]
