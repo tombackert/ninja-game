@@ -5,6 +5,7 @@ Shared by the CLI (__main__.py) and the history backfill (history.py).
 
 from __future__ import annotations
 
+import compileall
 import json
 import os
 import platform
@@ -26,9 +27,22 @@ def git(*args, cwd=ROOT) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
 
 
+def precompile(src: str = ROOT) -> None:
+    """Bring the bytecode of every Python file git tracks in `src` up to date.
+
+    With PYTHONDONTWRITEBYTECODE set (as some shells and tools do), stale .pyc
+    files are never rewritten, so each session compiled the modules changed
+    since from source (~20 ms on the first level start alone) while a checkout
+    for --against is compiled in full: both sides now start from current bytecode.
+    """
+    for path in git("ls-files", "*.py", cwd=src).splitlines():
+        compileall.compile_file(os.path.join(src, path), quiet=2)
+
+
 def sandbox(src: str = ROOT) -> str:
     """A throwaway game root: links to the working tree's code and the
     assets git tracks in data/, but none of the player files there."""
+    precompile(src)
     box = tempfile.mkdtemp(prefix="ninja-bench-")
     for name in os.listdir(src):
         if name not in ("data", ".git"):

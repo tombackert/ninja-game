@@ -168,7 +168,17 @@ METRICS = [
         tolerance=0.25,
         floor=10,
         group="stalls",
-        help="Menu -> Play: the frame that builds the first level and loads every asset",
+        help="Menu -> Play: the frame that builds the first level and loads every asset"
+        " (data/ read once before, so the files cost what they cost a warm machine)",
+    ),
+    Metric(
+        "level_start.first_files",
+        "Files opened, first level start",
+        unit="",
+        tolerance=0,
+        floor=0,
+        group="stalls",
+        help="Images the first level start loads; each costs ~0.02 ms warm, up to ~2 ms on a cold machine",
     ),
     Metric(
         "level_start.p50_ms",

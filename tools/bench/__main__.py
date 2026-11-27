@@ -68,8 +68,13 @@ def compare(result: dict, baseline: dict | None) -> list[str]:
     before = (baseline or {}).get("metrics", {})
     worse = []
     # Sessions of this run disagree by more than the tolerance: something else
-    # loaded the machine, so a change of these says nothing
-    noisy = [m for m in METRICS if result.get("spread", {}).get(m.key, 0) / 2 > max(m.tolerance, 0.05)]
+    # loaded the machine, so a change of these says nothing. Both sides count:
+    # in an A/B (--against) the other side's sessions can be the ones that disagree
+    spread = {
+        k: max(result.get("spread", {}).get(k, 0), (baseline or {}).get("spread", {}).get(k, 0))
+        for k in {*result.get("spread", {}), *(baseline or {}).get("spread", {})}
+    }
+    noisy = [m for m in METRICS if spread.get(m.key, 0) / 2 > max(m.tolerance, 0.05)]
     if baseline:
         print(f"\nBaseline: {baseline['commit']} ({baseline['measured'][:10]}), {baseline['sessions']} sessions")
         if not same_machine(baseline.get("machine"), machine()):
@@ -101,7 +106,7 @@ def compare(result: dict, baseline: dict | None) -> list[str]:
         print(
             color(
                 "\n~ sessions disagreed (another program busy?), not counted: "
-                + ", ".join(f"{m.label} ±{result['spread'][m.key] * 50:.0f}%" for m in noisy),
+                + ", ".join(f"{m.label} ±{spread[m.key] * 50:.0f}%" for m in noisy),
                 "33",
             )
         )

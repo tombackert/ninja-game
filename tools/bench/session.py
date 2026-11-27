@@ -143,6 +143,7 @@ class Session:
         t_import = clock()
         import pygame
 
+        self.count_image_loads(pygame)  # before the game imports pygame.image.load
         from scripts import state_manager
 
         self.pg = pygame
@@ -159,6 +160,38 @@ class Session:
         now = clock()
         self.metrics["startup.to_menu_ms"] = (now - t0) * 1000
         self.metrics["startup.import_init_ms"] = (now - t_import) * 1000
+
+    def count_image_loads(self, pygame) -> None:
+        """Count pygame.image.load calls: the files a level start opens."""
+        self.image_loads = 0
+        load = pygame.image.load
+
+        def counted(*args, **kwargs):
+            self.image_loads += 1
+            return load(*args, **kwargs)
+
+        pygame.image.load = counted
+
+    def warm_files(self) -> None:
+        """Read every file of data/ once, before the campaign.
+
+        Opening a file costs this process far more the first time on some
+        machine states (macOS: ~0.2-2 ms a file instead of ~0.02 ms, the
+        same code either way), so the first level start, which opens ~620
+        images, ran at one of two speeds per session. Read here, the files
+        cost the start what they cost a warm machine; what the start opens
+        is counted instead (level_start.first_files).
+        """
+        t0, files, size = clock(), 0, 0
+        for folder, _, names in os.walk("data", followlinks=True):
+            for name in names:
+                try:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        size += len(f.read())
+                    files += 1
+                except OSError:
+                    pass
+        self.detail["file_warmup"] = {"files": files, "mb": size / 2**20, "ms": (clock() - t0) * 1000}
 
     def step(self, actions=(), kind=None, level=None) -> dict:
         """One iteration of app.py's loop, timed (without the frame pacer's wait)."""
@@ -232,8 +265,10 @@ class Session:
             # The frame that builds the GameState is the level start stall
             if i == 0:
                 self.settings.selected_level = level
+                loads = self.image_loads
                 self.step(["menu_select"], kind="menu")  # Play: the menu asks app.py for a game
                 frame = self.step(kind="start", level=level)
+                self.metrics["level_start.first_files"] = self.image_loads - loads
             else:
                 frame = self.choose_on_complete_screen(level, replay=(level == prev))
             gs = self.sm.current
@@ -656,6 +691,7 @@ def main() -> None:
     env = environment(s.pg) if hasattr(s, "pg") else {}
     if "startup" not in s.errors:
         before = text_cache_stats()
+        s.scenario("warm_files", s.warm_files)
         s.watch_gc()
         s.scenario("campaign", s.campaign)
         s.unwatch_gc()

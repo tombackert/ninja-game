@@ -49,3 +49,25 @@ def test_an_os_update_keeps_the_machine():
     assert same_machine(a, {**a, "os": "macOS-27.2.1"})
     assert not same_machine(a, {**a, "cpu": "Apple M2"})
     assert not same_machine(a, None)
+
+
+def test_warm_files_reads_every_data_file(tmp_path, monkeypatch):
+    (tmp_path / "data" / "images" / "a").mkdir(parents=True)
+    (tmp_path / "data" / "images" / "a" / "0.png").write_bytes(b"x" * 10)
+    (tmp_path / "data" / "levels.json").write_text("{}")
+    monkeypatch.chdir(tmp_path)
+    s = Session(quick=True)
+    s.warm_files()
+    assert s.detail["file_warmup"]["files"] == 2
+
+
+def test_disagreeing_baseline_sessions_are_not_counted_as_a_change(capsys):
+    from tools.bench.__main__ import compare
+
+    key = "level_start.first_ms"
+    result = {"metrics": {key: 195.0}, "spread": {key: 0.02}}
+    # the other side's sessions landed in two modes (84 and 195 ms)
+    baseline = {"commit": "abc", "measured": "2026-11-27", "sessions": 5, "metrics": {key: 100.0}, "spread": {key: 1.1}}
+    assert key not in compare(result, baseline)
+    assert "sessions disagreed" in capsys.readouterr().out
+    assert key in compare(result, {**baseline, "spread": {}})
