@@ -13,9 +13,12 @@ shadow and its lit edge) and keeps a 1 px margin, so it never touches the
 next tile. Pure black (0, 0, 0) is the transparency colorkey, as in the
 other generators. A seeded RNG makes a re-run reproduce the same files.
 
-Output: data/images/tile_detail/<tileset>/<n>.png, and the rare finds in
-data/images/tile_detail_rare/<tileset>/<n>.png (Tilemap.render shows one
-of those on only ~1 in 30 of the detailed tiles).
+Output: one strip per tileset, data/images/tile_detail/<tileset>.png
+(COUNT overlays side by side, 16 px each), and the rare finds in
+data/images/tile_detail/<tileset>-rare.png (Tilemap.render shows one of
+those on only ~1 in 30 of the detailed tiles). Strips rather than a file
+per overlay: the first level start opens every one of them, and each file
+open costs up to ~0.3 ms when the OS file cache is cold.
 
 Usage:
     python tools/gen_tile_detail.py [--preview /path/to/montage.png]
@@ -32,7 +35,6 @@ from PIL import Image
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(REPO, "data", "images", "tile_detail")
-RARE_DIR = os.path.join(REPO, "data", "images", "tile_detail_rare")
 
 T = 16
 TRANSPARENT = (0, 0, 0)
@@ -228,14 +230,30 @@ def build(tileset: str, seed: int) -> tuple[list[Image.Image], list[Image.Image]
     return [_draw(k, pal, rng, common) for k in kinds], rare
 
 
+def strip_path(tileset: str, rare: bool = False) -> str:
+    return os.path.join(OUT_DIR, f"{tileset}{'-rare' if rare else ''}.png")
+
+
+def strip(images: list[Image.Image]) -> Image.Image:
+    """`images` side by side, in order."""
+    out = Image.new("RGB", (T * len(images), T), TRANSPARENT)
+    for n, img in enumerate(images):
+        out.paste(img, (n * T, 0))
+    return out
+
+
+def unstrip(path: str) -> list[Image.Image]:
+    img = Image.open(path).convert("RGB")
+    return [img.crop((n * T, 0, n * T + T, T)) for n in range(img.width // T)]
+
+
 def generate() -> None:
+    shutil.rmtree(OUT_DIR, ignore_errors=True)
+    os.makedirs(OUT_DIR)
     for i, tileset in enumerate(PALETTES):
-        for root, images in zip((OUT_DIR, RARE_DIR), build(tileset, seed=1000 + i)):
-            path = os.path.join(root, tileset)
-            shutil.rmtree(path, ignore_errors=True)
-            os.makedirs(path)
-            for n, img in enumerate(images):
-                img.save(os.path.join(path, f"{n}.png"))
+        common, rare = build(tileset, seed=1000 + i)
+        strip(common).save(strip_path(tileset))
+        strip(rare).save(strip_path(tileset, rare=True))
     print(f"tile details generated in {os.path.relpath(OUT_DIR, REPO)}")
 
 
@@ -246,13 +264,11 @@ def make_preview(path: str, scale: int = 6) -> None:
     canvas = Image.new("RGB", (cols * (T + 2) * scale, len(rows) * (T + 2) * scale), (255, 0, 255))
     for r, tileset in enumerate(rows):
         base = Image.open(os.path.join(REPO, "data", "images", "tiles", tileset, "8.png")).convert("RGB")
-        files = [os.path.join(OUT_DIR, tileset, f"{n}.png") for n in range(COUNT)]
-        rare = os.path.join(RARE_DIR, tileset)
-        files += [os.path.join(rare, f) for f in sorted(os.listdir(rare))]
-        for n in range(len(files) + 1):
+        overlays = unstrip(strip_path(tileset)) + unstrip(strip_path(tileset, rare=True))
+        for n in range(len(overlays) + 1):
             tile = base.copy()
             if n:
-                over = Image.open(files[n - 1]).convert("RGB")
+                over = overlays[n - 1]
                 mask = Image.eval(over.convert("L"), lambda v: 255 if v else 0)
                 tile.paste(over, (0, 0), mask)
             canvas.paste(tile.resize((T * scale, T * scale), Image.NEAREST), (n * (T + 2) * scale, r * (T + 2) * scale))

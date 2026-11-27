@@ -321,7 +321,8 @@ class Tilemap:
     def tile_detail(self):
         """Overlays for the flat insides of autotiles (tools/gen_tile_detail.py),
         by tile type: (common overlays, rare finds); loaded on the first render,
-        render-only. Loaded once per session (~5 ms) and shared by all maps."""
+        render-only. Loaded once per session and shared by all maps: two strip
+        files per tileset (~1 ms), cut into 16 px frames."""
         global _DETAILS
         if self._details is None:
             if _DETAILS is None:
@@ -329,15 +330,22 @@ class Tilemap:
 
                 def frames(rel):
                     try:
-                        return AssetManager.get().get_image_frames(rel)
+                        sheet = AssetManager.get().get_image(rel)
                     except (FileNotFoundError, OSError, pygame.error):
                         return []
+                    size = sheet.get_height()
+                    out = []
+                    for n in range(sheet.get_width() // size):
+                        frame = sheet.subsurface((n * size, 0, size, size)).copy()
+                        frame.set_colorkey((0, 0, 0))
+                        out.append(frame)
+                    return out
 
                 _DETAILS = {}
                 for kind in AUTOTILE_TILES:
-                    common = frames(f"tile_detail/{kind}")
+                    common = frames(f"tile_detail/{kind}.png")
                     if common:
-                        _DETAILS[kind] = (common, frames(f"tile_detail_rare/{kind}"))
+                        _DETAILS[kind] = (common, frames(f"tile_detail/{kind}-rare.png"))
             self._details = _DETAILS
         return self._details
 

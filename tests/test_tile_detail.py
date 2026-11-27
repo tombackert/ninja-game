@@ -24,16 +24,17 @@ def test_hash_is_stable_and_spreads_details():
 def test_overlays_fit_a_tile_and_keep_a_margin():
     pygame.init()
     for kind in sorted(AUTOTILE_TILES - {"wreck"}):
-        for root in ("tile_detail", "tile_detail_rare"):
-            folder = os.path.join(ROOT, "data", "images", root, kind)
-            names = os.listdir(folder)
-            assert names, (root, kind)
-            for name in names:
-                img = pygame.image.load(os.path.join(folder, name))
-                assert img.get_size() == (16, 16)
+        for name in (f"{kind}.png", f"{kind}-rare.png"):
+            sheet = pygame.image.load(os.path.join(ROOT, "data", "images", "tile_detail", name))
+            w, h = sheet.get_size()
+            assert h == 16 and w and w % 16 == 0, (name, w, h)
+            for n in range(w // 16):
+                img = sheet.subsurface((n * 16, 0, 16, 16))
+                drawn = [(x, y) for x in range(16) for y in range(16) if tuple(img.get_at((x, y)))[:3] != (0, 0, 0)]
+                assert drawn, (name, n)  # no empty slot in the strip
                 for i in range(16):
                     for edge in ((i, 0), (i, 15), (0, i), (15, i)):
-                        assert tuple(img.get_at(edge))[:3] == (0, 0, 0), (root, kind, name, edge)
+                        assert tuple(img.get_at(edge))[:3] == (0, 0, 0), (name, n, edge)
 
 
 def test_render_draws_details_only_on_insides():
