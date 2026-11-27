@@ -19,6 +19,9 @@ def _setup():
     g.replay.ghost = None
     g.screenshake = 0
     g.transition = 0  # no level-start iris (it covers the world in black)
+    # The vignette stays put on screen like the HUD, so it would change the
+    # edge pixels a shifted world lands on: compare the world without it
+    g.atmosphere.vignette_strength = 0
     return g, Renderer(show_perf=False)
 
 

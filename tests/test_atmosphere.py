@@ -6,7 +6,7 @@ import os
 import pygame
 import pytest
 
-from scripts.atmosphere import WORLDS, Atmosphere, world_for
+from scripts.atmosphere import WORLDS, Atmosphere, vignette, world_for
 from scripts.renderer import Renderer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -108,3 +108,36 @@ def test_layers_have_no_single_pixel_lines():
                         if 0 <= y + dy < h
                         for dx in (-1, 1)
                     ), f"{world}/{i}.png: single pixel at {(x, y)}"
+
+
+def test_grade_tints_opaque_pixels_and_keeps_alpha():
+    atmo = Atmosphere("background-mars.png")
+    surf = pygame.Surface((8, 8), pygame.SRCALPHA)
+    surf.fill((38, 36, 58, 255), (0, 0, 4, 8))  # stone on the left, nothing on the right
+    atmo.grade_level(surf)
+    graded = surf.get_at((1, 1))
+    assert graded.a == 255 and tuple(graded)[:3] != (38, 36, 58)
+    # Pulled toward the warm Mars haze: redder relative to blue than before
+    assert graded.r - graded.b > 38 - 58
+    assert surf.get_at((6, 6)).a == 0
+
+
+def test_vignette_darkens_edges_most_in_the_corners_and_leaves_the_middle():
+    size = (320, 180)
+    vig, strips = vignette(size, 0.2)
+    corner = vig.get_at((0, 0)).r
+    edge = vig.get_at((size[0] // 2, 0)).r
+    middle = vig.get_at((size[0] // 2, size[1] // 2)).r
+    assert corner < edge < 255 and middle == 255
+    assert corner >= round(255 * 0.8) - 2
+    # Everything outside the strips is white: skipping it changes nothing
+    for x in range(0, size[0], 7):
+        for y in range(0, size[1], 7):
+            if not any(r.collidepoint((x, y)) for r in strips):
+                assert vig.get_at((x, y)).r >= 254, (x, y)
+
+
+def test_every_world_has_a_grade():
+    for name, spec in WORLDS.items():
+        grade = spec["grade"]
+        assert 0 <= grade["haze_a"] <= 0.2 and 0 <= grade["vignette"] <= 0.3, name

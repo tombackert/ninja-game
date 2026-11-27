@@ -12,14 +12,16 @@ Layer Order (bottom -> top):
 3. World & entities (tiles, player, enemies, projectiles, particles) via UI
    helper, over the ambient particles behind the level (scripts/atmosphere.py)
 4. Transition / full-screen visual effects pre-compose (optional)
-5. Compose game.display onto display_2, then the particles in front of it
+5. Compose game.display onto display_2, then the particles in front of it,
+   then the world's grade over all of it (scripts/atmosphere.py)
 6. HUD / UI overlay (timer, level info, lives, coins, ammo), on its own
    layer so it does not move with the camera
 7. Screen shake / post effects applied just before blitting to window
 8. Background and the world's parallax layers at window pixels, then
    display_2 upscaled and shifted by the camera's sub-pixel remainder (lit
    worlds compose background, layers, level and light first, at game
-   resolution); the perf overlay goes on top, kept scaled between rebuilds
+   resolution); the world's vignette over that, under the HUD; the perf
+   overlay goes on top, kept scaled between rebuilds
 
 Design Notes:
 - Keeps all mutation of game surfaces in one place.
@@ -149,6 +151,8 @@ class Renderer:
             if player is not None:
                 self._light_at = player.rect().center
             atmosphere.render_front(game.display_2, game.scroll)
+            # The world's grade over level, entities and particles (not the HUD)
+            atmosphere.grade_level(game.display_2)
         if seq is not None:
             seq.append("compose")
 
@@ -291,6 +295,10 @@ class Renderer:
             w, h = world.get_size()
             world = pygame.transform.scale(world, (round(w * sx), round(h * sy)))
         frame.blit(world, (ox, oy))
+        # Open worlds: the vignette over background, layers and level, under
+        # the HUD (lit worlds put it in at game size in compose_lit)
+        if atmosphere is not None and not atmosphere.owns_background:
+            atmosphere.apply_vignette(frame)
         if hud_area:
             # Only the area the HUD drew on is scaled (a full-screen alpha
             # layer costs ~1 ms per frame)

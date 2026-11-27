@@ -442,6 +442,16 @@ def generate_backgrounds() -> None:
     print("backgrounds 'background-desert.png', 'background-mars.png' generated")
 
 
+def generate_sky_background() -> None:
+    """The sky world's sky (levels without a background), in the same banded
+    style as the others: deep blue overhead, pale toward the sea of clouds,
+    with a low, pale sun behind the haze."""
+    sky = _sky(top=(54, 134, 216), bottom=(164, 222, 246), streak=(214, 240, 252), seed=17)
+    _disc(sky, 132, 92, 18, (250, 250, 236), rim=(214, 238, 248))
+    sky.save(os.path.join(IMG_DIR, "background-big.png"))
+    print("background 'background-big.png' (sky world) generated")
+
+
 def make_preview(path: str, scale: int = 8) -> None:
     """Montage: each tile set laid out as a small island, plus the decor."""
     rows = []
@@ -478,5 +488,6 @@ if __name__ == "__main__":
     generate_tiles()
     generate_decor()
     generate_backgrounds()
+    generate_sky_background()
     if args.preview:
         make_preview(args.preview)
