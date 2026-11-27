@@ -516,7 +516,8 @@ def write() -> None:
             + (f" **Score {s:.0f}** (reference `{ref['commit']}` = 1000, higher is faster)." if s else ""),
             "",
             "Compare your working tree against it with `python -m tools.bench` (or `--check` to fail on a"
-            " regression); record a new reference with `--save`.",
+            " regression); record a new reference with `--save`. Before merging a feature, measure it side by"
+            " side with `main`: `python -m tools.bench --against main` (5 interleaved sessions each).",
             "",
             "| | Now | |",
             "|---|---:|---|",
@@ -645,13 +646,18 @@ def write() -> None:
         "## How it works",
         "",
         "- **Campaign** (`tools/bench/session.py`): start-up, menu, Play, then levels 0-6 one after another through"
-        " the level-complete screen, each played to the finish by a real best run from `tools/trailer_replays/`;"
-        " level 2 is replayed once against the ghost of the run just finished, level 3 is paused for 1.5 s. The"
+        " the level-complete screen, each driven by a real best run from `tools/bench/runs/` (the benchmark's own"
+        " copies; the trailer's replays are clips); level 2 is replayed once against the ghost of the run just"
+        " finished, level 3 is paused for 1.5 s. The runs only drive the game: the player is put back on the"
+        " recorded path every 10 ticks and cannot be hit, so every version crosses the same level in the same"
+        " frames however maps and enemies changed; a run that still misses the finish plays its full length and"
+        " the next level starts directly. The"
         " frame loop is app.py's without the frame pacer, so a frame's time is its cost (update + render + flip),"
         " headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...).",
         "- **Isolated scenarios**: start and respawn of every level, level 1 with and without the F1 HUD, saving and"
         " loading a replay, level 25 (the water level that costs the most to draw) played to the finish once per"
-        " session, skipped by `--quick` and not part of the score, `TrainingEnv` steps per second.",
+        " session, one level of each other world (cave 9, desert 14, mars 18, lagoon 21) for 1500 frames, both"
+        " skipped by `--quick` and not part of the score, `TrainingEnv` steps per second.",
         "- **Sandbox**: each session runs in a fresh process on links to the working tree, without data/'s player"
         " files (best times, coins, replays, settings), so it starts like a fresh install and never changes yours.",
         "- **Sleep**: a machine that sleeps mid-run (on battery, macOS does so after a minute idle) stops perf_counter"

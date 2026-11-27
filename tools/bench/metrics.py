@@ -27,6 +27,7 @@ class Metric:
 GROUPS = [
     ("play", "Gameplay (campaign: levels 0-6 played to the finish)"),
     ("water", "Water world (level 25 played to the finish, outside the campaign)"),
+    ("worlds", "Other worlds (one level each, 1500 frames, outside the campaign)"),
     ("stalls", "Loading and stalls (what the player waits for)"),
     ("screens", "Screens"),
     ("features", "Features and tools"),
@@ -113,6 +114,43 @@ METRICS = [
         group="water",
         help="Frames of level 25 (stalls included) that would miss a 60 Hz refresh",
     ),
+    # --- other worlds -------------------------------------------------------
+    Metric(
+        "world.cave.frame_p50_ms",
+        "Cave frame p50",
+        tolerance=0.08,
+        floor=0.15,
+        group="worlds",
+        help="Typical gameplay frame on level 9, the cave world",
+    ),
+    Metric("world.cave.frame_p99_ms", "Cave frame p99", floor=0.3, group="worlds"),
+    Metric(
+        "world.desert.frame_p50_ms",
+        "Desert frame p50",
+        tolerance=0.08,
+        floor=0.15,
+        group="worlds",
+        help="Typical gameplay frame on level 14, the desert world",
+    ),
+    Metric("world.desert.frame_p99_ms", "Desert frame p99", floor=0.3, group="worlds"),
+    Metric(
+        "world.mars.frame_p50_ms",
+        "Mars frame p50",
+        tolerance=0.08,
+        floor=0.15,
+        group="worlds",
+        help="Typical gameplay frame on level 18, the mars world",
+    ),
+    Metric("world.mars.frame_p99_ms", "Mars frame p99", floor=0.3, group="worlds"),
+    Metric(
+        "world.lagoon.frame_p50_ms",
+        "Lagoon frame p50",
+        tolerance=0.08,
+        floor=0.15,
+        group="worlds",
+        help="Typical gameplay frame on level 21, the lagoon world",
+    ),
+    Metric("world.lagoon.frame_p99_ms", "Lagoon frame p99", floor=0.3, group="worlds"),
     # --- stalls -------------------------------------------------------------
     Metric(
         "startup.to_menu_ms",

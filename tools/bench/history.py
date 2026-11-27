@@ -30,7 +30,7 @@ import sys
 import tempfile
 import time
 
-from .runner import HISTORY, ROOT, git, keep_awake, load, machine, run_probes, run_sessions, save_json
+from .runner import HISTORY, ROOT, git, keep_awake, load, machine, run_probes, run_sessions, same_machine, save_json
 
 # First commit whose maps and physics let the trailer replays finish their levels
 SUITE_FROM = "c70d5b2"
@@ -85,7 +85,7 @@ def main(argv: list[str]) -> None:
 
     commits = [git("rev-parse", "--short", c) for c in args.commits] if args.commits else select(args.all)
     history = load(HISTORY, {"machine": machine(), "entries": []})
-    if history.get("machine") != machine():
+    if not same_machine(history.get("machine"), machine()):
         sys.exit(f"{os.path.relpath(HISTORY, ROOT)} was measured on another machine; move it away to start over")
     done = {e["commit"]: e for e in history["entries"]}
     todo = [c for c in commits if args.force or c not in done]

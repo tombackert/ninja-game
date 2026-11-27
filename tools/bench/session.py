@@ -12,11 +12,21 @@ repo's data/ (best times, coins, replays and settings live there).
 The core is a campaign played the way a player meets the game: start-up,
 menu, Play, then levels 0-6 one after another through the level-complete
 screen. Each level is played to its finish by a real best run from
-tools/trailer_replays/ (inputs rebuilt by tools/trailer.py's `Run`). Level
+tools/bench/runs/ (inputs rebuilt by tools/trailer.py's `Run`). Level
 2 is replayed once against the ghost of the run just finished, and level 3
 is paused for a moment. Every frame is timed (update, render, flip) and
 labelled with what the player sees, so start, finish and respawn stalls
 are told apart from smooth gameplay.
+
+The runs only drive the game: the benchmark measures what frames cost, not
+whether a run still reaches the finish. After map or gameplay changes a
+recorded run would leave its path, so the player is put back on it every
+10 ticks (the run's snapshots) and cannot be hit or run out of lives: every
+version crosses the same level in the same frames. A run that still misses
+the finish plays its full length and the next level starts directly (no
+level-complete screen). The runs are the benchmark's own, in
+tools/bench/runs/ (the trailer's replays are clips); a level without one is
+driven by a trailer replay of it, or its route plan.
 
 Isolated scenarios then cover what the campaign does not reach: the start
 and respawn of every level, the cost of the F1 performance HUD, saving and
@@ -47,6 +57,9 @@ import traceback
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
 TOOLS_DIR = os.path.dirname(BENCH_DIR)
+# The benchmark's own full runs (best runs from before the trailer cut them to
+# clips); tools/trailer_replays/ is the trailer's and changes with it
+RUNS = os.path.join(BENCH_DIR, "runs")
 REPLAYS = os.path.join(TOOLS_DIR, "trailer_replays")
 
 WINDOW = (1280, 720)  # app.py's window
@@ -63,6 +76,14 @@ PAUSE = (3, 600, 90)  # level, frame it is paused at, frames it stays paused
 MENU_FRAMES = 60  # the player looks at the menu for a second
 COMPLETE_FRAMES = 60  # ... and at each level-complete screen
 FINISH_SLACK = 300  # frames past the replay's end before a level counts as not finished
+# Runs tried when a level has no run of the kind asked for, in this order;
+# "plan" is the level's route plan (tools/worlds/plans/)
+FALLBACK_RUNS = ("best", "dev", "evening", "last", "plan")
+# One level per world the campaign (sky) and the water run (deep) leave out,
+# played for at most WORLD_FRAMES frames: a cost that grows in one world only
+# shows up here
+WORLD_LEVELS = [("cave", 9, "dev"), ("desert", 14, "best"), ("mars", 18, "best"), ("lagoon", 21, "plan")]
+WORLD_FRAMES = 1500
 LEVEL_REPEATS = 3  # starts and respawns per level in the level sweep (median)
 # The water level that costs the most to draw. Its run is the route plan's
 # inputs as they are, with the start snapshot only: from later snapshots `Run`
@@ -218,8 +239,11 @@ class Session:
             gs = self.sm.current
             assert isinstance(gs, m.GameState), f"level {level} did not start ({type(gs).__name__})"
             frame["render_first"] = frame["render"]
-            self.play(gs, level, kind, label=f"L{level}" + ("-ghost" if level == prev else ""))
+            label = f"L{level}" + ("-ghost" if level == prev else "")
+            self.play(gs, level, kind, label=label)
             prev = level
+            if not self.fingerprint[label]["finished"]:
+                continue  # no level-complete screen: the next level starts directly
             for _ in range(COMPLETE_FRAMES):
                 self.step(kind="complete", level=level)
 
@@ -245,10 +269,15 @@ class Session:
         frame["update"] += built
         return frame
 
-    def play(self, gs, level: int, kind: str, label: str) -> None:
-        """Play a level with a recorded run until it is finished."""
+    def play(self, gs, level: int, kind: str, label: str, max_frames: int | None = None) -> None:
+        """Play a level with a recorded run until it is finished, or as long as the run lasts.
+
+        The player never runs out of lives: a run that no longer fits the map
+        dies and respawns instead of ending on the game-over screen, so a
+        level costs the same number of frames on every version.
+        """
         g = gs.game
-        run = self.Run(level, kind)
+        run, kind = self.load_run(level, kind)
         run.place(g.player)
         g.movement = list(run.held)
         # The router's actions as recorded: GameState hands them to the
@@ -257,13 +286,15 @@ class Session:
             e["tick"]: [a for a in e["inputs"] if a not in ("pause_toggle", "debug_toggle")] for e in run.data["inputs"]
         }
         coins0 = g.cm.coins
-        limit = run.data["duration_frames"] + FINISH_SLACK
+        duration = run.data.get("duration_frames") or len(run.data["inputs"])
+        limit = duration + FINISH_SLACK if max_frames is None else min(duration + FINISH_SLACK, max_frames)
         pause_at = PAUSE[1] if (PAUSE[0] == level and kind == "best" and not self.quick) else None
         tick = 0
         finished = False
         world = None  # md5 of the world picture halfway (the end fades to black)
         for n in range(limit):
-            if tick == run.data["duration_frames"] // 2 and world is None and n:
+            keep_alive(g.player)
+            if tick == duration // 2 and world is None and n:
                 # Without the HUD layer: its timer runs on wall-clock time
                 world = hashlib.md5(self.pg.image.tobytes(g.display_2, "RGBA")).hexdigest()[:12]
             kind_now = "play"
@@ -272,8 +303,12 @@ class Session:
                 self.pause(level)
                 kind_now, extra = "resume", ["pause_close"]  # Esc again: this frame is a game tick
             actions = []
-            # A hit-stop frame (Game.hitstop) runs no tick: the run waits with it
-            if not g.dead and not g.hitstop:
+            # A hit-stop frame (Game.hitstop) runs no tick: the run waits with it.
+            # Versions before hit-stop have no such attribute.
+            if not g.dead and not getattr(g, "hitstop", 0):
+                # Back on the recorded path every 10 ticks (the run's snapshots),
+                # so the camera crosses the whole level however the map changed
+                run.resync(tick, g.player)
                 run.feed(tick, g.player, g.movement, g.audio)
                 actions = recorded.get(tick, [])
                 tick += 1
@@ -284,6 +319,7 @@ class Session:
                 break
         p = g.player
         self.fingerprint[label] = {
+            "run": kind,
             "finished": finished,
             "ticks": tick,
             "pos": [round(p.pos[0], 3), round(p.pos[1], 3)],
@@ -291,6 +327,22 @@ class Session:
             "enemies": len(g.enemies),
             "world": world,
         }
+
+    def load_run(self, level: int, kind: str):
+        """The run that drives a level: `kind`, else the first of FALLBACK_RUNS there is,
+        from the benchmark's own runs first, then the trailer's."""
+        last = None
+        kinds = list(dict.fromkeys((kind, *FALLBACK_RUNS)))
+        candidates = [(os.path.join(RUNS, f"{level}-{k}.json"), k) for k in kinds if k != "plan"]
+        candidates += [(k, k) for k in kinds]
+        for source, k in candidates:
+            if os.path.isabs(source) and not os.path.exists(source):
+                continue
+            try:
+                return self.Run(level, source), k
+            except (OSError, ImportError, KeyError, ValueError) as e:
+                last = e
+        raise RuntimeError(f"no run drives level {level}: {last}")
 
     def pause(self, level: int) -> None:
         """Pause (Esc) and stay on the pause screen; the caller resumes."""
@@ -356,7 +408,7 @@ class Session:
 
         tmp = os.path.abspath("bench-replays")
         rm = ReplayManager(self.game_state().game if self.game_state() else None, storage_dir=tmp)
-        with open(os.path.join(REPLAYS, "5-best.json")) as f:
+        with open(os.path.join(RUNS, "5-best.json")) as f:
             data = ReplayData.from_json(json.load(f))
         save, load = [], []
         for _ in range(5):
@@ -384,12 +436,29 @@ class Session:
         frames = [f for f in self.frames[n0:] if not f.get("wake")]
         del self.frames[n0:]  # not part of the campaign
         self.settings.selected_level = selected  # what comes next builds a Game on it
-        assert self.fingerprint[label]["finished"], f"the run did not finish level {WATER_LEVEL}"
         ms = [f["ms"] for f in frames if f["kind"] == "play"]
         self.metrics["water.frame_p50_ms"] = pct(ms, 0.5)
         self.metrics["water.frame_p99_ms"] = pct(ms, 0.99)
         # Every frame the player sees on the level (stalls included), as frames.over_budget
         self.metrics["water.frames_over_budget"] = sum(f["ms"] > BUDGET_MS for f in frames)
+
+    def worlds(self) -> None:
+        """One level of every other world, WORLD_FRAMES frames each, outside the campaign."""
+        selected = self.settings.selected_level
+        for name, level, kind in WORLD_LEVELS:
+            label = f"W{level}"
+            self.forget_runs(level)
+            self.seed(level)
+            self.settings.selected_level = level
+            self.sm.set(self.sm_mod.GameState())
+            n0 = len(self.frames)
+            self.step(kind="start", level=label)
+            self.play(self.sm.current, level, kind, label=label, max_frames=WORLD_FRAMES)
+            ms = [f["ms"] for f in self.frames[n0:] if f["kind"] == "play" and not f.get("wake")]
+            del self.frames[n0:]  # not part of the campaign
+            self.metrics[f"world.{name}.frame_p50_ms"] = pct(ms, 0.5)
+            self.metrics[f"world.{name}.frame_p99_ms"] = pct(ms, 0.99)
+        self.settings.selected_level = selected
 
     def training(self) -> None:
         """Steps per second of the headless training env (random actions, level 0)."""
@@ -514,6 +583,21 @@ class Session:
             gc.callbacks.remove(self._gc_callback)
 
 
+def keep_alive(player) -> None:
+    """Keep the run going: no hits (enemies and hazards would throw the player
+    off the recorded path) and lives topped up before the last one goes.
+
+    invulnerable stays at 2, which take_hit refuses and blink_hidden still
+    draws; older versions call lives `lifes` and have no invulnerable."""
+    if isinstance(getattr(player, "invulnerable", None), int):
+        player.invulnerable = 2
+    for name in ("lives", "lifes"):
+        if hasattr(player, name):
+            if getattr(player, name) < 2:
+                setattr(player, name, 3)
+            return
+
+
 def text_cache_stats():
     try:
         from scripts.ui import UI
@@ -584,6 +668,7 @@ def main() -> None:
         s.scenario("replay_files", s.replay_files)
         if not args.quick:
             s.scenario("water", s.water)
+            s.scenario("worlds", s.worlds)
         s.scenario("training", s.training)  # last: the env opens a fullscreen display
     with open(out, "w") as f:
         json.dump(

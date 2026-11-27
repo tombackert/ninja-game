@@ -56,6 +56,20 @@ except Exception:  # pragma: no cover - fallback when logger absent
 _log = get_logger("renderer")
 
 
+# Window-sized frame buffers, shared by every Renderer (GameState builds one
+# per level). Each frame repaints the whole buffer, so sharing is safe; a new
+# buffer per level would make SDL encode the parallax layers' RLE again
+# against it, ~2.5 ms on a level's first frame.
+_FRAMES: dict = {}
+
+
+def _frame_buffer(size) -> pygame.Surface:
+    frame = _FRAMES.get(size)
+    if frame is None:
+        frame = _FRAMES[size] = pygame.Surface(size)
+    return frame
+
+
 class Renderer:
     """High-level frame orchestrator.
 
@@ -268,7 +282,7 @@ class Renderer:
         # in an opaque buffer. Alpha blits straight onto the window would be
         # wrong: on macOS its surface has alpha 0, which turns them black.
         if self._frame is None or self._frame.get_size() != size:
-            self._frame = pygame.Surface(size)
+            self._frame = _frame_buffer(size)
         frame = self._frame
         atmosphere = getattr(game, "atmosphere", None)
         world = game.display_2
