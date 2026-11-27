@@ -59,7 +59,7 @@ MAX_SHIFT_Y = 60
 # below, "top" strips in their top color above (caves), "free" ones end.
 WORLDS: Dict[str, dict] = {
     "sky": {
-        "grade": {"tint": (255, 250, 244), "haze": (164, 214, 240), "haze_a": 0.05, "vignette": 0.18},
+        "grade": {"tint": (255, 250, 244), "haze": (130, 220, 246), "haze_a": 0.05, "vignette": 0.18},
         "background": "background-big.png",
         "layers": [
             {"depth": 0.06, "y": 20, "anchor": "free"},

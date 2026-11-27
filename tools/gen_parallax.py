@@ -286,7 +286,7 @@ def generate_sky() -> None:
         cx = round(i * W / 5 + rng.randint(-30, 30))
         top = 2 * rng.randint(20, 60)
         _island(
-            far, rng, cx, top, rng.randint(18, 34), (80, 142, 206), (106, 172, 216), rng.randint(0, 2), (80, 142, 206)
+            far, rng, cx, top, rng.randint(18, 34), (52, 158, 220), (88, 192, 230), rng.randint(0, 2), (52, 158, 220)
         )
     _save(far, "sky", 0)
     # 1: a sea of clouds far below, two banks of puffs
@@ -304,7 +304,7 @@ def generate_sky() -> None:
         cx = round(i * W / 3 + rng.randint(-40, 40))
         top = 2 * rng.randint(30, 70)
         _island(
-            near, rng, cx, top, rng.randint(32, 48), (54, 106, 170), (86, 160, 148), rng.randint(1, 3), (64, 128, 150)
+            near, rng, cx, top, rng.randint(32, 48), (40, 120, 186), (74, 176, 160), rng.randint(1, 3), (52, 140, 166)
         )
     _save(near, "sky", 2)
 
