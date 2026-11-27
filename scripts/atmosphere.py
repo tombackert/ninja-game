@@ -248,6 +248,11 @@ def _frac(v: float) -> float:
 class Atmosphere:
     """The look of one level's world; Game builds one per level load."""
 
+    # Layers scaled to the window, per (world, window size): the same for every
+    # level of a world, so a level start reuses them instead of scaling and
+    # RLE-encoding them again (~3 ms on its first frame)
+    _scaled_cache: dict = {}
+
     def __init__(self, background: Optional[str]) -> None:
         self.world = world_for(background)
         self.spec = WORLDS[self.world]
@@ -345,12 +350,16 @@ class Atmosphere:
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
         if self._scaled is None or self._scaled[0] != size:
-            scaled = []
-            for layer in self._layers:
-                w, h = layer.img.get_size()
-                img = pygame.transform.scale(layer.img, (round(w * sx), round(h * sy)))
-                img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
-                scaled.append(img)
+            key = (self.world, size)
+            scaled = Atmosphere._scaled_cache.get(key)
+            if scaled is None or len(scaled) != len(self._layers):
+                scaled = []
+                for layer in self._layers:
+                    w, h = layer.img.get_size()
+                    img = pygame.transform.scale(layer.img, (round(w * sx), round(h * sy)))
+                    img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
+                    scaled.append(img)
+                Atmosphere._scaled_cache[key] = scaled
             self._scaled = (size, scaled)
         for layer, img in zip(self._layers, self._scaled[1]):
             x, y = self._place(layer, scroll)
