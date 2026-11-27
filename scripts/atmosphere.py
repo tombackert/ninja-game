@@ -9,6 +9,10 @@ A level's world follows from its background image (map meta_data
   most behind the level and some in front of it
 - light (caves, the deep sea): darkness with a pool of light around the
   player
+- a grade: the level (tiles, entities, particles) is tinted toward the
+  world's light and mixed a few percent into its haze, so tiles from any
+  tileset sit in the world's air instead of on top of it; plus a soft
+  vignette that darkens the picture's edges and most its corners
 
 Where it is drawn (scripts/renderer.py):
 
@@ -22,6 +26,11 @@ Where it is drawn (scripts/renderer.py):
   compose background, layers, level and light at game resolution into an
   opaque buffer (compose_lit). The light is a multiply blit: ~0.06 ms, where
   an alpha blend of the same size costs ~0.5 ms.
+- The grade is a multiply and an add fill on display_2 (grade_level,
+  ~0.08 ms). The vignette is a multiply blit of only the edge strips it
+  darkens (apply_vignette): at window size for open worlds (~0.27 ms; the
+  whole window would cost ~0.7 ms), inside compose_lit at game size for lit
+  ones.
 
 Everything here is render-only. It keeps its own RNG and never touches the
 simulation, so replays, netcode prediction and training stay deterministic
@@ -50,6 +59,7 @@ MAX_SHIFT_Y = 60
 # below, "top" strips in their top color above (caves), "free" ones end.
 WORLDS: Dict[str, dict] = {
     "sky": {
+        "grade": {"tint": (255, 250, 244), "haze": (130, 220, 246), "haze_a": 0.05, "vignette": 0.18},
         "background": "background-big.png",
         "layers": [
             {"depth": 0.06, "y": 20, "anchor": "free"},
@@ -65,6 +75,7 @@ WORLDS: Dict[str, dict] = {
         },
     },
     "desert": {
+        "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
         "background": "background-desert.png",
         "layers": [
             {"depth": 0.05, "y": 200, "anchor": "bottom"},
@@ -80,6 +91,7 @@ WORLDS: Dict[str, dict] = {
         },
     },
     "mars": {
+        "grade": {"tint": (255, 234, 220), "haze": (240, 186, 140), "haze_a": 0.12, "vignette": 0.2},
         "background": "background-mars.png",
         "layers": [
             {"depth": 0.05, "y": 170, "anchor": "bottom"},
@@ -95,6 +107,7 @@ WORLDS: Dict[str, dict] = {
         },
     },
     "lagoon": {
+        "grade": {"tint": (250, 255, 255), "haze": (150, 214, 236), "haze_a": 0.05, "vignette": 0.16},
         "background": "background-lagoon.png",
         "layers": [
             # On the background's horizon, which does not move: no vertical parallax
@@ -110,6 +123,7 @@ WORLDS: Dict[str, dict] = {
         },
     },
     "deep": {
+        "grade": {"tint": (232, 244, 255), "haze": (30, 90, 131), "haze_a": 0.08, "vignette": 0.12},
         "background": "background-deep.png",
         "layers": [
             {"depth": 0.10, "y": 150, "anchor": "bottom"},
@@ -125,6 +139,7 @@ WORLDS: Dict[str, dict] = {
         "light": {"color": (2, 16, 36), "strength": 120, "inner": 80, "outer": 300},
     },
     "cave": {
+        "grade": {"tint": (255, 244, 232), "haze": (48, 40, 55), "haze_a": 0.05, "vignette": 0.12},
         "background": "background-cave.png",
         "layers": [
             {"depth": 0.12, "y": -20, "anchor": "top"},
@@ -185,6 +200,44 @@ def glow_light(color, strength: int, inner: int, outer: int) -> pygame.Surface:
         surf = pygame.transform.smoothscale(small, (cw * step, ch * step)).subsurface((0, 0, w, h)).copy()
         _light_cache[key] = surf
     return surf
+
+
+# Vignette: how far in from each edge it reaches (share of width / height)
+VIGNETTE_X, VIGNETTE_Y = 0.16, 0.2
+# Vignette surfaces and their edge strips by (size, strength): built once each
+_vignette_cache: Dict[tuple, Tuple[pygame.Surface, List[pygame.Rect]]] = {}
+
+
+def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, List[pygame.Rect]]:
+    """Multiply surface of `size` that darkens its edges by up to
+    `strength` (in the corners; about half that mid-edge), and the four
+    strips along the edges outside of which it is plain white."""
+    key = (tuple(size), strength)
+    hit = _vignette_cache.get(key)
+    if hit is None:
+        w, h = size
+        mx, my = max(1, round(w * VIGNETTE_X)), max(1, round(h * VIGNETTE_Y))
+        # A fixed coarse grid over the picture, whatever its size, smoothly
+        # scaled up: ~4 ms once per world and session (a grid every 8 window
+        # pixels took 35 ms at 1920x1080, a hitch on the level's first frame)
+        gw, gh = 81, 46
+        ys = [(1 - _smoothstep(0, VIGNETTE_Y, min(t, 1 - t))) ** 1.5 for t in (j / (gh - 1) for j in range(gh))]
+        xs = [(1 - _smoothstep(0, VIGNETTE_X, min(t, 1 - t))) ** 1.5 for t in (i / (gw - 1) for i in range(gw))]
+        small = pygame.Surface((gw, gh), depth=32)
+        for gy, ey in enumerate(ys):
+            for gx, ex in enumerate(xs):
+                v = round(255 * (1 - strength * min(1.0, 0.55 * (ex + ey))))
+                small.set_at((gx, gy), (v, v, v))
+        surf = pygame.transform.smoothscale(small, (w, h))
+        strips = [
+            pygame.Rect(0, 0, w, my),
+            pygame.Rect(0, h - my, w, my),
+            pygame.Rect(0, my, mx, h - 2 * my),
+            pygame.Rect(w - mx, my, mx, h - 2 * my),
+        ]
+        hit = (surf, strips)
+        _vignette_cache[key] = hit
+    return hit
 
 
 class _Layer:
@@ -258,6 +311,13 @@ class Atmosphere:
         self.spec = WORLDS[self.world]
         self.background = background or "background-big.png"
         self.light = self.spec.get("light")
+        # Grade as two fills: multiply by tint * (1 - a), then add haze * a
+        grade = self.spec.get("grade") or {}
+        a = grade.get("haze_a", 0.0)
+        tint, haze = grade.get("tint", (255, 255, 255)), grade.get("haze", (0, 0, 0))
+        self._grade_mul = tuple(round(c * (1 - a)) for c in tint)
+        self._grade_add = tuple(round(c * a) for c in haze)
+        self.vignette_strength = grade.get("vignette", 0.0)
         # A lit world draws its background itself, under its light
         # (compose_lit); the renderer then skips its own
         self.owns_background = self.light is not None
@@ -342,6 +402,22 @@ class Atmosphere:
         """The particles in front of the level, onto display_2."""
         self._draw_motes(surf, scroll, front=True)
 
+    def grade_level(self, surf: pygame.Surface) -> None:
+        """Tint display_2 (the level, entities and particles) toward the world's
+        light and haze. Only RGB changes: transparent pixels stay transparent."""
+        if self._grade_mul != (255, 255, 255):
+            surf.fill(self._grade_mul, special_flags=pygame.BLEND_RGB_MULT)
+        if any(self._grade_add):
+            surf.fill(self._grade_add, special_flags=pygame.BLEND_RGB_ADD)
+
+    def apply_vignette(self, surf: pygame.Surface) -> None:
+        """Darken the edges of the finished picture `surf` (opaque)."""
+        if self.vignette_strength <= 0:
+            return
+        vig, strips = vignette(surf.get_size(), self.vignette_strength)
+        for r in strips:
+            surf.blit(vig, r, r, special_flags=pygame.BLEND_RGB_MULT)
+
     def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
         """Open worlds: the layers onto the window-sized `frame`, over its
         background and under the upscaled level, at exact window pixels."""
@@ -397,6 +473,7 @@ class Atmosphere:
         out.blit(world, (0, 0))
         light = self.light
         if light is None:
+            self.apply_vignette(out)
             return
         overlay = glow_light(light["color"], light["strength"], light["inner"], light["outer"])
         if light_at is None:
@@ -409,6 +486,7 @@ class Atmosphere:
         ox = min(max(round(ow / 2 - px), 0), ow - sw)
         oy = min(max(round(oh / 2 - py), 0), oh - sh)
         out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
+        self.apply_vignette(out)
 
     def _draw_motes(self, surf: pygame.Surface, scroll: Tuple[float, float], front: bool) -> None:
         if not self._motes:
@@ -425,4 +503,4 @@ class Atmosphere:
             surf.blit(m.sprites[level], (round(x), round(y)))
 
 
-__all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light"]
+__all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light", "vignette"]

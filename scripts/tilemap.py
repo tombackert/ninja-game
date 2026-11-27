@@ -41,6 +41,21 @@ NEIGHBOR_OFFSET = [
 PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "crumble", "flamejet"}
 AUTOTILE_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck"}
 
+# Share (of 256) of the autotiles' flat insides that get a detail overlay
+DETAIL_SHARE = 110
+# Share (of 256) of those details that are a rare find (a bone, a shell, ore)
+RARE_SHARE = 8
+# The detail overlays by tile type, once loaded (Tilemap.tile_detail)
+_DETAILS: "dict | None" = None
+
+
+def detail_hash(x: int, y: int) -> int:
+    """Stable pseudo-random 16-bit number for tile (x, y): the low byte decides
+    whether the tile gets a detail, the high byte which one."""
+    h = ((x * 73856093) ^ (y * 19349663)) & 0xFFFFFFFF
+    h = (h * 2654435761) & 0xFFFFFFFF
+    return (h >> 13) & 0xFFFF
+
 
 class Tilemap:
     def __init__(self, game, tile_size=16):
@@ -52,6 +67,8 @@ class Tilemap:
         # Water layer (see scripts/water.py): (tx, ty) -> flow
         self.water = {}
         self._water_renderer = None
+        # Detail overlays for the autotiles' insides (tile_detail), loaded on first render
+        self._details = None
         # Intended route for the planner (map_data.route, tools/worlds/mapfile.py): rows
         # kept as loaded so a save in the editor writes them back unchanged
         self.route = []
@@ -301,12 +318,44 @@ class Tilemap:
             if tile["type"] in AUTOTILE_TILES and neighbors in AUTOTILE_MAP:
                 tile["variant"] = AUTOTILE_MAP[neighbors]
 
+    def tile_detail(self):
+        """Overlays for the flat insides of autotiles (tools/gen_tile_detail.py),
+        by tile type: (common overlays, rare finds); loaded on the first render,
+        render-only. Loaded once per session and shared by all maps: two strip
+        files per tileset (~1 ms), cut into 16 px frames."""
+        global _DETAILS
+        if self._details is None:
+            if _DETAILS is None:
+                from scripts.asset_manager import AssetManager
+
+                def frames(rel):
+                    try:
+                        sheet = AssetManager.get().get_image(rel)
+                    except (FileNotFoundError, OSError, pygame.error):
+                        return []
+                    size = sheet.get_height()
+                    out = []
+                    for n in range(sheet.get_width() // size):
+                        frame = sheet.subsurface((n * size, 0, size, size)).copy()
+                        frame.set_colorkey((0, 0, 0))
+                        out.append(frame)
+                    return out
+
+                _DETAILS = {}
+                for kind in AUTOTILE_TILES:
+                    common = frames(f"tile_detail/{kind}.png")
+                    if common:
+                        _DETAILS[kind] = (common, frames(f"tile_detail/{kind}-rare.png"))
+            self._details = _DETAILS
+        return self._details
+
     def render(self, surf, offset=(0, 0)):
         for tile in self.offgrid_tiles:
             image = self.get_image(tile)
             if image:
                 surf.blit(image, (tile["pos"][0] - offset[0], tile["pos"][1] - offset[1]))
 
+        details = self.tile_detail()
         for x in range(
             int(offset[0] // self.tile_size),
             int((offset[0] + surf.get_width()) // self.tile_size) + 1,
@@ -320,13 +369,19 @@ class Tilemap:
                     tile = self.tilemap[loc]
                     image = self.get_image(tile)
                     if image:
-                        surf.blit(
-                            image,
-                            (
-                                tile["pos"][0] * self.tile_size - offset[0],
-                                tile["pos"][1] * self.tile_size - offset[1],
-                            ),
+                        pos = (
+                            tile["pos"][0] * self.tile_size - offset[0],
+                            tile["pos"][1] * self.tile_size - offset[1],
                         )
+                        surf.blit(image, pos)
+                        # A flat inside: a detail on some of them, by position
+                        if tile["variant"] == 8 and tile["type"] in details:
+                            h = detail_hash(x, y)
+                            if h & 0xFF < DETAIL_SHARE:
+                                common, rare = details[tile["type"]]
+                                pick = h >> 8
+                                frames = rare if rare and pick < RARE_SHARE else common
+                                surf.blit(frames[pick % len(frames)], pos)
 
     def kill_line(self):
         """y (px) below which a falling player is dead: FALL_KILL_DEPTH tiles under

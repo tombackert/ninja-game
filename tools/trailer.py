@@ -410,7 +410,8 @@ class Studio:
         self.game = None
         self.run_tick = 0
 
-    def _cue(self, name, loops=0):
+    def _cue(self, name, loops=0, volume=1.0):
+        # Same signature as AudioService.play; the trailer mixes its own levels, so volume is unused.
         if self.listening and not loops:
             self.cues.append((self.frame_no, name))
 
