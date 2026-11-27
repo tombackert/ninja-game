@@ -184,6 +184,11 @@ def machine() -> dict:
     return {"cpu": cpu.strip(), "cores": os.cpu_count(), "os": platform.platform(terse=True)}
 
 
+def same_machine(a: dict | None, b: dict | None) -> bool:
+    """Same hardware: an OS update alone keeps results comparable (machine()'s "os" is informational)."""
+    return bool(a and b) and all(a.get(k) == b.get(k) for k in ("cpu", "cores"))
+
+
 def commit_info(rev: str = "HEAD", cwd: str = ROOT) -> dict:
     sha, date, subject = git("log", "-1", "--format=%h%x00%cI%x00%s", rev, cwd=cwd).split("\0")
     return {"commit": sha, "date": date, "subject": subject}

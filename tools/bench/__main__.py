@@ -4,6 +4,7 @@ Usage (from the repo root):
     python -m tools.bench                  # 3 sessions, compared with the baseline
     python -m tools.bench --quick          # one short session, for a quick look
     python -m tools.bench --check          # exit 1 if a metric got worse beyond noise
+    python -m tools.bench --against main   # the working tree next to a commit, sessions interleaved
     python -m tools.bench --save           # record as the new baseline + history point,
                                            # rebuild BENCHMARKS.md, its charts and the dashboard
     python -m tools.bench --save --reference   # ... and make it the score's 1000
@@ -30,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from .metrics import BY_KEY, GROUPS, METRICS, change, fmt, score
@@ -39,14 +41,18 @@ from .runner import (
     HISTORY,
     ROOT,
     commit_info,
+    git,
     keep_awake,
     load,
     machine,
+    merge_sessions,
     power_warning,
     run_probes,
     run_sessions,
+    same_machine,
     sandbox,
     save_json,
+    spawn,
     working_tree_dirty,
 )
 
@@ -66,7 +72,7 @@ def compare(result: dict, baseline: dict | None) -> list[str]:
     noisy = [m for m in METRICS if result.get("spread", {}).get(m.key, 0) / 2 > max(m.tolerance, 0.05)]
     if baseline:
         print(f"\nBaseline: {baseline['commit']} ({baseline['measured'][:10]}), {baseline['sessions']} sessions")
-        if baseline.get("machine") != machine():
+        if not same_machine(baseline.get("machine"), machine()):
             print(color("  measured on another machine: differences say little", "33"))
     print(f"{'':34}{'baseline':>16}{'now':>16}{'change':>10}")
     for group, title in GROUPS:
@@ -112,6 +118,13 @@ def compare(result: dict, baseline: dict | None) -> list[str]:
         if changed:
             print(color(f"\nGameplay changed against the baseline in: {', '.join(changed)}", "33"))
             print("  (same inputs, different outcome: expected after gameplay or map changes, a bug otherwise)")
+    unfinished = [
+        k for k, v in result.get("fingerprint", {}).items() if not v.get("finished", True) and not k.startswith("W")
+    ]  # W: world levels, cut at WORLD_FRAMES
+    if unfinished:
+        print(
+            f"\nRuns that did not reach the finish (played their full length, still measured): {', '.join(unfinished)}"
+        )
     if result.get("errors"):
         print(color("\nScenarios that failed:", "31"))
         for name, err in result["errors"].items():
@@ -133,7 +146,7 @@ def save(result: dict, probe: dict, new_reference: bool = False) -> None:
         "probe": probe,
     }
     # The score's reference stays the first saved run on this machine
-    if not new_reference and old and old.get("reference") and old.get("machine") == baseline["machine"]:
+    if not new_reference and old and old.get("reference") and same_machine(old.get("machine"), baseline["machine"]):
         baseline["reference"] = old["reference"]
     else:
         baseline["reference"] = {"commit": baseline["commit"], "metrics": result["metrics"]}
@@ -156,6 +169,48 @@ def save(result: dict, probe: dict, new_reference: bool = False) -> None:
         f"\nSaved: {os.path.relpath(BASELINE, ROOT)}, {os.path.relpath(HISTORY, ROOT)}, BENCHMARKS.md,"
         f" {os.path.relpath(report.HTML, ROOT)}"
     )
+
+
+def checkout(rev: str) -> tuple[str, dict]:
+    """A throwaway clone of the repo at `rev` (the repo itself is not touched)."""
+    info = commit_info(rev)
+    clone = tempfile.mkdtemp(prefix="ninja-bench-against-")
+    subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, clone], check=True)
+    subprocess.run(["git", "checkout", "-q", "-f", "--detach", info["commit"]], cwd=clone, check=True)
+    subprocess.run([sys.executable, "-m", "compileall", "-q", clone], capture_output=True)
+    return clone, info
+
+
+def against(rev: str, sessions: int, quick: bool) -> tuple[dict, dict]:
+    """Sessions of `rev` and of the working tree, interleaved (so drift of the
+    machine hits both alike); both merged, `rev`'s shaped as a baseline."""
+    clone, info = checkout(rev)
+    runs: dict[str, list[dict]] = {"rev": [], "tree": []}
+    try:
+        for i in range(sessions):
+            for side, src, name in (("rev", clone, info["commit"]), ("tree", ROOT, "working tree")):
+                box = sandbox(src)
+                t0 = time.time()
+                try:
+                    r = spawn("session.py", box, ["--quick"] if quick else [])
+                finally:
+                    shutil.rmtree(box, ignore_errors=True)
+                runs[side].append(r)
+                print(
+                    f"  session {i + 1}/{sessions} {name:>12}: {time.time() - t0:.0f} s, frame p50 "
+                    f"{r['metrics'].get('frame.p50_ms', float('nan')):.2f} ms"
+                    + (f", errors in {', '.join(r['errors'])}" if r["errors"] else "")
+                )
+    finally:
+        shutil.rmtree(clone, ignore_errors=True)
+    base = {
+        "commit": info["commit"],
+        "subject": info["subject"],
+        "measured": datetime.datetime.now().isoformat(timespec="seconds"),
+        "machine": machine(),
+        **merge_sessions(runs["rev"]),
+    }
+    return merge_sessions(runs["tree"]), base
 
 
 def profile(quick: bool) -> None:
@@ -188,12 +243,15 @@ def main() -> None:
         prog="python -m tools.bench", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("command", nargs="?", choices=["run", "report"], default="run")
-    ap.add_argument("--sessions", type=int, default=3, help="sessions to take the median of (default 3)")
+    ap.add_argument(
+        "--sessions", type=int, help="sessions to take the median of (default 3; 5 with --check or --against)"
+    )
     ap.add_argument("--quick", action="store_true", help="one short session (levels 0-2), for a quick look")
     ap.add_argument("--check", action="store_true", help="exit 1 if a metric got worse than the baseline")
     ap.add_argument("--save", action="store_true", help="record as baseline + history point, rebuild BENCHMARKS.md")
     ap.add_argument("--reference", action="store_true", help="with --save: make this run the score's 1000")
     ap.add_argument("--profile", action="store_true", help="cProfile a session instead")
+    ap.add_argument("--against", metavar="REV", help="compare with commit REV (e.g. main) instead of the baseline")
     ap.add_argument("--json", metavar="PATH", help="also write the merged result to PATH")
     args, rest = ap.parse_known_args()
 
@@ -212,19 +270,29 @@ def main() -> None:
         ap.error("--save records full runs only (drop --quick)")
     if args.reference and not args.save:
         ap.error("--reference only goes with --save")
+    if args.against and args.save:
+        ap.error("--against compares two trees; --save records the working tree alone")
+    if args.against and not git("rev-parse", "--verify", "--quiet", f"{args.against}^{{commit}}"):
+        ap.error(f"--against: no commit {args.against!r}")
 
-    sessions = 1 if args.quick else args.sessions
+    # A gate (--check) or an A/B (--against) needs the median to hold to a few
+    # percent: run to run, frame p50 moves by about 3-5 %
+    sessions = 1 if args.quick else args.sessions or (5 if args.check or args.against else 3)
     t0 = time.time()
     keep_awake()
     print(f"Benchmark: {sessions} session(s){' (quick)' if args.quick else ''} on {machine()['cpu']}")
     if power_warning():
         print(color(power_warning() or "", "33"))
-    result = run_sessions(sessions, args.quick)
+    if args.against:
+        result, baseline = against(args.against, sessions, args.quick)
+        baseline["reference"] = (load(BASELINE, None) or {}).get("reference")
+    else:
+        result = run_sessions(sessions, args.quick)
+        baseline = load(BASELINE, None)
     probe = run_probes(3) if args.save else None
     print(f"done in {time.time() - t0:.0f} s")
     if args.json:
         save_json(os.path.abspath(args.json), result)
-    baseline = load(BASELINE, None)
     worse = compare(result, baseline)
     if args.save:
         save(result, probe or {}, new_reference=args.reference)
