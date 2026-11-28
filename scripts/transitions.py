@@ -45,6 +45,21 @@ def ease_out_back(t: float, overshoot: float = 1.70158) -> float:
     return 1 + c3 * (t - 1) ** 3 + overshoot * (t - 1) ** 2
 
 
+def ease_out_bounce(t: float) -> float:
+    """Falls and bounces twice before it settles (first touches down at t = 0.36)."""
+    n, d = 7.5625, 2.75
+    if t < 1 / d:
+        return n * t * t
+    if t < 2 / d:
+        t -= 1.5 / d
+        return n * t * t + 0.75
+    if t < 2.5 / d:
+        t -= 2.25 / d
+        return n * t * t + 0.9375
+    t -= 2.625 / d
+    return n * t * t + 0.984375
+
+
 def ease_in_back(t: float, overshoot: float = 1.70158) -> float:
     return (overshoot + 1) * t**3 - overshoot * t**2
 
@@ -53,20 +68,23 @@ def clamp01(t: float) -> float:
     return 0.0 if t < 0 else 1.0 if t > 1 else t
 
 
-# The outro -----------------------------------------------------------------
-class LevelOutro:
-    """The level end, frame by frame from the touch of the flag."""
+# The outros ----------------------------------------------------------------
+class Outro:
+    """The end of a run, frame by frame: the picture holds with a flash,
+    then the iris closes to a spotlight on the ninja, waits and shuts."""
 
     HOLD = 8  # the picture holds (hit-stop) with the flash
     CLOSE = 26  # the iris closes from the whole screen to the spotlight
     LINGER = 20  # the spotlight stays on the ninja
     SHUT = 14  # the spotlight shuts
-    BLACK = 6  # black before the level-complete screen
+    BLACK = 6  # black before the next screen
     FLASH = 14
-    RING = 34
+    FLASH_PEAK = 150
+    FLASH_COLOR = (255, 250, 230)
+    RIM: Optional[tuple] = None  # a coloured edge on the iris
+    HERO = False  # the ninja is drawn in colour over a grey world (GameOverOutro)
 
-    def __init__(self, flag_center: tuple[float, float]) -> None:
-        self.flag_center = flag_center
+    def __init__(self) -> None:
         self.age = 0
 
     @property
@@ -92,13 +110,36 @@ class LevelOutro:
             return IRIS_SPOT + math.sin(a / self.LINGER * math.pi) * 2  # a breath
         a -= self.LINGER
         if a < self.SHUT:
-            # opens a little first, then snaps shut
-            return max(0.0, IRIS_SPOT * (1 - ease_in_back(a / self.SHUT, 2.2)))
+            return max(0.0, IRIS_SPOT * (1 - self.shut(a / self.SHUT)))
         return 0.0
+
+    @staticmethod
+    def shut(t: float) -> float:
+        """How far the spotlight has shut (0..1): it opens a little first, then snaps shut."""
+        return ease_in_back(t, 2.2)
 
     def flash_alpha(self) -> int:
         k = 1 - self.age / self.FLASH
-        return int(150 * k * k) if k > 0 else 0
+        return int(self.FLASH_PEAK * k * k) if k > 0 else 0
+
+    TINT: Optional[tuple] = None  # multiplied into the grey
+
+    def gray(self) -> float:
+        """How grey the world is (0..1)."""
+        return 0.0
+
+    def render_world(self, surf: pygame.Surface, offset) -> None:
+        """Effects in the world, under the HUD (game px)."""
+
+
+class LevelOutro(Outro):
+    """The level end, from the touch of the flag."""
+
+    RING = 34
+
+    def __init__(self, flag_center: tuple[float, float]) -> None:
+        super().__init__()
+        self.flag_center = flag_center
 
     def render_world(self, surf: pygame.Surface, offset) -> None:
         """Two rings of light running out from the flag."""
@@ -113,6 +154,31 @@ class LevelOutro:
             center = (self.flag_center[0] - offset[0], self.flag_center[1] - offset[1])
             if p < 0.75 or a % 2 == 0:  # flickers out
                 pygame.draw.circle(surf, color, center, radius, width)
+
+
+class GameOverOutro(Outro):
+    """The last life lost: a soft flash, the world fades to a cyan-washed
+    grey and a slow iris with a red rim closes on the ninja, who keeps his colour."""
+
+    HOLD = 14
+    CLOSE = 30
+    LINGER = 30
+    SHUT = 16
+    BLACK = 12
+    FLASH = 18
+    FLASH_PEAK = 90
+    FLASH_COLOR = (255, 245, 235)  # a soft white
+    RIM = (150, 24, 24)
+    HERO = True
+    TINT = (150, 225, 255)  # the grey world washed in the game's cyan
+    GRAY_MAX = 0.85  # a little of its colour stays
+
+    @staticmethod
+    def shut(t: float) -> float:
+        return ease_in_cubic(t)  # heavy, no snap
+
+    def gray(self) -> float:
+        return self.GRAY_MAX * ease_in_out_cubic(clamp01((self.age - 4) / (self.HOLD + self.CLOSE - 4)))
 
 
 # The iris ------------------------------------------------------------------
@@ -174,7 +240,11 @@ class Iris:
             return True
         mask = self._mask
         mask.fill((0, 0, 0))
-        pygame.draw.circle(mask, self.KEY, (round(center[0]), round(center[1])), round(radius))
+        at = (round(center[0]), round(center[1]))
+        pygame.draw.circle(mask, self.KEY, at, round(radius))
+        rim = getattr(getattr(game, "outro", None), "RIM", None)
+        if rim is not None:
+            pygame.draw.circle(mask, rim, at, round(radius) + 1, 2)
         out = frame.get_size()
         if out != size:
             if self._big is None or self._big.get_size() != out:
@@ -184,6 +254,34 @@ class Iris:
             mask = self._big
         frame.blit(mask, offset)
         return True
+
+
+def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift) -> None:
+    """The ninja in colour over the grey world, outlined like the level art,
+    as he stood when the last life went (the dead are not drawn in the level)."""
+    player = getattr(game, "player", None)
+    if player is None:
+        return
+    pad = 28  # room for the weapon around the body
+    r = player.rect()
+    blinking = player.invulnerable
+    player.invulnerable = 0  # (no blinking: he does not move again)
+    sprite = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
+    player.render(sprite, offset=(r.x - pad, r.y - pad))
+    player.invulnerable = blinking
+    outline = sprite.copy()
+    outline.fill((0, 0, 0, 127), special_flags=pygame.BLEND_RGBA_SUB)
+    outline = pygame.transform.solid_overlay(outline, (0, 0, 0, 180))
+    body = pygame.Surface(sprite.get_size(), pygame.SRCALPHA)
+    for o in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        body.blit(outline, o)
+    body.blit(sprite, (0, 0))
+    sx, sy = scale
+    if (sx, sy) != (1, 1):
+        body = pygame.transform.scale(body, (round(body.get_width() * sx), round(body.get_height() * sy)))
+    x = (r.x - pad - render_scroll[0]) * sx + shift[0]
+    y = (r.y - pad - render_scroll[1]) * sy + shift[1]
+    frame.blit(body, (round(x), round(y)))
 
 
 # The level card ------------------------------------------------------------
@@ -279,8 +377,11 @@ def _outlined(font, text: str, color, alpha: int) -> pygame.Surface:
 
 __all__ = [
     "Iris",
+    "Outro",
     "LevelOutro",
+    "GameOverOutro",
     "card_lines",
+    "render_hero",
     "render_card",
     "iris_radius",
     "iris_center",
@@ -290,6 +391,7 @@ __all__ = [
     "ease_in_out_cubic",
     "ease_out_back",
     "ease_in_back",
+    "ease_out_bounce",
     "clamp01",
     "CARD_FRAMES",
     "GOLD",

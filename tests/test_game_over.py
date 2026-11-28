@@ -85,15 +85,25 @@ def test_the_last_life_lost_shows_the_game_over_screen(maps, deaths):
     over.render(pygame.Surface((1280, 720)))
 
 
+def _fade_out(sm) -> None:
+    """The frames the game over screen takes to fade out after a choice."""
+    for _ in range(GameOverState.FADE_OUT):
+        sm.update(1 / 60)
+
+
 def test_game_over_ignores_input_at_first_then_try_again_starts_over(maps, deaths):
     sm = StateManager()
     router = InputRouter()
     _lose_last_life(sm, _running(sm))
     over = sm.current
     _press(sm, router, pygame.K_RETURN)  # still holding keys from play
-    assert sm.current is over
+    assert sm.current is over and over._leaving is None
     over._age = GameOverState.INPUT_DELAY
+    _press(sm, router, pygame.K_RETURN)  # before all is in: shows it all instead of picking
+    assert over.intro_done and over._leaving is None
     _press(sm, router, pygame.K_RETURN)  # "Try Again" is selected first
+    assert sm.current is over  # fading out
+    _fade_out(sm)
     fresh = sm.current
     assert isinstance(fresh, GameState) and fresh.game.level == MAP_ID
     assert fresh.game.player.lives == 3
@@ -103,10 +113,38 @@ def test_game_over_to_menu(maps, deaths):
     sm = StateManager()
     router = InputRouter()
     _lose_last_life(sm, _running(sm))
-    sm.current._age = GameOverState.INPUT_DELAY
+    sm.current._age = GameOverState.INTRO
     _press(sm, router, pygame.K_DOWN)
     _press(sm, router, pygame.K_RETURN)
+    _fade_out(sm)
     assert isinstance(sm.current, MenuState)
+
+
+def test_the_last_life_drains_the_world_to_grey_and_stops_the_clock(maps, deaths):
+    from scripts.transitions import GameOverOutro
+
+    sm = StateManager()
+    gs = _running(sm)
+    g = gs.game
+    g.player.lives = 1
+    g.player.take_hit("bullet")
+    screen = pygame.Surface((320, 180))
+    frames = 0
+    clock = None
+    while sm.current is gs:
+        sm.update(1 / 60)
+        sm.render(screen)
+        pygame.time.wait(1)
+        if isinstance(g.outro, GameOverOutro):
+            clock = g.timer.elapsed_time if clock is None else clock
+            assert g.timer.elapsed_time == clock  # the run's time stops at the last death
+        frames += 1
+        assert frames < 300
+    assert isinstance(g.outro, GameOverOutro) and g.outro.done and g.outro.gray() == GameOverOutro.GRAY_MAX
+    over = sm.current
+    assert isinstance(over, GameOverState)
+    assert over.time_ms == clock and over.backdrop is not None
+    over.render(screen)
 
 
 def test_restart_in_the_pause_menu_starts_the_level_over(maps, deaths):

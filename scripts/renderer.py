@@ -20,8 +20,9 @@ Layer Order (bottom -> top):
 8. Background and the world's parallax layers at window pixels, then
    display_2 upscaled and shifted by the camera's sub-pixel remainder (lit
    worlds compose background, layers, level and light first, at game
-   resolution); the world's vignette over that, then the level end's
-   flash and the iris (scripts/transitions.py), under the HUD; the perf
+   resolution); the world's vignette over that, then the end of a run
+   (grey world and the ninja for a game over, the flash) and the iris
+   (scripts/transitions.py), under the HUD; the perf
    overlay goes on top, kept scaled between rebuilds
 
 Design Notes:
@@ -104,6 +105,7 @@ class Renderer:
 
         self._iris = Iris()
         self._flash: Optional[pygame.Surface] = None
+        self._gray: Optional[pygame.Surface] = None
 
     @property
     def last_frame_ms(self) -> float:
@@ -338,15 +340,29 @@ class Renderer:
         if clean:
             target_surface.blit(frame, (0, 0))
             return False
-        # The level end's flash, then the iris over the world (under the
-        # HUD: the level card shows over the black)
+        # The end of a run: the world drains to grey (a game over) with the
+        # ninja in colour on it, the flash, then the iris over the world
+        # (under the HUD: the level card shows over the black)
         outro = getattr(game, "outro", None)
         if outro is not None:
+            gray = outro.gray()
+            if gray > 0:
+                if self._gray is None or self._gray.get_size() != size:
+                    self._gray = pygame.Surface(size)
+                pygame.transform.grayscale(frame, self._gray)
+                if outro.TINT is not None:
+                    self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
+                self._gray.set_alpha(round(255 * gray))
+                frame.blit(self._gray, (0, 0))
+            if outro.HERO:
+                from scripts.transitions import render_hero
+
+                render_hero(frame, game, render_scroll, (sx, sy), (ox, oy))
             alpha = outro.flash_alpha()
             if alpha:
                 if self._flash is None or self._flash.get_size() != size:
                     self._flash = pygame.Surface(size)
-                    self._flash.fill((255, 250, 230))
+                self._flash.fill(outro.FLASH_COLOR)
                 self._flash.set_alpha(alpha)
                 frame.blit(self._flash, (0, 0))
         irised = self._iris.render(frame, game)
