@@ -65,6 +65,15 @@ def level_name(level) -> str:
     return level_info(level).name
 
 
+def level_number(level) -> int:
+    """The place of `level` in its chapter, from 1; 0 outside the campaign."""
+    info = level_info(level)
+    if not info.chapter:
+        return 0
+    in_chapter = sorted(i.id for i in _load().values() if i.chapter == info.chapter)
+    return in_chapter.index(info.id) + 1
+
+
 def thumbnail_path(level) -> Optional[str]:
     """The preview image of `level`, or None if none has been rendered."""
     path = os.path.join(THUMBNAIL_DIR, f"{level}.png")
@@ -77,4 +86,13 @@ def reload() -> None:
     _cache = None
 
 
-__all__ = ["LevelInfo", "level_info", "level_name", "thumbnail_path", "reload", "LEVELS_FILE", "THUMBNAIL_DIR"]
+__all__ = [
+    "LevelInfo",
+    "level_info",
+    "level_name",
+    "level_number",
+    "thumbnail_path",
+    "reload",
+    "LEVELS_FILE",
+    "THUMBNAIL_DIR",
+]

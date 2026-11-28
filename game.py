@@ -314,14 +314,25 @@ class Game:
         self.particles = self.particle_system.particles
         self.sparks = self.particle_system.sparks
 
-        self.scroll = [0, 0]
         self.dead = 0
         self.hitstop = 0
         if self.players:
             # Set using canonical name; alias still supports legacy code.
             self.player.lives = lives
+        # The camera starts on the ninja: the iris opens there (scripts/transitions.py)
+        self.scroll = [0, 0]
+        if getattr(self, "player", None) is not None:
+            self.snap_camera()
         self.transition = TRANSITION_START
         self.endpoint = False
+        # The level end (GameState starts it at the flag) and the level card,
+        # which a respawn does not show again
+        self.outro = None
+        if not respawn:
+            self.level_card = 0
+            self._card_text = None
+        else:
+            self.level_card = None
 
         self.cm.load_collectables_from_tilemap(self.tilemap)
         # Initialise replay state now that level and player exist
@@ -399,6 +410,13 @@ class Game:
         for flag_rect in self.flags:
             if self.player.rect().colliderect(flag_rect):
                 self.endpoint = True
+
+    def snap_camera(self):
+        """Center the camera on the player at once."""
+        self.scroll = [
+            self.player.rect().centerx - self.BASE_W / 2,
+            self.player.rect().centery - self.BASE_H / 2,
+        ]
 
     def update_camera(self):
         """Ease the camera toward the player (once per tick).

@@ -75,6 +75,7 @@ QUICK_CAMPAIGN = CAMPAIGN[:4]
 PAUSE = (3, 600, 90)  # level, frame it is paused at, frames it stays paused
 MENU_FRAMES = 60  # the player looks at the menu for a second
 COMPLETE_FRAMES = 60  # ... and at each level-complete screen
+OUTRO_LIMIT = 60  # frames the level-complete screen may take to fade out
 FINISH_SLACK = 300  # frames past the replay's end before a level counts as not finished
 # Runs tried when a level has no run of the kind asked for, in this order;
 # "plan" is the level's route plan (tools/worlds/plans/)
@@ -293,7 +294,15 @@ class Session:
         if want in keys and (replay or getattr(cur, "next_level", None) == level):
             for _ in range(keys.index(want)):
                 self.step(["menu_down"], kind="complete", level=level)
-            return self.step(["menu_select"], kind="start", level=level)
+            # The screen may fade out before the level starts: the frame that
+            # builds the GameState is the level start stall
+            frame = self.step(["menu_select"], kind="complete", level=level)
+            for _ in range(OUTRO_LIMIT):
+                if self.sm.current is not cur:
+                    break
+                frame = self.step(kind="complete", level=level)
+            frame["kind"] = "start"
+            return frame
         # Older level-complete screens: start the level directly
         self.settings.selected_level = level
         t0 = clock()

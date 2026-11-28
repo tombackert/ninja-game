@@ -434,6 +434,7 @@ class Studio:
         gs = GameState()
         g = gs.game
         g.players = [g.player]  # one ninja; levels with a second spawn would show it idle
+        g.level_card = None  # no level name card over the shots (scripts/transitions.py)
         g.replay = Extras()
         # The weapon and gear on show are owned (and loaded)
         for name in {weapon, gear} - {"Default", "None"}:

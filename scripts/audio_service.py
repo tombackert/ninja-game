@@ -169,6 +169,11 @@ class AudioService:
         self._duck_factor = 1.0
         self._duck_target = 1.0
         self._duck_speed = 0.1
+        # Music held lower for a while (the level end, its screen): eased
+        # toward the target by `_dim_step` a frame (see dim_music)
+        self._dim = 1.0
+        self._dim_target = 1.0
+        self._dim_step = 0.0
         self.apply_volumes()
 
     @classmethod
@@ -197,8 +202,23 @@ class AudioService:
         # Ideally, we'd have a timer, but a simple 'decay back to 1.0' in update works too.
         # Let's use a simple approach: set target low, and update() slowly raises it back.
 
+    def dim_music(self, level: float, frames: int = 0) -> None:
+        """Hold the music at `level` (1 = full), reached in `frames` frames of update()."""
+        self._dim_target = max(0.0, min(1.0, level))
+        if frames <= 0:
+            self._dim = self._dim_target
+            self.apply_volumes()
+        else:
+            self._dim_step = abs(self._dim_target - self._dim) / frames
+
     def update(self) -> None:
         """Called every frame to update ducking envelope."""
+        if self._dim != self._dim_target:
+            if self._dim < self._dim_target:
+                self._dim = min(self._dim_target, self._dim + self._dim_step)
+            else:
+                self._dim = max(self._dim_target, self._dim - self._dim_step)
+            self.apply_volumes()
         # If we have a target lower than current factor, move down towards it
         if self._duck_target < self._duck_factor:
             self._duck_factor = max(self._duck_target, self._duck_factor - 0.1)
@@ -213,7 +233,7 @@ class AudioService:
 
     # Volume management --------------------------------------------------
     def apply_volumes(self) -> None:
-        music_v = settings.music_volume * self._duck_factor
+        music_v = settings.music_volume * self._duck_factor * self._dim
         sound_v = settings.sound_volume
         for k, snd in self._sfx.items():
             v = sound_v * BASE_VOLUME.get(k, 1.0)
@@ -265,9 +285,10 @@ class AudioService:
             pass
 
     # Music ---------------------------------------------------------------
-    def play_music(self, track: str = "data/music.wav", loops: int = -1) -> None:
-        """Start `track`; one that is already playing goes on (the next level
-        of the same world keeps its music instead of starting it over)."""
+    def play_music(self, track: str = "data/music.wav", loops: int = -1, fade_ms: int = 0) -> None:
+        """Start `track`, fading in over `fade_ms`; one that is already playing
+        goes on (the next level of the same world keeps its music instead of
+        starting it over)."""
         try:
             if track == self._music_track and pygame.mixer.music.get_busy():
                 return
@@ -275,8 +296,10 @@ class AudioService:
             pass
         try:
             pygame.mixer.music.load(track)
-            pygame.mixer.music.play(loops)
+            pygame.mixer.music.play(loops, fade_ms=fade_ms)
             self._music_track = track
+            # a new track brings its own fade: no dim left over from the last one
+            self._dim = self._dim_target = 1.0
             self.apply_volumes()
         except Exception:
             pass

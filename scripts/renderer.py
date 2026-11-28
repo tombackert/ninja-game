@@ -11,7 +11,7 @@ Layer Order (bottom -> top):
 2. Clear display_2 (the background image is composed in step 8, unshifted)
 3. World & entities (tiles, player, enemies, projectiles, particles) via UI
    helper, over the ambient particles behind the level (scripts/atmosphere.py)
-4. Transition / full-screen visual effects pre-compose (optional)
+4. The level end's rings of light at the flag (scripts/transitions.py)
 5. Compose game.display onto display_2, then the particles in front of it,
    then the world's grade over all of it (scripts/atmosphere.py)
 6. HUD / UI overlay (timer, level info, lives, coins, ammo), on its own
@@ -20,7 +20,8 @@ Layer Order (bottom -> top):
 8. Background and the world's parallax layers at window pixels, then
    display_2 upscaled and shifted by the camera's sub-pixel remainder (lit
    worlds compose background, layers, level and light first, at game
-   resolution); the world's vignette over that, under the HUD; the perf
+   resolution); the world's vignette over that, then the level end's
+   flash and the iris (scripts/transitions.py), under the HUD; the perf
    overlay goes on top, kept scaled between rebuilds
 
 Design Notes:
@@ -98,6 +99,11 @@ class Renderer:
         self._perf: Optional[tuple] = None
         # Where the world's light was last centered (kept while the player is dead)
         self._light_at: Optional[tuple] = None
+        # Level start, death and level end (scripts/transitions.py)
+        from scripts.transitions import Iris
+
+        self._iris = Iris()
+        self._flash: Optional[pygame.Surface] = None
 
     @property
     def last_frame_ms(self) -> float:
@@ -108,10 +114,15 @@ class Renderer:
         game,  # Game object
         target_surface: pygame.Surface,
         capture_sequence: Optional[List[str]] = None,
+        clean: bool = False,
     ) -> None:
+        """Draw `game` onto `target_surface`. `clean` draws the world alone:
+        no HUD, iris, flash or shake, and it is not timed (the level-complete
+        screen's backdrop)."""
         seq = capture_sequence
         # Start timing via HUD abstraction
-        self.perf_hud.begin_frame()
+        if not clean:
+            self.perf_hud.begin_frame()
         # 1. Clear primary off-screen buffer
         game.display.fill((0, 0, 0, 0))
         if seq is not None:
@@ -135,9 +146,10 @@ class Renderer:
             player = getattr(game, "player", None)
             home_y = player.rect().centery - game.BASE_H / 2 if player is not None else None
             atmosphere.render_back(game.display_2, game.scroll, home_y)
-        # Render ghost before world to keep player on top
+        # Render ghost before world to keep player on top (not at the level
+        # end: the spotlight is on the ninja alone)
         replay_mgr = getattr(game, "replay", None)
-        if replay_mgr:
+        if replay_mgr and getattr(game, "outro", None) is None:
             try:
                 replay_mgr.render_ghost(game.display, render_scroll)
             except Exception:
@@ -146,13 +158,10 @@ class Renderer:
         if seq is not None:
             seq.append("world")
 
-        # 4. Transition
-        from scripts.effects import Effects
-
-        if game.transition:
-            Effects.transition(game)
-            if seq is not None:
-                seq.append("effects_transition")
+        # 4. The level end's rings of light at the flag
+        outro = getattr(game, "outro", None)
+        if outro is not None and not clean:
+            outro.render_world(game.display, render_scroll)
 
         # 5. Compose
         game.display_2.blit(game.display, (0, 0))
@@ -175,6 +184,10 @@ class Renderer:
         if seq is not None:
             seq.append("compose")
 
+        if clean:
+            self._present(game, target_surface, render_scroll, None, None, None, (0, 0), clean=True)
+            return
+
         # 6. HUD, on its own layer so it does not move with the camera:
         hud = self._hud_layer(game)
         game_counts = {
@@ -184,7 +197,8 @@ class Renderer:
             "particles": len(getattr(game, "particles", [])),
             "sparks": len(getattr(game, "sparks", [])),
         }
-        hud_area = self._render_hud(game, hud, game_counts=game_counts)
+        # (the level end shows the world alone)
+        hud_area = self._render_hud(game, hud, game_counts=game_counts) if outro is None else None
         if seq is not None:
             seq.append("hud")
         # Mark end of work segment (work portion excludes optional perf overlay drawing)
@@ -232,7 +246,9 @@ class Renderer:
             seq.append("effects_post")
 
         # 8. Scale + blit to target surface with screenshake
-        self._present(game, target_surface, render_scroll, hud, hud_area, perf, screenshake_offset)
+        if self._present(game, target_surface, render_scroll, hud, hud_area, perf, screenshake_offset):
+            if seq is not None:
+                seq.append("effects_transition")
         if seq is not None:
             seq.append("blit")
         # Finalize full frame timing (sample available next frame)
@@ -280,7 +296,8 @@ class Renderer:
             self._perf = (overlay, size, scaled, (round(5 * sx), round(y * sy)))
         return self._perf[2], self._perf[3]
 
-    def _present(self, game, target_surface, render_scroll, hud, hud_area, perf, shake) -> None:
+    def _present(self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False) -> bool:
+        """Compose the frame onto `target_surface`; True if the iris covered part of it."""
         size = target_surface.get_size()
         sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
         # Compose background (static), world (camera-shifted) and HUD (static)
@@ -318,6 +335,21 @@ class Renderer:
         # the HUD (lit worlds put it in at game size in compose_lit)
         if atmosphere is not None and not atmosphere.owns_background:
             atmosphere.apply_vignette(frame)
+        if clean:
+            target_surface.blit(frame, (0, 0))
+            return False
+        # The level end's flash, then the iris over the world (under the
+        # HUD: the level card shows over the black)
+        outro = getattr(game, "outro", None)
+        if outro is not None:
+            alpha = outro.flash_alpha()
+            if alpha:
+                if self._flash is None or self._flash.get_size() != size:
+                    self._flash = pygame.Surface(size)
+                    self._flash.fill((255, 250, 230))
+                self._flash.set_alpha(alpha)
+                frame.blit(self._flash, (0, 0))
+        irised = self._iris.render(frame, game)
         if hud_area:
             # Only the area the HUD drew on is scaled (a full-screen alpha
             # layer costs ~1 ms per frame)
@@ -328,13 +360,17 @@ class Renderer:
         if perf is not None:
             frame.blit(*self._scaled_perf(game, perf, size))
         target_surface.blit(frame, shake)
+        return irised
 
     def _render_hud(self, game, surface, game_counts=None) -> Optional[pygame.Rect]:
         """Draw the HUD text onto `surface`; return the area drawn on."""
         from scripts.level_info import level_name
         from scripts.ui import UI
 
+        from scripts.transitions import render_card
+
         drawn = [
+            render_card(surface, game),
             UI.render_game_ui_element(surface, f"{game.timer.text}", game.BASE_W - 70, 5),
             UI.render_game_ui_element(surface, f"{game.timer.best_time_text}", game.BASE_W - 70, 15),
             UI.render_game_ui_element(surface, level_name(game.level), game.BASE_W // 2, 5, align="center"),

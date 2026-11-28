@@ -335,7 +335,10 @@ class GameState(State):
             setattr(self._game, "state_ref", self)
         except Exception:
             pass
-        self.level_complete_capture = None  # Store clean snapshot for level end
+        # The world as it stood at the flag, without HUD: the level-complete
+        # screen's backdrop (taken by render())
+        self.level_complete_capture: pygame.Surface | None = None
+        self._coins_at_start = self._game.cm.coins
         self._accum = 0.0  # placeholder for future fixed timestep accumulator
         self._initialized_audio = False
         # Hit-stop (Game.hitstop): input that comes in while the picture
@@ -378,7 +381,10 @@ class GameState(State):
                 if hasattr(self._game, "tilemap") and hasattr(self._game.tilemap, "meta_data"):
                     track = music_for(self._game.tilemap.meta_data)
 
-                self._game.audio.play_music(track, loops=-1)
+                # A new world's track fades in; the same one goes on and
+                # comes back up from the level-complete screen's dim
+                self._game.audio.play_music(track, loops=-1, fade_ms=1500)
+                self._game.audio.dim_music(1.0, 60)
                 self._game.audio.play_loop("ambience")
                 self._initialized_audio = True
             except Exception:  # pragma: no cover - audio optional in CI
@@ -418,6 +424,9 @@ class GameState(State):
                 self.perf_enabled = not self.perf_enabled
                 self.debug_overlay = self.perf_enabled  # keep alias in sync
 
+        # After the flag the ninja takes no more input (the run is over)
+        if self._game.endpoint:
+            actions = []
         # During a hit-stop no tick runs, so the replay records nothing: the
         # actions wait for the next frame that steps
         if self._holding():
@@ -436,6 +445,8 @@ class GameState(State):
     # Raw event handling (for continuous movement / jump / dash until migrated to action axes)
     def handle(self, events: Sequence[pygame.event.Event]) -> None:  # pragma: no cover - thin delegation
         # Delegate to legacy KeyboardManager in batch-processing mode to update movement flags
+        if self._game.endpoint:  # the run is over: no jumps or dashes from the keys
+            return
         if self._holding():
             self._held_events.extend(events)
             return
@@ -466,6 +477,15 @@ class GameState(State):
         if getattr(g, "_paused_freeze", False):
             return
 
+        # The level card and the level end run on through a hit-stop
+        # (scripts/transitions.py)
+        if getattr(g, "level_card", None) is not None:
+            g.level_card += 1
+        if getattr(g, "outro", None) is not None:
+            g.outro.tick()
+            if g.outro.age == g.outro.HOLD:
+                self._burst_sparks(g)
+
         # Hit-stop: hold the picture (no camera move, no tick) and take the
         # held frames out of the run's time
         if self._hold_frame(g):
@@ -473,8 +493,9 @@ class GameState(State):
 
         replay_mgr = getattr(g, "replay", None)
 
-        # --- Core time & housekeeping ---
-        g.timer.update(g.level)
+        # --- Core time & housekeeping --- (the clock stops at the flag)
+        if not g.endpoint:
+            g.timer.update(g.level)
 
         # --- Level completion (endpoint is set by Game.step's flag check) ---
         from scripts import death_log
@@ -486,8 +507,11 @@ class GameState(State):
         from scripts.level_cache import list_levels
 
         if g.endpoint:
-            g.transition += 1
-            if g.transition > TRANSITION_MAX:
+            if getattr(g, "outro", None) is None:  # the flag was set from outside step()
+                self._begin_clear(g)
+            g.movement = [False, False]  # the ninja comes to a stop
+            g.transition = min(TRANSITION_MAX, g.transition + 1)  # (tools wait for it)
+            if g.outro.done:
                 # Level advance logic
                 old_best_val = g.timer.update_best_time()
                 is_new_best = old_best_val is not None
@@ -525,6 +549,10 @@ class GameState(State):
                             best_time_str=g.timer.best_time_text,
                             new_best=is_new_best,
                             old_best_str=old_best_str,
+                            time_ms=g.timer.elapsed_time,
+                            old_best_ms=old_best_val,
+                            coins=g.cm.coins - self._coins_at_start,
+                            backdrop=self.level_complete_capture,
                         )
                     )
 
@@ -540,11 +568,12 @@ class GameState(State):
         # Every death ends here, so the death log writes its line here, once
         # per death; the places where a death starts only name the cause.
         # (Note: legacy attribute 'lifes' renamed to 'lives' internally; we access both defensively.)
+        # (A hit after the flag costs nothing: the level is cleared.)
         player_lives_attr = getattr(g.player, "lives", getattr(g.player, "lifes", 0))
-        if player_lives_attr < 1:
+        if player_lives_attr < 1 and not g.endpoint:
             g.dead += 1
             death_log.set_cause(g, "out_of_lives")  # unless R or a fall named one first
-        if g.dead:
+        if g.dead and not g.endpoint:
             g.dead += 1
             if g.dead >= DEAD_ANIM_FADE_START:
                 g.transition = min(TRANSITION_MAX, g.transition + 1)
@@ -578,7 +607,32 @@ class GameState(State):
 
         # --- World simulation (shared with TrainingEnv and prediction) ---
         g.step()
+        if g.endpoint and getattr(g, "outro", None) is None:
+            self._begin_clear(g)
         self._event_sounds(g)
+
+    def _begin_clear(self, g) -> None:
+        """The flag is reached: the picture holds with a flash, sparks burst
+        from the flag and the music steps back (scripts/transitions.py)."""
+        from scripts.transitions import LevelOutro
+
+        body = g.player.rect()
+        flag = next((f for f in g.flags if body.colliderect(f)), None)
+        center = flag.center if flag is not None else body.center
+        g.outro = LevelOutro(center)
+        g.hitstop = max(getattr(g, "hitstop", 0), LevelOutro.HOLD)
+        g.audio.dim_music(0.4, 40)
+
+    @staticmethod
+    def _burst_sparks(g) -> None:
+        """Sparks fly from the flag as the picture moves on after the hold."""
+        import math
+
+        from scripts.spark import Spark
+
+        center = g.outro.flag_center
+        for k in range(14):
+            g.sparks.append(Spark(center, k * math.pi / 7 + 0.2, 1.6 + (k % 3) * 0.8))
 
     def _hold_frame(self, g) -> bool:
         """True while a hit-stop holds this frame (Game.hitstop counts down)."""
@@ -610,6 +664,10 @@ class GameState(State):
             # Lazy construct; avoids cost during test discovery when GameState unused.
             # Use renderer's own performance HUD (app-level HUD removed to avoid duplication).
             self._renderer = Renderer(show_perf=True)
+        if getattr(self._game, "outro", None) is not None and self.level_complete_capture is None:
+            shot = pygame.Surface(surface.get_size())
+            self._renderer.render(self._game, shot, clean=True)
+            self.level_complete_capture = shot
         self._renderer.render(self._game, surface)
 
 
@@ -1491,9 +1549,41 @@ class OptionsState(State):
 
 
 class LevelCompleteState(State):
-    name = "LevelCompleteState"
+    """The level is cleared: its time, the best time and the coins, then what next.
 
-    def __init__(self, current_level, next_level, time_str, best_time_str, new_best=False, old_best_str=None):
+    The screen fades in over the world as it stood at the flag, blurred and
+    darkened. The time counts up, a new best time pops in with confetti, and
+    the options come last. A choice fades to black before the next state
+    starts, and the music fades with it.
+
+    Input is ignored for a moment after it appears, so a key held from the
+    level does not pick an option. A select before everything is in shows
+    it all at once instead of picking.
+    """
+
+    name = "LevelCompleteState"
+    # Frames of the screen's intro
+    INPUT_DELAY = 20
+    FADE_IN = 16
+    COUNT = (18, 46)  # the time counts up between these frames
+    VERDICT = 50  # the new-best badge (or the best line) comes in
+    OPTIONS = (38, 56)  # the options fade in
+    INTRO = 56
+    FADE_OUT = 18
+
+    def __init__(
+        self,
+        current_level,
+        next_level,
+        time_str,
+        best_time_str,
+        new_best=False,
+        old_best_str=None,
+        time_ms=None,
+        old_best_ms=None,
+        coins=0,
+        backdrop=None,
+    ):
         from scripts.ui_widgets import ScrollableListWidget
         from scripts.displayManager import DisplayManager
         from scripts.ui import UI
@@ -1506,11 +1596,16 @@ class LevelCompleteState(State):
         self.best_time_str = best_time_str
         self.new_best = new_best
         self.old_best_str = old_best_str
+        self.time_ms = time_ms
+        self.old_best_ms = old_best_ms
+        self.coins = max(0, int(coins or 0))
+        self.backdrop = backdrop  # the world at the flag (GameState), window sized
         self.bg = None
-        try:
-            self.bg = pygame.image.load("data/images/background-big.png")
-        except Exception:
-            pass
+        if backdrop is None:
+            try:
+                self.bg = pygame.image.load("data/images/background-big.png")
+            except Exception:
+                pass
 
         self.dm = DisplayManager()
         self.display = pygame.Surface((self.dm.BASE_W, self.dm.BASE_H), pygame.SRCALPHA)
@@ -1524,14 +1619,36 @@ class LevelCompleteState(State):
         self.options_keys.append("level_complete.menu")
 
         self.widget = ScrollableListWidget(
-            [self.loc.translate(k) for k in self.options_keys], visible_rows=3, spacing=50, font_size=30
+            [self.loc.translate(k) for k in self.options_keys], visible_rows=3, spacing=46, font_size=30
         )
         self.enter = False
+        self._age = 0
+        self._leaving: int | None = None  # frames since an option was picked
+        self._choice: str | None = None
+        self._verdict_shown = False
+        self._confetti: list[list] = []
+        self._rand = __import__("random").Random()  # looks only: never the game's seeded RNG
+        self._labels: dict = {}
+        self._blurred: pygame.Surface | None = None
+        self._coin_icon: pygame.Surface | None = None
+        self._black: pygame.Surface | None = None
+        self._layer: pygame.Surface | None = None
+        self._bar_y: float | None = None  # the selection bar glides to the selected option
+
+    @property
+    def accepts_input(self) -> bool:
+        return self._age >= self.INPUT_DELAY and self._leaving is None
+
+    @property
+    def intro_done(self) -> bool:
+        return self._age >= self.INTRO
 
     def pointer_widgets(self):
-        return (self.widget,)
+        return (self.widget,) if self.intro_done else ()
 
     def handle_actions(self, actions: Sequence[str]) -> None:
+        if not self.accepts_input:
+            return
         for act in actions:
             if act == "menu_up":
                 self.widget.move_up()
@@ -1540,83 +1657,374 @@ class LevelCompleteState(State):
             elif act == "menu_select":
                 self.enter = True
 
-    def update(self, dt: float) -> None:
-        if self.enter:
-            idx = self.widget.selected_index
-            choice_key = self.options_keys[idx]
-            if choice_key == "level_complete.next_level":
-                if self.manager:
-                    from scripts.settings import settings
+    # Sound ------------------------------------------------------------
+    @staticmethod
+    def _audio():
+        import os
 
-                    settings.selected_level = self.next_level
-                    self.manager.set(GameState())
-            elif choice_key == "level_complete.replay":
-                if self.manager:
-                    self.manager.set(fresh_game_state(self.current_level))
-            elif choice_key == "level_complete.menu":
-                if self.manager:
-                    self.manager.set(MenuState())
+        if os.environ.get("NINJA_GAME_TESTING") == "1":
+            return None
+        try:
+            from scripts.audio_service import AudioService
+
+            return AudioService.get()
+        except Exception:  # pragma: no cover - audio optional
+            return None
+
+    def _sound(self, name: str, volume: float = 1.0) -> None:
+        audio = self._audio()
+        if audio is not None:
+            audio.play(name, volume=volume)
+
+    # Update -----------------------------------------------------------
+    def update(self, dt: float) -> None:
+        self._age += 1
+        audio = self._audio()
+        if audio is not None:
+            audio.update()  # the music's dim eases here (no GameState runs)
+
+        start, end = self.COUNT
+        if self._age < end and self._age >= start and (self._age - start) % 3 == 0:
+            self._sound("menu_move", 0.35)
+        elif self._age == end:
+            self._sound("coin")
+        if self._age >= self.VERDICT and not self._verdict_shown:
+            self._verdict_shown = True
+            if self.new_best:
+                self._sound("checkpoint")
+                self._burst = True
+        self._update_confetti()
+
+        if self.enter:
             self.enter = False
+            if not self.intro_done:
+                self._age = max(self._age, self.INTRO)  # show it all at once
+            elif self._leaving is None:
+                self._choice = self.options_keys[self.widget.selected_index]
+                self._leaving = 0
+                if audio is not None:
+                    # into a level the music fades out (it comes back there); to the menu it comes back up
+                    to_menu = self._choice == "level_complete.menu"
+                    audio.dim_music(1.0 if to_menu else 0.0, self.FADE_OUT)
+
+        if self._leaving is not None:
+            self._leaving += 1
+            if self._leaving >= self.FADE_OUT:
+                self._leave()
+
+    def _leave(self) -> None:
+        if not self.manager:
+            return
+        if self._choice == "level_complete.next_level":
+            from scripts.settings import settings
+
+            settings.selected_level = self.next_level
+            self.manager.set(GameState())
+        elif self._choice == "level_complete.replay":
+            self.manager.set(fresh_game_state(self.current_level))
+        else:
+            self.manager.set(MenuState())
+
+    def _update_confetti(self) -> None:
+        for bit in self._confetti:
+            bit[2] *= 0.985
+            bit[3] = bit[3] * 0.985 + 0.12
+            bit[0] += bit[2]
+            bit[1] += bit[3]
+            bit[6] += bit[7]
+            bit[8] -= 1
+        self._confetti = [b for b in self._confetti if b[8] > 0]
+
+    def _spawn_confetti(self, origin, scale: float) -> None:
+        import math
+
+        colors = [(255, 214, 102), (255, 255, 255), (68, 157, 209), (221, 110, 66), (120, 220, 140)]
+        rand = self._rand
+        for _ in range(70):
+            angle = -math.pi / 2 + rand.uniform(-1.2, 1.2)
+            speed = rand.uniform(3, 9)
+            self._confetti.append(
+                [
+                    origin[0],
+                    origin[1],
+                    math.cos(angle) * speed,
+                    math.sin(angle) * speed,
+                    rand.choice(colors),
+                    rand.uniform(5, 9) * scale,
+                    rand.uniform(0, math.tau),
+                    rand.uniform(0.15, 0.35),
+                    rand.randint(60, 110),
+                ]
+            )
+
+    # Render -----------------------------------------------------------
+    def _label(self, text: str, size: int, color, outline: int = 3) -> pygame.Surface:
+        """`text` in the menu font with a black outline (cached)."""
+        key = (text, size, tuple(pygame.Color(color)), outline)
+        surf = self._labels.get(key)
+        if surf is None:
+            font = self._ui.get_font(size)
+            base = font.render(text, True, color)
+            shade = font.render(text, True, (0, 0, 0))
+            pad = outline + 1
+            surf = pygame.Surface((base.get_width() + 2 * pad, base.get_height() + 2 * pad), pygame.SRCALPHA)
+            for ox in (-outline, 0, outline):
+                for oy in (-outline, 0, outline):
+                    if ox or oy:
+                        surf.blit(shade, (pad + ox, pad + oy))
+            surf.blit(base, (pad, pad))
+            self._labels[key] = surf
+        return surf
+
+    def _put(self, surface, label: pygame.Surface, pos, anchor: str = "center", alpha: float = 1.0):
+        if alpha <= 0:
+            return None
+        rect = label.get_rect(**{anchor: (round(pos[0]), round(pos[1]))})
+        if alpha < 1:
+            label = label.copy()
+            label.set_alpha(round(255 * alpha))
+        return surface.blit(label, rect)
+
+    def _backdrop_for(self, size) -> pygame.Surface:
+        """The world at the flag, blurred and darkened (built once per size)."""
+        if self._blurred is not None and self._blurred.get_size() == size:
+            return self._blurred
+        w, h = size
+        src = self.backdrop
+        if src is None:
+            src = pygame.transform.scale(self.bg, size) if self.bg is not None else pygame.Surface(size)
+        elif src.get_size() != size:
+            src = pygame.transform.scale(src, size)
+        # A soft blur: down to a small picture and back up, smoothly
+        small = pygame.transform.smoothscale(src, (max(1, w // 6), max(1, h // 6)))
+        small = pygame.transform.smoothscale(small, (max(1, w // 14), max(1, h // 14)))
+        out = opaque_surface(size)
+        out.blit(pygame.transform.smoothscale(small, size), (0, 0))
+        # Darker toward the bottom, where the text stands
+        veil = pygame.Surface(size, pygame.SRCALPHA)
+        for y in range(0, h, 4):
+            veil.fill((6, 8, 18, int(95 + 75 * y / h)), (0, y, w, 4))
+        out.blit(veil, (0, 0))
+        self._blurred = out
+        return out
+
+    def _coin(self, height: int) -> pygame.Surface | None:
+        if self._coin_icon is None or self._coin_icon.get_height() != height:
+            try:
+                img = pygame.image.load("data/images/collectables/coin/0.png").convert_alpha()
+            except Exception:
+                return None
+            self._coin_icon = pygame.transform.scale(img, (img.get_width() * height // img.get_height(), height))
+        return self._coin_icon
 
     def render(self, surface: pygame.Surface) -> None:
-        UI = self._ui
-        # Background
-        if self.bg:
-            try:
-                bg_scaled = pygame.transform.scale(self.bg, surface.get_size())
-                surface.blit(bg_scaled, (0, 0))
-            except Exception:
-                surface.fill((0, 0, 0))
-        else:
-            surface.fill((0, 0, 0))
+        from scripts.transitions import GOLD, card_lines, clamp01, ease_in_cubic, ease_out_back, ease_out_cubic
 
-        # Title
-        UI.render_menu_title(surface, self.loc.translate("level_complete.title"), surface.get_width() // 2, 80)
+        UI = self._ui
+        size = surface.get_size()
+        w, h = size
+        cx, cy = w // 2, h // 2
+        age = self._age
+
+        def phase(start, length):
+            return clamp01((age - start) / length)
+
+        surface.blit(self._backdrop_for(size), (0, 0))
+
+        # Chapter, title and the level's name come down from above
+        small, _ = card_lines(self.current_level)
+        if small:
+            self._put(
+                surface,
+                self._label(small, 15, GOLD, 2),
+                (cx, cy - 268 + 10 * (1 - phase(8, 16))),
+                alpha=ease_out_cubic(phase(8, 16)),
+            )
+        k = phase(4, 22)
+        title_y = cy - 222 - 70 * (1 - ease_out_back(k))
+        self._put(
+            surface,
+            self._label(self.loc.translate("level_complete.title"), 50, GOLD),
+            (cx, title_y),
+            alpha=clamp01(k * 3),
+        )
         from scripts.level_info import level_name
 
-        UI.render_menu_subtitle(surface, level_name(self.current_level), surface.get_width() // 2, 150)
-
-        # Stats
-        y_start = 320
-        color = "#FFD700" if self.new_best else UI.GAME_UI_COLOR
-
-        UI.render_menu_msg(
+        k = ease_out_cubic(phase(10, 18))
+        self._put(
             surface,
-            self.loc.translate("level_complete.time", self.time_str),
-            surface.get_width() // 2,
-            y_start,
-            color=color,
+            self._label(level_name(self.current_level), 40, UI.PM_COLOR),
+            (cx, cy - 160 + 12 * (1 - k)),
+            alpha=k,
         )
 
-        if self.new_best:
-            UI.render_menu_msg(
-                surface,
-                self.loc.translate("level_complete.new_best"),
-                surface.get_width() // 2,
-                y_start - 80,
-                color="#FFD700",
-            )
-            UI.render_menu_msg(
-                surface,
-                self.loc.translate("level_complete.old_best", self.old_best_str),
-                surface.get_width() // 2,
-                y_start + 40,
-                color=color,
-            )
+        # The panel
+        k = ease_out_cubic(phase(10, 20))
+        spacing = self.widget.spacing
+        panel = pygame.Rect(0, 0, min(540, w - 60), 236 + spacing * (len(self.options_keys) - 1) + 40)
+        panel.midtop = (cx, round(cy - 118 + 16 * (1 - k)))
+        if k > 0:
+            card, shadow = self._panel(panel.size)
+            card.set_alpha(round(255 * k))
+            shadow.set_alpha(round(255 * k))
+            surface.blit(shadow, panel.move(8, 8))
+            surface.blit(card, panel)
+
+        left, right = panel.left + 44, panel.right - 44
+        muted = (150, 175, 200)
+        rows_alpha = ease_out_cubic(phase(14, 14))
+
+        # Time, counting up
+        start, end = self.COUNT
+        if self.time_ms is not None and age < end:
+            shown = self.time_ms * ease_out_cubic(phase(start, end - start))
+            time_text = self._fmt(shown)
         else:
-            UI.render_menu_msg(
-                surface,
-                self.loc.translate("level_complete.best", self.best_time_str),
-                surface.get_width() // 2,
-                y_start + 40,
-                color=color,
-            )
+            time_text = self.time_str
+        punch = 1 + 0.18 * (1 - phase(end, 10)) if age >= end else 1.0
+        time_color = GOLD if self.new_best and age >= self.VERDICT else (255, 255, 255)
+        y = time_y = panel.top + 52
+        self._put(
+            surface,
+            self._label(self.loc.translate("level_complete.time_label"), 30, muted),
+            (left, y),
+            "midleft",
+            rows_alpha,
+        )
+        label = self._label(time_text, 30, time_color)
+        if punch != 1.0:
+            label = pygame.transform.scale(label, (round(label.get_width() * punch), round(label.get_height() * punch)))
+        self._put(surface, label, (right, y), "midright", rows_alpha)
 
-        # Widget
-        self.widget.render(surface, surface.get_width() // 2, 420)
+        # Best
+        y += 52
+        best_alpha = ease_out_cubic(phase(self.VERDICT - 6, 10)) if not self.new_best else rows_alpha
+        self._put(
+            surface,
+            self._label(self.loc.translate("level_complete.best_label"), 30, muted),
+            (left, y),
+            "midleft",
+            rows_alpha,
+        )
+        best_text = (
+            self.best_time_str if (age >= self.VERDICT or not self.new_best) else (self.old_best_str or "--:--:--")
+        )
+        self._put(surface, self._label(best_text, 30, (255, 255, 255)), (right, y), "midright", best_alpha)
 
-        # Hints
-        UI.render_menu_ui_element(surface, self.loc.translate("menu.enter_hint"), 20, surface.get_height() - 40)
+        # Coins
+        y += 52
+        self._put(
+            surface,
+            self._label(self.loc.translate("level_complete.coins_label"), 30, muted),
+            (left, y),
+            "midleft",
+            rows_alpha,
+        )
+        value = self._label(f"+{self.coins}" if self.coins else "0", 30, GOLD if self.coins else (255, 255, 255))
+        drawn = self._put(surface, value, (right, y), "midright", rows_alpha)
+        icon = self._coin(22)
+        if drawn is not None and icon is not None:
+            ic = icon.copy() if rows_alpha < 1 else icon
+            if rows_alpha < 1:
+                ic.set_alpha(round(255 * rows_alpha))
+            surface.blit(ic, icon.get_rect(midright=(drawn.left - 6, y)))
+
+        # A line, then the options
+        y += 40
+        if rows_alpha > 0:
+            line = pygame.Surface((right - left, 2), pygame.SRCALPHA)
+            line.fill((68, 157, 209, round(110 * rows_alpha)))
+            surface.blit(line, (left, y))
+        opt_alpha = ease_out_cubic(phase(self.OPTIONS[0], self.OPTIONS[1] - self.OPTIONS[0]))
+        options_y = y + 40
+        if opt_alpha > 0:
+            # A bar behind the selected option, gliding to it
+            target = options_y + spacing * self.widget.visible_selected_local_index()
+            self._bar_y = target if self._bar_y is None else self._bar_y + (target - self._bar_y) * 0.35
+            bar = pygame.Surface((right - left + 24, spacing - 8), pygame.SRCALPHA)
+            bar.fill((221, 110, 66, round(48 * opt_alpha)))
+            bar.fill((221, 110, 66, round(200 * opt_alpha)), (0, 0, 4, bar.get_height()))
+            surface.blit(bar, bar.get_rect(midleft=(left - 12, round(self._bar_y))))
+        if opt_alpha >= 1:
+            self.widget.render(surface, cx, options_y)
+        elif opt_alpha > 0:
+            if self._layer is None or self._layer.get_size() != size:
+                self._layer = pygame.Surface(size, pygame.SRCALPHA)
+            self._layer.fill((0, 0, 0, 0))
+            self.widget.render(self._layer, cx, options_y)
+            self._layer.set_alpha(round(255 * opt_alpha))
+            surface.blit(self._layer, (0, 0))
+
+        # The new-best badge pops in beside the time (on the panel's corner
+        # where the window is too narrow)
+        if self.new_best and age >= self.VERDICT:
+            k = phase(self.VERDICT, 14)
+            scale = max(0.01, ease_out_back(k, 3.0))
+            text = self.loc.translate("level_complete.new_best_badge")
+            badge = self._badge(text)
+            bw, bh = round(badge.get_width() * scale), round(badge.get_height() * scale)
+            pos = (panel.right + 28 + badge.get_width() // 2, time_y)
+            if pos[0] + badge.get_width() // 2 > w - 10:
+                pos = (panel.right - badge.get_width() // 2, panel.top - 6)
+            surface.blit(pygame.transform.scale(badge, (bw, bh)), badge.get_rect(size=(bw, bh), center=pos))
+            if getattr(self, "_burst", False):
+                self._burst = False
+                self._spawn_confetti(pos, h / 720)
+            if self.time_ms is not None and self.old_best_ms not in (None, float("inf")):
+                gain = self._label(f"-{(self.old_best_ms - self.time_ms) / 1000:.2f}s", 15, (120, 230, 140), 2)
+                self._put(surface, gain, (pos[0], pos[1] + 38), alpha=ease_out_cubic(phase(self.VERDICT + 6, 10)))
+
+        for x, yy, _vx, _vy, color, bit, spin, _spin_v, life in self._confetti:
+            import math
+
+            bw = max(1, round(bit * abs(math.cos(spin))))
+            rect = pygame.Rect(0, 0, bw, round(bit))
+            rect.center = (round(x), round(yy))
+            if life > 15 or life % 2:
+                surface.fill(color, rect)
+
+        if self.intro_done:
+            UI.render_menu_ui_element(surface, self.loc.translate("menu.enter_hint"), 20, h - 40)
+
+        # Black: fading in from the level's end, out to what comes next
+        dark = 1 - ease_out_cubic(phase(0, self.FADE_IN))
+        if self._leaving is not None:
+            dark = max(dark, ease_in_cubic(clamp01(self._leaving / self.FADE_OUT)))
+        if dark > 0:
+            if self._black is None or self._black.get_size() != size:
+                self._black = pygame.Surface(size)
+            self._black.set_alpha(round(255 * dark))
+            surface.blit(self._black, (0, 0))
+
+    def _panel(self, size) -> tuple[pygame.Surface, pygame.Surface]:
+        """The panel and its shadow (cached)."""
+        key = ("panel", size)
+        if key not in self._labels:
+            card = pygame.Surface(size, pygame.SRCALPHA)
+            card.fill((8, 12, 24, 200))
+            pygame.draw.rect(card, (68, 157, 209, 150), card.get_rect().inflate(-12, -12), 2)
+            shadow = pygame.Surface(size, pygame.SRCALPHA)
+            shadow.fill((0, 0, 0, 90))
+            self._labels[key] = (card, shadow)
+        return self._labels[key]
+
+    def _badge(self, text: str) -> pygame.Surface:
+        key = ("badge", text)
+        surf = self._labels.get(key)
+        if surf is None:
+            label = self._ui.get_font(30).render(text, True, (40, 24, 0))
+            surf = pygame.Surface((label.get_width() + 32, label.get_height() + 16), pygame.SRCALPHA)
+            surf.fill((0, 0, 0))
+            surf.fill((255, 214, 102), surf.get_rect().inflate(-6, -6))
+            surf.fill((255, 236, 170), (3, 3, surf.get_width() - 6, 3))
+            surf.blit(label, label.get_rect(center=surf.get_rect().center))
+            self._labels[key] = surf
+        return surf
+
+    @staticmethod
+    def _fmt(ms: float) -> str:
+        ms = int(ms)
+        return f"{(ms // 60000) % 60:02}:{(ms // 1000) % 60:02}.{ms % 1000 // 10:02}"
 
 
 class GameOverState(State):
