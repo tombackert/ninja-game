@@ -51,7 +51,7 @@
   "level_complete.coins_label": "Coins",
   "level_complete.new_best_badge": "NEW BEST!",
   "game_over.title": "Game Over",
-  "game_over.subtitle": "No lives left",
+  "game_over.subtitle": "Every ninja falls sometimes",
   "game_over.retry": "Try Again",
   "hud.level": "Level: {}",
   "hud.lives": "Lives: {}",

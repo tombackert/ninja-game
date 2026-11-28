@@ -1628,10 +1628,13 @@ class ResultScreen(State):
     PANEL_TOP = -118  # the panel's top, from the screen's middle
     # Colours
     ACCENT = (68, 157, 209)  # the panel's frame and line
-    BAR = (221, 110, 66)  # behind the selected option
+    BAR = (221, 110, 66)  # the selected option's edge, and the band behind it
+    BAR_FILL: tuple[int, int, int] | None = None  # the band's colour, if not BAR's
+    BAR_ALPHA = 48
     VEIL = (6, 8, 18)  # over the backdrop, darker toward the bottom
     VEIL_ALPHA = (95, 75)  # the veil's alpha at the top, and how much it adds to the bottom
     MUTED = (150, 175, 200)  # the rows' labels
+    PANEL = (8, 12, 24, 200)  # the panel's fill
 
     def __init__(self, level, options_keys: list[str], backdrop=None) -> None:
         from scripts.localization import LocalizationService
@@ -1743,14 +1746,14 @@ class ResultScreen(State):
 
         return clamp01((self._age - start) / length)
 
-    def _label(self, text: str, size: int, color, outline: int = 3) -> pygame.Surface:
-        """`text` in the menu font with a black outline (cached)."""
-        key = (text, size, tuple(pygame.Color(color)), outline)
+    def _label(self, text: str, size: int, color, outline: int = 3, edge=(0, 0, 0)) -> pygame.Surface:
+        """`text` in the menu font with an outline in `edge` (cached)."""
+        key = (text, size, tuple(pygame.Color(color)), outline, tuple(pygame.Color(edge)))
         surf = self._cache.get(key)
         if surf is None:
             font = self._ui.get_font(size)
             base = font.render(text, True, color)
-            shade = font.render(text, True, (0, 0, 0))
+            shade = font.render(text, True, edge)
             pad = outline + 1
             surf = pygame.Surface((base.get_width() + 2 * pad, base.get_height() + 2 * pad), pygame.SRCALPHA)
             for ox in (-outline, 0, outline):
@@ -1805,7 +1808,7 @@ class ResultScreen(State):
         key = ("panel", size)
         if key not in self._cache:
             card = pygame.Surface(size, pygame.SRCALPHA)
-            card.fill((8, 12, 24, 200))
+            card.fill(self.PANEL)
             pygame.draw.rect(card, (*self.ACCENT, 150), card.get_rect().inflate(-12, -12), 2)
             shadow = pygame.Surface(size, pygame.SRCALPHA)
             shadow.fill((0, 0, 0, 90))
@@ -1910,7 +1913,7 @@ class ResultScreen(State):
             target = options_y + spacing * self.widget.visible_selected_local_index()
             self._bar_y = target if self._bar_y is None else self._bar_y + (target - self._bar_y) * 0.35
             bar = pygame.Surface((right - left + 24, spacing - 8), pygame.SRCALPHA)
-            bar.fill((*self.BAR, round(48 * opt_alpha)))
+            bar.fill((*(self.BAR_FILL or self.BAR), round(self.BAR_ALPHA * opt_alpha)))
             bar.fill((*self.BAR, round(200 * opt_alpha)), (0, 0, 4, bar.get_height()))
             surface.blit(bar, bar.get_rect(midleft=(left - 12, round(self._bar_y))))
         if opt_alpha >= 1:
@@ -2127,12 +2130,19 @@ class GameOverState(ResultScreen):
     """
 
     name = "GameOverState"
+    # Only the title is red; the rest wears the game's own colours, as the
+    # level-complete screen does (its blue frame, orange bar, sky-blue labels)
     RED = (220, 40, 40)
-    ACCENT = (200, 60, 60)
-    BAR = (220, 60, 60)
+    DEPTH = (8, 44, 66)  # the title's drop shadow: the backdrop's cyan, deep
     VEIL = (10, 70, 105)  # the game's cyan, deepened
     VEIL_ALPHA = (60, 80)
-    MUTED = (190, 160, 160)
+    PANEL = (10, 36, 56, 215)  # deep teal, not black, over the cyan
+    BAR_FILL = (150, 215, 245)  # a light band: orange over teal turns to mud
+    BAR_ALPHA = 40
+    MUTED = (160, 205, 230)
+    CHAPTER = (160, 205, 230)
+    NAME = (255, 248, 235)
+    SUBTITLE = (205, 235, 250)
     LETTERS = 6  # frame the first letter starts falling
     LETTER_GAP = 3  # frames between letters
     LETTER_FALL = 18
@@ -2185,12 +2195,16 @@ class GameOverState(ResultScreen):
                 continue
             x = left + font.size(text[:i])[0]
             drop = 150 * (1 - ease_out_bounce(k))
-            self._put(surface, self._label(letter, 50, self.RED), (x - 4, y - drop), "midleft", min(1.0, k * 5))
-        self._render_chapter_and_name(surface, cx, cy, (200, 200, 200), (235, 235, 235))
+            alpha = min(1.0, k * 5)
+            # A drop shadow on the ground that darkens as its letter comes down onto it
+            shadow = self._label(letter, 50, self.DEPTH, 3, self.DEPTH)
+            self._put(surface, shadow, (x - 4, y + 6), "midleft", 0.8 * min(1.0, k * 2.8) ** 2)
+            self._put(surface, self._label(letter, 50, self.RED), (x - 4, y - drop), "midleft", alpha)
+        self._render_chapter_and_name(surface, cx, cy, self.CHAPTER, self.NAME)
         k = self._phase(16, 14)
         self._put(
             surface,
-            self._label(self.loc.translate("game_over.subtitle"), 15, (230, 120, 120), 2),
+            self._label(self.loc.translate("game_over.subtitle"), 15, self.SUBTITLE, 2),
             (cx, cy - 118),
             alpha=k,
         )
