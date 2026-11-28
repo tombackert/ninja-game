@@ -13,6 +13,7 @@ import os
 import pygame
 
 from scripts.frame_pacer import FramePacer
+from scripts.controller_input import ControllerInput
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
     AccessoriesState,
@@ -51,6 +52,7 @@ def main():
 
     sm = StateManager()
     router = InputRouter()
+    pads = ControllerInput.start()  # Switch / Xbox / PlayStation pads act as keys
 
     if args.multiplayer:
         from scripts.multiplayer_state import MultiplayerGameState
@@ -90,6 +92,8 @@ def main():
     while running:
         # --- Single central event poll (Issue 10 + 11) ---
         events = pygame.event.get()
+        # Controller buttons and sticks become the keys a keyboard player presses
+        events = pads.translate(events, sm.current.name if sm.current else "")
         for e in events:
             if e.type == pygame.QUIT:
                 running = False
