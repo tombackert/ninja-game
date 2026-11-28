@@ -35,7 +35,7 @@
 - The new water levels were trivial for Tobi. Must then become much harder later. Question: How can one design levels on which human players get stuck for a very long time? It seems that the search/evaluation does not yet find all possible human inputs when evaluating the levels. There is still optimization potential there!
 - Improve the level menu itself - based on or inspo from Super Mario Bros worlds. Maybe a 2D map in which one can walk through the worlds map? (names and preview thumbnails are done, see docs/campaign.md)
 - Multiplayer UX: make multiplayer properly playable — a level cannot be played end to end yet. Add a start screen (e.g. a countdown until the round starts). Pick a mode: a race where whoever reaches the finish flag first wins and players can fight each other on the way, or co-op like Super Mario Bros (no friendly fire, explore the worlds together)
-- Menu UX: start a world directly from the level menu: Play -> Level Menu -> Play, or Multiplayer -> Server Menu -> Level Menu -> Play. Saves going into the level menu and back to the main menu every time before starting
+- Menu UX: start a world directly from the level menu for multiplayer too: Multiplayer -> Server Menu -> Level Menu -> Play (single player done: Enter in the level menu plays the level)
 - Multiplayer bug: no players spawn past level 4, so multiplayer cannot go beyond it
 - Multiplayer level flow: once both players reach the finish flag, move on to the next level as in single player (the host picks the next level)
 - Mechanics — jump skills: the ninja can do cool jumps on key combos (e.g. a flip on double-W, a roll on landing + S) plus harder ones that have to be learned first

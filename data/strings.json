@@ -11,6 +11,7 @@
   "menu.current": "Current",
   "menu.locked": "Level not unlocked!",
   "menu.selected": "Selected {}",
+  "menu.play_hint": "ENTER  Play",
   "menu.back": "< Back (ESC)",
   "menu.cancel": "< Cancel (ESC)",
   "menu.enter_hint": "ENTER select",

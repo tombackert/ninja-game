@@ -259,9 +259,10 @@ class Bot:
 
         from scripts.settings import settings
 
-        if settings.selected_level == self.level:
-            self.screenshot("01_level_selected")
-            self.tap(pygame.K_BACKSPACE)
+        if getattr(cur, "_leaving", None) is not None:  # Enter plays the level: wait for it
+            if settings.selected_level == self.level and self.select_presses:
+                self.screenshot("01_level_selected")
+                self.select_presses = 0
         else:
             target = cur.levels.index(self.level)
             idx = cur.widget.selected_index

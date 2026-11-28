@@ -870,6 +870,9 @@ class LevelsState(State):
     """Level select: the level names on the left, the selected level's
     preview, chapter, setting and best time on the right.
 
+    Enter (or a click) on an unlocked level plays it: the menu fades to
+    black and the level opens. A locked one shakes its preview and says so.
+
     A locked level's preview is pixelated and dimmed under a padlock: the
     colours tell the world, the level itself stays a surprise.
     """
@@ -879,6 +882,8 @@ class LevelsState(State):
     VISIBLE_ROWS = 9
     ROW_SPACING = 52
     THUMB_SCALE = 2  # thumbnails are 320x180 game pixels -> 640x360 on the 1280x720 menu
+    FADE_OUT = 14  # frames to black before the level starts
+    SHAKE = 18  # frames a locked level's preview shakes
 
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
@@ -921,6 +926,13 @@ class LevelsState(State):
         self.back: BackButton = BackButton(self.loc.translate("menu.back"))
         self.request_back = False
         self.enter = False
+        self._leaving: int | None = None  # frames since a level was picked
+        self._shake = 0  # frames left of a locked level's shake
+        self._black: pygame.Surface | None = None
+
+    @property
+    def accepts_input(self) -> bool:
+        return self._leaving is None
 
     @staticmethod
     def _load_best_times() -> dict:
@@ -970,6 +982,8 @@ class LevelsState(State):
         return (self.widget,)
 
     def handle_actions(self, actions: Sequence[str]) -> None:
+        if not self.accepts_input:  # the level is starting
+            return
         for a in actions:
             if a == "menu_up":
                 self.widget.move_up()
@@ -982,24 +996,30 @@ class LevelsState(State):
 
     def update(self, dt: float) -> None:
         if self.enter:
-            from scripts.level_info import level_name
-
+            self.enter = False
             lvl = self.levels[self.widget.selected_index]
             # Use tracker authoritative unlock state
             if self.progress.is_unlocked(lvl):
+                # Play it: the menu's Play goes on with this level too
                 self.settings.selected_level = lvl
-                self.message = self.loc.translate("menu.selected", level_name(lvl))
-            else:
-                self.message = self.loc.translate("menu.locked")
-            self.message_timer = 1.0  # seconds
-            self.enter = False
+                self._leaving = 0
+                self.message = None
+            else:  # the preview says it's locked: shake it
+                self._shake = self.SHAKE
+        if self._shake > 0:
+            self._shake -= 1
+        if self._leaving is not None:
+            self._leaving += 1
+            if self._leaving >= self.FADE_OUT and self.manager:
+                self.manager.set(GameState())
+                return
         if self.message_timer > 0:
             self.message_timer -= dt
             if self.message_timer <= 0:
                 self.message = None
 
     def render(self, surface: pygame.Surface) -> None:
-        from scripts.level_info import level_info, level_name
+        from scripts.level_info import level_info
 
         UI = self._ui
         W, H = surface.get_size()
@@ -1043,6 +1063,10 @@ class LevelsState(State):
             unlocked = self.progress.is_unlocked(lvl)
             tw, th = 320 * self.THUMB_SCALE * W // 1280, 180 * self.THUMB_SCALE * H // 720
             tx, ty = W - tw - int(W * 0.02), 120
+            if self._shake:  # a locked level shakes its head
+                import math
+
+                tx += round(math.sin(self._shake * 1.9) * 10 * self._shake / self.SHAKE)
             frame = pygame.Rect(tx - 4, ty - 4, tw + 8, th + 8)
             pygame.draw.rect(surface, (22, 24, 48), frame)
             pygame.draw.rect(surface, UI.SELECTOR_COLOR if unlocked else "#5A6B80", frame, 3)
@@ -1063,16 +1087,27 @@ class LevelsState(State):
                     y += 24
             best = f"{self.loc.translate('level_complete.best', self._best_time_text(lvl))}"
             UI.draw_text_with_outline(surface, UI.get_font(15), best, cx, y + 8, UI.PM_COLOR, center=True, scale=2)
+            # What Enter does here
+            prompt = self.loc.translate("menu.play_hint" if unlocked else "menu.locked")
+            if unlocked:
+                UI.draw_text_with_outline(
+                    surface, UI.get_font(30), prompt, cx, y + 56, UI.SELECTOR_COLOR, center=True, scale=3
+                )
+            else:
+                UI.draw_text_with_outline(surface, UI.get_font(20), prompt, cx, y + 50, "#5A6B80", center=True, scale=2)
 
-        UI.render_menu_ui_element(
-            surface,
-            f"{self.loc.translate('menu.current')}: {level_name(self.settings.selected_level)}",
-            20,
-            20,
-        )
         self.back.render(surface)
         if self.message:
             UI.render_menu_msg(surface, self.message, W // 2, H - 60)
+
+        # Black as the picked level starts
+        if self._leaving is not None:
+            from scripts.transitions import clamp01, ease_in_cubic
+
+            if self._black is None or self._black.get_size() != (W, H):
+                self._black = pygame.Surface((W, H))
+            self._black.set_alpha(round(255 * ease_in_cubic(clamp01(self._leaving / self.FADE_OUT))))
+            surface.blit(self._black, (0, 0))
 
     @staticmethod
     def _wrap(text: str, font, width: int) -> list[str]:

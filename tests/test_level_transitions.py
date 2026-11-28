@@ -160,3 +160,42 @@ def test_the_level_card_names_chapter_and_place_in_it():
     assert card_lines(1) == ("SKY ISLANDS  1-2", "Island Hop")
     assert card_lines(9) == ("UNDERGROUND  2-1", "Root Caves")
     assert card_lines("calibration") == ("", "calibration")
+
+
+def test_enter_in_the_level_menu_plays_the_level_after_a_fade(maps):
+    from scripts.state_manager import LevelsState
+
+    pygame.init()
+    sm = StateManager()
+    levels = LevelsState()
+    sm.set(levels)
+    levels.progress.is_unlocked = lambda lvl: True
+    levels.levels[0] = MAP_ID  # the test map in the first row
+    levels.widget.selected_index = 0
+    settings.selected_level = levels.levels[1]
+    screen = pygame.Surface((1280, 720))
+    levels.handle_actions(["menu_select"])
+    for _ in range(LevelsState.FADE_OUT - 1):
+        sm.update(1 / 60)
+        levels.render(screen)
+        assert sm.current is levels
+        levels.handle_actions(["menu_back"])  # no way back once it starts
+    assert not levels.request_back
+    sm.update(1 / 60)
+    assert isinstance(sm.current, GameState) and sm.current.game.level == MAP_ID
+    assert sm.current.game.level_card == 0  # it opens like any level
+
+
+def test_a_locked_level_in_the_level_menu_stays_put_and_shakes():
+    from scripts.state_manager import LevelsState
+
+    pygame.init()
+    sm = StateManager()
+    levels = LevelsState()
+    sm.set(levels)
+    levels.progress.is_unlocked = lambda lvl: False
+    levels.handle_actions(["menu_select"])
+    sm.update(1 / 60)
+    levels.render(pygame.Surface((1280, 720)))
+    assert sm.current is levels and levels._leaving is None
+    assert levels._shake > 0
