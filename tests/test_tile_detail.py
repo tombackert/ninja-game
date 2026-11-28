@@ -7,6 +7,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 
 import pygame  # noqa: E402
 
+from scripts.dressing import Dresser  # noqa: E402
 from scripts.tilemap import AUTOTILE_TILES, DETAIL_SHARE, RARE_SHARE, Tilemap, detail_hash  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,6 +49,8 @@ def test_render_draws_details_only_on_insides():
         img.fill((130, 82, 48))
     tm = Tilemap.__new__(Tilemap)
     tm.game, tm.tile_size, tm.offgrid_tiles, tm._details = G, 16, [], None
+    # no depth shading or dressing here (tests/test_dressing.py): a Dresser of an empty map
+    tm._dress, tm._dress_n = Dresser({}, ()), 144
     # A 12x12 block: variant 8 inside, an edge variant around it
     tm.tilemap = {
         f"{x};{y}": {"type": "sand", "variant": 8 if 0 < x < 11 and 0 < y < 11 else 1, "pos": [x, y]}

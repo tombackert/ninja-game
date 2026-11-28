@@ -2,7 +2,8 @@
  "_comment": "Level names and chapters shown in the menu; keep in step with docs/campaign.md. Map files stay numbered (data/maps/<id>.json).",
  "chapters": [
   {"name": "Sky Islands", "levels": [
-   {"id": 0, "name": "First Steps", "setting": "A small island in the clouds, where the journey starts"},
+   {"id": 0, "name": "Training Grounds", "setting": "A quiet island in the clouds, where the ninja learns to move"},
+   {"id": 41, "name": "First Steps", "setting": "A small island in the clouds, where the journey starts"},
    {"id": 1, "name": "Island Hop", "setting": "Islands drift apart over the void"},
    {"id": 2, "name": "Broken Bridge", "setting": "A chain of islands where a stone bridge once ran"},
    {"id": 3, "name": "The Cliff", "setting": "A stone cliff hanging under the islands"},

@@ -2,8 +2,10 @@
 
 Levels keep their numeric ids everywhere (map files, saves, replays, best
 times); this module only gives them the names of the campaign
-(docs/campaign.md), read from data/levels.json. A level that is not listed
-there, e.g. a new map, is shown as "Level <id>".
+(docs/campaign.md), read from data/levels.json, and their order: the
+campaign is played in the order that file lists them, so a map added later
+(a new id) can go anywhere. A level that is not listed there, e.g. a new
+map, is shown as "Level <id>" and comes after the campaign.
 
 Thumbnails are rendered by tools/thumbnails.py into data/thumbnails/levels/.
 """
@@ -13,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 LEVELS_FILE = "data/levels.json"
 THUMBNAIL_DIR = "data/thumbnails/levels"
@@ -65,12 +67,19 @@ def level_name(level) -> str:
     return level_info(level).name
 
 
+def campaign_order() -> List[int]:
+    """The ids of the campaign's levels in the order they are played: as
+    data/levels.json lists them, which need not be by id (a map added later
+    can sit anywhere)."""
+    return list(_load())
+
+
 def level_number(level) -> int:
     """The place of `level` in its chapter, from 1; 0 outside the campaign."""
     info = level_info(level)
     if not info.chapter:
         return 0
-    in_chapter = sorted(i.id for i in _load().values() if i.chapter == info.chapter)
+    in_chapter = [i.id for i in _load().values() if i.chapter == info.chapter]
     return in_chapter.index(info.id) + 1
 
 

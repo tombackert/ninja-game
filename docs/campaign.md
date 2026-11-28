@@ -1,10 +1,23 @@
 # Campaign Overview
 
-The campaign has 41 levels (0-40) in eight chapters. This page lists each level's name, its place in the story and what the player does there. The menus and the HUD show these names, read from `data/levels.json` (name, chapter, story setting; keep it in step with this page). Map files, saves, replays and best times keep the numbers.
+The campaign has 42 levels in seven chapters. This page lists each level's name, its place in the story and what the player does there. The menus and the HUD show these names, read from `data/levels.json` (name, chapter, story setting; keep it in step with this page). Map files, saves, replays and best times keep the numbers.
+
+## Campaign Order
+
+The order the levels are played in is the order `data/levels.json` lists them, not their ids: the level menu, the next level after the flag, unlocking and the chapter numbers on the level card all follow that file (`scripts/level_info.campaign_order`, `scripts/level_cache.list_levels`). A level's id never changes, because map files, saves, best times, replays, plans, thumbnails and trailer runs are keyed by it. A new level takes the next free id and goes wherever it fits. Change the order with `python -m tools.campaign`:
+
+```bash
+python -m tools.campaign                      # the order, numbered
+python -m tools.campaign move 41 --after 0    # play level 41 right after level 0
+python -m tools.campaign add 42 --name "Name" --setting "Story" --before 9
+python -m tools.campaign check                # every map listed once, every listed level has a map
+```
+
+`tests/test_campaign.py` runs the check, so a map that is missing from the campaign fails the tests. The tables below are in campaign order; the # column is the id.
 
 Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or hand-picked in its `PICKS`), so the finale stays unseen. Locked levels show it pixelated under a padlock.
 
-Levels 0-10 are hand-drawn maps without a written story; their names and settings here are proposals. Levels 11-40 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full.
+Levels 1-10 and 41 are hand-drawn maps without a written story; their names and settings here are proposals. Level 0 and levels 11-40 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
 
 ## The Story in Short
 
@@ -12,7 +25,7 @@ A ninja sets out from the floating islands over the clouds, finds the way down i
 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
-| 1 | 0-8 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses |
+| 1 | 0, 41, 1-8 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses |
 | 2 | 9-10 | Underground | The islands' roots: two great cave labyrinths |
 | 3 | 11-20 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons |
 | 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
@@ -22,16 +35,17 @@ A ninja sets out from the floating islands over the clouds, finds the way down i
 
 ## Levels
 
-Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 0-1 have no hazards.
+Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 0, 41 and 1 have no hazards.
 
-### Chapter 1: Sky Islands (0-8)
+### Chapter 1: Sky Islands (0, 41, 1-8)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
-| 0 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands |
-| 1 | Island Hop | Islands drift apart over the void | Hops between islands, the first enemies |
+| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial: run, jump, a running jump, wall slide, wall-jump, dash, roll and pause, each shown with its keys on screen; no enemies, and no fall reaches the void |
+| 41 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands; the first enemies, walkers, explained on screen |
+| 1 | Island Hop | Islands drift apart over the void | Hops between islands up to the flag in the west; the first gunners, explained on screen |
 | 2 | Broken Bridge | A chain of islands where a stone bridge once ran | Longer hops over floating rocks, a broken bridge block that crumbles (first crumbling blocks) |
-| 3 | The Cliff | A stone cliff hanging under the islands | Ledges along the cliff and islands below it |
+| 3 | The Cliff | A stone cliff hanging under the islands | Ledges along the cliff and islands below it; a fall from the start island lands in a hollow with a way back up |
 | 4 | Sky Course | Rock walls standing in the open sky | Wall jumps and coin trails along walls and platforms |
 | 5 | The Ramparts | Ruined stone walls float in the clouds | Wall-jump shafts, ramps and platform chains |
 | 6 | Cloud Gardens | Overgrown islands with stone towers | A long course mixing climbs, hops and enemies |

@@ -1,7 +1,7 @@
 """Level listing with simple caching.
 
-Provides list_levels() to return sorted list of available level IDs (ints)
-from the data/maps directory. Avoids repeated os.listdir() calls every
+Provides list_levels() to return the available level IDs (ints) of the
+data/maps directory in campaign order. Avoids repeated os.listdir() calls every
 frame / menu open. Cache invalidates automatically if directory mtime
 changes, or manually via invalidate_level_cache().
 """
@@ -33,12 +33,17 @@ def _scan_levels() -> List[int]:
                 levels.append(int(name))
             except ValueError:
                 pass
-    levels.sort()
-    return levels
+    from scripts.level_info import campaign_order
+
+    present = set(levels)
+    order = [lvl for lvl in campaign_order() if lvl in present]
+    return order + sorted(present - set(order))
 
 
 def list_levels() -> List[int]:
-    """Return sorted list of level integers with directory mtime caching."""
+    """The level ids that have a map, in campaign order (data/levels.json,
+    scripts/level_info.py), then the unlisted ones by id; cached by the
+    directory's mtime."""
     try:
         mtime = os.path.getmtime(MAPS_DIR)
     except OSError:

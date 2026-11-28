@@ -13,8 +13,9 @@ only injects keyboard events into pygame's event queue:
    level restarts and the bot starts the route over, as a player would.
 3. Success = the game shows its level-complete screen.
 
-Each run writes report.json, screenshots and (with --video) an mp4 of the
-playthrough to the output directory.
+Each run writes report.json, screenshots, the replays the game saved
+(replays/: a finished run with its snapshots) and (with --video) an mp4 of
+the playthrough to the output directory.
 
 Usage:
     python -m tools.worlds.play 11 [12 ... 20] [--out DIR] [--attempts 3] [--video]
@@ -67,7 +68,7 @@ def build_sandbox(root: str, level: int) -> None:
         "selected_gear": 0,
         "playable_levels": {"0": True, str(level): True},
         "show_perf_overlay": False,
-        "ghost_enabled": False,
+        "ghost_enabled": True,  # records the run (replays/); a fresh sandbox has no ghost to show
         "ghost_mode": "best",
         "camera_style": "classic",
     }
@@ -90,6 +91,10 @@ def run_level(level: int, out_dir: str, attempts: int, video: bool) -> dict:
         if video:
             cmd.append("--video")
         proc = subprocess.run(cmd, cwd=sandbox, env=env, timeout=FRAME_BUDGET / 60 + 300)
+        # the replays the game saved (a finished run, with its snapshots), e.g. a benchmark run
+        replays = os.path.join(sandbox, "data", "replays")
+        if os.path.isdir(replays) and os.listdir(replays):
+            shutil.copytree(replays, os.path.join(run_out, "replays"), dirs_exist_ok=True)
         shutil.rmtree(sandbox, ignore_errors=True)
         try:
             with open(os.path.join(run_out, "report.json")) as f:

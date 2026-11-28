@@ -25,6 +25,7 @@ from scripts.enemy_kinds import (  # noqa: E402
 )
 from scripts.constants import STOMP_BOUNCE_VELOCITY  # noqa: E402
 from scripts.entities import SHOT_POSE_FRAMES, Enemy  # noqa: E402
+from scripts.level_cache import list_levels  # noqa: E402
 from scripts.hazards import (  # noqa: E402
     CRUMBLE_DELAY,
     CRUMBLE_RETURN,
@@ -450,8 +451,8 @@ def test_enemies_leave_a_player_at_the_start_alone(game, kind):
 
 
 def test_standing_at_the_start_of_any_level_is_safe(game):
-    """Before the safe start, an idle player lost lives in 15 of the 41 levels."""
-    for level in range(41):
+    """Before the safe start, an idle player lost lives in 15 of the 41 levels then."""
+    for level in list_levels():
         game.load_level(level)
         game.replay.ghost = None
         p = game.player

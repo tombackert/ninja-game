@@ -11,7 +11,7 @@ from scripts.replay import ReplayData, ReplayGhost
 from scripts.rng_service import RNGService
 from scripts.state_manager import GameState
 
-LEVEL = 0  # has leaf-spawning trees and enemies
+LEVEL = 1  # has leaf-spawning trees and enemies (level 0, the tutorial, has no enemies)
 TICKS = 300
 
 

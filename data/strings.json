@@ -116,6 +116,19 @@
   "store.owned_count": "{} of {} owned",
   "store.buy_status": "${} - ENTER to buy",
   "store.stack_status": "${} - you have {}",
-  "store.hub_hint": "ENTER open"
+  "store.hub_hint": "ENTER open",
+  "hint.run": "[left+right]  Run\nGrab the coins on the way: they buy gear in the shop",
+  "hint.jump": "[jump]  Jump\nJump up onto the step",
+  "hint.jump_gap": "Running jump\nJump while you run to clear the ditch. Fell in? Just hop out",
+  "hint.wall_slide": "Wall slide\nIn the air, hold toward a wall: you cling to it and slide down slowly",
+  "hint.wall_jump": "Wall-jump\nSlide, keep holding toward the wall and press [jump]: zigzag up!",
+  "hint.dash": "[dash]  Dash\nJump first, then [dash] in the air to fly across the gap",
+  "hint.dash_retry": "Too short?\nClimb back up and dash at the top of your jump",
+  "hint.roll": "[roll]  Roll\nPress it while you run. Just for style",
+  "hint.pause": "[pause_toggle]  Pause\nRestart the level or go back to the menu from there",
+  "hint.flag": "Touch the flag\nThat finishes the level",
+  "hint.enemy": "Defeat enemies\nLand on them or [dash] dash into them. A touch from the side hurts",
+  "hint.gunner": "Gunners shoot!\nJump over the bullets or [dash] dash right through them",
+  "hint.climb": "Too high to jump?\nWall-jump up the side, or jump and [dash] dash"
  }
 }

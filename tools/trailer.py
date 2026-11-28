@@ -155,7 +155,7 @@ def still(level: int, tick: int, run: str = "best", seed: int = 0) -> Shot:
 # The README's level matrix, row by row: three frames of real runs per world,
 # mixed so that no world sits next to itself and it looks like many levels.
 LEVEL_GRID: list[list[Shot]] = [
-    [still(0, 150), still(14, 300, seed=1), still(12, 450, "plan"), still(20, 300), still(25, 1232, "plan")],
+    [still(41, 150), still(14, 300, seed=1), still(12, 450, "plan"), still(20, 300), still(25, 1232, "plan")],
     [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2850, "plan"), still(3, 2850)],
     [
         still(12, 1500, "plan"),
@@ -1254,7 +1254,7 @@ def kill(level, run, at, beats=2, before=30, view=CLOSE, **kw) -> Shot:
 # The cut, beat by beat (a beat is 22.5 frames; the comments count bars of 4 beats).
 TIMELINE: list[Item] = [
     # Bars 0-4, the intro of the track: the journey in wide shots, letterboxed
-    Shot(0, 40, 8, "evening", view=WIDE, caption="FROM THE SKY ISLANDS"),
+    Shot(41, 40, 8, "evening", view=WIDE, caption="FROM THE SKY ISLANDS"),
     Shot(26, 3990, 2, "plan", view=WIDE, caption="ACROSS DESERTS AND MARS"),
     Shot(33, 720, 2, "plan", view=WIDE, caption="ACROSS DESERTS AND MARS"),
     Shot(38, 3960, 2, "plan", view=WIDE, caption="TO THE BOTTOM OF THE SEA"),
