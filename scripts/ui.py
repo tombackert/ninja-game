@@ -437,6 +437,12 @@ class UI:
 
     @staticmethod
     def render_menu_bg(screen, display, bg):
+        """The menus' backdrop: the title screen's living world, dimmed
+        (scripts/menu_demo.py), else the plain sky `bg`."""
+        from scripts import menu_demo
+
+        if menu_demo.backdrop(screen):
+            return
         display.blit(bg, (0, 0))
         scaled_display = pygame.transform.scale(display, screen.get_size())
         screen.blit(scaled_display, (0, 0))

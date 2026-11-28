@@ -15,6 +15,7 @@
   "menu.back": "< Back (ESC)",
   "menu.cancel": "< Cancel (ESC)",
   "menu.enter_hint": "ENTER select",
+  "menu.title_hint": "ENTER select / ESC quit",
   "menu.navigate_hint": "Up/Down navigate",
   "menu.paused": "Paused",
   "menu.resume": "Resume",
@@ -115,6 +116,6 @@
   "store.owned_count": "{} of {} owned",
   "store.buy_status": "${} - ENTER to buy",
   "store.stack_status": "${} - you have {}",
-  "store.hub_hint": "ENTER open / ESC back"
+  "store.hub_hint": "ENTER open"
  }
 }

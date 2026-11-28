@@ -25,6 +25,7 @@ Design Notes:
 
 from __future__ import annotations
 
+import math
 from typing import List, Sequence
 
 import pygame
@@ -55,6 +56,9 @@ class State:
 
     name: str = "State"
     manager: "StateManager | None" = None
+    # The menu screens show the title screen's living world behind them
+    # (scripts/menu_demo.py): the manager plays it on while one is open
+    living_backdrop: bool = False
 
     # Lifecycle -----------------------------------------------------
     def on_enter(self, previous: "State | None") -> None:  # pragma: no cover - default no-op
@@ -188,6 +192,10 @@ class StateManager:
     def update(self, dt: float) -> None:
         if self.current:
             self.current.update(dt)
+            if self.current is not None and self.current.living_backdrop:
+                from scripts import menu_demo
+
+                menu_demo.tick()
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
@@ -200,6 +208,7 @@ class StateManager:
 
 
 class MenuState(State):
+    living_backdrop = True
     name = "MenuState"
 
     def __init__(self) -> None:
@@ -271,19 +280,80 @@ class MenuState(State):
             # Future: branch to other submenus (Levels/Store/etc.) via state transitions
             self.enter = False
 
+    # The title screen: clips of every world playing behind a column
+    # on the left (scripts/menu_demo.py), the logo over the menu's rows
+    COLUMN_X = 0.25  # center of the column, share of the window's width
+    LOGO_SCALE = 2  # logo pixels per game pixel
+    SCRIM_COLOR = (18, 16, 34)
+    SCRIM_ALPHA = 185  # behind the column ...
+    SCRIM_SOLID = 0.3  # ... up to this share of the window's width,
+    SCRIM_WIDTH = 0.62  # then fading out by this share
+
+    def _menu_demo(self):
+        """The level playing behind the menu, or None (then the plain sky)."""
+        from scripts import menu_demo
+
+        return menu_demo.menu_demo()
+
+    def _scrim(self, size: tuple[int, int]) -> pygame.Surface:
+        """A dark shade behind the column, fading out to the right (built once per size)."""
+        scrim = getattr(self, "_scrim_surf", None)
+        if scrim is None or scrim.get_size() != size:
+            w, h = size
+            scrim = pygame.Surface(size, pygame.SRCALPHA)
+            solid, end = int(w * self.SCRIM_SOLID), max(1, int(w * self.SCRIM_WIDTH))
+            for x in range(end):
+                t = 1.0 if x < solid else 1 - (x - solid) / max(1, end - solid)
+                t = t * t * (3 - 2 * t)  # smoothstep: no visible edge where the fade starts
+                scrim.fill((*self.SCRIM_COLOR, round(self.SCRIM_ALPHA * t)), (x, 0, 1, h))
+            self._scrim_surf = scrim
+        return scrim
+
+    def _logo(self, scale: int) -> pygame.Surface | None:
+        logo = getattr(self, "_logo_surf", None)
+        if logo is None or getattr(self, "_logo_scale", None) != scale:
+            try:
+                from scripts.asset_manager import AssetManager
+
+                src = AssetManager.get().get_image("logo.png")
+            except Exception:
+                return None
+            logo = pygame.transform.scale_by(src, scale)
+            self._logo_surf, self._logo_scale = logo, scale
+        return logo
+
     def render(self, surface: pygame.Surface) -> None:
         UI = self._ui
-        UI.render_menu_bg(surface, self.display, self.bg)
-        UI.render_menu_title(surface, self.loc.translate("menu.title"), surface.get_width() // 2, 200)
-        self.list_widget.render(surface, surface.get_width() // 2, 300)
-        UI.render_menu_ui_element(
-            surface,
-            self.loc.translate("menu.enter_hint")
-            + " / "
-            + self.loc.translate("menu.quit"),  # Hacky concat or add combined key
-            surface.get_width() // 2 - 120,
-            surface.get_height() - 40,
-        )
+        w, h = surface.get_size()
+        demo = self._menu_demo()
+        drawn = False
+        if demo is not None:
+            try:
+                demo.render(surface)
+                drawn = True
+            except Exception as exc:  # the menu works without it
+                from scripts import menu_demo
+
+                menu_demo.disable(exc)
+        if not drawn:
+            UI.render_menu_bg(surface, self.display, self.bg)
+        surface.blit(self._scrim((w, h)), (0, 0))
+
+        column_x = round(w * self.COLUMN_X)
+        px = max(1, round(w / self.BASE_W))  # window pixels per game pixel
+        logo = self._logo(px * self.LOGO_SCALE)
+        if logo is not None:
+            # A slow bob of one logo pixel
+            bob = round(math.sin(pygame.time.get_ticks() / 700)) * px * self.LOGO_SCALE
+            surface.blit(logo, (column_x - logo.get_width() // 2, round(h * 0.09) + bob))
+            rows_y = round(h * 0.09) + logo.get_height() + round(h * 0.08)
+        else:
+            UI.render_menu_title(surface, self.loc.translate("menu.title"), column_x, 200)
+            rows_y = 300
+        self.list_widget.render(surface, column_x, rows_y)
+        hint = self.loc.translate("menu.title_hint")
+        hint_w = UI.get_font(15).size(hint)[0]
+        UI.render_menu_ui_element(surface, hint, column_x - hint_w // 2, h - 40)
 
 
 def opaque_surface(size: tuple[int, int]) -> pygame.Surface:
@@ -896,6 +966,8 @@ class LevelsState(State):
     colours tell the world, the level itself stays a surprise.
     """
 
+    living_backdrop = True
+
     name = "LevelsState"
 
     VISIBLE_ROWS = 9
@@ -1147,6 +1219,8 @@ class _ItemMenuState(State):
     Esc / back leaves a category page for the hub, and the hub for the main
     menu. Subclasses list a category's items and say what ENTER does.
     """
+
+    living_backdrop = True
 
     CATEGORIES = ("weapons", "gear", "skins")
     VISIBLE_ROWS = 8
@@ -1539,6 +1613,7 @@ class AccessoriesState(_ItemMenuState):
 
 
 class OptionsState(State):
+    living_backdrop = True
     name = "OptionsState"
 
     def __init__(self) -> None:

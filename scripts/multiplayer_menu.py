@@ -73,6 +73,8 @@ def parse_address(text: str) -> Tuple[str, int]:
 class MultiplayerMenuState(State):
     """Submenu: Host Game / Join Game / Back."""
 
+    living_backdrop = True
+
     name = "MultiplayerMenuState"
 
     def __init__(self) -> None:
@@ -151,6 +153,8 @@ class MultiplayerMenuState(State):
 class JoinGameState(State):
     """Text entry for the host address, then connect."""
 
+    living_backdrop = True
+
     name = "JoinGameState"
 
     def __init__(self, initial: str = "") -> None:
@@ -212,6 +216,8 @@ class JoinGameState(State):
 
 class _MenuScreen(State):
     """Background, title and hint shared by the online menu screens."""
+
+    living_backdrop = True
 
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
