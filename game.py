@@ -298,6 +298,8 @@ class Game:
                 else:
                     self.enemies.append(self._spawn_enemy(spawner, id_gen.next_id()))
             self.saves = 1
+            # Where the run began: how far it got is measured from here (game over)
+            self.level_start = list(self.players[0].pos) if self.players else None
 
             # Set the current player if there are any players
             if self.players:

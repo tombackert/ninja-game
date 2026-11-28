@@ -596,6 +596,7 @@ class GameState(State):
                             coins=g.cm.coins - self._coins_at_start,
                             best_time_str=g.timer.best_time_text,
                             backdrop=self.level_complete_capture,
+                            progress=self._run_progress(g),
                         )
                     )
                     return
@@ -634,6 +635,24 @@ class GameState(State):
         g.outro = LevelOutro(center)
         g.hitstop = max(getattr(g, "hitstop", 0), LevelOutro.HOLD)
         g.audio.dim_music(0.4, 40)
+
+    @staticmethod
+    def _run_progress(g) -> float | None:
+        """How far the run got, 0 at the start to 1 at the flag (as the crow
+        flies), or None for a level without a flag."""
+        import math
+
+        start = getattr(g, "level_start", None)
+        flags = getattr(g, "flags", None)
+        player = getattr(g, "player", None)
+        if not start or not flags or player is None:
+            return None
+        here = player.rect().center
+        flag = min(flags, key=lambda f: math.dist(f.center, here)).center
+        whole = math.dist(start, flag)
+        if whole < 1:
+            return None
+        return max(0.0, min(1.0, 1 - math.dist(here, flag) / whole))
 
     @staticmethod
     def _begin_game_over(g) -> None:
@@ -1663,6 +1682,7 @@ class ResultScreen(State):
         self._black: pygame.Surface | None = None
         self._layer: pygame.Surface | None = None
         self._bar_y: float | None = None  # the selection bar glides to the selected option
+        self._options_y = 0  # the first option's middle (render)
         self._row_ys: list[int] = []
 
     @property
@@ -1909,6 +1929,7 @@ class ResultScreen(State):
             surface.blit(line, (left, y))
         opt_alpha = ease_out_cubic(self._phase(self.OPTIONS[0], self.OPTIONS[1] - self.OPTIONS[0]))
         options_y = y + 40
+        self._options_y = options_y
         if opt_alpha > 0:
             target = options_y + spacing * self.widget.visible_selected_local_index()
             self._bar_y = target if self._bar_y is None else self._bar_y + (target - self._bar_y) * 0.35
@@ -2127,6 +2148,10 @@ class GameOverState(ResultScreen):
     Over the world as it stood at the last death, faded and washed in the
     game's cyan. "Game Over" falls in letter by letter, each with a thud; the
     panel shows how long the run lasted and what it collected.
+
+    The subtitle cheers the player on, by how far the run got (so close, past
+    halfway, or one of a few kind words). Beside "Try Again" the ninja lies
+    dizzy, then gets back up, ready to go again, and hops off on a retry.
     """
 
     name = "GameOverState"
@@ -2147,12 +2172,42 @@ class GameOverState(ResultScreen):
     LETTER_GAP = 3  # frames between letters
     LETTER_FALL = 18
     PANEL_TOP = -96  # (room for the subtitle)
+    CLOSE = 0.8  # this far to the flag is "so close"
+    HALFWAY = 0.5
+    CHEERS = ("game_over.subtitle", "game_over.cheer_1", "game_over.cheer_2", "game_over.cheer_3")
+    _last_cheer: str | None = None  # never the same kind word twice in a row
+    # The ninja beside "Try Again" (frames since the options start to come in)
+    NINJA_SCALE = 3
+    NINJA_DOWN = 34  # lies dizzy
+    NINJA_TUCK = 8  # pulls its knees in
+    NINJA_HOP = 12  # pops up
+    NINJA_LAND = 8  # lands with a squash
 
-    def __init__(self, level, time_ms=None, coins=0, best_time_str=None, backdrop=None) -> None:
+    def __init__(self, level, time_ms=None, coins=0, best_time_str=None, backdrop=None, progress=None) -> None:
         super().__init__(level, ["game_over.retry", "level_complete.menu"], backdrop)
         self.time_ms = time_ms
         self.coins = max(0, int(coins or 0))
         self.best_time_str = best_time_str
+        self.progress = progress
+        self.subtitle = self._cheer(progress)
+        self._ninja: dict | None = None  # the skin's poses, scaled (loaded on first draw)
+
+    @classmethod
+    def _cheer(cls, progress) -> str:
+        """The subtitle: how far the run got, or a kind word."""
+        import random
+
+        from scripts.localization import LocalizationService
+
+        loc = LocalizationService.get()
+        if progress is not None and progress >= cls.CLOSE:
+            return loc.translate("game_over.so_close", min(99, round(progress * 100)))
+        if progress is not None and progress >= cls.HALFWAY:
+            return loc.translate("game_over.halfway")
+        pool = [k for k in cls.CHEERS if k != GameOverState._last_cheer] or list(cls.CHEERS)
+        key = random.Random().choice(pool)  # looks only: never the game's seeded RNG
+        GameOverState._last_cheer = key
+        return loc.translate(key)
 
     def _letters(self) -> list[tuple[int, str]]:
         """(index, letter) of the title's letters that fall (no spaces)."""
@@ -2164,6 +2219,14 @@ class GameOverState(ResultScreen):
         for n, _ in enumerate(self._letters()):
             if self._age == self.LETTERS + n * self.LETTER_GAP + land:
                 self._sound("land", 0.55)
+        # The ninja's hop up and its landing
+        t = self._age - self.OPTIONS[0]
+        if t == self.NINJA_DOWN + self.NINJA_TUCK:
+            self._sound("jump", 0.3)
+        elif t == self.NINJA_DOWN + self.NINJA_TUCK + self.NINJA_HOP:
+            self._sound("land", 0.35)
+        if self._leaving == 1 and self._choice == "game_over.retry":
+            self._sound("jump", 0.4)
 
     def _leave(self, choice) -> None:
         if choice == "game_over.retry":
@@ -2204,7 +2267,7 @@ class GameOverState(ResultScreen):
         k = self._phase(16, 14)
         self._put(
             surface,
-            self._label(self.loc.translate("game_over.subtitle"), 15, self.SUBTITLE, 2),
+            self._label(self.subtitle, 15, self.SUBTITLE, 2),
             (cx, cy - 118),
             alpha=k,
         )
@@ -2223,3 +2286,95 @@ class GameOverState(ResultScreen):
                 "coin": True,
             },
         ]
+
+    # The ninja -------------------------------------------------------------
+    def _poses(self) -> dict:
+        """The equipped skin's poses, scaled up (black is see-through, as in the game)."""
+        if self._ninja is None:
+            from scripts.collectableManager import CollectableManager as CM
+            from scripts.settings import settings
+
+            idx = getattr(settings, "selected_skin", 0)
+            skin = CM.SKIN_PATHS[idx] if isinstance(idx, int) and 0 <= idx < len(CM.SKIN_PATHS) else "default"
+            poses: dict = {}
+            for name, files in (
+                ("idle", [f"idle/{i:02}" for i in range(22)]),
+                ("tuck", ["tuck/0"]),
+                ("jump", ["jump/0"]),
+            ):
+                frames = []
+                for f in files:
+                    try:
+                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png").convert()
+                    except Exception:  # pragma: no cover - asset optional
+                        continue
+                    img.set_colorkey((0, 0, 0))
+                    frames.append(pygame.transform.scale_by(img, self.NINJA_SCALE))
+                poses[name] = frames
+            if poses.get("idle"):
+                # Flat on its back: the standing pose turned over
+                poses["down"] = [pygame.transform.rotate(poses["idle"][0], 90)]
+            self._ninja = poses
+        return self._ninja
+
+    def _render_extras(self, surface, panel) -> None:
+        import math
+
+        from scripts.transitions import ease_out_cubic
+
+        poses = self._poses()
+        if not poses.get("idle"):
+            return
+        alpha = ease_out_cubic(self._phase(self.OPTIONS[0], self.OPTIONS[1] - self.OPTIONS[0]))
+        if alpha <= 0:
+            return
+        t = self._age - self.OPTIONS[0]
+        up = self.NINJA_DOWN + self.NINJA_TUCK  # the hop starts
+        landed = up + self.NINJA_HOP
+        ground = self._options_y + self.widget.spacing // 2 - 4  # the bottom of "Try Again"'s band
+        x = panel.left + 84
+        lift, sx, sy = 0.0, 1.0, 1.0
+        stars = False
+        if self._leaving is not None and self._choice == "game_over.retry":
+            # Off it goes, back into the level
+            k = self._leaving / self.FADE_OUT
+            pose, lift = (poses["jump"] or poses["idle"])[0], 60 * k * (2 - k)
+            x += 40 * k
+        elif t < self.NINJA_DOWN:
+            pose, stars = poses["down"][0], True
+        elif t < up:
+            pose = poses["tuck"][0] if poses.get("tuck") else poses["idle"][0]
+        elif t < landed:
+            k = (t - up) / self.NINJA_HOP
+            pose, lift = (poses["jump"] or poses["idle"])[0], 26 * math.sin(math.pi * k)
+            sx, sy = 0.9, 1.1  # stretched in the air
+        else:
+            frames = poses["idle"]
+            pose = frames[(t - landed) // 6 % len(frames)]
+            k = (t - landed) / self.NINJA_LAND
+            if k < 1:  # the squash of the landing, springing back
+                squash = 0.22 * (1 - k) * math.cos(k * math.pi * 1.5)
+                sx, sy = 1 + squash, 1 - squash
+        if (sx, sy) != (1.0, 1.0):
+            pose = pygame.transform.scale(pose, (round(pose.get_width() * sx), round(pose.get_height() * sy)))
+        rect = pose.get_rect(midbottom=(round(x), round(ground - lift)))
+        if alpha < 1:
+            pose = pose.copy()
+            pose.set_alpha(round(255 * alpha))
+        # A soft shadow on the ground, smaller as it rises
+        shadow_w = max(6, round(30 * (1 - min(lift, 40) / 60)))
+        shade = pygame.Surface((shadow_w, 6), pygame.SRCALPHA)
+        pygame.draw.ellipse(shade, (0, 0, 0, round(80 * alpha)), shade.get_rect())
+        surface.blit(shade, shade.get_rect(center=(round(x), round(ground))))
+        surface.blit(pose, rect)
+        if stars:  # dizzy: three little stars circling over its head
+            head = (rect.left + 12, rect.top - 8)
+            for n in range(3):
+                a = self._age * 0.12 + n * 2.094
+                px, py = head[0] + 16 * math.cos(a), head[1] + 6 * math.sin(a)
+                size = 4 if math.sin(a) > 0 else 3  # nearer stars are bigger
+                color = (255, 226, 120, round(255 * alpha))
+                star = pygame.Surface((2 * size + 1, 2 * size + 1), pygame.SRCALPHA)
+                pygame.draw.line(star, color, (size, 0), (size, 2 * size))
+                pygame.draw.line(star, color, (0, size), (2 * size, size))
+                surface.blit(star, star.get_rect(center=(round(px), round(py))))

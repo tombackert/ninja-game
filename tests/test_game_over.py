@@ -202,3 +202,47 @@ def test_the_game_over_backdrop_has_no_alpha_to_lose():
     # (the headless display is not ARGB, so the buffer's own format is checked)
     assert over._backdrop.get_bitsize() == 24 and over._backdrop.get_masks()[3] == 0
     assert screen.get_at((100, 600)).a == 255
+
+
+def test_game_over_knows_how_far_the_run_got(maps, deaths):
+    sm = StateManager()
+    gs = _running(sm)
+    g = gs.game
+    assert g.level_start is not None and g.flags
+    _lose_last_life(sm, gs)
+    over = sm.current
+    assert isinstance(over, GameOverState)
+    assert over.progress is not None and 0 <= over.progress < GameOverState.CLOSE  # the pit is early on
+    assert over.subtitle
+
+
+def test_the_subtitle_cheers_by_how_far_the_run_got():
+    pygame.init()
+    assert "92%" in GameOverState(MAP_ID, progress=0.92).subtitle
+    assert GameOverState(MAP_ID, progress=0.999).subtitle.count("99%") == 1  # never 100 % short of the flag
+    halfway = GameOverState(MAP_ID, progress=0.6).subtitle
+    assert halfway and "%" not in halfway
+    early = [GameOverState(MAP_ID, progress=0.1).subtitle for _ in range(6)]
+    assert all(a != b for a, b in zip(early, early[1:]))  # never the same kind word twice in a row
+    assert GameOverState(MAP_ID).subtitle  # a level without a flag still gets one
+
+
+def test_the_ninja_gets_back_up_beside_try_again():
+    pygame.init()
+    pygame.display.set_mode((1280, 720))
+    sm = StateManager()
+    over = GameOverState(MAP_ID, time_ms=1000)
+    sm.set(over)
+    screen = pygame.Surface((1280, 720))
+    poses = over._poses()
+    assert poses["idle"] and poses["down"] and poses["jump"]
+    seen = set()
+    for _ in range(GameOverState.OPTIONS[0] + 80):
+        sm.update(1 / 60)
+        over.render(screen)
+        seen.add(over._age - GameOverState.OPTIONS[0] >= GameOverState.NINJA_DOWN)
+    assert seen == {False, True}  # it lay down, then got up
+    over.handle_actions(["menu_select"])  # Try Again: it hops off
+    for _ in range(GameOverState.FADE_OUT - 1):
+        sm.update(1 / 60)
+        over.render(screen)
