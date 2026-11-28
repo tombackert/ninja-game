@@ -326,7 +326,7 @@ class MultiplayerGameState(State):
                 self._movement[1] = True
             elif act == "stop_right":
                 self._movement[1] = False
-            elif act in ("jump", "dash", "shoot"):
+            elif act in ("jump", "dash", "shoot", "roll"):
                 self._action_buffer.append(act)
             elif act == "net_hud_toggle":
                 self._net_hud.toggle()
@@ -639,6 +639,8 @@ class MultiplayerGameState(State):
                 player.jump()
             elif action == "dash":
                 player.dash()
+            elif action == "roll":
+                player.roll()
             elif action == "shoot":
                 self._predict_shoot(player)
 
@@ -796,6 +798,8 @@ class MultiplayerGameState(State):
                             player.jump()
                         elif act == "dash":
                             player.dash()
+                        elif act == "roll":
+                            player.roll()
                         elif act == "shoot" and grapple:
                             player.shoot()
                     movement = (int(move[1]) - int(move[0]), 0)

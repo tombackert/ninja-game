@@ -31,6 +31,8 @@ SEQUENCE = [
     ("idle", 6, 1),
     ("run", 4, 3),
     ("jump", 40, 1),
+    ("fall", 6, 4),
+    ("dash", 3, 6),
     ("slide", 40, 1),
     ("wall_slide", 40, 1),
     ("swim", 8, 2),

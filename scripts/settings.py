@@ -62,6 +62,7 @@ class Settings:
                 "right": [pygame.K_RIGHT, pygame.K_d],
                 "jump": [pygame.K_UP, pygame.K_w, pygame.K_SPACE],
                 "dash": [pygame.K_x],
+                "roll": [pygame.K_DOWN, pygame.K_s],
                 "shoot": [pygame.K_c],
             },
             "PauseState": {

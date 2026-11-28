@@ -167,6 +167,11 @@ class Renderer:
             atmosphere.render_front(game.display_2, game.scroll)
             # The world's grade over level, entities and particles (not the HUD)
             atmosphere.grade_level(game.display_2)
+        # Dash afterimages: half-transparent, so after the grade (it would
+        # wash them out), straight onto the level layer
+        for player in getattr(game, "players", None) or ():
+            if getattr(player, "lives", 0) > 0 and hasattr(player, "render_trail"):
+                player.render_trail(game.display_2, render_scroll)
         if seq is not None:
             seq.append("compose")
 

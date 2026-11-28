@@ -242,11 +242,14 @@ class ReplayGhost:
         # Triggers are instant
         jump = False
         dash = False
+        roll = False
         for inp in inputs:
             if inp == "jump":
                 jump = True
             if inp == "dash":
                 dash = True
+            if inp == "roll":
+                roll = True
 
         # The ghost shares the live game object, so its physics would draw
         # from the gameplay RNG (dash particles) and could bump the death
@@ -259,6 +262,8 @@ class ReplayGhost:
             self.entity.jump()
         if dash:
             self.entity.dash()
+        if roll:
+            self.entity.roll()
 
         # 3. Run Physics Update
         frame_movement = (movement[1] - movement[0], 0)
@@ -295,10 +300,8 @@ class ReplayGhost:
 
             self._tint_cache[anim_key] = tinted
 
-        surface.blit(
-            tinted,
-            self.entity.sprite_pos(tinted, offset),
-        )
+        # Turned like the ninja it shadows (a roll, an air jump's flip)
+        self.entity.blit_sprite(surface, tinted, offset, flip=False, scale=(1.0, 1.0))
 
     def reset(self):
         self.tick = 0

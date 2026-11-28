@@ -31,7 +31,6 @@ DASH_DURATION_FRAMES = 60  # total dash frames magnitude (positive or negative)
 DASH_DECEL_TRIGGER_FRAME = 51  # frame at which abrupt slow-down occurs
 DASH_MIN_ACTIVE_ABS = 50  # absolute value threshold to consider in dash effects
 DASH_SPEED = 8  # horizontal speed during primary dash frames
-DASH_TRAIL_PARTICLE_SPEED = 3  # particle horizontal speed factor
 
 # Combat / Shooting
 PROJECTILE_SPEED = 3.5  # base projectile horizontal speed
@@ -106,6 +105,27 @@ LAND_FX_MIN_SPEED = 0.8  # slower touchdowns (standing still, a ledge at the ape
 LAND_SQUASH_MIN = 0.12  # a soft landing
 LAND_SQUASH_MAX = 0.3  # a landing at MAX_FALL_SPEED
 JUMP_STRETCH = 0.22
+# In the air the sprite follows the arc: a touch wide at the apex, thinner
+# while it rises and thinnest falling at MAX_FALL_SPEED (Player.air_stretch)
+AIR_APEX_WIDE = 0.05
+AIR_RISE_THIN = 0.06
+AIR_FALL_THIN = 0.12
+# An air jump (moon boots, letting go of the grapple) flips the ninja once,
+# slow enough to follow; wall jumps do not (chimneys would chain flips)
+SPIN_FRAMES = 26
+# Roll (down key, looks only): the tucked ninja turns over once. On the
+# ground one full turn per this many pixels rolled, about the girth of the
+# tuck (pi x 11 px), so it rolls, not slides; in the air a tucked flip
+ROLL_TURN_PX = 34
+ROLL_AIR_FRAMES = 28  # the flip's length in the air (it rolls on if it lands first)
+ROLL_END_SQUASH = 0.15  # coming up out of a roll on the ground
+# Dash: the ninja stays visible, stretched along the dash, and leaves
+# fading half-transparent afterimages of the ticks it dashed through
+DASH_STRETCH = (1.1, 0.92)  # on top of the lunge pose (the dash animation)
+DASH_TRAIL_TICKS = 8  # an afterimage fades out over this many ticks
+DASH_TRAIL_EVERY = 2  # one afterimage per this many ticks (a dash covers 8 px a tick)
+DASH_TRAIL_LEN = 3  # afterimages drawn at most
+DASH_TRAIL_ALPHA = 150  # the newest afterimage; older ones fade linearly
 # Breath warning beeps when the meter drops to 2 of 6 bubbles, then 1
 BREATH_WARN_FRAMES = (BREATH_FRAMES // 3, BREATH_FRAMES // 6)
 

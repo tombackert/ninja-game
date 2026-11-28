@@ -1,7 +1,7 @@
 """Hand-designed player skins, drawn on top of the default animation.
 
 Every skin keeps the default ninja's motion (same frame counts and poses for
-idle/run/jump/slide/wall_slide/swim) but gets its own silhouette, materials
+idle/run/jump/fall/dash/tuck/slide/wall_slide/swim) but gets its own silhouette, materials
 and animated details: helmets, horns, hats, hoods, capes, tails, banners,
 glowing eyes, sparkles, flames.
 
@@ -16,8 +16,10 @@ horns, crests, capes and hats. The renderer centers wider frames on the
 14-wide box and aligns them at its bottom.
 
 The `default` skin is the template and is not touched. Its swim cycle
-comes from tools/gen_water_world.py, so after changing that, run this
-again to carry the change over to every skin.
+comes from tools/gen_water_world.py and its fall, dash and tuck poses from
+tools/gen_player_poses.py, so after changing those, run this again to
+carry the change over to every skin. Last it turns every skin's tuck into
+its roll (gen_player_poses.write_roll).
 
 Usage:
     python tools/gen_skins.py [--out DIR] [--only NAME ...]
@@ -34,7 +36,7 @@ from PIL import Image
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER_DIR = os.path.join(REPO, "data", "images", "entities", "player")
 
-ACTIONS = ["idle", "run", "jump", "slide", "wall_slide", "swim"]
+ACTIONS = ["idle", "run", "jump", "fall", "dash", "tuck", "slide", "wall_slide", "swim"]
 W, H = 20, 22
 PAD_X, PAD_TOP = 3, 4
 
@@ -47,7 +49,7 @@ _DEFAULT = {
 }
 
 # How hard the wind pulls trailing cloth per animation (capes, hair, tails)
-DRAG = {"idle": 0, "run": 2, "jump": 1, "slide": 3, "wall_slide": 0, "swim": 2}
+DRAG = {"idle": 0, "run": 2, "jump": 1, "fall": 1, "dash": 3, "tuck": 2, "slide": 3, "wall_slide": 0, "swim": 2}
 
 
 def nz(*a) -> int:
@@ -411,7 +413,7 @@ def cyber(f: Frame) -> Canvas:
     for k, p in enumerate(belt):
         cv.front[p] = C if (k + f.i // 2) % 3 == 0 else V
     # Thrusters when airborne
-    if f.anim == "jump":
+    if f.anim in ("jump", "fall"):
         for p in f.feet:
             cv.front[(p[0], p[1] + 1)] = c
     return cv
@@ -715,3 +717,7 @@ if __name__ == "__main__":
     for key in args.only or DESIGNS:
         write_design(key, os.path.join(args.out, key))
         print(f"{key}: written")
+    if args.out == PLAYER_DIR:
+        from gen_player_poses import write_roll
+
+        write_roll()  # every skin's roll is its tuck turning over

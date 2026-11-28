@@ -37,6 +37,8 @@ class KeyboardManager:
                         self.game.audio.play(self.game.player.jump_kind)
                 if event.key == pygame.K_SPACE:
                     self.game.player.dash()
+                if event.key in (pygame.K_s, pygame.K_DOWN):
+                    self.game.player.roll()
                 if event.key == pygame.K_x:
                     self.game.player.shoot()
                 if event.key == pygame.K_r:

@@ -5,7 +5,10 @@ import pygame
 from scripts import dust, item_fx
 from scripts.collectableManager import CollectableManager as cm
 from scripts.constants import (
+    AIR_APEX_WIDE,
+    AIR_FALL_THIN,
     AIR_JUMP_VELOCITY,
+    AIR_RISE_THIN,
     AIR_TIME_FATAL,
     BREATH_BUBBLE_FRAMES,
     BREATH_FRAMES,
@@ -14,7 +17,11 @@ from scripts.constants import (
     DASH_DURATION_FRAMES,
     DASH_MIN_ACTIVE_ABS,
     DASH_SPEED,
-    DASH_TRAIL_PARTICLE_SPEED,
+    DASH_STRETCH,
+    DASH_TRAIL_ALPHA,
+    DASH_TRAIL_EVERY,
+    DASH_TRAIL_LEN,
+    DASH_TRAIL_TICKS,
     GRAPPLE_ARRIVE_DIST,
     GRAPPLE_MAX_FRAMES,
     GRAPPLE_PULL_SPEED,
@@ -30,6 +37,10 @@ from scripts.constants import (
     MAX_FALL_SPEED,
     SQUASH_FRAMES,
     SHIELD_REARM_FRAMES,
+    ROLL_AIR_FRAMES,
+    ROLL_END_SQUASH,
+    ROLL_TURN_PX,
+    SPIN_FRAMES,
     HIT_INVULNERABLE_FRAMES,
     HIT_KNOCKBACK_X,
     HIT_KNOCKBACK_Y,
@@ -192,25 +203,41 @@ class PhysicsEntity:
         self.apply_gravity()
         self.finalize_update()
 
-    def sprite_pos(self, img, offset=(0, 0)):
+    def sprite_pos(self, img, offset=(0, 0), pos=None):
         """Top-left to draw `img` at. anim_offset places a SPRITE_BOX frame; larger
         frames (horns, hats, capes) stay centered on it and share its bottom edge."""
         bw, bh = SPRITE_BOX
+        px, py = self.pos if pos is None else pos
         return (
-            self.pos[0] - offset[0] + self.anim_offset[0] - (img.get_width() - bw) // 2,
-            self.pos[1] - offset[1] + self.anim_offset[1] - (img.get_height() - bh),
+            px - offset[0] + self.anim_offset[0] - (img.get_width() - bw) // 2,
+            py - offset[1] + self.anim_offset[1] - (img.get_height() - bh),
         )
 
     def squash_scale(self) -> tuple[float, float]:
         """(width, height) factors the sprite is drawn with (Player: squash & stretch)."""
         return (1.0, 1.0)
 
-    def blit_sprite(self, surf, img, offset=(0, 0)):
+    def sprite_angle(self) -> float:
+        """Degrees clockwise the sprite is drawn turned by (Player: the flip)."""
+        return 0.0
+
+    def blit_sprite(self, surf, img, offset=(0, 0), pos=None, flip=None, scale=None, angle=None):
         """Draw `img` flipped to the facing and squashed or stretched about
-        the middle of its bottom edge, so the feet stay on the ground."""
-        x, y = self.sprite_pos(img, offset)
-        img = pygame.transform.flip(img, self.flip, False)
-        sx, sy = self.squash_scale()
+        the middle of its bottom edge, so the feet stay on the ground. A
+        turned sprite spins about its middle instead (and is not squashed).
+        pos, flip, scale and angle default to the entity's own."""
+        x, y = self.sprite_pos(img, offset, pos)
+        img = pygame.transform.flip(img, self.flip if flip is None else flip, False)
+        angle = self.sprite_angle() if angle is None else angle
+        if angle:
+            # Turn the drawn pixels about their own middle, not the frame's
+            box = img.get_bounding_rect()
+            if not box.w or not box.h:
+                box = img.get_rect()
+            turned = pygame.transform.rotate(img.subsurface(box), -angle)  # nearest pixel: stays crisp
+            surf.blit(turned, (x + box.centerx - turned.get_width() / 2, y + box.centery - turned.get_height() / 2))
+            return
+        sx, sy = self.squash_scale() if scale is None else scale
         if sx != 1.0 or sy != 1.0:
             w, h = img.get_size()
             nw, nh = max(1, round(w * sx)), max(1, round(h * sy))
@@ -221,6 +248,37 @@ class PhysicsEntity:
 
     def render(self, surf, offset=(0, 0)):
         self.blit_sprite(surf, self.animation.img(), offset)
+
+
+_AFTERIMAGES: dict = {}
+_CONTENT_BOTTOMS: dict = {}
+
+
+def _content_bottom(img: pygame.Surface) -> int:
+    """Rows from the top of `img` down to below its lowest drawn pixel
+    (cached; frames live as long as the game, so id() is a stable key)."""
+    bottom = _CONTENT_BOTTOMS.get(id(img))
+    if bottom is None:
+        box = img.get_bounding_rect()
+        bottom = _CONTENT_BOTTOMS[id(img)] = box.bottom if box.h else img.get_height()
+    return bottom
+
+
+def afterimage(img: pygame.Surface, alpha: int) -> pygame.Surface:
+    """`img` stretched like the dashing ninja, at `alpha`, as a true RGBA
+    surface. (Scaling a colorkeyed display-format frame directly gives a
+    surface whose alpha bytes are junk: the whole box shows.) Cached per
+    frame and alpha; frames live as long as the game, so id() is a stable key."""
+    key = (id(img), alpha)
+    out = _AFTERIMAGES.get(key)
+    if out is None:
+        rgba = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+        rgba.blit(img, (0, 0))  # the colorkey leaves the rest clear
+        size = (round(img.get_width() * DASH_STRETCH[0]), round(img.get_height() * DASH_STRETCH[1]))
+        out = pygame.transform.scale(rgba, size)
+        out.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+        _AFTERIMAGES[key] = out
+    return out
 
 
 # Frames an enemy shows its shoot animation after firing (4 images of 6,
@@ -439,6 +497,16 @@ class Player(PhysicsEntity):
         self.jump_kind = "jump"  # the last jump's sound: jump, wall_jump, double_jump or swim
         self.squash = 0  # frames left of a squash or stretch (squash_scale)
         self.squash_amount = 0.0  # > 0 wide and flat (landing), < 0 tall and thin (take-off)
+        self.spin = 0  # frames left of an air jump's flip (sprite_angle)
+        self.spin_dir = 1  # 1 clockwise (flying right), -1 counter-clockwise
+        # Roll (down key): looks only, the ninja moves as it would running
+        self.rolling = False
+        self.roll_angle = 0.0  # degrees turned so far (distance rolled, or time in the air)
+        self.roll_dir = 1  # 1 rolling right, -1 left
+        # Dash afterimages: (tick, x, y, frame, flip) of the ticks dashed
+        # through, sampled while drawing (render only, see _sample_trail)
+        self._trail: list[tuple[int, float, float, pygame.Surface, bool]] = []
+        self._trail_tick: int | None = None
 
     # Sounds and dust are for the ninja on screen: not for the replay ghost
     # (GhostPlayer), nor while a multiplayer client predicts (it re-runs ticks)
@@ -462,11 +530,125 @@ class Player(PhysicsEntity):
         self.squash = SQUASH_FRAMES
         self.squash_amount = amount
 
+    def dash_active(self) -> bool:
+        return abs(self.dashing) > DASH_MIN_ACTIVE_ABS
+
+    def in_free_air(self) -> bool:
+        """Jumping or falling: not on the ground, a wall, in water or a dash."""
+        return (
+            self.air_time > 4
+            and self.water is None
+            and not self.wall_slide
+            and not self.collisions.get("down")
+            and not self.dash_active()
+            and self.grapple_point is None
+        )
+
+    def air_stretch(self) -> float:
+        """Squash amount the arc adds in the air (> 0 wide, < 0 thin): wide at
+        the apex, thinner while rising, thinnest falling at full speed."""
+        if not self.in_free_air():
+            return 0.0
+        vy = self.velocity[1]
+        if vy < 0:
+            t = min(1.0, -vy / -JUMP_VELOCITY)
+            return AIR_APEX_WIDE - (AIR_APEX_WIDE + AIR_RISE_THIN) * t
+        t = min(1.0, vy / MAX_FALL_SPEED)
+        return AIR_APEX_WIDE - (AIR_APEX_WIDE + AIR_FALL_THIN) * t
+
     def squash_scale(self) -> tuple[float, float]:
-        if not self.squash:
+        if self.rolling:
             return (1.0, 1.0)
-        k = self.squash_amount * (self.squash / SQUASH_FRAMES) ** 1.5
+        if self.dash_active():
+            return DASH_STRETCH
+        k = self.air_stretch()
+        if self.squash:
+            k += self.squash_amount * (self.squash / SQUASH_FRAMES) ** 1.5
+        if not k:
+            return (1.0, 1.0)
         return (1.0 + k, 1.0 - k)
+
+    def _start_spin(self) -> None:
+        self.spin = SPIN_FRAMES
+        if self.velocity[0]:
+            self.spin_dir = 1 if self.velocity[0] > 0 else -1
+        else:
+            self.spin_dir = -1 if self.flip else 1
+
+    def sprite_angle(self) -> float:
+        """An air jump: one forward flip over SPIN_FRAMES, fast off the
+        jump, settling upright at the top of the arc (ease-out)."""
+        if not self.spin or not self.in_free_air():
+            return 0.0
+        t = 1 - self.spin / SPIN_FRAMES
+        return 360.0 * (1 - (1 - t) ** 2) * self.spin_dir
+
+    def roll(self) -> bool:
+        """Down key: a forward roll, the tucked ninja turning over once (head
+        down over the shoulder, the pulled-in legs following). Looks only:
+        the ninja keeps its speed and hitbox. On the ground the turn follows
+        the distance covered (ROLL_TURN_PX a turn), so it needs the ninja
+        running; in the air it is a tucked flip over ROLL_AIR_FRAMES that
+        rolls on along the ground if it lands first."""
+        if self.water is not None or self.dash_active() or self.rolling or self.wall_slide:
+            return False
+        direction = self.last_movement[0] if self.last_movement else 0
+        if self.air_time > 4:
+            self._start_roll(direction or (-1 if self.flip else 1), in_air=True)
+            return True
+        if not direction:
+            return False  # standing: a roll on the spot would be a spin
+        self._start_roll(direction)
+        return True
+
+    def _start_roll(self, direction: float, in_air: bool = False) -> None:
+        self.rolling = True
+        self.roll_angle = 0.0
+        self.roll_dir = 1 if direction > 0 else -1
+        self.spin = 0
+        if not in_air:
+            self._sfx("land", 0.3)
+            if self.feedback():
+                dust.takeoff(self.game, self.rect().midbottom)
+
+    def _advance_roll(self, dx: float) -> None:
+        """Turn on by this tick's distance (on the ground) or time (in the
+        air); stop after one turn, or when the ninja stops or turns on the
+        ground, grabs a wall, swims or dashes."""
+        if not self.rolling:
+            return
+        if self.wall_slide or self.water is not None or self.dash_active():
+            self.rolling = False
+            return
+        before = self.roll_angle
+        on_ground = self.air_time <= 4
+        if not on_ground:
+            self.roll_angle += 360 / ROLL_AIR_FRAMES
+        elif dx * self.roll_dir <= 0:
+            self.rolling = False
+            return
+        else:
+            self.roll_angle += abs(dx) * 360 / ROLL_TURN_PX
+        if self.roll_angle >= 360:
+            self.rolling = False
+            if on_ground:
+                self._squash(ROLL_END_SQUASH)  # springs up out of the roll
+        elif on_ground and int(self.roll_angle // 90) > int(before // 90) and self.feedback():
+            dust.roll_puff(self.game, self.rect().midbottom, -self.roll_dir)  # a puff each quarter turn
+
+    def sprite_pos(self, img, offset=(0, 0), pos=None):
+        """Roll frames are the tuck turned about its middle (square frames):
+        on the ground the lowest pixel of each touches the ground, so the
+        body rolls over it; in the air the middle stays where the tuck's is."""
+        if self.action != "roll":
+            return super().sprite_pos(img, offset, pos)
+        px, py = self.pos if pos is None else pos
+        ground = py + self.size[1]
+        touching = img if self.air_time <= 4 else self.animation.images[0]
+        return (
+            px - offset[0] + (self.size[0] - img.get_width()) // 2,
+            ground - offset[1] - _content_bottom(touching),
+        )
 
     def _land(self, fall_speed: float) -> None:
         """Squash, dust and a thump, all the stronger the faster the fall."""
@@ -633,6 +815,7 @@ class Player(PhysicsEntity):
         prev_bottom = self.rect().bottom
         fall_speed = self.velocity[1]
         airborne = self.air_time > 4  # as the jump animation reads it
+        prev_x = self.pos[0]
         super().update(tilemap, movement=movement)
         if self.water is None and self.velocity[1] > 1 and self.water_flow(tilemap) is not None:
             self._splash()
@@ -662,6 +845,8 @@ class Player(PhysicsEntity):
             self.swim_cooldown -= 1
         if self.squash > 0:
             self.squash -= 1
+        if self.spin > 0:
+            self.spin -= 1
 
         # Shield gear: arm a charge after the re-arm delay
         game_cm = getattr(self.game, "cm", None)
@@ -722,10 +907,12 @@ class Player(PhysicsEntity):
             self.air_time = 0
             self.jumps = 1
             self.air_jumps = 1  # moon boots double jump recharges on landing
+            self.spin = 0
 
         self.wall_slide = False
         if (self.collisions["right"] or self.collisions["left"]) and self.air_time > 4:
             self.wall_slide = True
+            self.spin = 0
             self.velocity[1] = min(self.velocity[1], WALL_SLIDE_MAX_SPEED)
             if self.collisions["right"]:
                 self.flip = False
@@ -733,30 +920,39 @@ class Player(PhysicsEntity):
                 self.flip = True
             self.set_action("wall_slide")
 
+        self._advance_roll(self.pos[0] - prev_x)
+
         if not self.wall_slide:
             if self.water is not None and not self.collisions["down"]:
                 self.set_action("swim")
+            elif self.dash_active():
+                self.set_action("dash")
+            elif self.rolling:
+                self.set_action("roll")
+                # The frame for how far the ninja has turned (one per step of the turn)
+                steps = len(self.animation.images)
+                self.animation.frame = int(self.roll_angle * steps / 360) % steps * self.animation.img_duration
             elif self.air_time > 4:
-                self.set_action("jump")
+                # Rising: the jump pose; past the top of the arc: falling
+                self.set_action("jump" if self.velocity[1] < 0 else "fall")
             elif movement[0] != 0:
                 self.set_action("run")
             else:
                 self.set_action("idle")
 
+        # The dash used to throw a burst of particles at its start and end
+        # and one every tick between. It shows its path with afterimages
+        # now (render_trail) and kicks up dust; the RNG draws of those
+        # particles stay, so recorded runs replay the same.
         if abs(self.dashing) in {DASH_DURATION_FRAMES, DASH_MIN_ACTIVE_ABS}:
-            for i in range(20):
-                angle = rng.random() * math.pi * 2
-                speed = rng.random() * 0.5 + 0.5
-                pvelocity = [math.cos(angle) * speed, math.sin(angle) * speed]
-                self.game.particles.append(
-                    Particle(
-                        self.game,
-                        "particle",
-                        self.rect().center,
-                        velocity=pvelocity,
-                        frame=rng.randint(0, 7),
-                    )
-                )
+            for _ in range(20):
+                rng.random(), rng.random(), rng.randint(0, 7)
+        if abs(self.dashing) == DASH_DURATION_FRAMES and self.feedback():
+            back = -1 if self.dashing > 0 else 1
+            if self.air_time <= 4:  # on the ground: the feet kick it up
+                dust.dash_kick(self.game, self.rect().midbottom, back)
+            elif self.water is None:  # in the air: a cloud where it pushed off
+                dust.dash_burst(self.game, self.rect().center, back)
         if self.dashing > 0:
             self.dashing = max(0, self.dashing - 1)
         if self.dashing < 0:
@@ -767,19 +963,7 @@ class Player(PhysicsEntity):
             )
             if abs(self.dashing) == DASH_DECEL_TRIGGER_FRAME:
                 self.velocity[0] *= 0.1
-            pvelocity = [
-                abs(self.dashing) / self.dashing * rng.random() * DASH_TRAIL_PARTICLE_SPEED,
-                0,
-            ]
-            self.game.particles.append(
-                Particle(
-                    self.game,
-                    "particle",
-                    self.rect().center,
-                    velocity=pvelocity,
-                    frame=rng.randint(0, 7),
-                )
-            )
+            rng.random(), rng.randint(0, 7)
 
         if self.velocity[0] > 0:
             self.velocity[0] = max(self.velocity[0] - HORIZONTAL_FRICTION, 0)
@@ -886,12 +1070,12 @@ class Player(PhysicsEntity):
             if charged or self.collisions.get("down"):
                 item_fx.boot_glow(surf, rect, tick, charged)
 
-        if abs(self.dashing) <= DASH_MIN_ACTIVE_ABS:
-            super().render(surf, offset=offset)
-            if gear == "Moon Boots":
-                self.blit_sprite(surf, item_fx.boots_overlay(self.animation.img()), offset)
+        super().render(surf, offset=offset)
+        if gear == "Moon Boots":
+            self.blit_sprite(surf, item_fx.boots_overlay(self.animation.img()), offset)
 
-        self._render_held_weapon(surf, rect, tick, ox, oy)
+        if not self.sprite_angle() and not self.rolling:  # it would hang beside a turning body
+            self._render_held_weapon(surf, rect, tick, ox, oy)
 
         if gear == "Shield":
             game_cm = getattr(self.game, "cm", None)
@@ -908,6 +1092,34 @@ class Player(PhysicsEntity):
             item_fx.moon_jump(surf, (self.moon_fx_pos[0] - ox, self.moon_fx_pos[1] - oy), since)
         if gear == "Lucky Charm" and tick < item_fx.CHARM_INTRO_FRAMES and self._companion is not None:
             item_fx.charm_heart(surf, (self._companion[0] - ox, self._companion[1] - oy), tick)
+
+    def render_trail(self, surf, offset=(0, 0)) -> None:
+        """Afterimages where the dash passed, oldest and faintest first. The
+        Renderer draws them onto the level layer after the world's grade,
+        which would wash half-transparent pixels out into a haze."""
+        if self.blink_hidden():
+            return
+        self._sample_trail()
+        tick = self.fx_tick
+        for t, x, y, img, flip in self._trail:
+            age = tick - t
+            if age <= 0:
+                continue  # under the ninja this tick
+            ghost = afterimage(img, round(DASH_TRAIL_ALPHA * (1 - age / DASH_TRAIL_TICKS)))
+            self.blit_sprite(surf, ghost, offset, pos=(x, y), flip=flip, scale=(1.0, 1.0), angle=0)
+
+    def _sample_trail(self) -> None:
+        """Once per tick (fx_tick): remember where a dash passed, drop
+        afterimages older than DASH_TRAIL_TICKS. Drawing only; a pause or
+        hit-stop frame draws the same tick again and adds nothing."""
+        tick = self.fx_tick
+        if tick == self._trail_tick:
+            return
+        self._trail_tick = tick
+        if self.dash_active() and tick % DASH_TRAIL_EVERY == 0:
+            self._trail.append((tick, self.pos[0], self.pos[1], self.animation.img(), self.flip))
+        if self._trail:
+            self._trail = [e for e in self._trail if 0 <= tick - e[0] < DASH_TRAIL_TICKS][-DASH_TRAIL_LEN:]
 
     def _render_magnet(self, surf, rect, spot, ox, oy, tick):
         from scripts.constants import MAGNET_RADIUS
@@ -955,6 +1167,7 @@ class Player(PhysicsEntity):
             self.air_time = 5
             self.jump_kind = "double_jump"
             self._squash(-JUMP_STRETCH)
+            self._start_spin()
             return True
 
         tilemap = getattr(self.game, "tilemap", None)
@@ -1008,6 +1221,7 @@ class Player(PhysicsEntity):
             self.air_time = 5
             self.jump_kind = "double_jump"
             self._squash(-JUMP_STRETCH)
+            self._start_spin()
             self.moon_fx = item_fx.MOON_JUMP_FRAMES
             self.moon_fx_pos = self.rect().midbottom
             # The burst is drawn by item_fx.moon_jump. The draws of the dark

@@ -112,6 +112,56 @@ def takeoff(game, foot) -> None:
     _emit(game, items)
 
 
+def dash_kick(game, foot, back: int) -> None:
+    """A low puff the feet push back as a dash sets off; `back` is the side
+    behind the dash (-1 or 1)."""
+    items = [
+        Dust(
+            (foot[0] + back * 3, foot[1] - 1 - _rand.random()),
+            (back * (0.5 + _rand.random() * 0.7), -0.05 - _rand.random() * 0.15),
+            life=12 + _rand.randint(0, 6),
+            radius=1.3 + _rand.random() * 1.1,
+            shade=_rand.random() < 0.3,
+        )
+        for _ in range(4)
+    ]
+    _emit(game, items)
+
+
+def dash_burst(game, middle, back: int) -> None:
+    """A dash set off in the air: a cloud where the ninja pushed off, over
+    its height, fanning out and blown back; `back` is the side behind the dash."""
+    items = []
+    for _ in range(7):
+        dy = _rand.uniform(-5, 5)
+        items.append(
+            Dust(
+                (middle[0] + back * _rand.uniform(1, 5), middle[1] + dy),
+                (back * (0.3 + _rand.random() * 0.6), dy * 0.04 + _rand.uniform(-0.08, 0.08)),
+                life=13 + _rand.randint(0, 7),
+                radius=1.5 + _rand.random() * 1.4,
+                shade=_rand.random() < 0.3,
+            )
+        )
+    _emit(game, items)
+
+
+def roll_puff(game, foot, back: int) -> None:
+    """A little dust where the rolling ball touches down; `back` is the side
+    it rolls away from (-1 or 1)."""
+    items = [
+        Dust(
+            (foot[0] + back * 2 + _rand.uniform(-1, 1), foot[1] - 1),
+            (back * (0.2 + _rand.random() * 0.4), -0.1 - _rand.random() * 0.25),
+            life=9 + _rand.randint(0, 5),
+            radius=0.9 + _rand.random() * 0.9,
+            shade=_rand.random() < 0.3,
+        )
+        for _ in range(2)
+    ]
+    _emit(game, items)
+
+
 def wall_kick(game, point, away: int) -> None:
     """Grit off the wall the ninja kicks from; `away` is the side they jump to (-1 or 1)."""
     items = [

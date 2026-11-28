@@ -235,6 +235,8 @@ class HeadlessGame:
             player.jump()
         elif action == "dash":
             player.dash()
+        elif action == "roll":
+            player.roll()
         elif action == "shoot":
             self.player_shoot(player)
 

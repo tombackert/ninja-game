@@ -137,6 +137,10 @@ class Game:
             self.assets[f"player/{skin_path}/idle"] = am.get_animation(f"{base}/idle", img_dur=6)
             self.assets[f"player/{skin_path}/run"] = am.get_animation(f"{base}/run", img_dur=4)
             self.assets[f"player/{skin_path}/jump"] = am.get_animation(f"{base}/jump")
+            self.assets[f"player/{skin_path}/fall"] = am.get_animation(f"{base}/fall", img_dur=6)
+            self.assets[f"player/{skin_path}/dash"] = am.get_animation(f"{base}/dash", img_dur=3)
+            # The tuck turning over; picked by how far it has turned (Player._advance_roll)
+            self.assets[f"player/{skin_path}/roll"] = am.get_animation(f"{base}/roll", img_dur=1)
             self.assets[f"player/{skin_path}/slide"] = am.get_animation(f"{base}/slide")
             self.assets[f"player/{skin_path}/wall_slide"] = am.get_animation(f"{base}/wall_slide")
             self.assets[f"player/{skin_path}/swim"] = am.get_animation(f"{base}/swim", img_dur=8)
@@ -333,7 +337,7 @@ class Game:
         return Enemy(self, spawner["pos"], (8, 15), entity_id, kind=kind_for_variant(spawner["variant"]))
 
     def apply_inputs(self, inputs):
-        """Map input names (left/right/jump/dash/shoot) onto the player."""
+        """Map input names (left/right/jump/dash/roll/shoot) onto the player."""
         self.movement = [False, False]
         for key in inputs:
             if key == "left":
@@ -344,6 +348,8 @@ class Game:
                 self.player.jump()
             elif key == "dash":
                 self.player.dash()
+            elif key == "roll":
+                self.player.roll()
             elif key == "shoot":
                 self.player.shoot()
 

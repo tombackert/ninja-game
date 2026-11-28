@@ -49,6 +49,7 @@ That's it: Python 3.10+ is the only requirement (pygame-ce is installed automati
 | Move | A / D or ← / → | A / D or ← / → |
 | Jump (press again in the air for a double jump; against a wall for a wall-jump; under water a swim stroke) | W / ↑ | W / ↑ |
 | Dash | Space / right mouse button | Space / X |
+| Roll (while running; in the air: a tucked flip) | S / ↓ | S / ↓ |
 | Shoot (needs a weapon from the store) | X / left mouse button | C |
 | Restart from checkpoint (costs a life) | R | |
 | Set checkpoint (once per level) | P | |
