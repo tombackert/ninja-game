@@ -147,6 +147,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download zips
         uses: actions/download-artifact@v4
         with:
@@ -157,7 +160,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > notes.md <<'EOF'
+          # The version's own notes (docs/release-notes/<tag>.md) come first,
+          # then download and install help, which is the same for every version
+          notes_src="docs/release-notes/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes_src" ]]; then
+            { cat "$notes_src"; echo; } > notes.md
+          else
+            : > notes.md
+          fi
+          cat >> notes.md <<'EOF'
           ## Download
 
           | System | File |

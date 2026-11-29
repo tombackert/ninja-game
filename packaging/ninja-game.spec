@@ -17,7 +17,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
 APP_NAME = "Ninja Game"
-VERSION = os.environ.get("NINJA_GAME_VERSION", "3.0.0")
+VERSION = os.environ.get("NINJA_GAME_VERSION", "3.3.0")
 
 # Player-state and dev-only entries under data/ that a fresh install must not carry.
 EXCLUDED_DATA = {

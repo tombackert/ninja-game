@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ninja-game"
-version = "3.0.0"
+version = "3.3.0"
 description = "A deterministic 2D platformer built with Pygame, featuring modular AI, ghost replays and multiplayer."
 readme = "README.md"
 requires-python = ">=3.10"
