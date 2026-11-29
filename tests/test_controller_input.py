@@ -59,7 +59,7 @@ def test_switch_controller_connects():
 def test_game_buttons_press_the_game_keys():
     pads = make()
     back = pygame.CONTROLLER_BUTTON_BACK
-    out = pads.translate([down(EAST), down(WEST), down(SOUTH), down(back)], "GameState")
+    out = pads.translate([down(EAST), down(SOUTH), down(NORTH), down(back)], "GameState")
     assert keys(out) == [
         ("down", pygame.K_UP),
         ("down", pygame.K_SPACE),
@@ -69,18 +69,40 @@ def test_game_buttons_press_the_game_keys():
     assert keys(pads.translate([up(EAST)], "GameState")) == [("up", pygame.K_UP)]
 
 
-def test_jump_is_on_the_right_and_top_buttons():
+def test_sideways_joycon_layout_does_what_the_keys_do():
+    # Right jumps, bottom dashes, top and left shoot, SL dashes and SR shoots
     pads = make()
-    actions = InputRouter().process(pads.translate([down(EAST)], "GameState"), "GameState")
-    assert actions == ["jump"]
-    pads.translate([up(EAST)], "GameState")
-    assert keys(pads.translate([down(NORTH)], "GameState")) == [("down", pygame.K_UP)]
+    router = InputRouter()
+    for button, action in (
+        (EAST, "jump"),
+        (SOUTH, "dash"),
+        (NORTH, "shoot"),
+        (WEST, "shoot"),
+        (pygame.CONTROLLER_BUTTON_LEFTSHOULDER, "dash"),
+        (pygame.CONTROLLER_BUTTON_RIGHTSHOULDER, "shoot"),
+    ):
+        assert router.process(pads.translate([down(button)], "GameState"), "GameState") == [action], button
+        pads.translate([up(button)], "GameState")
 
 
-def test_multiplayer_shoots_with_its_own_key_and_has_no_save():
+def test_multiplayer_shoots_with_the_same_key_and_has_no_save():
     pads = make()
-    out = pads.translate([down(SOUTH), down(pygame.CONTROLLER_BUTTON_BACK)], "MultiplayerGameState")
-    assert keys(out) == [("down", pygame.K_c)]
+    out = pads.translate([down(NORTH), down(pygame.CONTROLLER_BUTTON_BACK)], "MultiplayerGameState")
+    assert keys(out) == [("down", pygame.K_x)]
+    actions = InputRouter().process(out, "MultiplayerGameState")
+    assert actions == ["shoot"]
+
+
+def test_buttons_follow_rebound_keys():
+    from scripts.settings import settings
+
+    binds = settings.key_bindings["GameState"]
+    saved = binds["jump"]
+    binds["jump"] = [pygame.K_w]
+    try:
+        assert keys(make().translate([down(EAST)], "GameState")) == [("down", pygame.K_w)]
+    finally:
+        binds["jump"] = saved
 
 
 def test_switch_menus_choose_with_a_and_go_back_with_b():
