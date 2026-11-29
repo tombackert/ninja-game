@@ -47,10 +47,10 @@ That's it: Python 3.10+ is the only requirement (pygame-ce is installed automati
 | Action | Single player | Multiplayer |
 |--------|---------------|-------------|
 | Move | A / D or ← / → | A / D or ← / → |
-| Jump (press again in the air for a double jump; against a wall for a wall-jump; under water a swim stroke) | W / ↑ | W / ↑ |
-| Dash | Space / right mouse button | Space / X |
+| Jump (against a wall: a wall-jump; with Moon Boots from the store, once more in the air; under water a swim stroke) | W / ↑ | W / ↑ |
+| Dash | Space / right mouse button | Space |
 | Roll (while running; in the air: a tucked flip) | S / ↓ | S / ↓ |
-| Shoot (needs a weapon from the store) | X / left mouse button | C |
+| Shoot (needs a weapon from the store) | X / left mouse button | X |
 | Restart from checkpoint (costs a life) | R | |
 | Set checkpoint (once per level) | P | |
 | Pause | Esc | Esc |

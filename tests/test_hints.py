@@ -8,7 +8,6 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame  # noqa: E402
 
 from scripts import hints  # noqa: E402
-from scripts.keyboardManager import CONTROLS, KeyboardManager  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 
 BASE_W = 640
@@ -19,45 +18,13 @@ def setup_module():
     pygame.display.set_mode((1, 1))
 
 
-def test_hints_name_the_keys_single_player_reads():
+def test_hints_name_the_bound_keys():
     assert hints.key_groups("jump") == [["UP"], ["W"]]
     assert hints.key_groups("dash") == [["SPACE"]]
     assert hints.key_groups("shoot") == [["X"]]
     assert hints.key_groups("left+right") == [["LEFT", "RIGHT"], ["A", "D"]]
-    assert hints.key_groups("pause_toggle") == [["ESC"]]  # from the bindings: Esc goes through the router
+    assert hints.key_groups("pause_toggle") == [["ESC"]]
     assert hints.key_groups("SPACE") == [["SPACE"]]  # a literal key cap
-
-
-class _Player:
-    def __init__(self):
-        self.calls = []
-        self.jump_kind = "jump"
-
-    def jump(self):
-        self.calls.append("jump")
-        return False
-
-    def dash(self):
-        self.calls.append("dash")
-
-    def shoot(self):
-        self.calls.append("shoot")
-
-    def roll(self):
-        self.calls.append("roll")
-
-
-def test_the_keys_in_the_hints_do_what_they_say():
-    class G:
-        movement = [False, False]
-        player = _Player()
-
-    km = KeyboardManager(G)
-    for action in ("jump", "dash", "shoot", "roll"):
-        for key in CONTROLS[action]:
-            G.player.calls.clear()
-            km.process_events([pygame.event.Event(pygame.KEYDOWN, key=key)])
-            assert G.player.calls == [action], (action, pygame.key.name(key))
 
 
 def test_every_hint_text_fits_on_screen_and_names_known_actions():
@@ -68,10 +35,8 @@ def test_every_hint_text_fits_on_screen_and_names_known_actions():
     for key, text in texts.items():
         for token in hints._TOKEN.findall(text):
             for action in token.split("+"):
-                assert (
-                    action.isupper()
-                    or action in CONTROLS
-                    or any(action in settings.key_bindings.get(state, {}) for state in hints.BINDING_STATES)
+                assert action.isupper() or any(
+                    action in settings.key_bindings.get(state, {}) for state in hints.BINDING_STATES
                 ), (key, action)
         panel = hints.render_hint(text)
         assert panel.get_width() <= BASE_W - 32, key

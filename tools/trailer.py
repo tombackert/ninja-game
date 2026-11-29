@@ -228,7 +228,9 @@ class Run:
             with open(replay_path(level, kind)) as f:
                 self.data = json.load(f)
         self.snaps = {int(t): s["players"][0] for t, s in self.data["snapshots"].items() if s.get("players")}
-        self.events = self._events(self.data["inputs"])
+        from scripts.replay import exact_actions
+
+        self.events = self._events(self.data["inputs"], exact_actions(self.data))
         self.held = self._held(self.data["inputs"])
         # Where the player really was, every 10 ticks: a played run's own
         # snapshots; a plan's come from playing it without enemies (Studio.plan_sync)
@@ -251,15 +253,18 @@ class Run:
         nxt = next((u for u in range(t + 1, t + 11) if u in self.snaps), None)
         return nxt is None or self.snaps[nxt]["air_time"] == nxt - t + 5
 
-    def _events(self, inputs) -> dict[int, list[str]]:
+    def _events(self, inputs, exact: bool = False) -> dict[int, list[str]]:
         starts = self._dash_starts()
         events: dict[int, list[str]] = {}
         for entry in inputs:
             t = entry["tick"]
             for action in entry["inputs"]:
-                if action == "jump":
-                    # Space dashes and Up/W jump, both recorded as "jump"
-                    if t in starts:
+                if action == "dash":
+                    starts.discard(t)  # a recorded dash: not one of the mouse's
+                elif action == "jump":
+                    # Before replay version 3, Space dashed and Up/W jumped,
+                    # both recorded as "jump"
+                    if not exact and t in starts:
                         starts.discard(t)
                         events.setdefault(t, []).append("dash")
                     if not self._jumped(t):

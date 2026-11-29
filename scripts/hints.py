@@ -13,9 +13,9 @@ wins. Levels without hints show nothing. Built levels place them with
 A hint's text has one line per "\\n": the first, the move and its keys, is
 drawn large; the others, a tip, small under it. An action in square
 brackets ("[jump]", "[dash]", "[pause_toggle]") is drawn as the key caps of
-the keys that do it: the moves from keyboardManager.CONTROLS (the keys
-single player reads), the rest from settings.key_bindings (GameState first,
-then PauseState), so a hint always names keys that work; "[left+right]"
+the keys bound to it in settings.key_bindings (GameState first, then
+PauseState), the table the game plays the keys from, so a hint always names
+the keys that work; "[left+right]"
 pairs the keys of two actions ("A D" and the arrows). An upper-case word in
 brackets ("[X]") is a key cap with that label. LEFT, RIGHT, UP and DOWN are
 drawn as arrows. `render_hint` draws the panel at the game's base
@@ -53,11 +53,8 @@ def key_label(key: int) -> str:
 
 def bound_keys(action: str) -> List[str]:
     """Labels of the keys bound to `action` (see the module doc)."""
-    from scripts.keyboardManager import CONTROLS
     from scripts.settings import settings
 
-    if action in CONTROLS:
-        return [key_label(k) for k in CONTROLS[action]]
     for state in BINDING_STATES:
         keys = settings.key_bindings.get(state, {}).get(action)
         if keys:

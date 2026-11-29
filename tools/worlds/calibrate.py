@@ -5,8 +5,9 @@ recorded key events of a run (one tick per frame) and the player's state
 every 10 frames. The recording starts over at every respawn, so a replay is
 the last life of a run: from the spawn (or a checkpoint) to the flag.
 
-Two ambiguities are resolved against the snapshots: Space (dash) and Up/W
-(jump) are both recorded as "jump", and a mouse dash is not recorded at all.
+Two ambiguities are resolved against the snapshots: in replays before
+version 3 Space (dash) and Up/W (jump) are both recorded as "jump" (version 3
+records what each key did), and a mouse dash is not recorded at all.
 Every 10 frames all readings of the presses in between (jump, dash, both,
 nothing) are tried and the one that ends in the next snapshot's state is
 kept; a dash started without any key event (the mouse) is put where the
@@ -113,6 +114,7 @@ def human_run(level: int, path: str | None = None, solids=None) -> HumanRun:
         data = json.load(f)
     snaps = {int(t): s["players"][0] for t, s in data["snapshots"].items() if s.get("players")}
     acts = {e["tick"]: e["inputs"] for e in data["inputs"] if e["inputs"]}
+    recorded_exactly = int(data.get("version", 1)) >= 3  # scripts.replay.EXACT_ACTIONS_VERSION
     n = data["duration_frames"]
     held: dict = {}
     for e in data["inputs"]:
@@ -137,7 +139,8 @@ def human_run(level: int, path: str | None = None, solids=None) -> HumanRun:
     t = t0
     while t < n:
         t1 = min(n, (t // 10 + 1) * 10)
-        amb = [u for u in range(t, t1) for a in acts.get(u, ()) if a == "jump"][:5]
+        # Version 3 replays record what each key did: nothing to sort out
+        amb = [] if recorded_exactly else [u for u in range(t, t1) for a in acts.get(u, ()) if a == "jump"][:5]
         best = None
         for combo in itertools.product(CHOICES, repeat=len(amb)):
             reading: dict = {}
@@ -154,8 +157,12 @@ def human_run(level: int, path: str | None = None, solids=None) -> HumanRun:
                         else:
                             r_ = on
                 got = reading.get(u, set())
+                if recorded_exactly:
+                    got = {a for a in acts.get(u, ()) if a in ("jump", "dash")}
                 jump = bool(got & {"jump", "both"})
-                dash = bool(got & {"dash", "both"}) or (u in dash_starts and u not in reading)
+                dash = bool(got & {"dash", "both"}) or (
+                    u in dash_starts and not got & {"dash", "both"} and u not in reading
+                )
                 m = int(r_) - int(l_)
                 before = cs
                 cs, aj, down, dead, used = moon_frame(cs, aj, m, jump, dash, solids)
