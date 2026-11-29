@@ -34,7 +34,7 @@ non-Nintendo pad, choose and back swap places (A chooses on an Xbox pad).
 from __future__ import annotations
 
 import os
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 # Must be set before the controller subsystem starts (read when a pad opens)
 os.environ.setdefault("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0")
@@ -170,7 +170,7 @@ class ControllerInput:
     the button was held.
     """
 
-    def __init__(self, opener: Callable[[int], object] = _open_controller) -> None:
+    def __init__(self, opener: Callable[[int], Any] = _open_controller) -> None:
         self._open = opener
         self._pads: Dict[int, object] = {}  # instance id -> Controller
         self._nintendo: Dict[int, bool] = {}

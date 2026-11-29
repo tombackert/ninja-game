@@ -200,7 +200,7 @@ def rubble(game, rect, image=None) -> None:
     """A broken block (crumbling tile at `rect`) bursts into chips of its own
     colors that tumble down, plus a puff of dust."""
     colors = _block_colors(image) if image is not None else [DUST_SHADE, DUST_COLOR]
-    items = []
+    items: list = []
     for _ in range(14):
         x = rect.x + _rand.random() * rect.width
         y = rect.y + _rand.random() * rect.height

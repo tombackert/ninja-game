@@ -152,7 +152,7 @@ class WorldView:
         self.raw: dict = {}  # (cx, cy) -> Surface | None at 1 px per world px
         self.scaled: OrderedDict = OrderedDict()  # (cx, cy) -> Surface at self.zoom
         self.scaled_px = 0
-        self.zoom = None
+        self.zoom: float | None = None
         self._offgrid_index: dict | None = None
 
     # -- invalidation --

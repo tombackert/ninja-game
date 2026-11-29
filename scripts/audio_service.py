@@ -88,7 +88,7 @@ def music_for(meta_data: dict) -> str:
     own = meta_data.get("music")
     if own and own != DEFAULT_MUSIC:
         return own
-    return WORLD_MUSIC.get(meta_data.get("background"), DEFAULT_MUSIC)
+    return WORLD_MUSIC.get(meta_data.get("background") or "", DEFAULT_MUSIC)
 
 
 def _resampled(snd: "pygame.mixer.Sound", factor: float) -> "pygame.mixer.Sound | None":

@@ -2104,15 +2104,18 @@ class LevelCompleteState(ResultScreen):
         self._confetti = [b for b in self._confetti if b[8] > 0]
 
     def _leave(self, choice) -> None:
+        manager = self.manager
+        if manager is None:
+            return
         if choice == "level_complete.next_level":
             from scripts.settings import settings
 
             settings.selected_level = self.next_level
-            self.manager.set(GameState())
+            manager.set(GameState())
         elif choice == "level_complete.replay":
-            self.manager.set(fresh_game_state(self.current_level))
+            manager.set(fresh_game_state(self.current_level))
         else:
-            self.manager.set(MenuState())
+            manager.set(MenuState())
 
     def _render_header(self, surface, cx, cy) -> None:
         from scripts.transitions import GOLD, clamp01, ease_out_back
@@ -2304,10 +2307,13 @@ class GameOverState(ResultScreen):
             self._sound("jump", 0.4)
 
     def _leave(self, choice) -> None:
+        manager = self.manager
+        if manager is None:
+            return
         if choice == "game_over.retry":
-            self.manager.set(fresh_game_state(self.level))
+            manager.set(fresh_game_state(self.level))
         else:
-            self.manager.set(MenuState())
+            manager.set(MenuState())
 
     def _grade(self, picture):
         from scripts.transitions import GameOverOutro

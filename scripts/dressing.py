@@ -139,10 +139,9 @@ class Dresser:
                 | (level.get(y, 0) >> i & 7) << 3
                 | level.get(y + 1, 0) >> i & 7
             )
-        corners = _CORNERS.get(key, False)
-        if corners is False:
-            corners = _CORNERS[key] = _corners_of(key)
-        return corners
+        if key not in _CORNERS:
+            _CORNERS[key] = _corners_of(key)
+        return _CORNERS[key]
 
     def get(self, x: int, y: int) -> Optional[tuple]:
         c = (x, y)
@@ -187,7 +186,7 @@ def _corners_of(key: int) -> Optional[tuple]:
     return None if min(corners) >= 100 else corners
 
 
-def plan(tilemap: dict, solid_types, shade_types=None) -> Dict[str, tuple]:
+def plan(tilemap: dict, solid_types, shade_types=None) -> Dict[str, Optional[tuple]]:
     """Dresser.get for every ground tile of `tilemap` ({"x;y": tile}), by "x;y"."""
     dresser = Dresser(tilemap, solid_types, shade_types)
     out = {}
