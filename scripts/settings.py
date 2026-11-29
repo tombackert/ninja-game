@@ -9,6 +9,18 @@ log = get_logger("settings")
 # "classic": always eases back to the player. "calm": see Game.update_camera.
 CAMERA_STYLES = ("classic", "calm")
 
+# Defaults that never matched the keys the game reacts to (Space was listed as
+# a jump key, X as dash and C as shoot, while Space dashed and X shot): a saved
+# binding still equal to one of them was never chosen, so loading replaces it
+# with today's default.
+OLD_DEFAULT_BINDINGS = {
+    "GameState": {
+        "jump": [pygame.K_UP, pygame.K_w, pygame.K_SPACE],
+        "dash": [pygame.K_x],
+        "shoot": [pygame.K_c],
+    },
+}
+
 
 class Settings:
     SETTINGS_FILE = "data/settings.json"
@@ -58,12 +70,17 @@ class Settings:
                 "pause_toggle": [pygame.K_ESCAPE],
                 "debug_toggle": [pygame.K_F1],
                 "net_hud_toggle": [pygame.K_F2],
+                # The one table of the game's keys: KeyboardManager plays the
+                # moves from it, the InputRouter names the actions the replay
+                # records (and multiplayer's), the control hints show it
                 "left": [pygame.K_LEFT, pygame.K_a],
                 "right": [pygame.K_RIGHT, pygame.K_d],
-                "jump": [pygame.K_UP, pygame.K_w, pygame.K_SPACE],
-                "dash": [pygame.K_x],
+                "jump": [pygame.K_UP, pygame.K_w],
+                "dash": [pygame.K_SPACE],
                 "roll": [pygame.K_DOWN, pygame.K_s],
-                "shoot": [pygame.K_c],
+                "shoot": [pygame.K_x],
+                "restart": [pygame.K_r],
+                "checkpoint": [pygame.K_p],
             },
             "PauseState": {
                 "pause_close": [pygame.K_ESCAPE],
@@ -256,6 +273,9 @@ class Settings:
                     for state, binds in loaded_bindings.items():
                         if state in self.key_bindings:
                             for action, keys in binds.items():
+                                if keys == OLD_DEFAULT_BINDINGS.get(state, {}).get(action):
+                                    self._dirty = True  # an old default: the new one replaces it
+                                    continue
                                 self.key_bindings[state][action] = keys
 
             except (json.JSONDecodeError, IOError) as e:

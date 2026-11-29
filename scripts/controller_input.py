@@ -91,11 +91,11 @@ def button_key(button: int, state: str, nintendo: bool) -> Optional[int]:
         if button == pygame.CONTROLLER_BUTTON_DPAD_UP:
             return pygame.K_UP
         if button in (EAST, NORTH):
-            return pygame.K_UP  # jump, the right button as in Mario (Space dashes in multiplayer)
+            return pygame.K_UP  # jump, the right button as in Mario
         if button in (WEST, pygame.CONTROLLER_BUTTON_LEFTSHOULDER):
             return pygame.K_SPACE  # dash in both modes
         if button in (SOUTH, pygame.CONTROLLER_BUTTON_RIGHTSHOULDER):
-            return pygame.K_c if multiplayer else pygame.K_x  # shoot
+            return pygame.K_x  # shoot, the same key in both modes
         if button == pygame.CONTROLLER_BUTTON_BACK and not multiplayer:
             return pygame.K_p  # save point
         if button == pygame.CONTROLLER_BUTTON_START:
@@ -123,7 +123,7 @@ def trigger_key(axis: int, state: str) -> Optional[int]:
     if axis == pygame.CONTROLLER_AXIS_TRIGGERLEFT:
         return pygame.K_SPACE
     if axis == pygame.CONTROLLER_AXIS_TRIGGERRIGHT:
-        return pygame.K_c if state == "MultiplayerGameState" else pygame.K_x
+        return pygame.K_x
     return None
 
 

@@ -44,7 +44,7 @@ python app.py --multiplayer --host <ip> --port 7777 --name Tom
 
 ### Controls
 
-Same as single player (arrows/WASD move, jump, `x` dash, `c` shoot). ESC pauses
+Same as single player (arrows/WASD move, W/Up jump, Space dash, X shoot). ESC pauses
 locally — the connection stays alive while paused.
 
 **F2** cycles the network HUD (top right): off → status line → status line

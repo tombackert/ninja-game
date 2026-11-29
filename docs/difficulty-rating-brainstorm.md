@@ -79,7 +79,7 @@ Per element and arrival: time = (tries until through or dead) Ã— (element time Ã
 
 `tools/worlds/calibrate.py` plays the recorded runs back in the physics replica:
 
-- A replay holds the key events per tick and a snapshot of the player every 10 ticks. **Space (dash) and Up/W (jump) are both recorded as "jump"**, sometimes both on one tick, and a mouse dash is not recorded at all. Every 10 frames all readings of the presses in between (jump, dash, both, nothing) are tried and the one that lands exactly on the next snapshot is kept; a dash without a key event is put where the snapshot's dash counter says it began.
+- A replay holds the key events per tick and a snapshot of the player every 10 ticks. **Space (dash) and Up/W (jump) are both recorded as "jump"** (in replays before version 3; since then the recorded actions are what the keys did), sometimes both on one tick, and a mouse dash is not recorded at all. Every 10 frames all readings of the presses in between (jump, dash, both, nothing) are tried and the one that lands exactly on the next snapshot is kept; a dash without a key event is put where the snapshot's dash counter says it began.
 - The main tester played with **Moon Boots** (one extra air jump): 10 air jumps on levels 12 and 13, 1-2 on 18, 19, 23 and 24. The playback models them; pieces with an air jump are left out of the window comparison (the replica cannot shift them).
 - **The recording starts over at every respawn** (and the timer too), so a replay is the last life of a run and holds no deaths. Deaths can only be read from the time between clears.
 - **Fidelity: every snapshot of all 16 runs (levels 11-26, 8 558 snapshots) is met exactly.**

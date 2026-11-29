@@ -19,7 +19,17 @@ from scripts.settings import settings as global_settings
 from scripts.snapshot import SnapshotService
 from scripts.entities import Player
 
-REPLAY_VERSION = 2
+# 3: the recorded actions are what the keys did (settings.key_bindings is the
+# one table of keys). Before, Space dashed but was recorded as "jump", and X
+# shot but was recorded as "dash": tools that read version 2 replays sort the
+# presses out against the snapshots (tools/trailer.py Run, tools/worlds/calibrate).
+REPLAY_VERSION = 3
+EXACT_ACTIONS_VERSION = 3
+
+
+def exact_actions(data: dict) -> bool:
+    """Whether a replay's recorded "jump" and "dash" are the presses that happened."""
+    return int(data.get("version", 1)) >= EXACT_ACTIONS_VERSION
 
 
 @dataclass(slots=True)

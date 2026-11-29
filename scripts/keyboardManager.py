@@ -5,6 +5,15 @@ import pygame
 from scripts import death_log
 
 
+def controls() -> dict:
+    """The game's keys by action: settings.key_bindings["GameState"], the one
+    table the moves here, the replay's recorded actions (InputRouter) and the
+    control hints (scripts/hints.py) all read."""
+    from scripts.settings import settings
+
+    return settings.key_bindings.get("GameState", {})
+
+
 class KeyboardManager:
     def __init__(self, game):
         self.game = game
@@ -16,44 +25,38 @@ class KeyboardManager:
         Takes the events instead of polling the global event queue, so
         the application loop / StateManager fetches events once per frame.
         """
+        keys = controls()
         for event in events:
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
             if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_a:
+                if event.key in keys.get("left", ()):
                     self.game.movement[0] = True
-                if event.key == pygame.K_d:
+                if event.key in keys.get("right", ()):
                     self.game.movement[1] = True
-                if event.key == pygame.K_w:
+                if event.key in keys.get("jump", ()):
                     if self.game.player.jump():
                         self.game.audio.play(self.game.player.jump_kind)
-                if event.key == pygame.K_LEFT:
-                    self.game.movement[0] = True
-                if event.key == pygame.K_RIGHT:
-                    self.game.movement[1] = True
-                if event.key == pygame.K_UP:
-                    if self.game.player.jump():
-                        self.game.audio.play(self.game.player.jump_kind)
-                if event.key == pygame.K_SPACE:
+                if event.key in keys.get("dash", ()):
                     self.game.player.dash()
-                if event.key in (pygame.K_s, pygame.K_DOWN):
+                if event.key in keys.get("roll", ()):
                     self.game.player.roll()
-                if event.key == pygame.K_x:
+                if event.key in keys.get("shoot", ()):
                     self.game.player.shoot()
-                if event.key == pygame.K_r:
+                if event.key in keys.get("restart", ()):
                     death_log.set_cause(self.game, "restart")
                     self.game.dead += 1
                     self.game.player.lives -= 1
-                if event.key == pygame.K_p:
+                if event.key in keys.get("checkpoint", ()):
                     if self.game.saves > 0:
                         self.game.saves -= 1
                         self.game.player.respawn_pos = list(self.game.player.pos)
                         death_log.record_save(self.game)
             if event.type == pygame.KEYUP:
-                if event.key in (pygame.K_a, pygame.K_LEFT):
+                if event.key in keys.get("left", ()):
                     self.game.movement[0] = False
-                if event.key in (pygame.K_d, pygame.K_RIGHT):
+                if event.key in keys.get("right", ()):
                     self.game.movement[1] = False
 
     def handle_mouse_input(self):

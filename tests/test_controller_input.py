@@ -77,10 +77,18 @@ def test_jump_is_on_the_right_and_top_buttons():
     assert keys(pads.translate([down(NORTH)], "GameState")) == [("down", pygame.K_UP)]
 
 
-def test_multiplayer_shoots_with_its_own_key_and_has_no_save():
+def test_multiplayer_shoots_with_the_same_key_and_has_no_save():
     pads = make()
     out = pads.translate([down(SOUTH), down(pygame.CONTROLLER_BUTTON_BACK)], "MultiplayerGameState")
-    assert keys(out) == [("down", pygame.K_c)]
+    assert keys(out) == [("down", pygame.K_x)]
+    assert InputRouter().process(out, "MultiplayerGameState") == ["shoot"]
+
+
+def test_shoot_trigger_is_the_same_key_in_both_modes():
+    zr = pygame.CONTROLLER_AXIS_TRIGGERRIGHT
+    for state in ("GameState", "MultiplayerGameState"):
+        pads = make()
+        assert keys(pads.translate([axis(zr, 0.9)], state)) == [("down", pygame.K_x)], state
 
 
 def test_switch_menus_choose_with_a_and_go_back_with_b():

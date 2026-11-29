@@ -235,6 +235,22 @@ def test_a_replay_is_played_back_exactly_with_dashes_told_from_jumps(tmp_path):
     assert piece.frames == v[0] and piece.narrowest is not None
 
 
+def test_a_version_3_replay_is_read_as_recorded(tmp_path):
+    lv = _gap_level(5)
+    solids = lv.solids()
+    frames = [(0, False, False)] * 12 + [(1, False, False)] * 80 + [(1, True, False)] + [(1, False, False)] * 15
+    frames += [(1, False, True)] + [(1, False, False)] * 60
+    path = _record(lv, frames, {}, tmp_path)
+    data = json.loads(open(path).read())
+    data["version"] = 3  # the keys' own actions: the Space press at 108 is a "dash"
+    data["inputs"][108]["inputs"] = ["dash" if a == "jump" else a for a in data["inputs"][108]["inputs"]]
+    open(path, "w").write(json.dumps(data))
+    run = human_run(995, path, solids)
+    assert run.fidelity[0] == run.fidelity[1] > 10
+    assert [i for i, f in enumerate(run.frames) if f[2]] == [108]
+    assert [i for i, f in enumerate(run.frames) if f[1]] == [92]
+
+
 def test_the_profile_fit_reproduces_a_sessions_first_tries_and_lost_minutes():
     from tools.worlds.calibrate import LAPSES, SIGMAS, Observation, fit_precision
 
