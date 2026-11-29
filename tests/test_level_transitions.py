@@ -157,7 +157,8 @@ def test_a_respawn_shows_no_level_card_but_a_new_level_does(maps):
 
 
 def test_the_level_card_names_chapter_and_place_in_it():
-    assert card_lines(1) == ("SKY ISLANDS  1-2", "Island Hop")
+    assert card_lines(41) == ("SKY ISLANDS  1-2", "First Steps")  # the place in the campaign, not the id
+    assert card_lines(1) == ("SKY ISLANDS  1-3", "Island Hop")
     assert card_lines(9) == ("UNDERGROUND  2-1", "Root Caves")
     assert card_lines("calibration") == ("", "calibration")
 

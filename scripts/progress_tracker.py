@@ -6,14 +6,14 @@ progression. Replaces static hard-coded `settings.playable_levels` map.
 Design:
 - On initialization, scans `data/maps` for integer-named JSON files.
 - Maintains an internal unlocked set. Level 0 always unlocked.
-- `unlock_next(completed_level)` unlocks the immediate next numerical
-  level if present.
+- `unlock_next(completed_level)` unlocks the next level of the campaign
+  order (data/levels.json) if present.
 - Persists unlock state back into `settings.playable_levels` for backward
   compatibility with existing UI code until it is migrated to query this
   tracker directly.
 
 Tests will assert:
-1. Scanning returns sorted list of existing levels.
+1. Scanning returns the existing levels in campaign order.
 2. Completing a level unlocks the next if it exists.
 """
 
@@ -37,9 +37,7 @@ class ProgressTracker:
 
     def __post_init__(self):
         if not self.levels:
-            self.levels = list_levels()
-        # Ensure deterministic ordering
-        self.levels.sort()
+            self.levels = list_levels()  # in campaign order (scripts/level_info.py), not by id
         # Initialize unlocked set from settings legacy structure
         # (skip during tests for determinism)
         if "PYTEST_CURRENT_TEST" not in os.environ:

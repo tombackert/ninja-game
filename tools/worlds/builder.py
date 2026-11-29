@@ -99,6 +99,7 @@ class Level:
         self.spawn_tile: tuple[int, int] | None = None
         self.obstacles: list[dict] = []  # declared for the shortcut checker (tools/worlds/shortcuts.py)
         self.fixed: dict[tuple[int, int], dict] = {}  # solid tiles with their own variant (hazards), + fields
+        self.hints: list[dict] = []  # control hints (scripts/hints.py)
 
     # --- terrain ---------------------------------------------------------
     def rect(self, x0, y0, x1, y1, t: str | None = None):
@@ -207,6 +208,11 @@ class Level:
             {"type": "large_decor", "variant": variant, "pos": [x * 16 + (16 - w) / 2, (y + 1) * 16 - h]}
         )
 
+    def hint(self, x0, y0, x1, y1, text: str):
+        """A control hint (scripts/hints.py): while the player is in tiles
+        x0..x1, y0..y1 the HUD shows the string `text` of data/strings.json."""
+        self.hints.append({"box": [x0, y0, x1, y1], "text": text})
+
     def wp(self, x0, y0, x1=None, y1=None, ground=False, label="", guide=False):
         """Next route waypoint: the hitbox center must enter tiles x0..x1, y0..y1.
         `guide`: there only so the planner gets through, not a stop of the design."""
@@ -289,6 +295,8 @@ class Level:
             map_data["water"] = water_to_rows(self.water_tiles)
         if self.route:  # the intended route, for the planner (tools/worlds/mapfile.py)
             map_data["route"] = route_to_json(self.route)
+        if self.hints:
+            map_data["hints"] = self.hints
         return {
             "meta_data": meta,
             "entities_data": {"players": [], "enemies": []},
@@ -333,6 +341,30 @@ def chimney(lv: Level, x_left: int, inner: int, y_bottom: int, height: int, t=No
     lv.rect(xr, y_bottom - height, xr, y_bottom, t)
     for side, y in ledges:
         lv.rect(x_left + 1 if side < 0 else xr - 1, y, x_left + 1 if side < 0 else xr - 1, y, t)
+
+
+def rooted_island(lv: Level, x0: int, x1: int, top: int, bottom: int, taper: int = 3, t=None, seed: int = 0):
+    """Solid ground x0..x1 from row `top` down to `bottom`, and under it a
+    rounded root up to `taper` rows deep: deepest in the middle, a little
+    uneven (seeded), never stepping more than one row between neighbours."""
+    lv.rect(x0, top, x1, bottom, t)
+    if taper <= 0:
+        return
+    rng = random.Random(seed)
+    w = x1 - x0 + 1
+    noise = [rng.uniform(-0.8, 0.8) for _ in range(w + 2)]
+    depth = []
+    for i in range(w):
+        u = (i + 0.5) / w
+        bump = (noise[i] + noise[i + 1] + noise[i + 2]) / 3  # smoothed: no one-tile teeth
+        depth.append(max(0, min(taper, round(taper * math.sin(math.pi * u) ** 0.6 + bump))))
+    # a lone column deeper (or shallower) than both neighbours becomes a tooth: level it
+    for i in range(1, w - 1):
+        if depth[i] > max(depth[i - 1], depth[i + 1]) or depth[i] < min(depth[i - 1], depth[i + 1]):
+            depth[i] = depth[i - 1]
+    for i, d in enumerate(depth):
+        if d:
+            lv.rect(x0 + i, bottom + 1, x0 + i, bottom + d, t)
 
 
 def pillar(lv: Level, x: int, y_top: int, y_bottom: int, w: int = 1, t=None):

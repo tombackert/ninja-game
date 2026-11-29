@@ -8,7 +8,7 @@
 - Simplify install process
 - Verify that state implementation migration from old menu/game is complete + Migrate fully from old game/menu (lose all legacy functions) 
 - Add collectable lives (rare)
-- Add tutorial in menu
+- Add tutorial in menu — level 0 is now a tutorial level with on-screen control hints (scripts/hints.py, `map_data.hints`); levels 1-3 explain enemies and gunners the same way
 - Implement diffrent enemy behavior based on locations on the map (How is Super Mario solving this? -> Different enemy types, have different behavior. Easy!) — done: five enemy kinds (gunner, patrol, turret, chaser, jumper) cast per spot by tools/worlds/roster.py, no more level-number scaling (see docs/architecture.md, section 5)
 - Add selected accessories to HUD in menu
 - Performance HUD full test coverage

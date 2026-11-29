@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pygame
 
+from scripts import dressing
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -72,6 +73,9 @@ class Tilemap:
         # Intended route for the planner (map_data.route, tools/worlds/mapfile.py): rows
         # kept as loaded so a save in the editor writes them back unchanged
         self.route = []
+        self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
+        self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
+        self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
         # A fall ends here (px, see kill_line): None until a map is loaded
         self.kill_y = None
         self.enemies = []
@@ -192,6 +196,8 @@ class Tilemap:
             tilemap_data["water"] = water_to_rows(self.water)
         if self.route:
             tilemap_data["route"] = self.route
+        if self.hints:
+            tilemap_data["hints"] = self.hints
         # Persist version inside meta_data for forward detection
         meta_data["version"] = self.version
         game_state["meta_data"] = meta_data
@@ -237,6 +243,8 @@ class Tilemap:
             self.offgrid_tiles = map_data["offgrid"]
             self.water = water_from_rows(map_data.get("water", []))
             self.route = map_data.get("route", [])
+            self.hints = map_data.get("hints", [])
+            self._dress = None
             self._water_renderer = None
             self._extracted = []
             self.loaded_path = path
@@ -317,6 +325,7 @@ class Tilemap:
             neighbors = tuple(sorted(neighbors))
             if tile["type"] in AUTOTILE_TILES and neighbors in AUTOTILE_MAP:
                 tile["variant"] = AUTOTILE_MAP[neighbors]
+        self._dress = None
 
     def tile_detail(self):
         """Overlays for the flat insides of autotiles (tools/gen_tile_detail.py),
@@ -356,13 +365,19 @@ class Tilemap:
                 surf.blit(image, (tile["pos"][0] - offset[0], tile["pos"][1] - offset[1]))
 
         details = self.tile_detail()
+        if getattr(self, "_dress", None) is None or self._dress_n != len(self.tilemap):
+            self._dress = dressing.Dresser(self.tilemap, PHYSICS_TILES, AUTOTILE_TILES)
+            self._dress_n = len(self.tilemap)
+        dress = self._dress
+        ts = self.tile_size
+        # one row more above and below the view: dressing reaches into the next row
         for x in range(
-            int(offset[0] // self.tile_size),
-            int((offset[0] + surf.get_width()) // self.tile_size) + 1,
+            int(offset[0] // ts),
+            int((offset[0] + surf.get_width()) // ts) + 1,
         ):
             for y in range(
-                int(offset[1] // self.tile_size),
-                int((offset[1] + surf.get_height()) // self.tile_size) + 1,
+                int(offset[1] // ts) - 1,
+                int((offset[1] + surf.get_height()) // ts) + 2,
             ):
                 loc = str(x) + ";" + str(y)
                 if loc in self.tilemap:
@@ -370,18 +385,32 @@ class Tilemap:
                     image = self.get_image(tile)
                     if image:
                         pos = (
-                            tile["pos"][0] * self.tile_size - offset[0],
-                            tile["pos"][1] * self.tile_size - offset[1],
+                            tile["pos"][0] * ts - offset[0],
+                            tile["pos"][1] * ts - offset[1],
                         )
-                        surf.blit(image, pos)
-                        # A flat inside: a detail on some of them, by position
+                        d = dress.get(x, y)
+                        # Ground: darker the deeper it lies; a flat inside gets a detail now and then
+                        if d is not None and d[0] is not None and image.get_size() == (ts, ts):
+                            surf.blit(dressing.shaded(image, d[0]), pos)
+                        else:
+                            surf.blit(image, pos)
                         if tile["variant"] == 8 and tile["type"] in details:
                             h = detail_hash(x, y)
                             if h & 0xFF < DETAIL_SHARE:
                                 common, rare = details[tile["type"]]
                                 pick = h >> 8
                                 frames = rare if rare and pick < RARE_SHARE else common
-                                surf.blit(frames[pick % len(frames)], pos)
+                                frame = frames[pick % len(frames)]
+                                surf.blit(dressing.shaded(frame, d[0] if d is not None else None), pos)
+                        if d is not None:
+                            if d[1] >= 0:  # stands on the ground, sunk a pixel into its edge
+                                sprite = dressing.top_sprite(tile["type"], d[1])
+                                if sprite:
+                                    surf.blit(sprite, (pos[0], pos[1] - ts + 1))
+                            if d[2] >= 0:  # hangs under it
+                                sprite = dressing.under_sprite(tile["type"], d[2])
+                                if sprite:
+                                    surf.blit(sprite, (pos[0], pos[1] + ts - 1))
 
     def kill_line(self):
         """y (px) below which a falling player is dead: FALL_KILL_DEPTH tiles under

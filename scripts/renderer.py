@@ -42,6 +42,7 @@ import pygame
 
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
+HINT_BOTTOM = 12  # base pixels between the control hint panel and the bottom of the screen
 
 try:  # Local logger (not mandatory for tests)
     from scripts.logger import get_logger  # type: ignore
@@ -89,6 +90,8 @@ class Renderer:
         # HUD layer: drawn on top of the world without the camera's sub-pixel shift
         self._hud: Optional[pygame.Surface] = None
         self._hud_dirty: Optional[pygame.Rect] = None
+        self._hint_cache = None  # ((text key, window size), scaled panel, position) of the control hint
+        self._hint_fader = None  # scripts.hints.HintFader, made on the first frame
         # Background scaled to the window (rebuilt if the source or size changes)
         self._bg: Optional[pygame.Surface] = None
         self._bg_src: Optional[pygame.Surface] = None
@@ -373,10 +376,39 @@ class Renderer:
             if (sx, sy) != (1, 1):
                 part = pygame.transform.scale(part, (round(hud_area.w * sx), round(hud_area.h * sy)))
             frame.blit(part, (round(hud_area.x * sx), round(hud_area.y * sy)))
+        hint = self._hint(game, size, shown=outro is None)
+        if hint is not None:
+            frame.blit(*hint)
         if perf is not None:
             frame.blit(*self._scaled_perf(game, perf, size))
         target_surface.blit(frame, shake)
         return irised
+
+    def _hint(self, game, size, shown=True):
+        """The control hint the player stands in (scripts/hints.py) as (surface,
+        position) in window pixels, or None; it fades in and out (HintFader).
+        Drawn apart from the HUD layer, whose dirty area it would stretch over
+        the whole screen, and rendered and scaled once per text."""
+        from scripts.hints import HintFader, active_hint, render_hint
+
+        target = active_hint(getattr(game, "tilemap", None), getattr(game, "player", None)) if shown else None
+        if self._hint_fader is None:
+            self._hint_fader = HintFader()
+        key, alpha = self._hint_fader.update(target)
+        if key is None or alpha <= 0:
+            return None
+        cached = self._hint_cache
+        if cached is None or cached[0] != (key, size):
+            from scripts.localization import LocalizationService
+
+            panel = render_hint(LocalizationService.get().translate(key))
+            sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
+            if (sx, sy) != (1, 1):
+                panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
+            pos = ((size[0] - panel.get_width()) // 2, size[1] - panel.get_height() - round(HINT_BOTTOM * sy))
+            cached = self._hint_cache = ((key, size), panel, pos)
+        cached[1].set_alpha(alpha)
+        return cached[1], cached[2]
 
     def _render_hud(self, game, surface, game_counts=None) -> Optional[pygame.Rect]:
         """Draw the HUD text onto `surface`; return the area drawn on."""

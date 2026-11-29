@@ -51,7 +51,6 @@ RUN_FILES = (
     os.path.join("data", "replays", "{level}.json"),
     os.path.join("tools", "bench", "runs", "{level}-best.json"),
 )
-LEVELS = range(41)
 
 CLIP_FRAMES = 420  # 7 s, the fade out included
 SPOILER_TAIL = 0.25  # the last quarter of a run is never shown
@@ -269,10 +268,11 @@ def clips_for(demo, level: int, world: str, frames: list, track: dict) -> list:
 
 def main(argv: list) -> int:
     from scripts import menu_demo as md
+    from scripts.level_cache import list_levels
 
     pygame.init()
     pygame.display.set_mode((1280, 720))
-    levels = [int(a) for a in argv] or list(LEVELS)
+    levels = [int(a) for a in argv] or list_levels()
     path = md.CLIPS_FILE
     try:
         with open(path) as f:

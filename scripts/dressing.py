@@ -1,0 +1,274 @@
+"""Dressing: what Tilemap.render adds to every level's ground on its own.
+
+Big blocks of ground read as flat slabs, and the edges of the islands as
+straight lines. Two things break them up, with no map placing anything:
+
+- **Depth shading**: ground gets darker the further it lies from open air,
+  so a block reads as a lit body with a dark core instead of one flat
+  color. Each tile corner takes the mean shade of the four tiles that meet
+  there and a tile is shaded smoothly between its corners: no steps at the
+  tile seams.
+- **Edge dressing**: on some of the ground tiles with open air above, a
+  small sprite stands on the ground (grass tufts and flowers on the sky
+  islands, pebbles on stone, cacti and bones in the desert, rocks and
+  crystals on Mars, weed and coral on the reef); under some of those with
+  air below, one hangs (roots and vines, stalactites, kelp). The sprites
+  come from tools/gen_dressing.py (data/images/dressing/) and from the
+  hand-placed decor (data/images/tiles/decor/), picked by a hash of the
+  tile's position, so a level looks the same on every start and machine.
+
+Dressing is drawn only in air cells that hold no other tile (no spike, flag
+or decor), and never changes the level: it is not solid and not in the
+physics. A `Dresser` works it out per tile the first time the render loop
+draws that tile and keeps it (a new one after an edit in the editor).
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Dict, Optional, Tuple
+
+import pygame
+
+DRESSING_DIR = os.path.join("data", "images", "dressing")
+DECOR_DIR = os.path.join("data", "images", "tiles", "decor")
+
+# Darkening by a tile's depth (steps from open air; 0 = air, 1 = an edge
+# tile): multipliers for its colors; depths past the last one keep it.
+DEPTH_SHADE = (1.0, 1.0, 0.88, 0.78, 0.7, 0.64)
+MAX_DEPTH = len(DEPTH_SHADE) - 1
+SHADE_STEP = 4  # corner shades are rounded to this many hundredths: fewer distinct tiles to cache
+
+# Share (of 256) of the edge tiles that get a sprite on top / hanging below
+TOP_SHARE = 96
+UNDER_SHARE = 72
+# Share (of 256) of the top sprites taken from the hand-placed decor instead
+DECOR_SHARE = 40
+
+# Hand-placed decor (tiles/decor/<variant>.png) that suits each tileset's top
+DECOR_TOP = {
+    "grass": (0, 1, 2),
+    "stone": (),
+    "sand": (4, 4, 5),
+    "mars": (6, 6, 7),
+    "reef": (8, 9, 10, 11),
+}
+TILESETS = tuple(DECOR_TOP)
+
+# Sprites by tileset once loaded: (tops, unders, decor)
+_SPRITES: "Dict[str, Tuple[list, list, list]] | None" = None
+# Shaded copies: (id(image), corners) -> (image, shaded copy)
+_SHADED: Dict[tuple, Tuple[pygame.Surface, pygame.Surface]] = {}
+# Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
+_CORNERS: Dict[int, Optional[tuple]] = {}
+# Shade gradients (multiply surfaces) by corners
+_GRADIENTS: Dict[tuple, pygame.Surface] = {}
+
+
+def dress_hash(x: int, y: int, salt: int) -> int:
+    """Stable pseudo-random 16-bit number for tile (x, y) and a salt."""
+    h = ((x * 83492791) ^ (y * 2654435761) ^ (salt * 97531)) & 0xFFFFFFFF
+    h = (h * 2246822519) & 0xFFFFFFFF
+    return (h >> 11) & 0xFFFF
+
+
+class Dresser:
+    """Dressing of one map's ground tiles. The depths are worked out for the
+    whole map up front; a tile's entry the first time the render loop asks
+    for it, then cached, so a level start pays only for the tiles in view
+    (planning every tile of a 20k-tile map up front took over 100 ms).
+
+    `get(x, y)` is (corners, top, under) for the ground tile at (x, y), or
+    None where there is no tile of `solid_types`:
+
+    - `corners` are the tile's shades (in hundredths) at its top-left,
+      top-right, bottom-left and bottom-right corner, from the depth of the
+      four tiles that meet there; None where all four are unshaded, and for
+      tiles not of `shade_types` (crumbling blocks and flame jets keep their
+      own look). A tile's depth is its 4-neighbour distance to the nearest
+      cell that is not a tile of `solid_types` (1 = an edge tile), capped at
+      MAX_DEPTH.
+    - `top` / `under` are -1 for no sprite, else a hash the renderer turns
+      into a sprite of the tile's set: set only for tiles of a dressed
+      tileset whose cell above / below is not in the tilemap (spikes, flags
+      and decor block it; coins and spawners have left the tilemap by then,
+      so dressing may stand behind them)."""
+
+    def __init__(self, tilemap: dict, solid_types, shade_types=None) -> None:
+        self.tilemap = tilemap
+        self.solid_types = solid_types
+        self.shade_types = solid_types if shade_types is None else shade_types
+        self._out: Dict[Tuple[int, int], Optional[tuple]] = {}
+        # Depth as bit rows: levels[k - 1][y] has bit x - x0 set where the
+        # tile at (x, y) is at least k deep. Level 1 is the solid tiles; a tile
+        # is k + 1 deep where it and its four neighbours are k deep. Whole
+        # rows at once, so even a 20k-tile map takes a few ms.
+        cells = [tile["pos"] for tile in tilemap.values() if tile["type"] in solid_types]
+        self.x0 = min((x for x, _y in cells), default=0) - 1
+        rows: Dict[int, int] = {}
+        for x, y in cells:
+            rows[y] = rows.get(y, 0) | 1 << (x - self.x0)
+        self.levels = [rows]
+        for _k in range(1, MAX_DEPTH):
+            rows = {y: r & r << 1 & r >> 1 & rows.get(y - 1, 0) & rows.get(y + 1, 0) for y, r in rows.items()}
+            self.levels.append({y: r for y, r in rows.items() if r})
+
+    def depth(self, x: int, y: int) -> int:
+        """Steps from the tile at (x, y) to open air, capped at MAX_DEPTH (0 = air)."""
+        i = x - self.x0
+        if i < 0:
+            return 0
+        d = 0
+        for level in self.levels:
+            if not level.get(y, 0) >> i & 1:
+                break
+            d += 1
+        return d
+
+    def _corners(self, x: int, y: int) -> Optional[tuple]:
+        i = x - 1 - self.x0  # x0 lies left of every tile: i >= 0
+        deep = self.levels[1]  # nothing at most 1 deep nearby: no shade (DEPTH_SHADE)
+        if not (deep.get(y - 1, 0) | deep.get(y, 0) | deep.get(y + 1, 0)) >> i & 7:
+            return None
+        # The 3x3 tiles around (x, y), as 3 bits per row and level: the key of their corners
+        key = 0
+        for level in self.levels:
+            key = (
+                key << 9
+                | (level.get(y - 1, 0) >> i & 7) << 6
+                | (level.get(y, 0) >> i & 7) << 3
+                | level.get(y + 1, 0) >> i & 7
+            )
+        corners = _CORNERS.get(key, False)
+        if corners is False:
+            corners = _CORNERS[key] = _corners_of(key)
+        return corners
+
+    def get(self, x: int, y: int) -> Optional[tuple]:
+        c = (x, y)
+        if c in self._out:
+            return self._out[c]
+        tile = self.tilemap.get(f"{x};{y}")
+        out = None
+        if tile is not None and tile["type"] in self.solid_types:
+            kind = tile["type"]
+            corners = self._corners(x, y) if kind in self.shade_types else None
+            top = under = -1
+            if kind in DECOR_TOP:
+                if f"{x};{y - 1}" not in self.tilemap:
+                    h = dress_hash(x, y, 1)
+                    if h & 0xFF < TOP_SHARE:
+                        top = h >> 8
+                if f"{x};{y + 1}" not in self.tilemap:
+                    h = dress_hash(x, y, 2)
+                    if h & 0xFF < UNDER_SHARE:
+                        under = h >> 8
+            out = (corners, top, under)
+        self._out[c] = out
+        return out
+
+
+def _corners_of(key: int) -> Optional[tuple]:
+    """Corner shades of the middle tile of a 3x3 block, from Dresser._corners' key."""
+    s = [[0.0] * 3 for _ in range(3)]
+    for row in range(3):
+        for col in range(3):
+            d = 0
+            for k in range(MAX_DEPTH):  # levels from the first; nested, so count them
+                if key >> (9 * (MAX_DEPTH - 1 - k) + 3 * (2 - row) + col) & 1:
+                    d += 1
+            s[row][col] = DEPTH_SHADE[d]
+
+    def corner(r: int, c: int) -> int:  # the corner between rows r, r+1 and columns c, c+1
+        f = (s[r][c] + s[r][c + 1] + s[r + 1][c] + s[r + 1][c + 1]) / 4
+        return round(f * 100 / SHADE_STEP) * SHADE_STEP
+
+    corners = (corner(0, 0), corner(0, 1), corner(1, 0), corner(1, 1))
+    return None if min(corners) >= 100 else corners
+
+
+def plan(tilemap: dict, solid_types, shade_types=None) -> Dict[str, tuple]:
+    """Dresser.get for every ground tile of `tilemap` ({"x;y": tile}), by "x;y"."""
+    dresser = Dresser(tilemap, solid_types, shade_types)
+    out = {}
+    for tile in tilemap.values():
+        if tile["type"] in solid_types:
+            x, y = tile["pos"]
+            out[f"{x};{y}"] = dresser.get(x, y)
+    return out
+
+
+def _strip(path: str) -> list:
+    if not os.path.exists(path):
+        return []
+    sheet = pygame.image.load(path).convert()
+    sheet.set_colorkey((0, 0, 0))
+    out = []
+    for i in range(sheet.get_width() // 16):
+        frame = sheet.subsurface((i * 16, 0, 16, 16)).copy()
+        frame.set_colorkey((0, 0, 0))
+        out.append(frame)
+    return out
+
+
+def sprites() -> Dict[str, Tuple[list, list, list]]:
+    """The dressing sprites by tileset, loaded on first use (needs a display)."""
+    global _SPRITES
+    if _SPRITES is None:
+        _SPRITES = {}
+        for kind in TILESETS:
+            decor = []
+            for v in DECOR_TOP[kind]:
+                p = os.path.join(DECOR_DIR, f"{v}.png")
+                if os.path.exists(p):
+                    im = pygame.image.load(p).convert()
+                    im.set_colorkey((0, 0, 0))
+                    decor.append(im)
+            tops = _strip(os.path.join(DRESSING_DIR, f"{kind}-top.png"))
+            unders = _strip(os.path.join(DRESSING_DIR, f"{kind}-under.png"))
+            _SPRITES[kind] = (tops, unders, decor)
+    return _SPRITES
+
+
+def top_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
+    tops, _unders, decor = sprites().get(kind, ((), (), ()))
+    if decor and (pick * 7) & 0xFF < DECOR_SHARE:
+        return decor[pick % len(decor)]
+    return tops[pick % len(tops)] if tops else None
+
+
+def under_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
+    _tops, unders, _decor = sprites().get(kind, ((), (), ()))
+    return unders[pick % len(unders)] if unders else None
+
+
+def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
+    """A gray `size` square shading smoothly between its four corner shades
+    (hundredths: top-left, top-right, bottom-left, bottom-right)."""
+    grad = _GRADIENTS.get(corners)
+    if grad is None:
+        tl, tr, bl, br = (min(255, round(255 * c / 100)) for c in corners)
+        seed = pygame.Surface((2, 2))
+        seed.set_at((0, 0), (tl, tl, tl))
+        seed.set_at((1, 0), (tr, tr, tr))
+        seed.set_at((0, 1), (bl, bl, bl))
+        seed.set_at((1, 1), (br, br, br))
+        # smoothscale puts the seed's pixel centers at a quarter and three
+        # quarters of the way: the middle half runs from corner to corner
+        big = pygame.transform.smoothscale(seed, (size * 2, size * 2))
+        grad = _GRADIENTS[corners] = big.subsurface((size // 2, size // 2, size, size)).copy()
+    return grad
+
+
+def shaded(image: pygame.Surface, corners: Optional[tuple]) -> pygame.Surface:
+    """`image` darkened by the gradient of `corners` (cached; the image itself
+    unchanged). None: the image as it is."""
+    if corners is None:
+        return image
+    key = (id(image), corners)
+    hit = _SHADED.get(key)
+    if hit is None or hit[0] is not image:
+        out = image.copy()
+        out.blit(gradient(corners, image.get_width()), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        hit = _SHADED[key] = (image, out)  # holding the image keeps its id from being reused
+    return hit[1]

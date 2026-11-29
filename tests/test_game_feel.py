@@ -15,7 +15,7 @@ from scripts.replay import GhostPlayer
 from scripts.rng_service import RNGService
 from scripts.state_manager import GameState
 
-LEVEL = 0  # enemies and trees (leaves draw from the RNG every tick)
+LEVEL = 1  # enemies and trees (leaves draw from the RNG every tick); level 0, the tutorial, has no enemies
 TICKS = 360
 
 

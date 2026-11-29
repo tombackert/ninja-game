@@ -11,20 +11,24 @@ Buttons are read by *position* (SDL_GAMECONTROLLER_USE_BUTTON_LABELS=0), so
 "south" is the bottom face button on every controller: B on a Switch, A on
 an Xbox pad, the cross on a PlayStation pad.
 
-Layout (Switch labels):
+Game layout by position, made for a single Joy-Con held sideways (its labels
+in brackets; a Pro Controller has A right, B bottom, X top, Y left):
 
-    Game                         Menus
-    stick / D-pad   run, roll    stick / D-pad   move through the list
-    A, X            jump         A               choose
-    Y, L, ZL        dash         B               back
-    B, R, ZR        shoot        L / R           switch tab (accessories)
-    -               save point   +               choose
-    +               pause
+    right   (X)          jump
+    bottom  (A)          dash
+    top, left  (Y, B)    shoot
+    SL / L / ZL          dash
+    SR / R / ZR          shoot
+    stick / D-pad        run, roll
+    -                    save point
+    +                    pause
 
-Jump sits on the right face button as in the Mario games; on a single
-Joy-Con held sideways that is the right one of the four buttons.
+A button presses the first key settings.key_bindings["GameState"] binds to
+its action, so the controller always does what that key does on a keyboard.
 
-On a non-Nintendo pad, choose and back swap places (A chooses on an Xbox pad).
+Menus: stick / D-pad move through the list, the right button chooses, the
+bottom one goes back, L / R switch tab (accessories) and + chooses. On a
+non-Nintendo pad, choose and back swap places (A chooses on an Xbox pad).
 """
 
 from __future__ import annotations
@@ -70,6 +74,25 @@ def is_nintendo(name: str) -> bool:
     return any(n in low for n in NINTENDO_NAMES)
 
 
+# The game actions of the face buttons, by position
+FACE_ACTIONS = {EAST: "jump", SOUTH: "dash", NORTH: "shoot", WEST: "shoot"}
+# Used when settings binds no key to an action
+FALLBACK_KEYS = {
+    "jump": pygame.K_UP,
+    "dash": pygame.K_SPACE,
+    "shoot": pygame.K_x,
+    "checkpoint": pygame.K_p,
+}
+
+
+def game_key(action: str) -> int:
+    """The first key settings binds to a game action."""
+    from scripts.settings import settings
+
+    keys = settings.key_bindings.get("GameState", {}).get(action) or ()
+    return keys[0] if keys else FALLBACK_KEYS[action]
+
+
 def _back_key(state: str) -> int:
     if state == "PauseState" or state in TEXT_STATES:
         return pygame.K_ESCAPE
@@ -89,15 +112,15 @@ def button_key(button: int, state: str, nintendo: bool) -> Optional[int]:
     if state in GAME_STATES:
         multiplayer = state == "MultiplayerGameState"
         if button == pygame.CONTROLLER_BUTTON_DPAD_UP:
-            return pygame.K_UP
-        if button in (EAST, NORTH):
-            return pygame.K_UP  # jump, the right button as in Mario
-        if button in (WEST, pygame.CONTROLLER_BUTTON_LEFTSHOULDER):
-            return pygame.K_SPACE  # dash in both modes
-        if button in (SOUTH, pygame.CONTROLLER_BUTTON_RIGHTSHOULDER):
-            return pygame.K_x  # shoot, the same key in both modes
+            return game_key("jump")
+        if button in FACE_ACTIONS:
+            return game_key(FACE_ACTIONS[button])
+        if button == pygame.CONTROLLER_BUTTON_LEFTSHOULDER:
+            return game_key("dash")
+        if button == pygame.CONTROLLER_BUTTON_RIGHTSHOULDER:
+            return game_key("shoot")
         if button == pygame.CONTROLLER_BUTTON_BACK and not multiplayer:
-            return pygame.K_p  # save point
+            return game_key("checkpoint")  # save point
         if button == pygame.CONTROLLER_BUTTON_START:
             return pygame.K_ESCAPE  # pause
         return None
@@ -121,9 +144,9 @@ def trigger_key(axis: int, state: str) -> Optional[int]:
     if state not in GAME_STATES:
         return None
     if axis == pygame.CONTROLLER_AXIS_TRIGGERLEFT:
-        return pygame.K_SPACE
+        return game_key("dash")
     if axis == pygame.CONTROLLER_AXIS_TRIGGERRIGHT:
-        return pygame.K_x
+        return game_key("shoot")
     return None
 
 
