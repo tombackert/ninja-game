@@ -60,6 +60,7 @@ MAX_SHIFT_Y = 60
 WORLDS: Dict[str, dict] = {
     "sky": {
         "grade": {"tint": (255, 250, 244), "haze": (130, 220, 246), "haze_a": 0.05, "vignette": 0.18},
+        "glow_scale": 0.72,
         "background": "background-big.png",
         "layers": [
             {"depth": 0.06, "y": 20, "anchor": "free"},
@@ -76,6 +77,7 @@ WORLDS: Dict[str, dict] = {
     },
     "desert": {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
+        "glow_scale": 0.75,
         "background": "background-desert.png",
         "layers": [
             {"depth": 0.05, "y": 200, "anchor": "bottom"},
@@ -92,6 +94,7 @@ WORLDS: Dict[str, dict] = {
     },
     "mars": {
         "grade": {"tint": (255, 234, 220), "haze": (240, 186, 140), "haze_a": 0.12, "vignette": 0.2},
+        "glow_scale": 0.92,
         "background": "background-mars.png",
         "layers": [
             {"depth": 0.05, "y": 170, "anchor": "bottom"},
@@ -108,6 +111,7 @@ WORLDS: Dict[str, dict] = {
     },
     "lagoon": {
         "grade": {"tint": (250, 255, 255), "haze": (150, 214, 236), "haze_a": 0.05, "vignette": 0.16},
+        "glow_scale": 0.78,
         "background": "background-lagoon.png",
         "layers": [
             # On the background's horizon, which does not move: no vertical parallax
@@ -124,6 +128,7 @@ WORLDS: Dict[str, dict] = {
     },
     "deep": {
         "grade": {"tint": (232, 244, 255), "haze": (30, 90, 131), "haze_a": 0.08, "vignette": 0.12},
+        "glow_scale": 1.0,
         "background": "background-deep.png",
         "layers": [
             {"depth": 0.10, "y": 150, "anchor": "bottom"},
@@ -140,6 +145,7 @@ WORLDS: Dict[str, dict] = {
     },
     "cave": {
         "grade": {"tint": (255, 244, 232), "haze": (48, 40, 55), "haze_a": 0.05, "vignette": 0.12},
+        "glow_scale": 1.05,
         "background": "background-cave.png",
         "layers": [
             {"depth": 0.12, "y": -20, "anchor": "top"},
@@ -318,6 +324,7 @@ class Atmosphere:
         self._grade_mul = tuple(round(c * (1 - a)) for c in tint)
         self._grade_add = tuple(round(c * a) for c in haze)
         self.vignette_strength = grade.get("vignette", 0.0)
+        self.glow_scale = float(self.spec.get("glow_scale", 1.0))
         # A lit world draws its background itself, under its light
         # (compose_lit); the renderer then skips its own
         self.owns_background = self.light is not None
@@ -329,6 +336,10 @@ class Atmosphere:
         self._bg_fill: Tuple[int, ...] = (0, 0, 0)
         # Layers scaled to the window: (window size, [(scaled image, scaled fill)])
         self._scaled: Optional[tuple] = None
+        # Local lighting / ambient fixtures / water godrays (lazy, render-only)
+        self._lightmap: Optional[pygame.Surface] = None
+        self._fixtures = None
+        self._godrays = None
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 
@@ -444,16 +455,91 @@ class Atmosphere:
             wx = round(x * sx) % iw - iw
             self._draw_strip(frame, img, layer.fill, layer.anchor, wx, round(y * sy))
 
+    def _fixtures_for(self, tilemap):
+        if tilemap is None or not hasattr(tilemap, "tilemap"):
+            return None
+        from scripts.lighting import WorldFixtures
+
+        if self._fixtures is None or self._fixtures.stale(tilemap, self.world):
+            self._fixtures = WorldFixtures(tilemap, self.world)
+        return self._fixtures
+
+    def _godrays_for(self, tilemap):
+        if tilemap is None or not getattr(tilemap, "water", None):
+            return None
+        from scripts.lighting import WaterGodrays
+
+        if self._godrays is None or self._godrays.stale(tilemap):
+            self._godrays = WaterGodrays(tilemap)
+        return self._godrays
+
+    def render_water_godrays(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
+        """Water worlds: subtle diagonal sunlight shafts descending from open
+        water surfaces, onto display_2 right after render_water_back."""
+        godrays = self._godrays_for(tilemap)
+        if godrays is not None:
+            godrays.render(surf, render_scroll, self.world, self.frame)
+
+    def render_fixtures(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
+        """Cave torches/crystals & deep-sea bioluminescent crystals onto the
+        level surface before entities (so they get outlines and stay behind)."""
+        fixtures = self._fixtures_for(tilemap)
+        if fixtures is not None:
+            fixtures.render_sprites(surf, render_scroll, self.frame)
+
+    def collect_lights(self, game) -> list:
+        """Gather visible local lights and emissive glows for the current frame."""
+        if self.glow_scale <= 0 and self.light is None:
+            return []
+        from scripts.lighting import collect_lights
+
+        tilemap = getattr(game, "tilemap", None)
+        fixtures = self._fixtures_for(tilemap)
+        godrays = self._godrays_for(tilemap) if self.world == "deep" else None
+        return collect_lights(game, self, fixtures=fixtures, godrays=godrays)
+
+    def render_glows(
+        self,
+        frame: pygame.Surface,
+        scroll: Tuple[float, float],
+        lights,
+    ) -> None:
+        """Open worlds: additive emissive glows onto the window-sized `frame`,
+        aligned to exact window pixels (glides smoothly with the camera)."""
+        if not lights or self.glow_scale <= 0:
+            return
+        from scripts.lighting import radial_glow
+
+        size = frame.get_size()
+        sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        scale = self.glow_scale
+        scroll_x, scroll_y = scroll
+        blits = []
+        for wx, wy, radius, color, _mul_b, add_s in lights:
+            strength = add_s * scale
+            if strength <= 0.01:
+                continue
+            rx = max(2, round(radius * sx))
+            ry = max(2, round(radius * sy))
+            img = radial_glow(rx, ry, color, strength)
+            if img is not None:
+                gx = round((wx - scroll_x) * sx) - rx
+                gy = round((wy - scroll_y) * sy) - ry
+                blits.append((img, (gx, gy)))
+        if blits:
+            frame.fblits(blits, pygame.BLEND_RGB_ADD)
+
     def compose_lit(
         self,
         out: pygame.Surface,
         world: pygame.Surface,
         scroll: Tuple[float, float],
         light_at: Optional[Tuple[float, float]],
+        lights=None,
     ) -> None:
-        """Lit worlds: background, layers, `world` (display_2) and the pool of
-        light around `light_at` (the player in the world; None: the view's
-        middle) into the opaque, display_2-sized `out`.
+        """Lit worlds: background, layers, `world` (display_2), the pool of
+        light around `light_at` plus local light pools (multiply), and
+        emissive glows (additive) into the opaque, display_2-sized `out`.
 
         `out` is shifted by the camera's sub-pixel remainder when upscaled, as
         display_2 is: positions add that remainder back, so background and
@@ -485,7 +571,40 @@ class Atmosphere:
         # The light's center is the overlay's middle: shift it onto the player
         ox = min(max(round(ow / 2 - px), 0), ow - sw)
         oy = min(max(round(oh / 2 - py), 0), oh - sh)
-        out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
+
+        mul_blits = []
+        add_blits = []
+        if lights:
+            from scripts.lighting import radial_glow
+
+            floor_sx = math.floor(scroll[0])
+            floor_sy = math.floor(scroll[1])
+            scale = self.glow_scale
+            for wx, wy, radius, color, mul_b, add_s in lights:
+                lx = round(wx - floor_sx) - radius
+                ly = round(wy - floor_sy) - radius
+                if mul_b > 0.01:
+                    img = radial_glow(radius, radius, color, mul_b)
+                    if img is not None:
+                        mul_blits.append((img, (lx, ly)))
+                if scale > 0 and add_s > 0.01:
+                    img = radial_glow(radius, radius, color, add_s * scale)
+                    if img is not None:
+                        add_blits.append((img, (lx, ly)))
+
+        if mul_blits:
+            if self._lightmap is None or self._lightmap.get_size() != (sw, sh):
+                self._lightmap = pygame.Surface((sw, sh))
+            lmap = self._lightmap
+            lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
+            lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
+            out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        else:
+            out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
+
+        if add_blits:
+            out.fblits(add_blits, pygame.BLEND_RGB_ADD)
+
         self.apply_vignette(out)
 
     def _draw_motes(self, surf: pygame.Surface, scroll: Tuple[float, float], front: bool) -> None:

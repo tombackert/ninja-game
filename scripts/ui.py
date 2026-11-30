@@ -304,11 +304,16 @@ class UI:
         if getattr(game, "show_clouds", True):
             game.clouds.render(game.display_2, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
+        atmosphere = getattr(game, "atmosphere", None)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_back(game.display_2, render_scroll, getattr(game, "tick", 0))
+            if atmosphere is not None:
+                atmosphere.render_water_godrays(game.display_2, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_rock(game.display, render_scroll)
+        if atmosphere is not None:
+            atmosphere.render_fixtures(game.display, game.tilemap, render_scroll)
         # Flames of the flame jets (the hazards' other parts are tiles)
         hazards = getattr(game, "hazards", None)
         if hazards is not None and getattr(hazards, "jets", None):

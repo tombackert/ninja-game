@@ -320,6 +320,7 @@ class Renderer:
             self._frame = _frame_buffer(size)
         frame = self._frame
         atmosphere = getattr(game, "atmosphere", None)
+        lights = atmosphere.collect_lights(game) if atmosphere is not None else None
         world = game.display_2
         if atmosphere is not None and atmosphere.owns_background:
             # A pool of light around the player lights background and layers
@@ -328,7 +329,7 @@ class Renderer:
             # frame (and blits as a plain copy, cheaper than an alpha blit)
             if self._opaque is None or self._opaque.get_size() != world.get_size():
                 self._opaque = pygame.Surface(world.get_size())
-            atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at)
+            atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at, lights=lights)
             world = self._opaque
         else:
             frame.blit(self._background(game, size), (0, 0))
@@ -344,9 +345,10 @@ class Renderer:
             w, h = world.get_size()
             world = pygame.transform.scale(world, (round(w * sx), round(h * sy)))
         frame.blit(world, (ox, oy))
-        # Open worlds: the vignette over background, layers and level, under
-        # the HUD (lit worlds put it in at game size in compose_lit)
+        # Open worlds: emissive glows and vignette over background, layers and
+        # level, under the HUD (lit worlds compose both at game size)
         if atmosphere is not None and not atmosphere.owns_background:
+            atmosphere.render_glows(frame, game.scroll, lights)
             atmosphere.apply_vignette(frame)
         if clean:
             target_surface.blit(frame, (0, 0))

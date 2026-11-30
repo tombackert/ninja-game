@@ -20,9 +20,11 @@ def _setup():
     g.screenshake = 0
     g.transition = 0  # no level-start iris (it covers the world in black)
     g.tilemap.hints = []  # the tutorial's hint panel stays put and lets the world show through it
-    # The vignette stays put on screen like the HUD, so it would change the
-    # edge pixels a shifted world lands on: compare the world without it
+    # The vignette stays put on screen like the HUD, and emissive glows shimmer
+    # across frames and extend over the sky past display_2's alpha: compare the
+    # world shift without them
     g.atmosphere.vignette_strength = 0
+    g.atmosphere.glow_scale = 0
     return g, Renderer(show_perf=False)
 
 
