@@ -79,6 +79,7 @@ class GameServer:
         self._last_snapshot_tick = 0
         self._sent_snapshots: Dict[int, SimulationSnapshot] = {}  # tick -> broadcast, oldest first
         self._clients_needing_full: set[Address] = set()
+        self._last_round_key: Tuple[int, int] | None = None  # (level, round_number)
         self._running = False
         # Lightweight performance counters (read by server.py metrics loop)
         self.stats: Dict[str, int] = {
@@ -238,6 +239,7 @@ class GameServer:
                 "player_id": client.player_id,
                 "server_tick": self.tick,
                 "level": getattr(self.game, "level", 0) if self.game else 0,
+                "mode": getattr(self.game, "mode", "race") if self.game else "race",
             },
         )
         self.transport.send(msg, addr)
@@ -394,6 +396,15 @@ class GameServer:
         # Capture current state (without RNG state: clients never restore it
         # and the Mersenne tuple would add ~5KB of JSON to every snapshot)
         snapshot = SnapshotService.capture(self.game, include_rng=False)
+
+        # When the level or round advances, force a clean full snapshot to
+        # every client so nobody applies a delta across different levels.
+        round_key = (snapshot.level, snapshot.round_number)
+        if self._last_round_key is not None and round_key != self._last_round_key:
+            self._sent_snapshots.clear()
+            for client in self.clients.get_all_clients():
+                self._clients_needing_full.add(client.address)
+        self._last_round_key = round_key
 
         # Per-player input acknowledgements (client tick of the newest input
         # that has run) — clients use these for prediction reconciliation.

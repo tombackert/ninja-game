@@ -119,6 +119,7 @@ class InputRouter:
                 "GameOverState": menu_rules,
                 "MultiplayerGameState": mp_game_rules,
                 "MultiplayerMenuState": menu_rules,
+                "HostSetupState": menu_rules,
                 "JoinGameState": join_rules,
                 "FriendsState": friends_rules,
                 "JoiningState": join_rules,

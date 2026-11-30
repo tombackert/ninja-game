@@ -83,6 +83,7 @@ class GameClient:
         self._state = ConnectionState.DISCONNECTED
         self._player_id: int | None = None
         self._level = 0
+        self._mode = "race"
 
         # Tick tracking
         self._server_tick = 0
@@ -190,6 +191,11 @@ class GameClient:
     def level(self) -> int:
         """Level the server is running (valid once connected)."""
         return self._level
+
+    @property
+    def mode(self) -> str:
+        """Game mode the server is running ("race" or "coop")."""
+        return self._mode
 
     # --- Lifecycle ---
 
@@ -398,6 +404,7 @@ class GameClient:
         self._player_id = payload["player_id"]
         self._server_tick = payload["server_tick"]
         self._level = payload.get("level", 0)
+        self._mode = payload.get("mode", "race")
         self._local_tick = self._server_tick + TICK_LEAD
         self._state = ConnectionState.CONNECTED
         self._last_server_message_time = time.time()
@@ -504,6 +511,8 @@ class GameClient:
         if tick > self._server_tick or self._last_full_snapshot is None:
             self._last_full_snapshot = snapshot
             self._server_tick = tick
+            self._level = snapshot.level
+            self._mode = snapshot.mode
             self.newest_snapshot_arrival = self.transport.last_arrival or time.time()
             if ack is not None:
                 self._input_ack_tick = max(self._input_ack_tick, ack)

@@ -71,8 +71,8 @@ class SwordWeapon(Weapon):
                     pass
                 kills += 1
 
-        # Multiplayer: the blade hits other players too, as bullets do
-        if getattr(player, "loadout", None) is not None:
+        # Multiplayer: the blade hits other players in Race mode (Co-op disables friendly fire)
+        if getattr(player, "loadout", None) is not None and getattr(game, "friendly_fire", True):
             for other in getattr(game, "players", []):
                 if other is not player and other.rect().colliderect(hit_rect):
                     other.take_hit("sword", source_x=player.rect().centerx)

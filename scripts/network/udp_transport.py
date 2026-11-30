@@ -36,6 +36,7 @@ import socket
 import struct
 import sys
 import time
+import zlib
 from dataclasses import dataclass, asdict
 from typing import Callable, Dict, Optional, Tuple
 
@@ -46,6 +47,11 @@ from .stun import is_stun
 
 # Maximum UDP packet size
 MAX_PACKET_SIZE = 65535
+# Compress encoded packets at or above this size (zlib level 1) so full
+# snapshots of large levels (e.g. Level 5+ with 26-74 enemies) always stay
+# well below the macOS 9216-byte UDP datagram limit and standard internet MTU.
+COMPRESS_THRESHOLD = 512
+_COMPRESSED_MAGIC = b"Z"
 
 # Default timeout for blocking operations (not used in non-blocking mode)
 DEFAULT_TIMEOUT = 0.0
@@ -92,7 +98,7 @@ class Packet:
     message: Message
 
     def to_bytes(self) -> bytes:
-        """Serialize packet to bytes for transmission."""
+        """Serialize packet to bytes for transmission (zlib-compressed when large)."""
         data = {
             "header": asdict(self.header),
             "message": {
@@ -100,12 +106,19 @@ class Packet:
                 "payload": self.message.payload,
             },
         }
-        return json.dumps(data).encode("utf-8")
+        raw = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        if len(raw) >= COMPRESS_THRESHOLD:
+            compressed = _COMPRESSED_MAGIC + zlib.compress(raw, level=1)
+            if len(compressed) < len(raw):
+                return compressed
+        return raw
 
     @staticmethod
     def from_bytes(data: bytes) -> Optional[Packet]:
         """Deserialize packet from bytes. Returns None if malformed."""
         try:
+            if data[:1] == _COMPRESSED_MAGIC:
+                data = zlib.decompress(data[1:])
             parsed = json.loads(data.decode("utf-8"))
             header = PacketHeader(**parsed["header"])
             message = Message(
@@ -113,7 +126,7 @@ class Packet:
                 payload=parsed["message"]["payload"],
             )
             return Packet(header=header, message=message)
-        except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError):
+        except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError, zlib.error):
             return None
 
 

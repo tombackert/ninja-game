@@ -40,12 +40,22 @@ from scripts.checkpoints import touch as touch_checkpoint
 from scripts.constants import AIR_TIME_FATAL, BREATH_FRAMES, DASH_MIN_ACTIVE_ABS
 from scripts.enemy_kinds import SPAWNER_IDS, kind_for_variant
 from scripts.entities import Enemy, Player
-from scripts.hazards import HazardSystem
 from scripts.entity_id import EntityIDGenerator
+from scripts.hazards import HazardSystem
+from scripts.level_cache import list_levels
 from scripts.projectile_system import ProjectileSystem
 from scripts.safe_start import start_zones
 from scripts.tilemap import Tilemap
 from scripts.weapons.loadout import Loadout
+
+# Multiplayer modes
+MODE_RACE = "race"  # PvP enabled; first player to touch the finish flag wins
+MODE_COOP = "coop"  # No friendly fire; all connected players must reach the flag
+VALID_MODES = (MODE_RACE, MODE_COOP)
+
+# Default round durations at 60 Hz
+DEFAULT_COUNTDOWN_TICKS = 180  # 3.0 s
+DEFAULT_FINISH_TICKS = 240  # 4.0 s
 
 
 class StubAnimation:
@@ -95,6 +105,10 @@ class StubCM:
     coins: int = 0
     gun: bool = False
     ammo: int = 0
+    shield: int = 0
+    moon_boots: int = 0
+    coin_magnet: int = 0
+    lucky_charm: int = 0
 
 
 class HeadlessGame:
@@ -108,7 +122,16 @@ class HeadlessGame:
     MP_START_AMMO = 15
     AMMO_PICKUP_AMOUNT = 5
 
-    def __init__(self, level: int = 0) -> None:
+    def __init__(
+        self,
+        level: int = 0,
+        mode: str = MODE_RACE,
+        countdown_ticks: int = 0,
+        finish_ticks: int = DEFAULT_FINISH_TICKS,
+        auto_advance: bool = True,
+    ) -> None:
+        if mode not in VALID_MODES:
+            mode = MODE_RACE
         self.assets: Any = StubAssets()
         self.audio: Any = StubAudio()
         self.particles: List[Any] = []
@@ -120,6 +143,22 @@ class HeadlessGame:
         self.cm: Any = StubCM()
         self.running: bool = True
         self.level: int = level
+        self.mode: str = mode
+        self.friendly_fire: bool = mode == MODE_RACE
+
+        # Authoritative round loop state
+        self.countdown_ticks: int = max(0, int(countdown_ticks))
+        self.finish_ticks: int = max(0, int(finish_ticks))
+        self.auto_advance: bool = auto_advance
+        self.phase: str = "countdown" if self.countdown_ticks > 0 else "playing"
+        self.round_timer: int = self.countdown_ticks
+        self.round_elapsed: int = 0
+        self.round_number: int = 1
+        self.winner_id: Optional[int] = None
+        self.finished_players: List[int] = []
+        self.finish_times: Dict[int, int] = {}
+        self.next_level: Optional[int] = None
+        self.flags: List[pygame.Rect] = []
 
         # Input steps of network players this tick:
         # {player_id: [((dx, dy), [actions]), ...]}
@@ -132,7 +171,8 @@ class HeadlessGame:
         self._load_level(level)
 
     def _load_level(self, level: int) -> None:
-        """Load level JSON, spawn enemies and register collectables."""
+        """Load level JSON, spawn enemies, extract flags and register collectables."""
+        self.level = level
         path = f"data/maps/{level}.json"
         self.tilemap.load(path, load_entities=False)
 
@@ -144,6 +184,12 @@ class HeadlessGame:
         # Entity lists
         self.players: List[Player] = []
         self.enemies: List[Enemy] = []
+
+        # Finish flags (goal rects)
+        self.flags = [
+            pygame.Rect(tile["pos"][0], tile["pos"][1], 16, 16)
+            for tile in self.tilemap.extract([("flag", 0)], keep=True)
+        ]
 
         # Extract spawn points (variant 0) and enemies (the other variants name their kind)
         self._spawn_points: List[List[float]] = []
@@ -180,7 +226,44 @@ class HeadlessGame:
         # Projectile system (server-authoritative)
         self.projectiles = ProjectileSystem(self)
 
-    def add_player(self, player_id: int, weapon: str = "Default") -> Player:
+    def next_level_id(self) -> int:
+        """Next level in campaign order, wrapping back to the first after the finale."""
+        levels = list_levels()
+        if not levels:
+            return self.level
+        try:
+            idx = levels.index(self.level)
+            return levels[(idx + 1) % len(levels)]
+        except ValueError:
+            return levels[0]
+
+    def advance_level(self, next_level: Optional[int] = None) -> int:
+        """Load the next level while preserving all connected players and their loadouts."""
+        target = self.next_level_id() if next_level is None else next_level
+        roster = [
+            (
+                p.id,
+                getattr(getattr(p, "loadout", None), "weapon", "Default"),
+                getattr(p, "mp_name", f"P{p.id}"),
+            )
+            for p in self.players
+        ]
+        self._load_level(target)
+        for pid, weapon, pname in roster:
+            self.add_player(pid, weapon=weapon, name=pname)
+        self._pending_steps.clear()
+        self._pending_inputs.clear()
+        self.round_number += 1
+        self.round_elapsed = 0
+        self.winner_id = None
+        self.finished_players = []
+        self.finish_times = {}
+        self.next_level = None
+        self.phase = "countdown" if self.countdown_ticks > 0 else "playing"
+        self.round_timer = self.countdown_ticks
+        return target
+
+    def add_player(self, player_id: int, weapon: str = "Default", name: str = "") -> Player:
         """Create a new player at the next available spawn point, holding
         `weapon` (a CollectableManager.WEAPONS name; "Default" = none)."""
         if self._spawn_points:
@@ -201,6 +284,7 @@ class HeadlessGame:
         player.air_time = 0
         player.mp_coins = 0
         player.mp_ammo = self.MP_START_AMMO
+        player.mp_name = name or f"P{player_id}"
         player.loadout = Loadout(player, weapon)
         self.players.append(player)
 
@@ -218,6 +302,10 @@ class HeadlessGame:
                 removed = self.players.pop(i)
                 if self.players:
                     self.player = self.players[0]
+                if not self.players and self.phase == "countdown":
+                    self.round_timer = self.countdown_ticks
+                elif self.phase == "playing":
+                    self._check_round_complete()
                 return removed
         return None
 
@@ -275,16 +363,78 @@ class HeadlessGame:
                 best = p
         return best
 
+    def _check_flags(self) -> None:
+        """Record any players touching a finish flag this tick, then evaluate round end."""
+        if not self.flags or not self.players:
+            return
+        for p in self.players:
+            if p.id in self.finished_players:
+                continue
+            prect = p.rect()
+            if any(prect.colliderect(flag) for flag in self.flags):
+                self.finished_players.append(p.id)
+                self.finish_times[p.id] = self.round_elapsed
+        self._check_round_complete()
+
+    def _check_round_complete(self) -> None:
+        """Transition from playing -> finished once the mode's finish condition holds."""
+        if self.phase != "playing" or not self.players:
+            return
+        if self.mode == MODE_RACE:
+            if self.finished_players:
+                self.winner_id = self.finished_players[0]
+                self.phase = "finished"
+                self.round_timer = self.finish_ticks
+                self.next_level = self.next_level_id()
+        else:  # MODE_COOP
+            if all(p.id in self.finished_players for p in self.players):
+                self.winner_id = None
+                self.phase = "finished"
+                self.round_timer = self.finish_ticks
+                self.next_level = self.next_level_id()
+
     def simulate_tick(self) -> None:
-        """Run one authoritative simulation tick (players, enemies,
-        projectiles, collectables, deaths/respawns)."""
+        """Run one authoritative simulation tick (round phase, players, enemies,
+        projectiles, collectables, flags, deaths/respawns)."""
         self.tick += 1
+
+        # --- Countdown phase: hold everyone at spawn until GO ---
+        if self.phase == "countdown":
+            self._pending_steps.clear()
+            self._pending_inputs.clear()
+            if self.players:
+                self.round_timer = max(0, self.round_timer - 1)
+                if self.round_timer <= 0:
+                    self.phase = "playing"
+                    self.round_elapsed = 0
+            else:
+                self.round_timer = self.countdown_ticks
+            self.particles.clear()
+            self.sparks.clear()
+            return
+
+        # --- Finished phase: freeze world while results display, then auto-advance ---
+        if self.phase == "finished":
+            self._pending_steps.clear()
+            self._pending_inputs.clear()
+            if self.round_timer > 0:
+                self.round_timer -= 1
+            if self.round_timer <= 0 and self.auto_advance:
+                self.advance_level(self.next_level)
+            self.particles.clear()
+            self.sparks.clear()
+            return
+
+        self.round_elapsed += 1
 
         # Hazards' clock and crumbling blocks first, as Game.step does
         self.hazards.update(self.players)
 
         # --- Players: one physics step per input + fatal fall / drowning ---
         for player in self.players:
+            # In Co-op, players who already reached the flag wait safely without taking hits
+            if self.mode == MODE_COOP and player.id in self.finished_players:
+                player.invulnerable = 2
             steps = self._pending_steps.get(player.id)
             if steps is None:
                 steps = [(self._pending_inputs.get(player.id, (0, 0)), [])]
@@ -327,7 +477,7 @@ class HeadlessGame:
 
         self.hazards.burn_enemies(self.enemies)
 
-        # --- Projectiles (handles enemy hits, PvP hits, tile impacts) ---
+        # --- Projectiles (handles enemy hits, PvP hits in Race mode, tile impacts) ---
         self.projectiles.update(self.tilemap, self.players, self.enemies)
 
         # --- Respawn players whose last life a hit took ---
@@ -346,6 +496,9 @@ class HeadlessGame:
                     del self.collectables[cid]
                     self.collected_ids.append(cid)
                     break
+
+        # --- Goal flag evaluation ---
+        self._check_flags()
 
         # --- Per-frame cleanup (visual-only state has no server meaning) ---
         self.particles = []

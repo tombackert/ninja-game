@@ -63,7 +63,7 @@ def main():
     else:
         sm.set(MenuState())
 
-    def _start_hosting() -> None:
+    def _start_hosting(level: int | None = None, mode: str = "race") -> None:
         """Spawn the dedicated server and enter the game as host."""
         from scripts.multiplayer_menu import (
             DEFAULT_PORT,
@@ -75,8 +75,10 @@ def main():
         from scripts.network.online import Identity
         from scripts.settings import settings
 
+        chosen_level = settings.selected_level if level is None else level
+        settings.selected_level = chosen_level
         name = default_player_name()
-        proc = start_host_server(level=settings.selected_level, port=DEFAULT_PORT, name=name)
+        proc = start_host_server(level=chosen_level, port=DEFAULT_PORT, name=name, mode=mode)
         sm.set(
             MultiplayerGameState(
                 "127.0.0.1",
@@ -140,7 +142,9 @@ def main():
         if hasattr(cur, "name") and cur.name == "MultiplayerMenuState":
             if getattr(cur, "next_action", None) == "host":
                 cur.next_action = None
-                _start_hosting()
+                from scripts.multiplayer_menu import HostSetupState
+
+                sm.set(HostSetupState())
                 cur = sm.current
             elif getattr(cur, "next_action", None) == "friends":
                 cur.next_action = None
@@ -157,6 +161,17 @@ def main():
                 cur = sm.current
             elif getattr(cur, "request_back", False):
                 sm.set(MenuState())
+                cur = sm.current
+        if hasattr(cur, "name") and cur.name == "HostSetupState":
+            if getattr(cur, "host_request", None):
+                host_level, host_mode = cur.host_request
+                cur.host_request = None
+                _start_hosting(level=host_level, mode=host_mode)
+                cur = sm.current
+            elif getattr(cur, "request_back", False):
+                from scripts.multiplayer_menu import MultiplayerMenuState
+
+                sm.set(MultiplayerMenuState())
                 cur = sm.current
         if hasattr(cur, "name") and cur.name == "JoinGameState":
             if getattr(cur, "join_request", None):

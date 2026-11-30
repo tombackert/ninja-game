@@ -25,7 +25,7 @@ import time
 import pygame
 
 from scripts.network.game_server import GameServer
-from scripts.network.headless_game import HeadlessGame
+from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame
 from scripts.network.netstats import SessionLog
 from scripts.network.online import HostOnline, Identity
 
@@ -39,6 +39,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ninja Game Multiplayer Server")
     parser.add_argument("--port", type=int, default=7777, help="Server port")
     parser.add_argument("--level", type=int, default=0, help="Level to load")
+    parser.add_argument("--mode", choices=(MODE_RACE, MODE_COOP), default=MODE_RACE, help="Game mode (race or coop)")
+    parser.add_argument("--countdown", type=float, default=3.0, help="Round start countdown in seconds (0 = instant)")
     parser.add_argument("--max-clients", type=int, default=4, help="Max players")
     parser.add_argument("--metrics-file", default=None, help="Write the session log (JSONL) to this file")
     parser.add_argument("--no-netlog", action="store_true", help="Do not write a session log")
@@ -50,7 +52,8 @@ def main() -> None:
     # Initialize pygame minimally (needed for Rect in physics)
     pygame.init()
 
-    game = HeadlessGame(level=args.level)
+    countdown_ticks = max(0, int(round(args.countdown * TICK_RATE)))
+    game = HeadlessGame(level=args.level, mode=args.mode, countdown_ticks=countdown_ticks)
 
     # SDL swallows SIGTERM (it queues an SDL_QUIT event the headless loop
     # never polls), so a host calling Popen.terminate() would leave a zombie
@@ -63,7 +66,7 @@ def main() -> None:
     server.on_player_leave(lambda pid, reason: _on_leave(game, pid, reason))
 
     print(
-        f"Server started on port {args.port}, level {args.level}, " f"max {args.max_clients} players",
+        f"Server started on port {args.port}, level {args.level}, mode {args.mode}, " f"max {args.max_clients} players",
         flush=True,
     )
     online = None
@@ -106,6 +109,7 @@ def main() -> None:
             game.simulate_tick()
             server.post_tick()
             if online is not None:
+                online.level = game.level
                 online.update()
                 server.online_status = online.status
                 for event in online.events:
@@ -207,7 +211,7 @@ def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: Session
 def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) -> None:
     client = server.clients.get_client_by_id(player_id)
     weapon = client.weapon if client is not None else "Default"
-    player = game.add_player(player_id, weapon=weapon)
+    player = game.add_player(player_id, weapon=weapon, name=name)
     print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon}", flush=True)
 
 

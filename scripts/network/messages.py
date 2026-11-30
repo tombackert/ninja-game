@@ -7,7 +7,9 @@ import json
 # 2: deltas against the snapshot the client acks in its inputs (``snap``)
 # 3: players bring their single-player weapon (``weapon`` in connect; weapon
 #    and grapple state in player snapshots)
-PROTOCOL_VERSION = 3
+# 4: compressed large UDP packets (fixes Level 5+ spawns) and authoritative
+#    multiplayer round loop (mode, countdown, finish evaluation, level advance)
+PROTOCOL_VERSION = 4
 
 
 @dataclass

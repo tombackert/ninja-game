@@ -50,9 +50,20 @@ def default_player_name() -> str:
     return os.environ.get("NINJA_PLAYER_NAME") or os.environ.get("USER") or "Player"
 
 
-def start_host_server(level: int, port: int = DEFAULT_PORT, name: str = "") -> subprocess.Popen:
+def start_host_server(level: int, port: int = DEFAULT_PORT, name: str = "", mode: str = "race") -> subprocess.Popen:
     """Spawn the dedicated server subprocess for a hosted game (online: friends join by code)."""
-    cmd = [sys.executable, "server.py", "--port", str(port), "--level", str(level), "--parent-pid", str(os.getpid())]
+    cmd = [
+        sys.executable,
+        "server.py",
+        "--port",
+        str(port),
+        "--level",
+        str(level),
+        "--mode",
+        mode,
+        "--parent-pid",
+        str(os.getpid()),
+    ]
     if name:
         cmd += ["--online", "--name", name]
     return subprocess.Popen(cmd, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -461,8 +472,175 @@ def _friend_label(friend: Dict[str, str]) -> str:
     return friend.get("name") or friend["code"]
 
 
+class HostSetupState(_MenuScreen):
+    """Host lobby setup: pick a campaign level and mode (Race vs Co-op) before hosting."""
+
+    name = "HostSetupState"
+    VISIBLE_ROWS = 10
+    ROW_SPACING = 42
+    THUMB_SCALE = 2
+    MODES = ("race", "coop")
+
+    def __init__(self, initial_level: Optional[int] = None, initial_mode: str = "race") -> None:
+        super().__init__()
+        from scripts.level_cache import list_levels
+        from scripts.settings import settings
+
+        self.levels: List[int] = list_levels() or [0]
+        selected = settings.selected_level if initial_level is None else initial_level
+        self.index = self.levels.index(selected) if selected in self.levels else 0
+        self.mode_index = self.MODES.index(initial_mode) if initial_mode in self.MODES else 0
+        self.widget = ScrollableListWidget(
+            [level_name(lvl) for lvl in self.levels],
+            visible_rows=self.VISIBLE_ROWS,
+            spacing=self.ROW_SPACING,
+            font_size=22,
+        )
+        self.widget.selected_index = self.index
+        self.widget._ensure_visible()
+        self._thumbs: Dict[Tuple[int, Tuple[int, int]], pygame.Surface] = {}
+        self._mode_rect: Optional[pygame.Rect] = None
+        self.request_back = False
+        # Consumed by app.py: (level, mode) once Enter is pressed
+        self.host_request: Optional[Tuple[int, str]] = None
+
+    @property
+    def selected_level(self) -> int:
+        return self.levels[self.widget.selected_index]
+
+    @property
+    def selected_mode(self) -> str:
+        return self.MODES[self.mode_index]
+
+    def toggle_mode(self, step: int = 1) -> None:
+        self.mode_index = (self.mode_index + step) % len(self.MODES)
+
+    def pointer_widgets(self):
+        return (self.widget,)
+
+    def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        for e in events:
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_SPACE:
+                self.toggle_mode(1)
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                if self._mode_rect is not None and self._mode_rect.collidepoint(e.pos):
+                    self.toggle_mode(1)
+
+    def handle_actions(self, actions: Sequence[str]) -> None:
+        for act in actions:
+            if act == "menu_up":
+                self.widget.move_up()
+            elif act == "menu_down":
+                self.widget.move_down()
+            elif act in ("options_left", "menu_left"):
+                self.toggle_mode(-1)
+            elif act in ("options_right", "menu_right", "accessories_switch"):
+                self.toggle_mode(1)
+            elif act == "menu_select":
+                self.host_request = (self.selected_level, self.selected_mode)
+            elif act in ("menu_back", "menu_quit"):
+                self.request_back = True
+
+    def _thumbnail(self, level: int, size: Tuple[int, int]) -> pygame.Surface:
+        key = (level, size)
+        if key not in self._thumbs:
+            from scripts.level_info import thumbnail_path
+
+            path = thumbnail_path(level)
+            surf = pygame.Surface(size)
+            if path is None:
+                surf.fill((24, 26, 44))
+            else:
+                img = pygame.image.load(path)
+                surf = pygame.transform.scale(img, size)
+            self._thumbs[key] = surf
+        return self._thumbs[key]
+
+    def render(self, surface: pygame.Surface) -> None:
+        from scripts.level_info import level_info
+
+        UI = self._ui
+        W, H = surface.get_size()
+        self._render_frame(
+            surface,
+            self.loc.translate("mp.host_setup_title"),
+            self.loc.translate("mp.host_setup_hint"),
+        )
+
+        # Level list on the left
+        font = UI.get_font(self.widget.font_size)
+        list_x, list_y = int(W * 0.04), 175
+        self.widget.clear_hit_rects()
+        for i in range(self.widget.visible_rows):
+            idx = self.widget._scroll_offset + i
+            if idx >= len(self.levels):
+                break
+            y = list_y + i * self.widget.spacing
+            color = UI.SELECTOR_COLOR if idx == self.widget.selected_index else UI.PM_COLOR
+            text_y = y - font.get_height() // 2
+            text_rect = UI.draw_text_with_outline(
+                surface, font, self.widget.options[idx], list_x, text_y, color, scale=3
+            )
+            self.widget.record_row(idx, text_rect)
+
+        if self.widget._scroll_offset > 0:
+            UI.render_menu_ui_element(surface, "...", list_x, list_y - 36)
+        if self.widget._scroll_offset + self.widget.visible_rows < len(self.levels):
+            last_y = list_y + self.widget.visible_rows * self.widget.spacing
+            UI.render_menu_ui_element(surface, "...", list_x, last_y - 24)
+
+        # Right column: thumbnail preview + mode selector card
+        lvl = self.selected_level
+        info = level_info(lvl)
+        tw = max(160, 320 * self.THUMB_SCALE * W // 1280)
+        th = max(90, 180 * self.THUMB_SCALE * H // 720)
+        tx, ty = W - tw - int(W * 0.04), 145
+        frame = pygame.Rect(tx - 4, ty - 4, tw + 8, th + 8)
+        pygame.draw.rect(surface, (22, 24, 48), frame)
+        pygame.draw.rect(surface, UI.SELECTOR_COLOR, frame, 3)
+        surface.blit(self._thumbnail(lvl, (tw, th)), (tx, ty))
+
+        # Level subtitle under preview
+        chapter = info.chapter_name
+        subtitle = f"{chapter}  -  {level_name(lvl)}" if chapter else level_name(lvl)
+        UI.draw_text_with_outline(surface, UI.get_font(15), subtitle, tx, ty + th + 14, UI.GAME_UI_COLOR, scale=2)
+
+        # Mode selector box (clickable + Left/Right)
+        mode_y = ty + th + 56
+        mode_h = 84
+        mode_rect = pygame.Rect(tx, mode_y, tw, mode_h)
+        self._mode_rect = mode_rect
+        panel = pygame.Surface((mode_rect.w, mode_rect.h), pygame.SRCALPHA)
+        panel.fill((14, 18, 36, 215))
+        pygame.draw.rect(panel, (168, 206, 234, 180), panel.get_rect(), 2)
+        surface.blit(panel, mode_rect.topleft)
+
+        mode_key = f"mp.mode_{self.selected_mode}"
+        desc_key = f"mp.mode_{self.selected_mode}_desc"
+        mode_label = f"{self.loc.translate('mp.mode_label')}:  < {self.loc.translate(mode_key)} >"
+        UI.draw_text_with_outline(
+            surface,
+            UI.get_font(18),
+            mode_label,
+            mode_rect.x + 16,
+            mode_rect.y + 12,
+            UI.SELECTOR_COLOR,
+            scale=2,
+        )
+        UI.draw_text_with_outline(
+            surface,
+            UI.get_font(14),
+            self.loc.translate(desc_key),
+            mode_rect.x + 16,
+            mode_rect.y + 48,
+            UI.GAME_UI_COLOR,
+            scale=2,
+        )
+
+
 __all__ = [
     "MultiplayerMenuState",
+    "HostSetupState",
     "FriendsState",
     "JoiningState",
     "JoinGameState",

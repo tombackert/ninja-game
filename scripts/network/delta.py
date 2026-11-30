@@ -26,6 +26,26 @@ def compute_delta(prev: SimulationSnapshot, curr: SimulationSnapshot) -> Dict[st
         delta["rng_state"] = curr.rng_state  # Full tuple if changed
     if prev.collected != curr.collected:
         delta["collected"] = list(curr.collected)  # Small cumulative ID list
+    if prev.level != curr.level:
+        delta["level"] = curr.level
+    if prev.mode != curr.mode:
+        delta["mode"] = curr.mode
+    if prev.phase != curr.phase:
+        delta["phase"] = curr.phase
+    if prev.round_timer != curr.round_timer:
+        delta["round_timer"] = curr.round_timer
+    if prev.round_elapsed != curr.round_elapsed:
+        delta["round_elapsed"] = curr.round_elapsed
+    if prev.round_number != curr.round_number:
+        delta["round_number"] = curr.round_number
+    if prev.winner_id != curr.winner_id:
+        delta["winner_id"] = curr.winner_id
+    if prev.finished_players != curr.finished_players:
+        delta["finished_players"] = list(curr.finished_players)
+    if prev.finish_times != curr.finish_times:
+        delta["finish_times"] = dict(curr.finish_times)
+    if prev.next_level != curr.next_level:
+        delta["next_level"] = curr.next_level
 
     # 2. Entities (Players) - ID-based matching (MP-02)
     players_delta = compute_entity_list_delta(prev.players, curr.players)
@@ -132,6 +152,16 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
     transition = delta.get("transition", base.transition)
     rng_state = delta.get("rng_state", base.rng_state)
     collected = list(delta.get("collected", base.collected))
+    level = delta.get("level", base.level)
+    mode = delta.get("mode", base.mode)
+    phase = delta.get("phase", base.phase)
+    round_timer = delta.get("round_timer", base.round_timer)
+    round_elapsed = delta.get("round_elapsed", base.round_elapsed)
+    round_number = delta.get("round_number", base.round_number)
+    winner_id = delta["winner_id"] if "winner_id" in delta else base.winner_id
+    finished_players = list(delta.get("finished_players", base.finished_players))
+    finish_times = dict(delta.get("finish_times", base.finish_times))
+    next_level = delta["next_level"] if "next_level" in delta else base.next_level
 
     # Players - ID-based delta (MP-02)
     players = apply_entity_list_delta(base.players, delta, "players_")
@@ -152,6 +182,16 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
         dead_count=dead_count,
         transition=transition,
         collected=collected,
+        level=level,
+        mode=mode,
+        phase=phase,
+        round_timer=round_timer,
+        round_elapsed=round_elapsed,
+        round_number=round_number,
+        winner_id=winner_id,
+        finished_players=finished_players,
+        finish_times=finish_times,
+        next_level=next_level,
     )
 
 
@@ -246,6 +286,7 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         weapon=e.weapon,
         grapple_point=list(e.grapple_point) if e.grapple_point is not None else None,
         grapple_frames=e.grapple_frames,
+        name=e.name,
     )
 
 
@@ -307,6 +348,8 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["grapple_point"] = list(b.grapple_point) if b.grapple_point is not None else None
     if a.grapple_frames != b.grapple_frames:
         d["grapple_frames"] = b.grapple_frames
+    if a.name != b.name:
+        d["name"] = b.name
     return d
 
 

@@ -21,6 +21,7 @@ sends inputs, receives snapshots, and renders the full game world:
 
 from __future__ import annotations
 
+import math
 import os
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -191,6 +192,19 @@ class MultiplayerGameState(State):
         self._removed_collectables: set[int] = set()
         self._collectable_registry: List[Tuple[int, str, Any]] = []
 
+        # Authoritative round loop state (synced from snapshots)
+        self._mode: str = "race"
+        self._phase: str = "playing"
+        self._round_timer: int = 0
+        self._round_elapsed: int = 0
+        self._round_number: int = 1
+        self._winner_id: int | None = None
+        self._finished_players: List[int] = []
+        self._finish_times: Dict[str, int] = {}
+        self._next_level: int | None = None
+        self._go_flash: int = 0
+        self._last_countdown_sec: int | None = None
+
         # Perf/diagnostics counters (rendered in HUD, dumped by E2E harness)
         self._stats = {
             "snapshots_applied": 0,
@@ -343,17 +357,23 @@ class MultiplayerGameState(State):
             replay.ghost = None
             replay.recording = None
 
-    def _setup_level(self) -> None:
+    def _setup_level(self, level: int | None = None) -> None:
         g = self._game
-        level = self._client.level
-        g.level = level
-        g.load_level(level)
+        target = self._client.level if level is None else level
+        g.level = target
+        g.load_level(target)
         self._drop_ghost()
         g.cm.hearts = []  # hearts are single-player only: the server knows none
         g.transition = 0
         g.players = []
         g.enemies = []
+        g.friendly_fire = self._mode == "race"
         self._enemy_entities = {}
+        self._enemy_buffers = {}
+        self._remote_player_buffers = {}
+        self._known_projectile_ids = set()
+        self._remote_prev_pos = {}
+        self._freeze_since = {}
         # Build the collectable registry with the same stable IDs the server
         # derives (extraction order: coins first, then ammo pickups)
         self._collectable_registry = []
@@ -366,6 +386,8 @@ class MultiplayerGameState(State):
             cid += 1
         self._removed_collectables = set()
         self._level_loaded = True
+        self._mode = getattr(self._client, "mode", self._mode)
+        g.friendly_fire = self._mode == "race"
 
     # ------------------------------------------------------------------
     # Frame update
@@ -404,14 +426,19 @@ class MultiplayerGameState(State):
         # 2. Apply the newest authoritative snapshot (rewind + replay)
         self._apply_snapshot()
 
-        # 3. Gather and send this frame's input
+        if self._go_flash > 0:
+            self._go_flash -= 1
+
+        # 3. Gather and send this frame's input (neutral while countdown/results active)
         actions = self._action_buffer
         self._action_buffer = []
-        move = (self._movement[0], self._movement[1])
-        self._client.send_input_state(move, actions)
-
-        # 4. Predict local player for this frame
-        self._predict_local(move, actions)
+        if self._phase == "playing":
+            move = (self._movement[0], self._movement[1])
+            self._client.send_input_state(move, actions)
+            # 4. Predict local player for this frame
+            self._predict_local(move, actions)
+        else:
+            self._client.send_input_state((False, False), [])
 
         # 5. Advance remote entities on the smooth interpolation clock
         self._interp_tick += 1.0
@@ -709,11 +736,49 @@ class MultiplayerGameState(State):
         snapshot = newest
         if snapshot is None or snapshot.tick <= self._last_applied_tick:
             return
+        had_snapshot = self._last_applied_tick >= 0
         self._last_applied_tick = snapshot.tick
         self._stats["snapshots_applied"] += 1
 
         g = self._game
         server_tick = snapshot.tick
+
+        # --- Round loop sync & automatic level transition ---
+        prev_phase = self._phase
+        level_changed = self._level_loaded and (
+            snapshot.level != g.level or (had_snapshot and snapshot.round_number != self._round_number)
+        )
+        self._mode = snapshot.mode
+        self._phase = snapshot.phase
+        self._round_timer = snapshot.round_timer
+        self._round_elapsed = snapshot.round_elapsed
+        self._round_number = snapshot.round_number
+        self._winner_id = snapshot.winner_id
+        self._finished_players = list(snapshot.finished_players)
+        self._finish_times = dict(snapshot.finish_times)
+        self._next_level = snapshot.next_level
+        g.friendly_fire = self._mode == "race"
+
+        if level_changed:
+            self._setup_level(snapshot.level)
+            self._interp_tick = float(server_tick)
+            self._last_countdown_sec = None
+            self._go_flash = 0
+            # Re-bind g reference after reload
+            g = self._game
+
+        # Audio/visual phase transition cues
+        if self._phase == "countdown":
+            sec = max(1, math.ceil(self._round_timer / 60.0)) if self._round_timer > 0 else 0
+            if sec > 0 and sec != self._last_countdown_sec:
+                self._last_countdown_sec = sec
+                g.audio.play("menu_move")
+        elif prev_phase == "countdown" and self._phase == "playing":
+            self._go_flash = 45
+            self._last_countdown_sec = None
+            g.audio.play("checkpoint")
+        elif prev_phase != "finished" and self._phase == "finished":
+            g.audio.play("level_clear")
 
         # --- Players ---
         existing: Dict[int, Any] = {p.id: p for p in g.players}
@@ -732,6 +797,9 @@ class MultiplayerGameState(State):
                 player.skin = 0
                 player.mp_coins = 0
                 player.mp_ammo = 0
+                player.mp_name = p_snap.name or f"P{p_snap.id}"
+            if p_snap.name:
+                player.mp_name = p_snap.name
             if isinstance(player, MPPlayer):
                 player.set_weapon(p_snap.weapon)
             if p_snap.id == self._my_player_id:
@@ -751,6 +819,8 @@ class MultiplayerGameState(State):
         local = self._find_local_player()
         if local is not None:
             g.player = local
+            if level_changed or not had_snapshot:
+                g.snap_camera()
             # Mirror own score into the HUD (display only, never saved)
             g.cm.coins = local.mp_coins
             g.cm.ammo = local.mp_ammo
@@ -777,6 +847,10 @@ class MultiplayerGameState(State):
 
         # Rewind to authoritative state
         self._snap_player_to_state(player, p_snap)
+
+        # Do not replay unacked movement inputs while round is frozen (countdown / results)
+        if self._phase != "playing":
+            return
 
         # Replay inputs the server has not applied yet
         unacked = self._client.get_unacknowledged_inputs()
@@ -1083,17 +1157,187 @@ class MultiplayerGameState(State):
             self._renderer = Renderer(show_perf=False)
         self._renderer.render(g, surface)
 
+        if self._connected:
+            self._render_player_tags(surface)
+            self._render_round_overlays(surface)
         self._render_mp_hud(surface)
         if self._connected:
             self._net_hud.render(surface, self._client)
+
+    @staticmethod
+    def _format_ticks(ticks: int) -> str:
+        ms = int(ticks * 1000 / 60)
+        return f"{ms // 60000 % 60:02}:{ms // 1000 % 60:02}.{ms % 1000 // 10:02}"
+
+    def _player_label(self, player_id: int) -> str:
+        for p in getattr(self._game, "players", []):
+            if p.id == player_id:
+                name = getattr(p, "mp_name", "")
+                if name:
+                    return str(name)
+        return f"P{player_id}"
+
+    def _render_player_tags(self, surface: pygame.Surface) -> None:
+        """Draw compact name tags above remote players in world space."""
+        from scripts.ui import UI
+
+        g = self._game
+        if not g or not getattr(g, "players", None):
+            return
+        sx = surface.get_width() / g.BASE_W
+        sy = surface.get_height() / g.BASE_H
+        font = UI.get_font(12)
+        for p in g.players:
+            if p.id == self._my_player_id:
+                continue
+            name = getattr(p, "mp_name", "") or f"P{p.id}"
+            cx = (p.rect().centerx - g.scroll[0]) * sx
+            ty = (p.rect().top - g.scroll[1] - 10) * sy
+            if -80 <= cx <= surface.get_width() + 80 and -40 <= ty <= surface.get_height() + 40:
+                color = (106, 236, 146) if p.id in self._finished_players else (244, 246, 252)
+                UI.draw_text_with_outline(surface, font, name, int(cx), int(ty), color, center=True, scale=2)
+
+    def _render_round_overlays(self, surface: pygame.Surface) -> None:
+        """Render mode badge, countdown (3-2-1-GO!), and end-of-round results screen."""
+        from scripts.level_info import level_name
+        from scripts.localization import LocalizationService
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+
+        # Compact mode + Co-op flag progress pill near top-center (below level pill)
+        mode_text = loc.translate(f"mp.mode_{self._mode}").upper()
+        if self._mode == "coop" and self._game and self._game.players:
+            flag_text = loc.translate("mp.flag_progress").format(
+                done=len(self._finished_players), total=len(self._game.players)
+            )
+            badge = f"{mode_text}  |  {flag_text}"
+        else:
+            badge = mode_text
+        UI.draw_text_with_outline(
+            surface,
+            UI.get_font(13),
+            badge,
+            W // 2,
+            52,
+            (255, 218, 92) if self._mode == "race" else (118, 226, 255),
+            center=True,
+            scale=2,
+        )
+
+        # Countdown overlay (3, 2, 1) or brief GO! flash
+        if self._phase == "countdown":
+            scrim = pygame.Surface((W, H), pygame.SRCALPHA)
+            scrim.fill((10, 14, 26, 110))
+            surface.blit(scrim, (0, 0))
+            lvl_label = level_name(self._game.level) if self._game else ""
+            UI.draw_text_with_outline(
+                surface, UI.get_font(20), f"{mode_text}  -  {lvl_label}", W // 2, H // 2 - 90, center=True, scale=2
+            )
+            if not self._game or not self._game.players:
+                text = loc.translate("mp.countdown_wait")
+                UI.draw_text_with_outline(
+                    surface, UI.get_font(22), text, W // 2, H // 2, (244, 246, 252), center=True, scale=2
+                )
+            else:
+                sec = max(1, math.ceil(self._round_timer / 60.0))
+                UI.draw_text_with_outline(
+                    surface, UI.get_font(48), str(sec), W // 2, H // 2, (255, 218, 92), center=True, scale=3
+                )
+        elif self._go_flash > 0 and self._phase == "playing":
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(40),
+                loc.translate("mp.countdown_go"),
+                W // 2,
+                H // 2 - 20,
+                (106, 236, 146),
+                center=True,
+                scale=3,
+            )
+        elif self._phase == "finished":
+            self._render_results_overlay(surface)
+
+    def _render_results_overlay(self, surface: pygame.Surface) -> None:
+        """Render the end-of-round standings card and next-level countdown."""
+        from scripts.level_info import level_name
+        from scripts.localization import LocalizationService
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+
+        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
+        scrim.fill((8, 12, 24, 165))
+        surface.blit(scrim, (0, 0))
+
+        card_w = min(640, W - 80)
+        players = list(getattr(self._game, "players", []))
+        card_h = min(H - 80, 210 + max(1, len(players)) * 42)
+        cx, cy = (W - card_w) // 2, (H - card_h) // 2
+        card = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
+        card.fill((12, 18, 34, 235))
+        pygame.draw.rect(card, (6, 9, 18, 255), card.get_rect(), 4)
+        pygame.draw.rect(card, (168, 206, 234, 200), card.get_rect().inflate(-6, -6), 2)
+        surface.blit(card, (cx, cy))
+
+        # Header banner
+        if self._mode == "coop":
+            header = loc.translate("mp.results_coop_clear")
+            header_color = (106, 236, 146)
+        elif self._winner_id is not None and self._winner_id == self._my_player_id:
+            header = loc.translate("mp.results_win_you")
+            header_color = (255, 218, 92)
+        elif self._winner_id is not None:
+            header = loc.translate("mp.results_win_other").format(name=self._player_label(self._winner_id))
+            header_color = (255, 164, 96)
+        else:
+            header = loc.translate("mp.results_coop_clear")
+            header_color = (255, 218, 92)
+
+        UI.draw_text_with_outline(surface, UI.get_font(26), header, W // 2, cy + 40, header_color, center=True, scale=2)
+
+        # Sort players: finished in finish order first, then by coins desc
+        finish_rank = {pid: idx for idx, pid in enumerate(self._finished_players)}
+        ranked = sorted(
+            players,
+            key=lambda p: (
+                0 if p.id in finish_rank else 1,
+                finish_rank.get(p.id, 999),
+                -getattr(p, "mp_coins", 0),
+                p.id,
+            ),
+        )
+        row_y = cy + 96
+        row_font = UI.get_font(16)
+        dnf_label = loc.translate("mp.results_dnf")
+        for rank, p in enumerate(ranked, start=1):
+            t_ticks = self._finish_times.get(str(p.id))
+            time_str = self._format_ticks(t_ticks) if t_ticks is not None else dnf_label
+            name = getattr(p, "mp_name", "") or f"P{p.id}"
+            coins = getattr(p, "mp_coins", 0)
+            row_text = f"#{rank}  {name:<12}  {time_str:>8}   ${coins}"
+            color = (255, 218, 92) if p.id == self._my_player_id else (232, 238, 248)
+            UI.draw_text_with_outline(surface, row_font, row_text, W // 2, row_y, color, center=True, scale=2)
+            row_y += 40
+
+        # Footer: next level countdown
+        secs = max(0, math.ceil(self._round_timer / 60.0))
+        nxt = level_name(self._next_level) if self._next_level is not None else ""
+        footer = loc.translate("mp.results_next").format(level=nxt, secs=secs)
+        UI.draw_text_with_outline(
+            surface, UI.get_font(15), footer, W // 2, cy + card_h - 36, (158, 186, 212), center=True, scale=2
+        )
 
     def _render_mp_hud(self, surface: pygame.Surface) -> None:
         """Render minimal multiplayer HUD info (game font + outline)."""
         from scripts.ui import UI
 
         if self._connected and self._client:
+            mode_tag = self._mode.upper()
             status = (
-                f"Players: {len(self._game.players)} | RTT: {self._client.rtt * 1000:.0f}ms"
+                f"{mode_tag} | Players: {len(self._game.players)} | RTT: {self._client.rtt * 1000:.0f}ms"
                 f" | FPS: {self._game.clock.get_fps():.0f}"
             )
         elif self._disconnected:

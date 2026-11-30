@@ -175,9 +175,9 @@ class ProjectileSystem:
                             pass
                         if not pierce:
                             break
-                # PvP: player projectiles hit other players (multiplayer only —
-                # single-player spawns have owner_id None, so this never fires)
-                if not hit_something and proj.get("owner_id") is not None:
+                # PvP: player projectiles hit other players (multiplayer Race mode —
+                # single-player spawns have owner_id None, and Co-op disables friendly fire)
+                if not hit_something and proj.get("owner_id") is not None and getattr(self.game, "friendly_fire", True):
                     for player in players:
                         if getattr(player, "id", None) == proj.get("owner_id"):
                             continue  # never hit the shooter

@@ -48,6 +48,7 @@ class EntitySnapshot:
     weapon: str = ""  # Player specific (multiplayer): the weapon they hold ("" = none)
     grapple_point: List[float] | None = None  # Player specific: active grapple anchor
     grapple_frames: int = 0  # Player specific: frames spent in the current pull
+    name: str = ""  # Player specific (multiplayer): display name
 
 
 @dataclass
@@ -75,6 +76,17 @@ class SimulationSnapshot:
     transition: int = 0
     # IDs of collectables picked up so far this level (cumulative, multiplayer)
     collected: List[int] = field(default_factory=list)
+    # Authoritative multiplayer round loop state
+    level: int = 0
+    mode: str = "race"  # "race" | "coop"
+    phase: str = "playing"  # "countdown" | "playing" | "finished"
+    round_timer: int = 0  # ticks left in countdown or finish results screen
+    round_elapsed: int = 0  # ticks played in the current round
+    round_number: int = 1  # increments on every level transition
+    winner_id: int | None = None  # winning player id in race mode (None in coop)
+    finished_players: List[int] = field(default_factory=list)
+    finish_times: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> ticks
+    next_level: int | None = None
 
 
 class SnapshotService:
@@ -117,6 +129,7 @@ class SnapshotService:
                 weapon=_weapon_of(p),
                 grapple_point=_grapple_of(p),
                 grapple_frames=_int_attr(p, "grapple_frames"),
+                name=str(getattr(p, "mp_name", "") or ""),
             )
             players.append(player_snap)
 
@@ -155,6 +168,23 @@ class SnapshotService:
                 )
                 projectiles.append(proj_snap)
 
+        raw_level = getattr(game, "level", 0)
+        level_val = raw_level if isinstance(raw_level, int) else 0
+        raw_mode = getattr(game, "mode", "race")
+        mode_val = raw_mode if isinstance(raw_mode, str) else "race"
+        raw_phase = getattr(game, "phase", "playing")
+        phase_val = raw_phase if isinstance(raw_phase, str) else "playing"
+        raw_winner = getattr(game, "winner_id", None)
+        winner_val = raw_winner if isinstance(raw_winner, int) else None
+        raw_next = getattr(game, "next_level", None)
+        next_val = raw_next if isinstance(raw_next, int) else None
+        raw_finish_times = getattr(game, "finish_times", None)
+        finish_times_val = (
+            {str(k): int(v) for k, v in raw_finish_times.items()} if isinstance(raw_finish_times, dict) else {}
+        )
+        raw_finished = getattr(game, "finished_players", None)
+        finished_val = [int(pid) for pid in raw_finished] if isinstance(raw_finished, list) else []
+
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
             rng_state=rng_state,
@@ -165,6 +195,16 @@ class SnapshotService:
             dead_count=game.dead,
             transition=game.transition,
             collected=list(getattr(game, "collected_ids", [])),
+            level=level_val,
+            mode=mode_val,
+            phase=phase_val,
+            round_timer=_int_attr(game, "round_timer"),
+            round_elapsed=_int_attr(game, "round_elapsed"),
+            round_number=_int_attr(game, "round_number", 1),
+            winner_id=winner_val,
+            finished_players=finished_val,
+            finish_times=finish_times_val,
+            next_level=next_val,
         )
 
     @staticmethod
@@ -268,4 +308,14 @@ class SnapshotService:
             dead_count=data.get("dead_count", 0),
             transition=data.get("transition", 0),
             collected=list(data.get("collected", [])),
+            level=data.get("level", 0),
+            mode=data.get("mode", "race"),
+            phase=data.get("phase", "playing"),
+            round_timer=data.get("round_timer", 0),
+            round_elapsed=data.get("round_elapsed", 0),
+            round_number=data.get("round_number", 1),
+            winner_id=data.get("winner_id"),
+            finished_players=list(data.get("finished_players", [])),
+            finish_times={str(k): int(v) for k, v in data.get("finish_times", {}).items()},
+            next_level=data.get("next_level"),
         )

@@ -290,3 +290,91 @@ class TestMultiplayerIntegration:
         finally:
             server.shutdown()
             client.close()
+
+    @pytest.mark.parametrize("level,port", [(5, 20006), (9, 20007)])
+    def test_level_5_plus_players_spawn_over_udp(self, level: int, port: int):
+        """Regression test: Level 5+ snapshots (26-74 enemies) must arrive over real UDP so players spawn."""
+        game = HeadlessGame(level=level)
+        server = GameServer(port=port, max_clients=4, game=game)
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        client = GameClient(server_host="127.0.0.1", server_port=port, player_name="Tester")
+        client.connect()
+        try:
+            _pump(server, [client], ticks=20)
+            assert client.is_connected
+            assert client.level == level
+
+            for _ in range(12):
+                game.simulate_tick()
+                server.update()
+                client.update()
+                time.sleep(0.005)
+
+            snap = client.get_latest_snapshot()
+            assert snap is not None, f"Client never received snapshot for level {level}"
+            assert snap.level == level
+            assert len(snap.players) == 1
+            assert snap.players[0].id == client.player_id
+            assert snap.players[0].name == "Tester"
+        finally:
+            server.shutdown()
+            client.close()
+
+    def test_round_loop_countdown_finish_and_auto_advance_over_udp(self):
+        """End-to-end over UDP: countdown -> playing -> flag win -> results -> next level."""
+        game = HeadlessGame(level=5, mode="race", countdown_ticks=4, finish_ticks=4)
+        server = GameServer(port=20008, max_clients=4, game=game)
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        client = GameClient(server_host="127.0.0.1", server_port=20008, player_name="Racer")
+        client.connect()
+        try:
+            _pump(server, [client], ticks=20)
+            assert client.is_connected
+            assert client.mode == "race"
+
+            # Tick through countdown -> playing
+            for _ in range(6):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None and snap.phase == "playing"
+
+            # Touch finish flag on Level 5 -> finished phase synced to client
+            flag = game.flags[0]
+            game.players[0].pos = [float(flag.x), float(flag.y)]
+            for _ in range(2):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None
+            assert snap.phase == "finished"
+            assert snap.winner_id == client.player_id
+            expected_next = snap.next_level
+            assert expected_next is not None and expected_next != 5
+
+            # Tick past finish_ticks -> server advances to next level & forces full snapshot
+            for _ in range(8):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None
+            assert snap.level == expected_next
+            assert client.level == expected_next
+            assert snap.round_number == 2
+            assert len(snap.players) == 1
+        finally:
+            server.shutdown()
+            client.close()
