@@ -64,6 +64,8 @@ def main():
 
     def _start_hosting(level: int | None = None, mode: str = "race") -> None:
         """Spawn the dedicated server and enter the game as host."""
+        import secrets
+
         from scripts.multiplayer_menu import (
             DEFAULT_PORT,
             default_player_name,
@@ -77,7 +79,14 @@ def main():
         chosen_level = settings.selected_level if level is None else level
         settings.selected_level = chosen_level
         name = default_player_name()
-        proc = start_host_server(level=chosen_level, port=DEFAULT_PORT, name=name, mode=mode)
+        host_token = secrets.token_hex(12)
+        proc = start_host_server(
+            level=chosen_level,
+            port=DEFAULT_PORT,
+            name=name,
+            mode=mode,
+            host_token=host_token,
+        )
         sm.set(
             MultiplayerGameState(
                 "127.0.0.1",
@@ -86,6 +95,7 @@ def main():
                 host_process=proc,
                 host_ip=get_lan_ip(),
                 host_code=Identity.load().code,
+                host_token=host_token,
             )
         )
 

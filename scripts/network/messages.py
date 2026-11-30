@@ -9,7 +9,9 @@ import json
 #    and grapple state in player snapshots)
 # 4: compressed large UDP packets (fixes Level 5+ spawns) and authoritative
 #    multiplayer round loop (mode, countdown, finish evaluation, level advance)
-PROTOCOL_VERSION = 4
+# 5: host-led multiplayer round director (lobby phase, host_id, session_wins,
+#    reliable host_command / host_command_ack control messages)
+PROTOCOL_VERSION = 5
 
 
 @dataclass

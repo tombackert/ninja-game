@@ -172,7 +172,7 @@ def netplay(out_dir: str, port: int = 25900, duration: float = 16.0) -> None:
         return p
 
     try:
-        spawn(["server.py", "--port", str(port), "--level", "0", "--no-netlog"])
+        spawn(["server.py", "--port", str(port), "--level", "0", "--auto-start", "--no-netlog"])
         time.sleep(1.5)
         spawn(
             [

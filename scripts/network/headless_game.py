@@ -129,6 +129,7 @@ class HeadlessGame:
         countdown_ticks: int = 0,
         finish_ticks: int = DEFAULT_FINISH_TICKS,
         auto_advance: bool = True,
+        host_controlled: bool = False,
     ) -> None:
         if mode not in VALID_MODES:
             mode = MODE_RACE
@@ -149,15 +150,22 @@ class HeadlessGame:
         # Authoritative round loop state
         self.countdown_ticks: int = max(0, int(countdown_ticks))
         self.finish_ticks: int = max(0, int(finish_ticks))
-        self.auto_advance: bool = auto_advance
-        self.phase: str = "countdown" if self.countdown_ticks > 0 else "playing"
-        self.round_timer: int = self.countdown_ticks
+        self.host_controlled: bool = bool(host_controlled)
+        self.auto_advance: bool = False if self.host_controlled else auto_advance
+        if self.host_controlled:
+            self.phase: str = "lobby"
+            self.round_timer: int = 0
+        else:
+            self.phase = "countdown" if self.countdown_ticks > 0 else "playing"
+            self.round_timer = self.countdown_ticks
         self.round_elapsed: int = 0
         self.round_number: int = 1
         self.winner_id: Optional[int] = None
         self.finished_players: List[int] = []
         self.finish_times: Dict[int, int] = {}
         self.next_level: Optional[int] = None
+        self.host_id: Optional[int] = None
+        self.session_wins: Dict[int, int] = {}
         self.flags: List[pygame.Rect] = []
 
         # Input steps of network players this tick:
@@ -237,7 +245,80 @@ class HeadlessGame:
         except ValueError:
             return levels[0]
 
-    def advance_level(self, next_level: Optional[int] = None) -> int:
+    def prev_level_id(self) -> int:
+        """Previous level in campaign order, wrapping to the finale from the first."""
+        levels = list_levels()
+        if not levels:
+            return self.level
+        try:
+            idx = levels.index(self.level)
+            return levels[(idx - 1) % len(levels)]
+        except ValueError:
+            return levels[0]
+
+    def _reset_players_to_spawn(self) -> None:
+        """Place all connected players cleanly on spawn points for a fresh round start."""
+        self._spawn_index = 0
+        for player in self.players:
+            if self._spawn_points:
+                pos = list(self._spawn_points[self._spawn_index % len(self._spawn_points)])
+                self._spawn_index += 1
+            else:
+                pos = [50.0, 50.0]
+            player.pos = list(pos)
+            player.respawn_pos = list(pos)
+            player.velocity = [0, 0]
+            player.lives = self.MP_START_LIVES
+            player.air_time = 0
+            player.dashing = 0
+            player.jumps = 1
+            player.breath = BREATH_FRAMES
+            player.swim_cooldown = 0
+            player.invulnerable = 0
+            player.shoot_cooldown = 0
+            player.grapple_point = None
+            player.grapple_frames = 0
+            player.mp_coins = 0
+            player.mp_ammo = self.MP_START_AMMO
+
+    def start_round(self) -> bool:
+        """Host starts the round from lobby -> countdown (or directly playing if 0s)."""
+        if self.phase != "lobby" or not self.players:
+            return False
+        self._reset_players_to_spawn()
+        self._pending_steps.clear()
+        self._pending_inputs.clear()
+        self.round_elapsed = 0
+        self.winner_id = None
+        self.finished_players = []
+        self.finish_times = {}
+        self.next_level = None
+        self.phase = "countdown" if self.countdown_ticks > 0 else "playing"
+        self.round_timer = self.countdown_ticks
+        return True
+
+    def end_round(self) -> bool:
+        """Host ends the active round (playing -> finished, or countdown -> lobby)."""
+        if self.phase == "countdown":
+            self._pending_steps.clear()
+            self._pending_inputs.clear()
+            self.phase = "lobby"
+            self.round_timer = 0
+            return True
+        if self.phase == "playing":
+            self._pending_steps.clear()
+            self._pending_inputs.clear()
+            self.phase = "finished"
+            self.round_timer = 0 if self.host_controlled else self.finish_ticks
+            self.next_level = self.next_level_id()
+            if self.mode == MODE_RACE and self.finished_players:
+                self.winner_id = self.finished_players[0]
+            else:
+                self.winner_id = None
+            return True
+        return False
+
+    def advance_level(self, next_level: Optional[int] = None, *, increment_round: bool = True) -> int:
         """Load the next level while preserving all connected players and their loadouts."""
         target = self.next_level_id() if next_level is None else next_level
         roster = [
@@ -253,15 +334,44 @@ class HeadlessGame:
             self.add_player(pid, weapon=weapon, name=pname)
         self._pending_steps.clear()
         self._pending_inputs.clear()
-        self.round_number += 1
+        if increment_round:
+            self.round_number += 1
         self.round_elapsed = 0
         self.winner_id = None
         self.finished_players = []
         self.finish_times = {}
         self.next_level = None
-        self.phase = "countdown" if self.countdown_ticks > 0 else "playing"
-        self.round_timer = self.countdown_ticks
+        if self.host_controlled:
+            self.phase = "lobby"
+            self.round_timer = 0
+        else:
+            self.phase = "countdown" if self.countdown_ticks > 0 else "playing"
+            self.round_timer = self.countdown_ticks
         return target
+
+    def replay_level(self) -> int:
+        """Reload the current level cleanly for a rematch (enters lobby when host-controlled)."""
+        return self.advance_level(self.level, increment_round=True)
+
+    def select_level(self, target_level: int) -> bool:
+        """Host switches the staged level while in lobby or finished results."""
+        if self.phase not in ("lobby", "finished"):
+            return False
+        levels = list_levels()
+        if levels and target_level not in levels:
+            return False
+        if target_level == self.level and self.phase == "lobby":
+            return False
+        self.advance_level(target_level, increment_round=(self.phase == "finished"))
+        return True
+
+    def set_mode(self, mode: str) -> bool:
+        """Host switches Race/Co-op mode between rounds."""
+        if self.phase not in ("lobby", "finished") or mode not in VALID_MODES:
+            return False
+        self.mode = mode
+        self.friendly_fire = mode == MODE_RACE
+        return True
 
     def add_player(self, player_id: int, weapon: str = "Default", name: str = "") -> Player:
         """Create a new player at the next available spawn point, holding
@@ -287,6 +397,7 @@ class HeadlessGame:
         player.mp_name = name or f"P{player_id}"
         player.loadout = Loadout(player, weapon)
         self.players.append(player)
+        self.session_wins.setdefault(player_id, 0)
 
         # Keep self.player pointing at a valid entity (enemy AI + snapshot
         # compatibility); it is re-targeted per enemy during simulate_tick.
@@ -302,8 +413,14 @@ class HeadlessGame:
                 removed = self.players.pop(i)
                 if self.players:
                     self.player = self.players[0]
+                if self.host_id == player_id:
+                    self.host_id = self.players[0].id if self.players else None
                 if not self.players and self.phase == "countdown":
-                    self.round_timer = self.countdown_ticks
+                    if self.host_controlled:
+                        self.phase = "lobby"
+                        self.round_timer = 0
+                    else:
+                        self.round_timer = self.countdown_ticks
                 elif self.phase == "playing":
                     self._check_round_complete()
                 return removed
@@ -383,20 +500,31 @@ class HeadlessGame:
         if self.mode == MODE_RACE:
             if self.finished_players:
                 self.winner_id = self.finished_players[0]
+                self.session_wins[self.winner_id] = self.session_wins.get(self.winner_id, 0) + 1
                 self.phase = "finished"
-                self.round_timer = self.finish_ticks
+                self.round_timer = 0 if self.host_controlled else self.finish_ticks
                 self.next_level = self.next_level_id()
         else:  # MODE_COOP
             if all(p.id in self.finished_players for p in self.players):
                 self.winner_id = None
+                for p in self.players:
+                    self.session_wins[p.id] = self.session_wins.get(p.id, 0) + 1
                 self.phase = "finished"
-                self.round_timer = self.finish_ticks
+                self.round_timer = 0 if self.host_controlled else self.finish_ticks
                 self.next_level = self.next_level_id()
 
     def simulate_tick(self) -> None:
         """Run one authoritative simulation tick (round phase, players, enemies,
         projectiles, collectables, flags, deaths/respawns)."""
         self.tick += 1
+
+        # --- Lobby phase: wait for host to start the round ---
+        if self.phase == "lobby":
+            self._pending_steps.clear()
+            self._pending_inputs.clear()
+            self.particles.clear()
+            self.sparks.clear()
+            return
 
         # --- Countdown phase: hold everyone at spawn until GO ---
         if self.phase == "countdown":
@@ -408,7 +536,11 @@ class HeadlessGame:
                     self.phase = "playing"
                     self.round_elapsed = 0
             else:
-                self.round_timer = self.countdown_ticks
+                if self.host_controlled:
+                    self.phase = "lobby"
+                    self.round_timer = 0
+                else:
+                    self.round_timer = self.countdown_ticks
             self.particles.clear()
             self.sparks.clear()
             return

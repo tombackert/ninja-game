@@ -44,7 +44,17 @@ def main() -> int:
 
     env = dict(os.environ, NINJA_RENDEZVOUS_URL=url, NINJA_ONLINE_FILE=host_id.path)
     server = subprocess.Popen(
-        [sys.executable, "server.py", "--port", str(args.port), "--online", "--name", "E2E-Host", "--no-netlog"],
+        [
+            sys.executable,
+            "server.py",
+            "--port",
+            str(args.port),
+            "--online",
+            "--auto-start",
+            "--name",
+            "E2E-Host",
+            "--no-netlog",
+        ],
         env=env,
         stdout=open(os.path.join(tmp, "server.log"), "w"),
         stderr=subprocess.STDOUT,

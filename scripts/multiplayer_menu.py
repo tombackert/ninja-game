@@ -49,7 +49,13 @@ def default_player_name() -> str:
     return os.environ.get("NINJA_PLAYER_NAME") or os.environ.get("USER") or "Player"
 
 
-def start_host_server(level: int, port: int = DEFAULT_PORT, name: str = "", mode: str = "race") -> subprocess.Popen:
+def start_host_server(
+    level: int,
+    port: int = DEFAULT_PORT,
+    name: str = "",
+    mode: str = "race",
+    host_token: str = "",
+) -> subprocess.Popen:
     """Spawn the dedicated server subprocess for a hosted game (online: friends join by code)."""
     cmd = [
         sys.executable,
@@ -63,6 +69,8 @@ def start_host_server(level: int, port: int = DEFAULT_PORT, name: str = "", mode
         "--parent-pid",
         str(os.getpid()),
     ]
+    if host_token:
+        cmd += ["--host-token", host_token]
     if name:
         cmd += ["--online", "--name", name]
     return subprocess.Popen(cmd, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

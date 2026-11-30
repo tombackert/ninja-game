@@ -41,7 +41,17 @@ def run(duration: float, port: int, keep_logs: bool) -> int:
     print(f"[e2e] logs in {tmp}")
 
     server = subprocess.Popen(
-        [sys.executable, "server.py", "--port", str(port), "--level", "0", "--metrics-file", server_metrics],
+        [
+            sys.executable,
+            "server.py",
+            "--port",
+            str(port),
+            "--level",
+            "0",
+            "--auto-start",
+            "--metrics-file",
+            server_metrics,
+        ],
         cwd=REPO,
         stdout=server_log,
         stderr=subprocess.STDOUT,

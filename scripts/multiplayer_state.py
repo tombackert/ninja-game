@@ -148,6 +148,7 @@ class MultiplayerGameState(State):
         host_code: str | None = None,
         transport: Any = None,
         via: str | None = None,
+        host_token: str = "",
     ) -> None:
         self._host = host
         self._port = port
@@ -156,6 +157,7 @@ class MultiplayerGameState(State):
         self._host_process = host_process
         self._host_ip = host_ip
         self._host_code = host_code  # our friend code, shown while hosting
+        self._host_token = host_token
         # Joined by friend code: the socket the path was punched with, and its kind
         self._transport = transport
         self._via = via
@@ -202,8 +204,16 @@ class MultiplayerGameState(State):
         self._finished_players: List[int] = []
         self._finish_times: Dict[str, int] = {}
         self._next_level: int | None = None
+        self._host_id: int | None = None
+        self._session_wins: Dict[str, int] = {}
         self._go_flash: int = 0
         self._last_countdown_sec: int | None = None
+
+        # Clickable host control buttons (rebuilt on render each frame)
+        self._buttons: List[Tuple[str, pygame.Rect, Dict[str, Any]]] = []
+        self._hovered_btn: Optional[str] = None
+        self._hand_cursor: bool = False
+        self._last_cmd_time: float = 0.0
 
         # Perf/diagnostics counters (rendered in HUD, dumped by E2E harness)
         self._stats = {
@@ -262,6 +272,7 @@ class MultiplayerGameState(State):
             player_name=self._player_name,
             transport=self._transport,
             weapon=brought_weapon(self._game.cm),
+            host_token=self._host_token,
         )
 
         self._client.on_connected(self._on_connected)
@@ -273,6 +284,7 @@ class MultiplayerGameState(State):
         self._log = self._open_session_log()
 
     def on_exit(self, next_state: State | None) -> None:
+        self._set_hand_cursor(False)
         if self._client:
             if self._client.is_connected:
                 self._client.disconnect()
@@ -298,6 +310,8 @@ class MultiplayerGameState(State):
 
     def _on_connected(self, player_id: int) -> None:
         self._my_player_id = player_id
+        if self._client is not None:
+            self._host_id = getattr(self._client, "host_id", None)
         self._connected = True
 
     def _on_disconnected(self, reason: str) -> None:
@@ -308,23 +322,97 @@ class MultiplayerGameState(State):
         self._remote_player_buffers.pop(player_id, None)
         self._freeze_since.pop(player_id, None)
 
+    @property
+    def is_host(self) -> bool:
+        """True when this client is the authoritative host of the session."""
+        if self._my_player_id is not None and self._host_id is not None:
+            return self._my_player_id == self._host_id
+        return self._host_process is not None
+
+    def _set_hand_cursor(self, hand: bool) -> None:
+        if hand == self._hand_cursor:
+            return
+        self._hand_cursor = hand
+        try:
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if hand else pygame.SYSTEM_CURSOR_ARROW)
+        except Exception:
+            pass
+
+    def _button_at(self, pos: Tuple[int, int]) -> Optional[Tuple[str, Dict[str, Any]]]:
+        for btn_id, rect, data in self._buttons:
+            if rect.collidepoint(pos):
+                return btn_id, data
+        return None
+
+    def _send_host_cmd(self, cmd: str, **params: Any) -> bool:
+        if not self.is_host or not self._client or not hasattr(self._client, "send_host_command"):
+            return False
+        now = time.monotonic()
+        if now - self._last_cmd_time < 0.12:
+            return False
+        self._last_cmd_time = now
+        self._client.send_host_command(cmd, **params)
+        return True
+
+    def _on_button_click(self, btn_id: str, data: Dict[str, Any]) -> None:
+        from scripts.audio_service import ui_sound
+
+        if btn_id == "start_round":
+            if self._send_host_cmd("start_round"):
+                ui_sound("menu_select")
+        elif btn_id == "end_round":
+            if self._send_host_cmd("end_round"):
+                ui_sound("menu_select")
+        elif btn_id == "cancel_countdown":
+            if self._send_host_cmd("end_round"):
+                ui_sound("menu_back")
+        elif btn_id == "next_level":
+            if self._send_host_cmd("next_level"):
+                ui_sound("menu_select")
+        elif btn_id == "replay_level":
+            if self._send_host_cmd("replay_level"):
+                ui_sound("menu_select")
+        elif btn_id == "prev_level":
+            if self._send_host_cmd("prev_level"):
+                ui_sound("menu_move")
+        elif btn_id == "skip_level":
+            if self._send_host_cmd("skip_level"):
+                ui_sound("menu_move")
+        elif btn_id == "toggle_mode":
+            next_mode = "coop" if self._mode == "race" else "race"
+            if self._send_host_cmd("set_mode", mode=next_mode):
+                ui_sound("menu_move")
+
     # ------------------------------------------------------------------
     # Input handling
     # ------------------------------------------------------------------
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        """Track movement key presses/releases."""
+        """Track movement key presses/releases and clickable host buttons."""
         for e in events:
             if e.type == pygame.KEYDOWN:
                 if e.key in (pygame.K_LEFT, pygame.K_a):
                     self._movement[0] = True
                 elif e.key in (pygame.K_RIGHT, pygame.K_d):
                     self._movement[1] = True
+                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self._connected and self.is_host:
+                    if self._phase == "lobby":
+                        self._on_button_click("start_round", {})
+                    elif self._phase == "finished":
+                        self._on_button_click("next_level", {})
             elif e.type == pygame.KEYUP:
                 if e.key in (pygame.K_LEFT, pygame.K_a):
                     self._movement[0] = False
                 elif e.key in (pygame.K_RIGHT, pygame.K_d):
                     self._movement[1] = False
+            elif e.type == pygame.MOUSEMOTION:
+                hit = self._button_at(e.pos)
+                self._hovered_btn = hit[0] if hit is not None else None
+                self._set_hand_cursor(hit is not None)
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                hit = self._button_at(e.pos)
+                if hit is not None:
+                    self._on_button_click(hit[0], hit[1])
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         """Capture actions from InputRouter."""
@@ -399,6 +487,10 @@ class MultiplayerGameState(State):
 
         # 1. Network: receive messages, advance local tick
         self._client.update()
+
+        if not self._connected and self._host_process is not None and self._host_process.poll() is not None:
+            self._disconnected = True
+            self._disconnect_reason = "Could not start host server (port in use?)"
 
         if self._disconnected:
             self._return_to_menu()
@@ -647,9 +739,22 @@ class MultiplayerGameState(State):
 
     def _return_to_menu(self) -> None:
         if self.manager:
-            from scripts.state_manager import MenuState
+            reason = self._disconnect_reason
+            if reason and reason != "client_disconnect":
+                from scripts.multiplayer_menu import MultiplayerMenuState
 
-            self.manager.set(MenuState())
+                friendly = {
+                    "server_shutdown": "Host ended the session",
+                    "server_timeout": "Lost connection to host",
+                    "max_retries": "Could not reach host",
+                }.get(reason, reason)
+                menu = MultiplayerMenuState()
+                menu.error = friendly
+                self.manager.set(menu)
+            else:
+                from scripts.state_manager import MenuState
+
+                self.manager.set(MenuState())
 
     # ------------------------------------------------------------------
     # Local player prediction
@@ -757,7 +862,13 @@ class MultiplayerGameState(State):
         self._finished_players = list(snapshot.finished_players)
         self._finish_times = dict(snapshot.finish_times)
         self._next_level = snapshot.next_level
+        self._host_id = snapshot.host_id
+        self._session_wins = dict(snapshot.session_wins)
         g.friendly_fire = self._mode == "race"
+
+        if self._phase != prev_phase:
+            self._hovered_btn = None
+            self._set_hand_cursor(False)
 
         if level_changed:
             self._setup_level(snapshot.level)
@@ -767,8 +878,19 @@ class MultiplayerGameState(State):
             # Re-bind g reference after reload
             g = self._game
 
+        # Keep the HUD timer synced to authoritative round elapsed time
+        if hasattr(g, "timer") and g.timer is not None:
+            g.timer.best_time = float("inf")
+            g.timer.best_time_text = "--:--.--"
+            g.timer.ticks = self._round_elapsed
+            g.timer.elapsed_time = round(self._round_elapsed * 1000 / 60)
+            g.timer.text = g.timer.format_time(g.timer.elapsed_time)
+
         # Audio/visual phase transition cues
-        if self._phase == "countdown":
+        if self._phase == "lobby":
+            self._last_countdown_sec = None
+            self._go_flash = 0
+        elif self._phase == "countdown":
             sec = max(1, math.ceil(self._round_timer / 60.0)) if self._round_timer > 0 else 0
             if sec > 0 and sec != self._last_countdown_sec:
                 self._last_countdown_sec = sec
@@ -1151,6 +1273,7 @@ class MultiplayerGameState(State):
         if not self._game:
             return
 
+        self._buttons = []
         g = self._game
 
         from scripts.renderer import Renderer
@@ -1162,9 +1285,16 @@ class MultiplayerGameState(State):
         if self._connected:
             self._render_player_tags(surface)
             self._render_round_overlays(surface)
+        elif not self._disconnected:
+            self._render_connecting_overlay(surface)
         self._render_mp_hud(surface)
         if self._connected:
             self._net_hud.render(surface, self._client)
+
+    def _register_button(self, btn_id: str, rect: pygame.Rect, **data: Any) -> bool:
+        """Record a clickable button for this frame and return whether it is hovered."""
+        self._buttons.append((btn_id, rect, data))
+        return self._hovered_btn == btn_id
 
     @staticmethod
     def _format_ticks(ticks: int) -> str:
@@ -1178,6 +1308,51 @@ class MultiplayerGameState(State):
                 if name:
                     return str(name)
         return f"P{player_id}"
+
+    def _host_label(self) -> str:
+        if self._host_id is not None:
+            return self._player_label(self._host_id)
+        return "Host"
+
+    def _render_connecting_overlay(self, surface: pygame.Surface) -> None:
+        """Clean card shown while connecting to a host server."""
+        from scripts.localization import LocalizationService
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            READY_CYAN,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_card,
+            pixel_status_dot,
+        )
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
+        scrim.fill((8, 12, 24, 155))
+        surface.blit(scrim, (0, 0))
+
+        card_w = min(460, max(280, W - 80))
+        card_h = 136
+        panel = pygame.Rect(0, 0, card_w, card_h)
+        panel.center = (W // 2, H // 2)
+        draw_card(surface, panel, rim=ACCENT_RIM)
+        UI.draw_text_with_outline(
+            surface,
+            UI.get_font(20),
+            loc.translate("mp.connecting"),
+            panel.centerx,
+            panel.top + 46,
+            TEXT_PRIMARY,
+            center=True,
+            scale=2,
+        )
+        active_dot = (pygame.time.get_ticks() // 260) % 3
+        for i in range(3):
+            c = READY_CYAN if i == active_dot else TEXT_MUTED
+            dot = pixel_status_dot(c, 2)
+            surface.blit(dot, dot.get_rect(center=(panel.centerx + (i - 1) * 26, panel.bottom - 36)))
 
     def _render_player_tags(self, surface: pygame.Surface) -> None:
         """Draw compact name tags above remote players in world space."""
@@ -1202,13 +1377,12 @@ class MultiplayerGameState(State):
                 UI.draw_text_with_outline(surface, font, name, int(cx), int(ty), color, center=True, scale=2)
 
     def _render_round_overlays(self, surface: pygame.Surface) -> None:
-        """Render mode badge, countdown (3-2-1-GO!), and end-of-round results screen."""
-        from scripts.level_info import level_name
+        """Render mode badge, lobby card, countdown, in-play host button, and results screen."""
         from scripts.localization import LocalizationService
         from scripts.ui import UI
 
         loc = LocalizationService.get()
-        W, H = surface.get_size()
+        W, _ = surface.get_size()
 
         # Compact mode + Co-op flag progress pill near top-center (below level pill)
         mode_text = loc.translate(f"mp.mode_{self._mode}").upper()
@@ -1218,7 +1392,7 @@ class MultiplayerGameState(State):
             )
             badge = f"{mode_text}  |  {flag_text}"
         else:
-            badge = mode_text
+            badge = f"{mode_text}  |  {loc.translate('mp.lobby_round').format(n=self._round_number)}"
         UI.draw_text_with_outline(
             surface,
             UI.get_font(13),
@@ -1230,43 +1404,452 @@ class MultiplayerGameState(State):
             scale=2,
         )
 
-        # Countdown overlay (3, 2, 1) or brief GO! flash
-        if self._phase == "countdown":
-            scrim = pygame.Surface((W, H), pygame.SRCALPHA)
-            scrim.fill((10, 14, 26, 110))
-            surface.blit(scrim, (0, 0))
-            lvl_label = level_name(self._game.level) if self._game else ""
-            UI.draw_text_with_outline(
-                surface, UI.get_font(20), f"{mode_text}  -  {lvl_label}", W // 2, H // 2 - 90, center=True, scale=2
-            )
-            if not self._game or not self._game.players:
-                text = loc.translate("mp.countdown_wait")
+        if self._phase == "lobby":
+            self._render_lobby_overlay(surface)
+        elif self._phase == "countdown":
+            self._render_countdown_overlay(surface, mode_text)
+        elif self._phase == "playing":
+            if self._go_flash > 0:
                 UI.draw_text_with_outline(
-                    surface, UI.get_font(22), text, W // 2, H // 2, (244, 246, 252), center=True, scale=2
+                    surface,
+                    UI.get_font(40),
+                    loc.translate("mp.countdown_go"),
+                    W // 2,
+                    surface.get_height() // 2 - 20,
+                    (106, 236, 146),
+                    center=True,
+                    scale=3,
                 )
-            else:
-                sec = max(1, math.ceil(self._round_timer / 60.0))
-                UI.draw_text_with_outline(
-                    surface, UI.get_font(48), str(sec), W // 2, H // 2, (255, 218, 92), center=True, scale=3
-                )
-        elif self._go_flash > 0 and self._phase == "playing":
-            UI.draw_text_with_outline(
-                surface,
-                UI.get_font(40),
-                loc.translate("mp.countdown_go"),
-                W // 2,
-                H // 2 - 20,
-                (106, 236, 146),
-                center=True,
-                scale=3,
-            )
+            if self.is_host:
+                self._render_host_play_controls(surface)
         elif self._phase == "finished":
             self._render_results_overlay(surface)
 
-    def _render_results_overlay(self, surface: pygame.Surface) -> None:
-        """Render the end-of-round standings card and next-level countdown."""
+    def _render_lobby_overlay(self, surface: pygame.Surface) -> None:
+        """Host-led pre-round lobby card: level info, invite bar, roster, and Start Round button."""
+        from scripts.level_info import level_info, level_name, level_number
+        from scripts.localization import LocalizationService
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            AMBER,
+            BAR_ACCENT,
+            COIN_GOLD,
+            PANEL_BG_DEEP,
+            PILL_ACTIVE_BG,
+            PILL_BG,
+            PILL_GOLD_BG,
+            PILL_SUCCESS_BG,
+            READY_CYAN,
+            SUCCESS_GREEN,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            WARN_RED,
+            draw_card,
+            draw_divider,
+            draw_pill,
+            pixel_play_icon,
+            pixel_status_dot,
+            truncate_text,
+        )
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+
+        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
+        scrim.fill((8, 12, 24, 145))
+        surface.blit(scrim, (0, 0))
+
+        players = list(getattr(self._game, "players", []))
+        has_invite = bool(self.is_host and (self._host_code or self._host_ip))
+        row_h = 38
+        visible_players = min(max(1, len(players)), 6)
+        header_h = 56
+        sub_h = 34
+        invite_h = 46 if has_invite else 0
+        roster_hdr_h = 28
+        roster_h = visible_players * row_h + 6
+        action_h = 92 if self.is_host else 74
+
+        card_w = min(740, max(420, W - 80))
+        card_h = min(H - 60, 20 + header_h + sub_h + invite_h + roster_hdr_h + roster_h + action_h)
+        panel = pygame.Rect(0, 0, card_w, card_h)
+        panel.center = (W // 2, H // 2)
+        draw_card(surface, panel)
+
+        y = panel.top + 18
+
+        # --- Row 1: Round pill (left), Level title + host arrows (center), Mode pill (right) ---
+        round_lbl = loc.translate("mp.lobby_round").format(n=self._round_number)
+        round_f = UI.get_font(13)
+        rw = round_f.size(round_lbl)[0] + 20
+        round_r = pygame.Rect(panel.left + 22, y + 6, rw, 28)
+        draw_pill(surface, round_r, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4, outer_border=False)
+        UI.draw_text_with_outline(
+            surface, round_f, round_lbl, round_r.centerx, round_r.centery, READY_CYAN, center=True, scale=1
+        )
+
+        mode_lbl = loc.translate(f"mp.mode_{self._mode}").upper()
+        mode_f = UI.get_font(14)
+        mw = mode_f.size(mode_lbl)[0] + (30 if self.is_host else 24)
+        mode_r = pygame.Rect(panel.right - 22 - mw, y + 4, mw, 32)
+        mode_hov = self._register_button("toggle_mode", mode_r) if self.is_host else False
+        is_race = self._mode == "race"
+        m_col = COIN_GOLD if is_race else READY_CYAN
+        m_bg = PILL_GOLD_BG if is_race else PILL_ACTIVE_BG
+        m_border = (*BAR_ACCENT, 245) if mode_hov else (*m_col, 210)
+        draw_pill(surface, mode_r, bg=m_bg, border=m_border, radius=4, outer_border=False)
+        UI.draw_text_with_outline(
+            surface,
+            mode_f,
+            mode_lbl,
+            mode_r.centerx,
+            mode_r.centery,
+            TEXT_PRIMARY if mode_hov else m_col,
+            center=True,
+            scale=2,
+        )
+
+        # Level title centered between round pill and mode pill
+        lvl = self._game.level if self._game else 0
+        info = level_info(lvl)
+        num = level_number(lvl)
+        title_str = f"{info.chapter}-{num} {level_name(lvl)}" if info.chapter and num else level_name(lvl)
+        title_f = UI.get_font(17)
+        inner_left = round_r.right + 10
+        inner_right = mode_r.left - 10
+        arrow_w = 28
+        if self.is_host and inner_right - inner_left > 140:
+            prev_r = pygame.Rect(inner_left, y + 5, arrow_w, 30)
+            next_r = pygame.Rect(inner_right - arrow_w, y + 5, arrow_w, 30)
+            prev_hov = self._register_button("prev_level", prev_r)
+            next_hov = self._register_button("skip_level", next_r)
+            for ar, sym, hov in ((prev_r, "<", prev_hov), (next_r, ">", next_hov)):
+                draw_pill(
+                    surface,
+                    ar,
+                    bg=PILL_ACTIVE_BG if hov else PANEL_BG_DEEP,
+                    border=(*BAR_ACCENT, 240) if hov else ACCENT_RIM,
+                    radius=4,
+                    outer_border=False,
+                )
+                UI.draw_text_with_outline(
+                    surface,
+                    UI.get_font(16),
+                    sym,
+                    ar.centerx,
+                    ar.centery,
+                    TEXT_PRIMARY if hov else READY_CYAN,
+                    center=True,
+                    scale=2,
+                )
+            title_max_w = max(60, next_r.left - prev_r.right - 14)
+            title_cx = (prev_r.right + next_r.left) // 2
+        else:
+            title_max_w = max(80, inner_right - inner_left)
+            title_cx = (inner_left + inner_right) // 2
+
+        UI.draw_text_with_outline(
+            surface,
+            title_f,
+            truncate_text(title_f, title_str, title_max_w),
+            title_cx,
+            y + 20,
+            TEXT_PRIMARY,
+            center=True,
+            scale=2,
+        )
+        y += header_h
+
+        # Mode description subtitle + divider
+        desc_text = loc.translate(f"mp.mode_{self._mode}_desc")
+        UI.draw_text_with_outline(
+            surface, UI.get_font(13), desc_text, panel.centerx, y + 6, TEXT_MUTED, center=True, scale=1
+        )
+        draw_divider(surface, panel.left + 22, panel.right - 22, y + 24)
+        y += sub_h
+
+        # --- Invite Strip (Host only) ---
+        if has_invite:
+            inv_r = pygame.Rect(panel.left + 22, y, panel.w - 44, 34)
+            draw_pill(surface, inv_r, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4, outer_border=False)
+            online = getattr(self._client, "online_status", None) if self._client else None
+            ix = inv_r.left + 14
+            if self._host_code:
+                dot_col = SUCCESS_GREEN if online == "online" else (AMBER if online is None else WARN_RED)
+                dot = pixel_status_dot(dot_col, 2)
+                surface.blit(dot, dot.get_rect(center=(ix + 4, inv_r.centery)))
+                ix += 18
+                lbl_f = UI.get_font(13)
+                code_f = UI.get_font(15)
+                prefix = "CODE "
+                UI.draw_text_with_outline(
+                    surface, lbl_f, prefix, ix, inv_r.centery - lbl_f.get_height() // 2, TEXT_MUTED, scale=1
+                )
+                ix += lbl_f.size(prefix)[0] + 4
+                UI.draw_text_with_outline(
+                    surface, code_f, self._host_code, ix, inv_r.centery - code_f.get_height() // 2, READY_CYAN, scale=2
+                )
+            if self._host_ip:
+                lan_txt = f"LAN {self._host_ip}:{self._port}"
+                lan_f = UI.get_font(13)
+                lw = lan_f.size(lan_txt)[0]
+                UI.draw_text_with_outline(
+                    surface,
+                    lan_f,
+                    lan_txt,
+                    inv_r.right - 14 - lw,
+                    inv_r.centery - lan_f.get_height() // 2,
+                    TEXT_MUTED,
+                    scale=1,
+                )
+            y += invite_h
+
+        # --- Connected Players Roster ---
+        roster_lbl = loc.translate("mp.lobby_players").format(count=len(players))
+        UI.draw_text_with_outline(surface, UI.get_font(13), roster_lbl, panel.left + 26, y + 4, READY_CYAN, scale=1)
+        y += roster_hdr_h
+
+        row_f = UI.get_font(16)
+        tag_f = UI.get_font(12)
+        sorted_players = sorted(players, key=lambda p: (0 if p.id == self._host_id else 1, p.id))
+        for p in sorted_players[:visible_players]:
+            row_r = pygame.Rect(panel.left + 22, y, panel.w - 44, row_h - 6)
+            is_me = p.id == self._my_player_id
+            draw_pill(
+                surface,
+                row_r,
+                bg=PILL_ACTIVE_BG if is_me else PANEL_BG_DEEP,
+                border=(*COIN_GOLD, 180) if is_me else (62, 82, 108, 150),
+                radius=4,
+                outer_border=False,
+            )
+            dot = pixel_status_dot(SUCCESS_GREEN, 2)
+            surface.blit(dot, dot.get_rect(center=(row_r.left + 18, row_r.centery)))
+
+            pname = getattr(p, "mp_name", "") or f"P{p.id}"
+            nx = row_r.left + 34
+            UI.draw_text_with_outline(
+                surface,
+                row_f,
+                pname,
+                nx,
+                row_r.centery - row_f.get_height() // 2,
+                COIN_GOLD if is_me else TEXT_PRIMARY,
+                scale=2,
+            )
+            nx += row_f.size(pname)[0] + 10
+
+            if p.id == self._host_id:
+                hb = loc.translate("mp.host_badge")
+                hbw = tag_f.size(hb)[0] + 14
+                hb_r = pygame.Rect(nx, row_r.centery - 10, hbw, 20)
+                draw_pill(surface, hb_r, bg=PILL_GOLD_BG, border=(*COIN_GOLD, 210), radius=3, outer_border=False)
+                UI.draw_text_with_outline(
+                    surface, tag_f, hb, hb_r.centerx, hb_r.centery, COIN_GOLD, center=True, scale=1
+                )
+
+            # Right-aligned badges: session wins + weapon
+            rx = row_r.right - 12
+            wins = self._session_wins.get(str(p.id), 0)
+            if wins > 0:
+                wtxt = loc.translate("mp.wins_short").format(n=wins)
+                ww = tag_f.size(wtxt)[0] + 14
+                wr = pygame.Rect(rx - ww, row_r.centery - 10, ww, 20)
+                draw_pill(surface, wr, bg=PILL_GOLD_BG, border=(*COIN_GOLD, 200), radius=3, outer_border=False)
+                UI.draw_text_with_outline(surface, tag_f, wtxt, wr.centerx, wr.centery, COIN_GOLD, center=True, scale=1)
+                rx = wr.left - 8
+
+            weapon = getattr(getattr(p, "loadout", None), "weapon", "Default")
+            if weapon and weapon != "Default":
+                wpw = tag_f.size(weapon)[0] + 14
+                wpr = pygame.Rect(rx - wpw, row_r.centery - 10, wpw, 20)
+                draw_pill(surface, wpr, bg=PILL_BG, border=(92, 118, 148, 160), radius=3, outer_border=False)
+                UI.draw_text_with_outline(
+                    surface, tag_f, weapon, wpr.centerx, wpr.centery, TEXT_MUTED, center=True, scale=1
+                )
+
+            y += row_h
+
+        # --- Bottom Action Area ---
+        draw_divider(surface, panel.left + 22, panel.right - 22, panel.bottom - action_h + 6)
+        if self.is_host:
+            cta_w = min(340, panel.w - 48)
+            cta_h = 44
+            cta_r = pygame.Rect(panel.centerx - cta_w // 2, panel.bottom - action_h + 18, cta_w, cta_h)
+            hovered = self._register_button("start_round", cta_r)
+            draw_pill(
+                surface,
+                cta_r,
+                bg=PILL_SUCCESS_BG if hovered else PILL_ACTIVE_BG,
+                border=(*SUCCESS_GREEN, 250) if hovered else (*READY_CYAN, 220),
+                radius=5,
+            )
+            btn_lbl = loc.translate("mp.lobby_start_btn")
+            btn_f = UI.get_font(20)
+            icon = pixel_play_icon(SUCCESS_GREEN if hovered else READY_CYAN, 2)
+            total_w = icon.get_width() + 10 + btn_f.size(btn_lbl)[0]
+            bx = cta_r.centerx - total_w // 2
+            surface.blit(icon, (bx, cta_r.centery - icon.get_height() // 2))
+            UI.draw_text_with_outline(
+                surface,
+                btn_f,
+                btn_lbl,
+                bx + icon.get_width() + 10,
+                cta_r.centery - btn_f.get_height() // 2,
+                TEXT_PRIMARY if hovered else UI.SELECTOR_COLOR,
+                scale=2,
+            )
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(12),
+                loc.translate("mp.lobby_start_hint"),
+                panel.centerx,
+                panel.bottom - 14,
+                TEXT_MUTED,
+                center=True,
+                scale=1,
+            )
+        else:
+            wait_txt = loc.translate("mp.lobby_waiting_host").format(host=self._host_label())
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(16),
+                wait_txt,
+                panel.centerx,
+                panel.bottom - action_h + 30,
+                TEXT_PRIMARY,
+                center=True,
+                scale=2,
+            )
+            active_dot = (pygame.time.get_ticks() // 260) % 3
+            for i in range(3):
+                c = READY_CYAN if i == active_dot else TEXT_MUTED
+                dot = pixel_status_dot(c, 2)
+                surface.blit(dot, dot.get_rect(center=(panel.centerx + (i - 1) * 24, panel.bottom - 20)))
+
+    def _render_countdown_overlay(self, surface: pygame.Surface, mode_text: str) -> None:
+        """Countdown overlay (3, 2, 1) with an optional Cancel button for the host."""
         from scripts.level_info import level_name
         from scripts.localization import LocalizationService
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            PANEL_BG_DEEP,
+            PILL_WARN_BG,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            WARN_RED,
+            draw_pill,
+        )
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+
+        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
+        scrim.fill((10, 14, 26, 110))
+        surface.blit(scrim, (0, 0))
+        lvl_label = level_name(self._game.level) if self._game else ""
+        UI.draw_text_with_outline(
+            surface, UI.get_font(20), f"{mode_text}  -  {lvl_label}", W // 2, H // 2 - 90, center=True, scale=2
+        )
+        if not self._game or not self._game.players:
+            text = loc.translate("mp.countdown_wait")
+            UI.draw_text_with_outline(
+                surface, UI.get_font(22), text, W // 2, H // 2, (244, 246, 252), center=True, scale=2
+            )
+        else:
+            sec = max(1, math.ceil(self._round_timer / 60.0))
+            UI.draw_text_with_outline(
+                surface, UI.get_font(48), str(sec), W // 2, H // 2, (255, 218, 92), center=True, scale=3
+            )
+
+        if self.is_host:
+            cancel_lbl = loc.translate("mp.cancel_countdown_btn")
+            cf = UI.get_font(14)
+            cw = max(120, cf.size(cancel_lbl)[0] + 32)
+            cr = pygame.Rect(W // 2 - cw // 2, H // 2 + 76, cw, 34)
+            hov = self._register_button("cancel_countdown", cr)
+            draw_pill(
+                surface,
+                cr,
+                bg=PILL_WARN_BG if hov else PANEL_BG_DEEP,
+                border=(*WARN_RED, 230) if hov else ACCENT_RIM,
+                radius=4,
+            )
+            UI.draw_text_with_outline(
+                surface,
+                cf,
+                cancel_lbl,
+                cr.centerx,
+                cr.centery,
+                TEXT_PRIMARY if hov else TEXT_MUTED,
+                center=True,
+                scale=2,
+            )
+
+    def _render_host_play_controls(self, surface: pygame.Surface) -> None:
+        """Compact clickable 'End Round' host button in the bottom-right corner while playing."""
+        from scripts.localization import LocalizationService
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            PANEL_BG_DEEP,
+            PILL_WARN_BG,
+            TEXT_PRIMARY,
+            WARN_RED,
+            draw_pill,
+        )
+        from scripts.ui import UI
+
+        loc = LocalizationService.get()
+        W, H = surface.get_size()
+        label = loc.translate("mp.end_round_btn")
+        font = UI.get_font(15)
+        bw = max(144, font.size(label)[0] + 32)
+        bh = 36
+        rect = pygame.Rect(W - bw - 18, H - bh - 16, bw, bh)
+        hovered = self._register_button("end_round", rect)
+        draw_pill(
+            surface,
+            rect,
+            bg=PILL_WARN_BG if hovered else PANEL_BG_DEEP,
+            border=(*WARN_RED, 235) if hovered else ACCENT_RIM,
+            radius=5,
+        )
+        UI.draw_text_with_outline(
+            surface,
+            font,
+            label,
+            rect.centerx,
+            rect.centery,
+            TEXT_PRIMARY if hovered else (228, 234, 244),
+            center=True,
+            scale=2,
+        )
+
+    def _render_results_overlay(self, surface: pygame.Surface) -> None:
+        """Render the end-of-round standings card with Host Next Level / Replay buttons."""
+        from scripts.level_info import level_info, level_name, level_number
+        from scripts.localization import LocalizationService
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            AMBER,
+            BAR_ACCENT,
+            COIN_GOLD,
+            PANEL_BG_DEEP,
+            PILL_ACTIVE_BG,
+            PILL_BG,
+            PILL_SUCCESS_BG,
+            READY_CYAN,
+            SUCCESS_GREEN,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_card,
+            draw_divider,
+            draw_pill,
+            pixel_status_dot,
+            truncate_text,
+        )
         from scripts.ui import UI
 
         loc = LocalizationService.get()
@@ -1276,31 +1859,62 @@ class MultiplayerGameState(State):
         scrim.fill((8, 12, 24, 165))
         surface.blit(scrim, (0, 0))
 
-        card_w = min(640, W - 80)
         players = list(getattr(self._game, "players", []))
-        card_h = min(H - 80, 210 + max(1, len(players)) * 42)
-        cx, cy = (W - card_w) // 2, (H - card_h) // 2
-        card = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
-        card.fill((12, 18, 34, 235))
-        pygame.draw.rect(card, (6, 9, 18, 255), card.get_rect(), 4)
-        pygame.draw.rect(card, (168, 206, 234, 200), card.get_rect().inflate(-6, -6), 2)
-        surface.blit(card, (cx, cy))
+        visible_players = min(max(1, len(players)), 6)
+        row_h = 38
+        action_h = 84 if self.is_host else 68
+        card_w = min(740, max(440, W - 80))
+        card_h = min(H - 60, 168 + visible_players * row_h + action_h)
+        panel = pygame.Rect(0, 0, card_w, card_h)
+        panel.center = (W // 2, H // 2)
+        draw_card(surface, panel)
 
         # Header banner
-        if self._mode == "coop":
+        if self._mode == "coop" and self._finished_players and len(self._finished_players) >= len(players):
             header = loc.translate("mp.results_coop_clear")
-            header_color = (106, 236, 146)
+            header_color = SUCCESS_GREEN
         elif self._winner_id is not None and self._winner_id == self._my_player_id:
             header = loc.translate("mp.results_win_you")
-            header_color = (255, 218, 92)
+            header_color = COIN_GOLD
         elif self._winner_id is not None:
             header = loc.translate("mp.results_win_other").format(name=self._player_label(self._winner_id))
-            header_color = (255, 164, 96)
+            header_color = AMBER
         else:
-            header = loc.translate("mp.results_coop_clear")
-            header_color = (255, 218, 92)
+            header = loc.translate("mp.results_ended")
+            header_color = READY_CYAN
 
-        UI.draw_text_with_outline(surface, UI.get_font(26), header, W // 2, cy + 40, header_color, center=True, scale=2)
+        UI.draw_text_with_outline(
+            surface, UI.get_font(28), header, panel.centerx, panel.top + 36, header_color, center=True, scale=2
+        )
+
+        lvl = self._game.level if self._game else 0
+        info = level_info(lvl)
+        num = level_number(lvl)
+        lvl_str = f"{info.chapter}-{num} {level_name(lvl)}" if info.chapter and num else level_name(lvl)
+        sub_str = f"{loc.translate('mp.lobby_round').format(n=self._round_number)}  -  {lvl_str}"
+        UI.draw_text_with_outline(
+            surface, UI.get_font(13), sub_str, panel.centerx, panel.top + 64, TEXT_MUTED, center=True, scale=1
+        )
+        draw_divider(surface, panel.left + 22, panel.right - 22, panel.top + 82)
+
+        # Standings table header
+        y = panel.top + 92
+        hdr_f = UI.get_font(12)
+        col_rank = panel.left + 36
+        col_name = panel.left + 90
+        col_time = panel.right - 318
+        col_coins = panel.right - 166
+        col_wins = panel.right - 84
+        headers = (
+            ("#", col_rank),
+            ("PLAYER", col_name),
+            ("TIME", col_time),
+            ("COINS", col_coins),
+            ("WINS", col_wins),
+        )
+        for text, x in headers:
+            UI.draw_text_with_outline(surface, hdr_f, text, x, y, TEXT_MUTED, scale=1)
+        y += 22
 
         # Sort players: finished in finish order first, then by coins desc
         finish_rank = {pid: idx for idx, pid in enumerate(self._finished_players)}
@@ -1313,26 +1927,128 @@ class MultiplayerGameState(State):
                 p.id,
             ),
         )
-        row_y = cy + 96
-        row_font = UI.get_font(16)
+        row_f = UI.get_font(15)
+        tag_f = UI.get_font(13)
         dnf_label = loc.translate("mp.results_dnf")
-        for rank, p in enumerate(ranked, start=1):
+        rank_colors = {1: COIN_GOLD, 2: (216, 230, 244), 3: (232, 158, 104)}
+        name_max_w = max(80, col_time - col_name - 14)
+        for rank, p in enumerate(ranked[:visible_players], start=1):
+            row_r = pygame.Rect(panel.left + 22, y, panel.w - 44, row_h - 6)
+            is_me = p.id == self._my_player_id
+            draw_pill(
+                surface,
+                row_r,
+                bg=PILL_ACTIVE_BG if is_me else PANEL_BG_DEEP,
+                border=(*COIN_GOLD, 185) if is_me else (62, 82, 108, 150),
+                radius=4,
+                outer_border=False,
+            )
+            ry_txt = row_r.centery - row_f.get_height() // 2
+            UI.draw_text_with_outline(
+                surface, row_f, f"#{rank}", col_rank, ry_txt, rank_colors.get(rank, TEXT_MUTED), scale=2
+            )
+            pname = truncate_text(row_f, getattr(p, "mp_name", "") or f"P{p.id}", name_max_w)
+            UI.draw_text_with_outline(
+                surface, row_f, pname, col_name, ry_txt, COIN_GOLD if is_me else TEXT_PRIMARY, scale=2
+            )
             t_ticks = self._finish_times.get(str(p.id))
             time_str = self._format_ticks(t_ticks) if t_ticks is not None else dnf_label
-            name = getattr(p, "mp_name", "") or f"P{p.id}"
+            time_col = SUCCESS_GREEN if t_ticks is not None else TEXT_MUTED
+            UI.draw_text_with_outline(surface, row_f, time_str, col_time, ry_txt, time_col, scale=2)
             coins = getattr(p, "mp_coins", 0)
-            row_text = f"#{rank}  {name:<12}  {time_str:>8}   ${coins}"
-            color = (255, 218, 92) if p.id == self._my_player_id else (232, 238, 248)
-            UI.draw_text_with_outline(surface, row_font, row_text, W // 2, row_y, color, center=True, scale=2)
-            row_y += 40
+            UI.draw_text_with_outline(surface, row_f, f"${coins}", col_coins, ry_txt, COIN_GOLD, scale=2)
+            wins = self._session_wins.get(str(p.id), 0)
+            w_str = loc.translate("mp.wins_short").format(n=wins)
+            UI.draw_text_with_outline(
+                surface,
+                tag_f,
+                w_str,
+                col_wins,
+                row_r.centery - tag_f.get_height() // 2,
+                COIN_GOLD if wins > 0 else TEXT_MUTED,
+                scale=1,
+            )
+            y += row_h
 
-        # Footer: next level countdown
-        secs = max(0, math.ceil(self._round_timer / 60.0))
-        nxt = level_name(self._next_level) if self._next_level is not None else ""
-        footer = loc.translate("mp.results_next").format(level=nxt, secs=secs)
+        # Next level preview line + divider
+        nxt_name = level_name(self._next_level) if self._next_level is not None else ""
+        footer_top = panel.bottom - action_h
+        draw_divider(surface, panel.left + 22, panel.right - 22, footer_top - 24)
+        if self._round_timer > 0:
+            secs = max(0, math.ceil(self._round_timer / 60.0))
+            preview = loc.translate("mp.results_next").format(level=nxt_name, secs=secs)
+        else:
+            preview = loc.translate("mp.results_next_preview").format(level=nxt_name)
         UI.draw_text_with_outline(
-            surface, UI.get_font(15), footer, W // 2, cy + card_h - 36, (158, 186, 212), center=True, scale=2
+            surface, UI.get_font(14), preview, panel.centerx, footer_top - 10, READY_CYAN, center=True, scale=2
         )
+
+        # Bottom action buttons (Host) or waiting indicator (Guest)
+        if self.is_host:
+            btn_y = footer_top + 14
+            btn_h = 44
+            inner_w = panel.w - 48
+            gap = 14
+            replay_w = max(130, int((inner_w - gap) * 0.34))
+            next_w = inner_w - gap - replay_w
+            replay_r = pygame.Rect(panel.left + 24, btn_y, replay_w, btn_h)
+            next_r = pygame.Rect(replay_r.right + gap, btn_y, next_w, btn_h)
+
+            replay_hov = self._register_button("replay_level", replay_r)
+            next_hov = self._register_button("next_level", next_r)
+
+            draw_pill(
+                surface,
+                replay_r,
+                bg=PILL_ACTIVE_BG if replay_hov else PILL_BG,
+                border=(*BAR_ACCENT, 240) if replay_hov else ACCENT_RIM,
+                radius=5,
+            )
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(17),
+                loc.translate("mp.results_replay_btn"),
+                replay_r.centerx,
+                replay_r.centery,
+                TEXT_PRIMARY if replay_hov else TEXT_MUTED,
+                center=True,
+                scale=2,
+            )
+
+            draw_pill(
+                surface,
+                next_r,
+                bg=PILL_SUCCESS_BG if next_hov else PILL_ACTIVE_BG,
+                border=(*SUCCESS_GREEN, 250) if next_hov else (*READY_CYAN, 225),
+                radius=5,
+            )
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(19),
+                loc.translate("mp.results_next_btn"),
+                next_r.centerx,
+                next_r.centery,
+                TEXT_PRIMARY if next_hov else UI.SELECTOR_COLOR,
+                center=True,
+                scale=2,
+            )
+        else:
+            wait_txt = loc.translate("mp.results_waiting_host").format(host=self._host_label())
+            UI.draw_text_with_outline(
+                surface,
+                UI.get_font(15),
+                wait_txt,
+                panel.centerx,
+                footer_top + 22,
+                TEXT_PRIMARY,
+                center=True,
+                scale=2,
+            )
+            active_dot = (pygame.time.get_ticks() // 260) % 3
+            for i in range(3):
+                c = READY_CYAN if i == active_dot else TEXT_MUTED
+                dot = pixel_status_dot(c, 2)
+                surface.blit(dot, dot.get_rect(center=(panel.centerx + (i - 1) * 24, panel.bottom - 18)))
 
     def _render_mp_hud(self, surface: pygame.Surface) -> None:
         """Render minimal multiplayer HUD info (game font + outline)."""

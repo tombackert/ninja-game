@@ -65,6 +65,7 @@ class GameServer:
         port: int = 7777,
         max_clients: int = 4,
         game: Any = None,
+        host_token: str = "",
     ):
         """Initialize game server.
 
@@ -72,10 +73,13 @@ class GameServer:
             port: Port to listen on
             max_clients: Maximum number of clients
             game: Optional game instance to use
+            host_token: Optional secret token identifying the hosting player
         """
         self.transport = UDPTransport("::", port)
         self.clients = ClientManager(max_clients=max_clients)
         self.game = game
+        self._host_token = host_token
+        self._host_player_id: Optional[int] = None
         self._last_snapshot_tick = 0
         self._sent_snapshots: Dict[int, SimulationSnapshot] = {}  # tick -> broadcast, oldest first
         self._clients_needing_full: set[Address] = set()
@@ -109,6 +113,11 @@ class GameServer:
         """Get current game tick."""
         return getattr(self.game, "tick", 0) if self.game else 0
 
+    @property
+    def host_player_id(self) -> Optional[int]:
+        """Player ID of the current session host (None until a host connects)."""
+        return self._host_player_id
+
     def set_game(self, game: Any) -> None:
         """Set the game instance.
 
@@ -116,6 +125,8 @@ class GameServer:
             game: Game instance with tick, players, enemies attributes
         """
         self.game = game
+        if self.game is not None and self._host_player_id is not None:
+            self.game.host_id = self._host_player_id
 
     def on_player_join(self, callback: Callable[[int, str], None]) -> None:
         """Register callback for player join events.
@@ -184,6 +195,8 @@ class GameServer:
             self._handle_disconnect(addr)
         elif msg_type == "request_full":
             self._handle_request_full(addr)
+        elif msg_type == "host_command":
+            self._handle_host_command(payload, addr)
         elif msg_type == "punch" and self.on_punch is not None:
             self.on_punch(message, addr)
 
@@ -217,6 +230,14 @@ class GameServer:
             client = self.clients.add_client(addr, player_name)
             weapon = payload.get("weapon", "Default")
             client.weapon = weapon if isinstance(weapon, str) else "Default"
+            token = payload.get("host_token", "")
+            if self._host_token:
+                if isinstance(token, str) and token == self._host_token:
+                    self._host_player_id = client.player_id
+            elif self._host_player_id is None:
+                self._host_player_id = client.player_id
+            if self.game is not None:
+                self.game.host_id = self._host_player_id
             self._clients_needing_full.add(addr)
             self._send_connection_accept(client, addr)
             self.netstats.event("client_joined", tick=self.tick, player=client.player_id, name=player_name)
@@ -240,6 +261,7 @@ class GameServer:
                 "server_tick": self.tick,
                 "level": getattr(self.game, "level", 0) if self.game else 0,
                 "mode": getattr(self.game, "mode", "race") if self.game else "race",
+                "host_id": self._host_player_id,
             },
         )
         self.transport.send(msg, addr)
@@ -323,6 +345,72 @@ class GameServer:
         if self.clients.get_client(addr) is not None:
             self._clients_needing_full.add(addr)
 
+    def _handle_host_command(self, payload: Dict[str, Any], addr: Address) -> None:
+        """Execute an authoritative host round-director command (deduplicated by seq)."""
+        client = self.clients.get_client(addr)
+        if client is None:
+            return
+        client.last_activity = time.time()
+        seq = payload.get("seq", 0)
+        if not isinstance(seq, int):
+            seq = 0
+
+        if client.player_id != self._host_player_id:
+            self.transport.send(
+                Message(type="host_command_ack", payload={"seq": seq, "ok": False, "error": "not_host"}),
+                addr,
+            )
+            return
+
+        if seq > 0 and seq <= client.last_host_cmd_seq:
+            self.transport.send(Message(type="host_command_ack", payload={"seq": seq, "ok": True}), addr)
+            return
+        if seq > 0:
+            client.last_host_cmd_seq = seq
+
+        cmd = str(payload.get("cmd", ""))
+        ok = self._dispatch_host_command(cmd, payload)
+        self.netstats.event("host_cmd", tick=self.tick, player=client.player_id, cmd=cmd, ok=ok)
+        self.transport.send(Message(type="host_command_ack", payload={"seq": seq, "ok": ok}), addr)
+        if ok:
+            # Broadcast updated phase/level on the very next post_tick
+            self._last_snapshot_tick = -self.SNAPSHOT_INTERVAL
+
+    def _dispatch_host_command(self, cmd: str, payload: Dict[str, Any]) -> bool:
+        """Apply a validated host command onto self.game."""
+        game = self.game
+        if game is None:
+            return False
+        if cmd == "start_round" and hasattr(game, "start_round"):
+            return bool(game.start_round())
+        if cmd == "end_round" and hasattr(game, "end_round"):
+            return bool(game.end_round())
+        if cmd == "next_level" and hasattr(game, "advance_level"):
+            if getattr(game, "phase", None) not in ("finished", "lobby"):
+                return False
+            game.advance_level()
+            return True
+        if cmd == "replay_level" and hasattr(game, "replay_level"):
+            if getattr(game, "phase", None) not in ("finished", "lobby"):
+                return False
+            game.replay_level()
+            return True
+        if cmd == "prev_level" and hasattr(game, "select_level") and hasattr(game, "prev_level_id"):
+            return bool(game.select_level(game.prev_level_id()))
+        if cmd == "skip_level" and hasattr(game, "select_level") and hasattr(game, "next_level_id"):
+            return bool(game.select_level(game.next_level_id()))
+        if cmd == "select_level" and hasattr(game, "select_level"):
+            lvl = payload.get("level")
+            if isinstance(lvl, int):
+                return bool(game.select_level(lvl))
+            return False
+        if cmd == "set_mode" and hasattr(game, "set_mode"):
+            mode = payload.get("mode")
+            if isinstance(mode, str):
+                return bool(game.set_mode(mode))
+            return False
+        return False
+
     def _handle_disconnect(self, addr: Address) -> None:
         """Handle disconnect message from client."""
         self._remove_client(addr, "disconnected")
@@ -340,6 +428,13 @@ class GameServer:
             return
         self.transport.forget(addr)
         self.netstats.event("client_left", tick=self.tick, player=client.player_id, reason=reason)
+
+        # Transfer host authority if the host disconnected
+        if client.player_id == self._host_player_id:
+            remaining = sorted(self.clients.get_all_clients(), key=lambda c: c.player_id)
+            self._host_player_id = remaining[0].player_id if remaining else None
+            if self.game is not None:
+                self.game.host_id = self._host_player_id
 
         # Notify other clients
         msg = Message(

@@ -146,7 +146,7 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
 
     friend_port = port
     try:
-        spawn(["server.py", "--port", str(port), "--level", str(level), "--metrics-file", server_log])
+        spawn(["server.py", "--port", str(port), "--level", str(level), "--auto-start", "--metrics-file", server_log])
         time.sleep(1.5)
         if netem_args is not None:
             friend_port = port + 1

@@ -79,7 +79,7 @@ class SimulationSnapshot:
     # Authoritative multiplayer round loop state
     level: int = 0
     mode: str = "race"  # "race" | "coop"
-    phase: str = "playing"  # "countdown" | "playing" | "finished"
+    phase: str = "playing"  # "lobby" | "countdown" | "playing" | "finished"
     round_timer: int = 0  # ticks left in countdown or finish results screen
     round_elapsed: int = 0  # ticks played in the current round
     round_number: int = 1  # increments on every level transition
@@ -87,6 +87,8 @@ class SimulationSnapshot:
     finished_players: List[int] = field(default_factory=list)
     finish_times: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> ticks
     next_level: int | None = None
+    host_id: int | None = None  # authoritative player ID of the session host
+    session_wins: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> wins/clears
 
 
 class SnapshotService:
@@ -184,6 +186,12 @@ class SnapshotService:
         )
         raw_finished = getattr(game, "finished_players", None)
         finished_val = [int(pid) for pid in raw_finished] if isinstance(raw_finished, list) else []
+        raw_host_id = getattr(game, "host_id", None)
+        host_id_val = raw_host_id if isinstance(raw_host_id, int) else None
+        raw_session_wins = getattr(game, "session_wins", None)
+        session_wins_val = (
+            {str(k): int(v) for k, v in raw_session_wins.items()} if isinstance(raw_session_wins, dict) else {}
+        )
 
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
@@ -205,6 +213,8 @@ class SnapshotService:
             finished_players=finished_val,
             finish_times=finish_times_val,
             next_level=next_val,
+            host_id=host_id_val,
+            session_wins=session_wins_val,
         )
 
     @staticmethod
@@ -318,4 +328,6 @@ class SnapshotService:
             finished_players=list(data.get("finished_players", [])),
             finish_times={str(k): int(v) for k, v in data.get("finish_times", {}).items()},
             next_level=data.get("next_level"),
+            host_id=data.get("host_id"),
+            session_wins={str(k): int(v) for k, v in data.get("session_wins", {}).items()},
         )

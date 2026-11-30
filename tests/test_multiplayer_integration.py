@@ -378,3 +378,98 @@ class TestMultiplayerIntegration:
         finally:
             server.shutdown()
             client.close()
+
+    def test_host_led_round_loop_over_udp_with_guest_rejection_and_dedup(self):
+        """End-to-end over UDP: host token auth, guest rejection, and full host-led round loop."""
+        game = HeadlessGame(level=5, mode="race", countdown_ticks=3, host_controlled=True)
+        server = GameServer(port=20009, max_clients=4, game=game, host_token="night-secret")
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        guest = GameClient(server_host="127.0.0.1", server_port=20009, player_name="Guest")
+        host = GameClient(
+            server_host="127.0.0.1",
+            server_port=20009,
+            player_name="Host",
+            host_token="night-secret",
+        )
+        try:
+            # Guest connects first, host connects second with host_token -> host still wins authority
+            guest.connect()
+            _pump(server, [guest], ticks=15)
+            assert guest.is_connected
+            assert guest.is_host is False
+
+            host.connect()
+            _pump(server, [guest, host], ticks=15)
+            assert host.is_connected
+            assert host.is_host is True
+            assert game.host_id == host.player_id
+            assert game.phase == "lobby"
+
+            def _step(n: int) -> None:
+                for _ in range(n):
+                    server.process_inputs()
+                    game.simulate_tick()
+                    server.post_tick()
+                    host.update()
+                    guest.update()
+                    time.sleep(0.005)
+
+            _step(4)
+            assert host.get_latest_snapshot().phase == "lobby"
+            assert guest.get_latest_snapshot().phase == "lobby"
+
+            # Guest cannot start the round
+            guest.send_host_command("start_round")
+            _step(4)
+            assert game.phase == "lobby"
+            assert not guest._pending_host_cmds  # server acked rejection so guest stops retrying
+
+            # Host starts the round -> countdown -> playing
+            host.send_host_command("start_round")
+            _step(2)
+            assert not host._pending_host_cmds  # acked by server
+            assert game.phase == "countdown"
+            _step(4)
+            assert game.phase == "playing"
+            assert host.get_latest_snapshot().phase == "playing"
+            assert guest.get_latest_snapshot().phase == "playing"
+
+            # Host reaches finish flag -> finished (stays finished, no auto-advance)
+            host_player = next(p for p in game.players if p.id == host.player_id)
+            flag = game.flags[0]
+            host_player.pos = [float(flag.x), float(flag.y)]
+            _step(6)
+            assert game.phase == "finished"
+            assert game.winner_id == host.player_id
+            assert game.session_wins[host.player_id] == 1
+            expected_next = game.next_level
+            assert host.get_latest_snapshot().phase == "finished"
+            assert guest.get_latest_snapshot().phase == "finished"
+
+            # Duplicate next_level with same seq must NOT advance twice
+            seq = host.send_host_command("next_level")
+            # Simulate a duplicate UDP delivery of the same seq
+            from scripts.network.messages import Message
+
+            dup_msg = Message(type="host_command", payload={"seq": seq, "cmd": "next_level"})
+            host.transport.send(dup_msg, host.server_address)
+            _step(6)
+            assert game.level == expected_next
+            assert game.round_number == 2
+            assert game.phase == "lobby"
+            assert host.get_latest_snapshot().level == expected_next
+            assert guest.get_latest_snapshot().level == expected_next
+            assert host.get_latest_snapshot().phase == "lobby"
+            assert guest.get_latest_snapshot().phase == "lobby"
+
+            # Host starts round 2 -> countdown -> playing
+            host.send_host_command("start_round")
+            _step(6)
+            assert game.phase == "playing"
+            assert host.get_latest_snapshot().phase == "playing"
+        finally:
+            server.shutdown()
+            host.close()
+            guest.close()

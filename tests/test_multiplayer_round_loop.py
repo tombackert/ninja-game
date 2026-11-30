@@ -300,14 +300,21 @@ class _FakeClient:
         self.newest_snapshot_arrival = time.time()
         self.server_view: dict = {}
         self.online_status = None
+        self.host_id: int | None = None
         self._snaps: List[SimulationSnapshot] = []
         self.sent_inputs: List[Tuple[Tuple[bool, bool], List[str]]] = []
+        self.sent_host_cmds: List[Tuple[str, dict]] = []
 
     def push_snapshot(self, snap: SimulationSnapshot) -> None:
         self.server_tick = snap.tick
         self.level = snap.level
         self.mode = snap.mode
+        self.host_id = snap.host_id
         self._snaps.append(snap)
+
+    def send_host_command(self, cmd: str, **params: Any) -> int:
+        self.sent_host_cmds.append((cmd, dict(params)))
+        return len(self.sent_host_cmds)
 
     def update(self) -> None:
         self.local_tick += 1
@@ -391,3 +398,214 @@ def test_multiplayer_state_round_loop_level_5_countdown_results_and_advance():
     assert {p.mp_name for p in state._game.players} == {"Tom", "Max"}
     state.render(surf)
     assert p2.id == 2
+
+
+# --- Host-led multiplayer round director ------------------------------------
+
+
+def test_host_controlled_round_loop_lobby_countdown_play_finish_next_lobby():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=3, host_controlled=True)
+    assert hg.phase == "lobby"
+    assert hg.auto_advance is False
+
+    p1 = hg.add_player(1, weapon="Gun", name="Tom")
+    p2 = hg.add_player(2, weapon="Sword", name="Max")
+    hg.host_id = 1
+    spawn1 = list(p1.pos)
+
+    # In lobby, movement inputs are ignored and phase stays lobby
+    for _ in range(10):
+        hg._pending_inputs[1] = (1, 0)
+        hg.simulate_tick()
+    assert hg.phase == "lobby"
+    assert p1.pos == spawn1
+
+    # Host starts round -> countdown -> playing
+    assert hg.start_round() is True
+    assert hg.phase == "countdown" and hg.round_timer == 3
+    for _ in range(3):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+
+    # Player 1 reaches the finish flag -> finished, wins credited, NO auto-advance
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.winner_id == 1
+    assert hg.session_wins[1] == 1
+    assert hg.session_wins[2] == 0
+    expected_next = hg.next_level
+    assert expected_next is not None
+
+    # Even after many ticks, server waits for host button click (no auto-advance)
+    for _ in range(600):
+        hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.level == 0
+
+    # Host ends round & switches to next level -> enters next level in lobby phase
+    hg.advance_level()
+    assert hg.level == expected_next
+    assert hg.round_number == 2
+    assert hg.phase == "lobby"
+    assert hg.round_timer == 0
+    assert hg.session_wins[1] == 1
+    assert [(p.id, p.mp_name, p.loadout.weapon) for p in hg.players] == [
+        (1, "Tom", "Gun"),
+        (2, "Max", "Sword"),
+    ]
+
+    # Host starts next round -> countdown -> playing
+    assert hg.start_round() is True
+    assert hg.phase == "countdown" and hg.round_timer == 3
+    for _ in range(3):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert p2.id == 2
+
+
+def test_host_end_round_cancel_countdown_replay_and_lobby_controls():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=5, host_controlled=True)
+    hg.add_player(1, name="Host")
+    hg.add_player(2, name="Friend")
+
+    # Mode toggle & level select in lobby
+    assert hg.set_mode(MODE_COOP) is True
+    assert hg.mode == MODE_COOP and hg.friendly_fire is False
+    next_id = hg.next_level_id()
+    assert hg.select_level(next_id) is True
+    assert hg.level == next_id and hg.phase == "lobby" and hg.round_number == 1
+
+    # Start round then cancel during countdown -> back to lobby
+    assert hg.start_round() is True
+    assert hg.phase == "countdown"
+    assert hg.end_round() is True
+    assert hg.phase == "lobby" and hg.round_timer == 0
+
+    # Start again, enter playing, then host manually ends round -> finished (no unearned win)
+    assert hg.start_round() is True
+    for _ in range(5):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert hg.end_round() is True
+    assert hg.phase == "finished"
+    assert hg.winner_id is None
+    assert hg.session_wins[1] == 0
+
+    # Replay reloads same level, bumps round_number, and waits in lobby
+    hg.replay_level()
+    assert hg.level == next_id
+    assert hg.round_number == 2
+    assert hg.phase == "lobby"
+
+
+def test_snapshot_and_delta_sync_host_id_and_session_wins():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=0, host_controlled=True)
+    p1 = hg.add_player(1, name="Tom")
+    hg.add_player(2, name="Max")
+    hg.host_id = 1
+
+    s0 = SnapshotService.capture(hg, include_rng=False)
+    assert s0.phase == "lobby"
+    assert s0.host_id == 1
+    assert s0.session_wins == {"1": 0, "2": 0}
+
+    hg.start_round()
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    hg.host_id = 2
+    s1 = SnapshotService.capture(hg, include_rng=False)
+
+    rebuilt = apply_delta(s0, compute_delta(s0, s1))
+    assert rebuilt.phase == "finished"
+    assert rebuilt.host_id == 2
+    assert rebuilt.session_wins == {"1": 1, "2": 0}
+
+
+def test_multiplayer_state_host_buttons_vs_guest_view():
+    from game import Game
+
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=2, host_controlled=True)
+    p1 = hg.add_player(1, weapon="Sword", name="Tom")
+    hg.add_player(2, weapon="Gun", name="Max")
+    hg.host_id = 1
+
+    def _make_state(pid: int, name: str) -> MultiplayerGameState:
+        st = MultiplayerGameState(
+            player_name=name,
+            host_ip="192.168.1.5" if pid == 1 else None,
+            host_code="ABCD-EFGH" if pid == 1 else None,
+        )
+        st._game = Game(fullscreen=False, level=0)
+        st._game.predicting = True
+        st._client = _FakeClient(level=0, mode=MODE_RACE, player_id=pid)
+        st._my_player_id = pid
+        st._connected = True
+        st._setup_level(0)
+        return st
+
+    host_st = _make_state(1, "Tom")
+    guest_st = _make_state(2, "Max")
+    surf = pygame.Surface((1280, 720))
+
+    def _sync() -> None:
+        snap = SnapshotService.capture(hg, include_rng=False)
+        for st in (host_st, guest_st):
+            st._client.push_snapshot(snap)
+            st.update(1 / 60)
+            st.render(surf)
+
+    def _click_button(st: MultiplayerGameState, btn_id: str) -> None:
+        matches = [r for bid, r, _ in st._buttons if bid == btn_id]
+        assert matches, f"Expected button '{btn_id}' to be rendered, got {[b for b, _, _ in st._buttons]}"
+        st._last_cmd_time = 0.0
+        st.handle([pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": matches[0].center})])
+
+    # 1. Lobby: host gets Start Round / Mode / Level buttons; guest gets none
+    hg.simulate_tick()
+    _sync()
+    assert host_st.is_host is True and guest_st.is_host is False
+    assert host_st._phase == "lobby" and guest_st._phase == "lobby"
+    assert {b for b, _, _ in host_st._buttons} >= {"start_round", "toggle_mode", "prev_level", "skip_level"}
+    assert guest_st._buttons == []
+
+    # Host clicks Start Round button -> command sent
+    _click_button(host_st, "start_round")
+    assert host_st._client.sent_host_cmds[-1] == ("start_round", {})
+
+    # 2. Server starts countdown -> host sees Cancel button, guest sees none
+    hg.start_round()
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "countdown"
+    assert [b for b, _, _ in host_st._buttons] == ["cancel_countdown"]
+    assert guest_st._buttons == []
+
+    # 3. Countdown finishes -> playing; host sees End Round button, guest sees none
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "playing"
+    assert [b for b, _, _ in host_st._buttons] == ["end_round"]
+    assert guest_st._buttons == []
+    _click_button(host_st, "end_round")
+    assert host_st._client.sent_host_cmds[-1] == ("end_round", {})
+
+    # 4. Player reaches flag -> finished; host sees Next Level & Replay buttons, guest sees none
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "finished"
+    assert {b for b, _, _ in host_st._buttons} == {"next_level", "replay_level"}
+    assert guest_st._buttons == []
+    _click_button(host_st, "next_level")
+    assert host_st._client.sent_host_cmds[-1] == ("next_level", {})
+
+    # 5. Server advances to next level -> both return to lobby on Round 2
+    expected_next = hg.next_level
+    hg.advance_level()
+    hg.simulate_tick()
+    _sync()
+    assert host_st._game.level == expected_next and guest_st._game.level == expected_next
+    assert host_st._phase == "lobby" and guest_st._phase == "lobby"
+    assert host_st._round_number == 2 and guest_st._round_number == 2
+    assert "start_round" in {b for b, _, _ in host_st._buttons}

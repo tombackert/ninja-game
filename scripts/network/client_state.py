@@ -124,6 +124,7 @@ class ClientState:
     server_view: Dict[str, Any] = field(default_factory=dict)
     snapshot_ack: Optional[int] = None
     weapon: str = "Default"
+    last_host_cmd_seq: int = 0
 
     @property
     def ack_tick(self) -> int:

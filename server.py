@@ -47,19 +47,30 @@ def main() -> None:
     parser.add_argument("--parent-pid", type=int, default=0, help="Shut down when this process (the host's game) exits")
     parser.add_argument("--online", action="store_true", help="Register at the rendezvous: friends join by code")
     parser.add_argument("--name", default="Host", help="Host name friends see (with --online)")
+    parser.add_argument("--host-token", default="", help="Secret token identifying the hosting player")
+    parser.add_argument(
+        "--auto-start",
+        action="store_true",
+        help="Skip host-led lobby/results pauses (for automated E2E harnesses)",
+    )
     args = parser.parse_args()
 
     # Initialize pygame minimally (needed for Rect in physics)
     pygame.init()
 
     countdown_ticks = max(0, int(round(args.countdown * TICK_RATE)))
-    game = HeadlessGame(level=args.level, mode=args.mode, countdown_ticks=countdown_ticks)
+    game = HeadlessGame(
+        level=args.level,
+        mode=args.mode,
+        countdown_ticks=countdown_ticks,
+        host_controlled=not args.auto_start,
+    )
 
     # SDL swallows SIGTERM (it queues an SDL_QUIT event the headless loop
     # never polls), so a host calling Popen.terminate() would leave a zombie
     # server. Install our own handler for a clean shutdown instead.
     signal.signal(signal.SIGTERM, lambda signum, frame: setattr(game, "running", False))
-    server = GameServer(port=args.port, max_clients=args.max_clients, game=game)
+    server = GameServer(port=args.port, max_clients=args.max_clients, game=game, host_token=args.host_token)
 
     # Wire callbacks
     server.on_player_join(lambda pid, name: _on_join(game, server, pid, name))
