@@ -16,14 +16,13 @@ from scripts.frame_pacer import FramePacer
 from scripts.controller_input import ControllerInput
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
-    AccessoriesState,
+    ArmoryState,
     GameState,
     LevelsState,
     MenuState,
     OptionsState,
     PauseState,
     StateManager,
-    StoreState,
     fresh_game_state,
 )
 
@@ -127,10 +126,8 @@ def main():
                 cur.next_state = None
                 if nxt == "Levels":
                     sm.set(LevelsState())
-                elif nxt == "Store":
-                    sm.set(StoreState())
-                elif nxt == "Accessories":
-                    sm.set(AccessoriesState())
+                elif nxt in ("Armory", "Store", "Accessories"):
+                    sm.set(ArmoryState())
                 elif nxt == "Options":
                     sm.set(OptionsState())
                 elif nxt == "Multiplayer":
@@ -220,7 +217,7 @@ def main():
                 sm.set(FriendsState())
                 cur = sm.current
         # Generic back handling for submenu states
-        if isinstance(cur, (LevelsState, StoreState, AccessoriesState, OptionsState)):
+        if isinstance(cur, (LevelsState, ArmoryState, OptionsState)):
             if getattr(cur, "request_back", False):
                 sm.set(MenuState())
                 cur = sm.current

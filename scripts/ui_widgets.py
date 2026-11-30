@@ -128,25 +128,44 @@ class ScrollableListWidget:
 class BackButton:
     """The clickable "back" in a submenu's bottom-left corner (Esc does the same)."""
 
-    PAD = 8  # extra clickable margin around the text
+    PAD_X = 12
+    PAD_Y = 7
 
     def __init__(self, label: str) -> None:
         self.label = label
         self.rect: pygame.Rect | None = None  # where the last render drew it
         self.hovered = False  # set by PointerRouter
 
-    def render(self, surface: pygame.Surface, x: int = 20, bottom_margin: int = 40) -> None:
-        color = UI.SELECTOR_COLOR if self.hovered else UI.GAME_UI_COLOR
-        drawn = UI.draw_text_with_outline(
+    def render(self, surface: pygame.Surface, x: int = 20, bottom_margin: int = 44) -> None:
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            BAR_ACCENT,
+            PANEL_BG_DEEP,
+            PILL_ACTIVE_BG,
+            TEXT_MUTED,
+            draw_pill,
+        )
+
+        font = UI.get_font(15)
+        tw, th = font.size(self.label)
+        pill_w = tw + self.PAD_X * 2
+        pill_h = max(30, th + self.PAD_Y * 2)
+        rect = pygame.Rect(x, surface.get_height() - bottom_margin, pill_w, pill_h)
+        bg = PILL_ACTIVE_BG if self.hovered else PANEL_BG_DEEP
+        border = (*BAR_ACCENT, 230) if self.hovered else ACCENT_RIM
+        draw_pill(surface, rect, bg=bg, border=border, radius=4)
+        color = UI.SELECTOR_COLOR if self.hovered else TEXT_MUTED
+        UI.draw_text_with_outline(
             surface=surface,
-            font=UI.get_font(15),
+            font=font,
             text=self.label,
-            x=x,
-            y=surface.get_height() - bottom_margin,
+            x=rect.centerx,
+            y=rect.centery,
             text_color=color,
+            center=True,
             scale=2,
         )
-        self.rect = drawn.inflate(2 * self.PAD, 2 * self.PAD)
+        self.rect = rect
 
     def contains(self, pos) -> bool:
         return self.rect is not None and self.rect.collidepoint(pos)
