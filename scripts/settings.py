@@ -9,6 +9,10 @@ log = get_logger("settings")
 # "classic": always eases back to the player. "calm": see Game.update_camera.
 CAMERA_STYLES = ("classic", "calm")
 
+# World viewport size in game pixels (HUD stays canonical 640x360).
+CAMERA_ZOOMS = ("classic", "close")
+CAMERA_ZOOM_SIZES = {"classic": (640, 360), "close": (480, 270)}
+
 # Defaults that never matched the keys the game reacts to (Space was listed as
 # a jump key, X as dash and C as shoot, while Space dashed and X shot): a saved
 # binding still equal to one of them was never chosen, so loading replaces it
@@ -38,6 +42,7 @@ class Settings:
         self._ghost_enabled = True
         self._ghost_mode = "best"  # "best" or "last"
         self._camera_style = "classic"  # one of CAMERA_STYLES
+        self._camera_zoom = "close"  # one of CAMERA_ZOOMS
         self._fullscreen = False  # GPU-scaled fullscreen (scripts/displayManager.apply_window_mode)
         self._dirty = False
         self.playable_levels = {
@@ -164,6 +169,17 @@ class Settings:
             self.flush()
 
     @property
+    def camera_zoom(self) -> str:
+        return self._camera_zoom
+
+    @camera_zoom.setter
+    def camera_zoom(self, value: str) -> None:
+        if value in CAMERA_ZOOMS and value != self._camera_zoom:
+            self._camera_zoom = value
+            self._dirty = True
+            self.flush()
+
+    @property
     def fullscreen(self) -> bool:
         return self._fullscreen
 
@@ -261,6 +277,9 @@ class Settings:
                     camera_style = data.get("camera_style", self._camera_style)
                     if camera_style in CAMERA_STYLES:
                         self._camera_style = camera_style
+                    camera_zoom = data.get("camera_zoom", self._camera_zoom)
+                    if camera_zoom in CAMERA_ZOOMS:
+                        self._camera_zoom = camera_zoom
                     self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
                     playable_levels = data.get("playable_levels", {})
                     # Every saved level, not only the defaults (levels 11+ were dropped on restart)
@@ -307,6 +326,7 @@ class Settings:
             "ghost_enabled": self._ghost_enabled,
             "ghost_mode": self._ghost_mode,
             "camera_style": self._camera_style,
+            "camera_zoom": self._camera_zoom,
             "fullscreen": self._fullscreen,
             "key_bindings": self.key_bindings,
         }

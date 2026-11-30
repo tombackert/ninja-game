@@ -338,8 +338,11 @@ class Atmosphere:
         self._scaled: Optional[tuple] = None
         # Local lighting / ambient fixtures / water godrays (lazy, render-only)
         self._lightmap: Optional[pygame.Surface] = None
+        self._lit_bg_cache: Dict[tuple, pygame.Surface] = {}
         self._fixtures = None
         self._godrays = None
+        self._arch = None
+        self._foliage = None
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 
@@ -487,6 +490,45 @@ class Atmosphere:
         if fixtures is not None:
             fixtures.render_sprites(surf, render_scroll, self.frame)
 
+    def _arch_for(self, tilemap):
+        """Background architecture behind solid tiles, rebuilt only on map change."""
+        if tilemap is None or not getattr(tilemap, "tilemap", None):
+            return None
+        from scripts.background_arch import BackgroundArchSystem
+
+        if self._arch is None or self._arch.stale(tilemap, self.world):
+            self._arch = BackgroundArchSystem(tilemap, self.world)
+        return self._arch
+
+    def render_background_arch(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
+        """Biome-matched pillars, arches and ruin walls onto display_2 behind solid blocks."""
+        arch = self._arch_for(tilemap)
+        if arch is not None:
+            arch.render(surf, render_scroll)
+
+    def _foliage_for(self, tilemap):
+        """Reactive swaying grass, reeds, moss and underwater kelp, rebuilt on map change."""
+        if tilemap is None or not getattr(tilemap, "tilemap", None):
+            return None
+        from scripts.foliage import FoliageSystem
+
+        if self._foliage is None or self._foliage.stale(tilemap, self.world):
+            self._foliage = FoliageSystem(tilemap, self.world)
+        return self._foliage
+
+    def update_foliage(self, game) -> None:
+        """Advance visual-only wind/current sway and entity brush response."""
+        tilemap = getattr(game, "tilemap", None)
+        foliage = self._foliage_for(tilemap)
+        if foliage is not None:
+            foliage.update(game)
+
+    def render_foliage(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
+        """Draw swaying grass tufts and underwater kelp onto display behind entities."""
+        foliage = self._foliage_for(tilemap)
+        if foliage is not None:
+            foliage.render(surf, render_scroll)
+
     def collect_lights(self, game) -> list:
         """Gather visible local lights and emissive glows for the current frame."""
         if self.glow_scale <= 0 and self.light is None:
@@ -503,6 +545,7 @@ class Atmosphere:
         frame: pygame.Surface,
         scroll: Tuple[float, float],
         lights,
+        view_size: Tuple[int, int] = (VIEW_W, VIEW_H),
     ) -> None:
         """Open worlds: additive emissive glows onto the window-sized `frame`,
         aligned to exact window pixels (glides smoothly with the camera)."""
@@ -511,7 +554,8 @@ class Atmosphere:
         from scripts.lighting import radial_glow
 
         size = frame.get_size()
-        sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        vw, vh = view_size
+        sx, sy = size[0] / vw, size[1] / vh
         scale = self.glow_scale
         scroll_x, scroll_y = scroll
         blits = []
@@ -549,12 +593,25 @@ class Atmosphere:
         if self._ref_y is None:
             self._ref_y = scroll[1]
         fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        sw, sh = out.get_size()
         # The fill covers the spare column/row the shift may leave bare
         out.fill(self._bg_fill)
         if self._bg is not None:
-            out.blit(self._bg, (round(fx), round(fy)))
+            bg = self._bg
+            if sw < VIEW_W or sh < VIEW_H:
+                bg_key = (id(bg), sw, sh)
+                cached_bg = self._lit_bg_cache.get(bg_key)
+                if cached_bg is None:
+                    crop = bg.subsurface((0, 0, min(bg.get_width(), VIEW_W), min(bg.get_height(), VIEW_H)))
+                    cached_bg = pygame.transform.scale(crop, (sw, sh))
+                    cached_bg.set_colorkey(None)
+                    self._lit_bg_cache[bg_key] = cached_bg
+                bg = cached_bg
+            out.blit(bg, (round(fx), round(fy)))
         for layer in self._layers or ():
             x, y = self._place(layer, scroll)
+            if sh < VIEW_H:
+                y = y * sh / VIEW_H
             self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy))
         out.blit(world, (0, 0))
         light = self.light
@@ -563,11 +620,10 @@ class Atmosphere:
             return
         overlay = glow_light(light["color"], light["strength"], light["inner"], light["outer"])
         if light_at is None:
-            px, py = VIEW_W / 2, VIEW_H / 2
+            px, py = sw / 2, sh / 2
         else:
             px, py = light_at[0] - scroll[0] + fx, light_at[1] - scroll[1] + fy
         ow, oh = overlay.get_size()
-        sw, sh = out.get_size()
         # The light's center is the overlay's middle: shift it onto the player
         ox = min(max(round(ow / 2 - px), 0), ow - sw)
         oy = min(max(round(oh / 2 - py), 0), oh - sh)

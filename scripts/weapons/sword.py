@@ -4,6 +4,7 @@ import math
 
 import pygame
 
+from scripts.combat_fx import emit_enemy_death_fx
 from scripts.constants import (
     HITSTOP_KILL_FRAMES,
     SWORD_COOLDOWN_FRAMES,
@@ -46,6 +47,7 @@ class SwordWeapon(Weapon):
         player.slash_timer = SWORD_SLASH_VFX_FRAMES
 
         hit_rect = self.slash_rect(player)
+        facing = -1 if player.flip else 1
         kills = 0
         for enemy in game.enemies.copy():
             if enemy.rect().colliderect(hit_rect):
@@ -63,6 +65,7 @@ class SwordWeapon(Weapon):
                 spawn_hit_sparks(game, enemy.rect().center)
                 game.sparks.append(Spark(enemy.rect().center, 0, 5))
                 game.sparks.append(Spark(enemy.rect().center, math.pi, 5))
+                emit_enemy_death_fx(game, enemy, impact_vel=(facing * 3.0, -0.8))
                 if hasattr(enemy, "alive"):
                     enemy.alive = False
                 try:

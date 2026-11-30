@@ -127,6 +127,11 @@ class Renderer:
         no HUD, iris, flash or shake, and it is not timed (the level-complete
         screen's backdrop)."""
         seq = capture_sequence
+        # Keep world viewport and buffers synced with live Camera Zoom changes
+        if hasattr(game, "sync_camera_zoom"):
+            game.sync_camera_zoom()
+        view_w = getattr(game, "view_w", game.BASE_W)
+        view_h = getattr(game, "view_h", game.BASE_H)
         # Start timing via HUD abstraction
         if not clean:
             self.perf_hud.begin_frame()
@@ -151,7 +156,7 @@ class Renderer:
         atmosphere = getattr(game, "atmosphere", None)
         if atmosphere is not None:
             player = getattr(game, "player", None)
-            home_y = player.rect().centery - game.BASE_H / 2 if player is not None else None
+            home_y = player.rect().centery - view_h / 2 if player is not None else None
             atmosphere.render_back(game.display_2, game.scroll, home_y)
         # Render ghost before world to keep player on top (not at the level
         # end: the spotlight is on the ninja alone)
@@ -161,6 +166,16 @@ class Renderer:
                 replay_mgr.render_ghost(game.display, render_scroll)
             except Exception:
                 pass
+        # Visual-only reactive world updates (foliage sway & water surface waves)
+        # pause cleanly during hitstop and pause-menu freezes.
+        if not getattr(game, "hitstop", 0) and not getattr(game, "_paused_freeze", False):
+            if atmosphere is not None:
+                atmosphere.update_foliage(game)
+            tilemap = getattr(game, "tilemap", None)
+            if tilemap is not None and getattr(tilemap, "water", None):
+                wr = tilemap.water_renderer()
+                if wr is not None:
+                    wr.update(game)
         UI.render_game_elements(game, render_scroll)
         if seq is not None:
             seq.append("world")
@@ -250,7 +265,7 @@ class Renderer:
         screenshake_offset = (0, 0)
         shake = getattr(game, "screenshake", 0)
         if shake:
-            amp = SHAKE_PX * min(1.0, shake / 16) ** 2 * target_surface.get_width() / game.BASE_W
+            amp = SHAKE_PX * min(1.0, shake / 16) ** 2 * target_surface.get_width() / view_w
             screenshake_offset = (
                 round((random.random() * 2 - 1) * amp),
                 round((random.random() * 2 - 1) * amp),
@@ -312,7 +327,10 @@ class Renderer:
     def _present(self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False) -> bool:
         """Compose the frame onto `target_surface`; True if the iris covered part of it."""
         size = target_surface.get_size()
-        sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
+        view_w = getattr(game, "view_w", game.BASE_W)
+        view_h = getattr(game, "view_h", game.BASE_H)
+        wsx, wsy = size[0] / view_w, size[1] / view_h
+        hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
         # Compose background (static), world (camera-shifted) and HUD (static)
         # in an opaque buffer. Alpha blits straight onto the window would be
         # wrong: on macOS its surface has alpha 0, which turns them black.
@@ -339,16 +357,16 @@ class Renderer:
         # Sub-pixel camera: the world was drawn at floor(scroll). Shifting the
         # upscaled image by the rest (in window pixels) makes the camera glide
         # instead of stepping by whole upscaled game pixels.
-        ox = -round((game.scroll[0] - render_scroll[0]) * sx)
-        oy = -round((game.scroll[1] - render_scroll[1]) * sy)
-        if (sx, sy) != (1, 1):
+        ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
+        oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
+        if (wsx, wsy) != (1, 1):
             w, h = world.get_size()
-            world = pygame.transform.scale(world, (round(w * sx), round(h * sy)))
+            world = pygame.transform.scale(world, (round(w * wsx), round(h * wsy)))
         frame.blit(world, (ox, oy))
         # Open worlds: emissive glows and vignette over background, layers and
         # level, under the HUD (lit worlds compose both at game size)
         if atmosphere is not None and not atmosphere.owns_background:
-            atmosphere.render_glows(frame, game.scroll, lights)
+            atmosphere.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
             atmosphere.apply_vignette(frame)
         if clean:
             target_surface.blit(frame, (0, 0))
@@ -370,7 +388,7 @@ class Renderer:
             if outro.HERO:
                 from scripts.transitions import render_hero
 
-                render_hero(frame, game, render_scroll, (sx, sy), (ox, oy))
+                render_hero(frame, game, render_scroll, (wsx, wsy), (ox, oy))
             alpha = outro.flash_alpha()
             if alpha:
                 if self._flash is None or self._flash.get_size() != size:
@@ -383,9 +401,9 @@ class Renderer:
             # Only the area the HUD drew on is scaled (a full-screen alpha
             # layer costs ~1 ms per frame)
             part = hud.subsurface(hud_area)
-            if (sx, sy) != (1, 1):
-                part = pygame.transform.scale(part, (round(hud_area.w * sx), round(hud_area.h * sy)))
-            frame.blit(part, (round(hud_area.x * sx), round(hud_area.y * sy)))
+            if (hsx, hsy) != (1, 1):
+                part = pygame.transform.scale(part, (round(hud_area.w * hsx), round(hud_area.h * hsy)))
+            frame.blit(part, (round(hud_area.x * hsx), round(hud_area.y * hsy)))
         hint = self._hint(game, size, shown=outro is None)
         if hint is not None:
             frame.blit(*hint)

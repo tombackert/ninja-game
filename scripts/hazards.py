@@ -193,10 +193,14 @@ class HazardSystem:
                 enemies.remove(enemy)
                 enemy.alive = False
                 burned += 1
-                if game is not None and hasattr(game, "sparks"):
-                    from scripts.effects_util import spawn_hit_sparks
+                if game is not None:
+                    if hasattr(game, "sparks"):
+                        from scripts.effects_util import spawn_hit_sparks
 
-                    spawn_hit_sparks(game, enemy.rect().center, count=12)
+                        spawn_hit_sparks(game, enemy.rect().center, count=12)
+                    from scripts.combat_fx import emit_enemy_death_fx
+
+                    emit_enemy_death_fx(game, enemy, impact_vel=(0.0, -1.5))
         return burned
 
     # --- crumbling blocks -----------------------------------------------------------

@@ -1081,9 +1081,11 @@ class MultiplayerGameState(State):
             if enemy_id not in seen:
                 enemy = self._enemy_entities.pop(enemy_id)
                 self._enemy_buffers.pop(enemy_id, None)
+                from scripts.combat_fx import emit_enemy_death_fx
                 from scripts.effects_util import spawn_hit_sparks
 
                 spawn_hit_sparks(g, enemy.rect().center)
+                emit_enemy_death_fx(g, enemy, force=True)
                 g.audio.play("hit")
 
         g.enemies = list(self._enemy_entities.values())
@@ -1184,8 +1186,10 @@ class MultiplayerGameState(State):
         g = self._game
         if not g or not getattr(g, "players", None):
             return
-        sx = surface.get_width() / g.BASE_W
-        sy = surface.get_height() / g.BASE_H
+        view_w = getattr(g, "view_w", g.BASE_W)
+        view_h = getattr(g, "view_h", g.BASE_H)
+        sx = surface.get_width() / view_w
+        sy = surface.get_height() / view_h
         font = UI.get_font(12)
         for p in g.players:
             if p.id == self._my_player_id:

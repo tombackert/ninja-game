@@ -55,7 +55,7 @@ def test_a_level_opens_on_the_ninja_with_the_camera_already_there(maps):
     g.load_level(MAP_ID)
     assert g.transition == TRANSITION_START
     cx, cy = iris_center(g)
-    assert abs(cx - g.BASE_W / 2) <= 1 and abs(cy - g.BASE_H / 2) <= 1
+    assert abs(cx - g.view_w / 2) <= 1 and abs(cy - g.view_h / 2) <= 1
     # The iris grows as the level opens and is gone once it is open
     radii = []
     for t in (-30, -20, -10, -1):

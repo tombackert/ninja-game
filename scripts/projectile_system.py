@@ -49,6 +49,7 @@ from typing import Any, Dict, Iterator, List, Optional
 import pygame
 
 from scripts import death_log
+from scripts.combat_fx import emit_enemy_death_fx
 from scripts.constants import DASH_MIN_ACTIVE_ABS, PROJECTILE_LIFETIME_FRAMES, PROJECTILE_SPEED
 from scripts.effects_util import spawn_hit_sparks, spawn_projectile_sparks
 from scripts.entity_id import EntityIDGenerator
@@ -164,6 +165,7 @@ class ProjectileSystem:
                         else:
                             self.game.cm.coins += 1
                         spawn_hit_sparks(self.game, enemy.rect().center)
+                        emit_enemy_death_fx(self.game, enemy, impact_vel=(proj["vel"][0], proj["vel"][1]))
                         hits_enemy += 1
                         hit_something = not pierce
                         # Mark and remove enemy immediately for clarity

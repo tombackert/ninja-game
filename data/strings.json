@@ -37,6 +37,7 @@
   "options.ghosts": "Ghosts: {}",
   "options.ghost_mode": "Ghost Mode: {}",
   "options.camera": "Camera: {}",
+  "options.camera_zoom": "Camera Zoom: {}",
   "options.fullscreen": "Fullscreen: {}",
   "options.on": "ON ",
   "options.off": "OFF",

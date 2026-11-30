@@ -33,7 +33,7 @@ from scripts.projectile_system import ProjectileSystem
 from scripts.replay import ReplayManager
 from scripts.rng_service import RNGService
 from scripts.safe_start import start_zones
-from scripts.settings import settings
+from scripts.settings import CAMERA_ZOOM_SIZES, settings
 from scripts.tilemap import Tilemap
 from scripts.timer import Timer
 from scripts.world_feedback import PopupSystem
@@ -116,6 +116,8 @@ class Game:
     world one tick and `scripts.renderer.Renderer` draws it.
     """
 
+    allow_camera_zoom: bool = True
+
     def __init__(self, fullscreen=True, *, audio=None, replay=None, level=None):
         pygame.init()
 
@@ -136,11 +138,14 @@ class Game:
                 self.screen = pygame.display.set_mode((self.WIN_W, self.WIN_H))
         self.WIN_W, self.WIN_H = self.screen.get_size()
 
+        # World viewport size in game pixels (independent of canonical BASE_W/BASE_H HUD size).
+        self.view_w, self.view_h = self._target_view_size()
+
         # World buffers have one spare column/row: the renderer draws at
         # floor(scroll) and shifts the upscaled image by the remainder.
         # display_2 has alpha so the background can stay unshifted beneath it.
-        self.display = pygame.Surface((self.BASE_W + 1, self.BASE_H + 1), pygame.SRCALPHA)
-        self.display_2 = pygame.Surface((self.BASE_W + 1, self.BASE_H + 1), pygame.SRCALPHA)
+        self.display = pygame.Surface((self.view_w + 1, self.view_h + 1), pygame.SRCALPHA)
+        self.display_2 = pygame.Surface((self.view_w + 1, self.view_h + 1), pygame.SRCALPHA)
         self.display_3 = pygame.Surface((self.BASE_W, self.BASE_H))
 
         # Clock
@@ -430,11 +435,44 @@ class Game:
             if self.player.rect().colliderect(flag_rect):
                 self.endpoint = True
 
+    def _target_view_size(self) -> tuple[int, int]:
+        """Target world viewport size in game pixels.
+
+        When ``camera_zoom`` is ``"classic"`` (or ``allow_camera_zoom`` is False),
+        returns ``(self.BASE_W, self.BASE_H)`` so external callers overriding
+        ``BASE_W`` / ``BASE_H`` directly (e.g. ``tools/trailer.py``) still work.
+        """
+        if self.allow_camera_zoom and settings.camera_zoom != "classic":
+            return CAMERA_ZOOM_SIZES.get(settings.camera_zoom, (self.BASE_W, self.BASE_H))
+        return (self.BASE_W, self.BASE_H)
+
+    def sync_camera_zoom(self) -> bool:
+        """Keep world viewport and buffers aligned with ``settings.camera_zoom``.
+
+        Adjusts ``scroll`` by half the viewport delta so the screen center stays
+        locked in world space without a visual jump when toggling zoom live.
+        """
+        new_w, new_h = self._target_view_size()
+        old_w, old_h = self.view_w, self.view_h
+        size_changed = (old_w, old_h) != (new_w, new_h)
+        buf_size = (new_w + 1, new_h + 1)
+        buf_mismatch = self.display.get_size() != buf_size or self.display_2.get_size() != buf_size
+        if not size_changed and not buf_mismatch:
+            return False
+        if size_changed and hasattr(self, "scroll"):
+            self.scroll[0] += (old_w - new_w) / 2
+            self.scroll[1] += (old_h - new_h) / 2
+        self.view_w, self.view_h = new_w, new_h
+        self.display = pygame.Surface(buf_size, pygame.SRCALPHA)
+        self.display_2 = pygame.Surface(buf_size, pygame.SRCALPHA)
+        return True
+
     def snap_camera(self):
         """Center the camera on the player at once."""
+        self.sync_camera_zoom()
         self.scroll = [
-            self.player.rect().centerx - self.BASE_W / 2,
-            self.player.rect().centery - self.BASE_H / 2,
+            self.player.rect().centerx - self.view_w / 2,
+            self.player.rect().centery - self.view_h / 2,
         ]
 
     def update_camera(self):
@@ -445,8 +483,9 @@ class Game:
         on the ground (or when the player leaves a band mid-air, e.g. falling)
         and stops once it arrives, so the picture stands still more often.
         """
-        cx = self.player.rect().centerx - self.BASE_W / 2
-        cy = self.player.rect().centery - self.BASE_H / 2
+        self.sync_camera_zoom()
+        cx = self.player.rect().centerx - self.view_w / 2
+        cy = self.player.rect().centery - self.view_h / 2
         if settings.camera_style != "calm":
             self.scroll[0] += (cx - self.scroll[0]) / CAMERA_EASE_FRAMES
             self.scroll[1] += (cy - self.scroll[1]) / CAMERA_EASE_FRAMES

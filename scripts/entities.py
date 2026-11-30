@@ -3,6 +3,7 @@ import math
 import pygame
 
 from scripts import dust, item_fx
+from scripts.combat_fx import emit_enemy_death_fx, white_silhouette
 from scripts.collectableManager import CollectableManager as cm
 from scripts.constants import (
     AIR_APEX_WIDE,
@@ -307,6 +308,7 @@ class Enemy(PhysicsEntity):
         self.since_shot = CLUSTER_HOLD  # frames since this enemy last fired
         self.home = self.pos[0]  # thrower: paces around where it spawned
         self.pause = 0  # thrower: frames it stands after a throw
+        self.hit_flash: int = 0  # cosmetic hit-flash frames (never serialized)
         self.policy = PolicyService.get(policy or self.kind.policy)
 
     def set_action(self, action):
@@ -323,6 +325,8 @@ class Enemy(PhysicsEntity):
             self.animation = assets[key].copy()
 
     def update(self, tilemap, movement=(0, 0)):
+        if self.hit_flash > 0:
+            self.hit_flash -= 1
         # Delegate behavior to policy
         decision = self.policy.decide(self, self.game)
 
@@ -413,6 +417,16 @@ class Enemy(PhysicsEntity):
         spawn_hit_sparks(self.game, self.rect().center)
         self.game.sparks.append(Spark(self.rect().center, 0, 5 + rng.random()))
         self.game.sparks.append(Spark(self.rect().center, math.pi, 5 + rng.random()))
+        kv = getattr(killer, "velocity", None)
+        if kv is not None and len(kv) >= 2 and (kv[0] != 0 or kv[1] != 0):
+            impact_vel = (float(kv[0]), float(kv[1]))
+        else:
+            dashing = getattr(killer, "dashing", 0)
+            if abs(dashing) >= DASH_MIN_ACTIVE_ABS:
+                impact_vel = (float(DASH_SPEED if dashing > 0 else -DASH_SPEED), 0.0)
+            else:
+                impact_vel = (0.0, 0.0)
+        emit_enemy_death_fx(self.game, self, impact_vel=impact_vel)
         from scripts.world_feedback import GOLD, emit_popup
 
         emit_popup(self.game, "+1", (self.rect().centerx, self.rect().top - 2), GOLD)
@@ -420,6 +434,33 @@ class Enemy(PhysicsEntity):
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
     def render(self, surf, offset=(0, 0)):
+        if self.hit_flash > 0:
+            img = self.animation.img()
+            surf.blit(white_silhouette(img, self.flip), self.sprite_pos(img, offset))
+            if not self.kind.armed:
+                return
+            if self.kind.projectile == "star":
+                star = self.game.assets.get("star") if hasattr(self.game.assets, "get") else None
+                if star is not None and not self.pause:
+                    hx = self.rect().centerx + (-6 if self.flip else 6) - star.get_width() // 2
+                    surf.blit(white_silhouette(star, False), (hx - offset[0], self.rect().top - 2 - offset[1]))
+                return
+            gun = self.game.assets["gun"]
+            if self.flip:
+                surf.blit(
+                    white_silhouette(gun, True),
+                    (
+                        self.rect().centerx - 4 - gun.get_width() - offset[0],
+                        self.rect().centery - offset[1],
+                    ),
+                )
+            else:
+                surf.blit(
+                    white_silhouette(gun, False),
+                    (self.rect().centerx + 4 - offset[0], self.rect().centery - offset[1]),
+                )
+            return
+
         super().render(surf, offset=offset)
 
         if not self.kind.armed:

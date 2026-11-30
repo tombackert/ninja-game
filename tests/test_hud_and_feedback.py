@@ -195,4 +195,4 @@ def test_styled_pause_and_options_render_cleanly():
     opts = OptionsState()
     opts.update(1 / 60)
     opts.render(screen)
-    assert len(opts.widget.hit_rects) == 6
+    assert len(opts.widget.hit_rects) == 7

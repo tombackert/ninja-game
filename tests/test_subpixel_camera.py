@@ -29,20 +29,20 @@ def _setup():
 
 
 def _frame(g, r, scroll):
-    """Render at `scroll` on a 2x window.
+    """Render at `scroll` on a 2x world window.
 
     Also returns the world layer (tiles, entities) and the camera-shifted
-    layer (world plus parallax clouds) as drawn at base resolution.
+    layer (world plus parallax clouds) as drawn at viewport resolution.
     """
     g.scroll = list(scroll)
-    target = pygame.Surface((g.BASE_W * 2, g.BASE_H * 2))
+    target = pygame.Surface((g.view_w * 2, g.view_h * 2))
     r.render(g, target)
     return target, g.display.copy(), g.display_2.copy()
 
 
 def _points(g):
     # Below the HUD, away from the window edges
-    return [(x, y) for y in range(80, g.BASE_H * 2 - 2, 7) for x in range(2, g.BASE_W * 2 - 2, 11)]
+    return [(x, y) for y in range(80, g.view_h * 2 - 2, 7) for x in range(2, g.view_w * 2 - 2, 11)]
 
 
 def _check_world_shift(g, a, world_a, b, dx):
@@ -75,15 +75,31 @@ def test_negative_scroll_uses_floor():
 
 def test_background_and_hud_stay_put_while_camera_moves():
     g, r = _setup()
-    a, _, layer_a = _frame(g, r, (100.0, 40.0))
+    tw, th = g.BASE_W * 2, g.BASE_H * 2
+    wsx, wsy = tw / g.view_w, th / g.view_h
+
+    def render_at(scroll):
+        g.scroll = list(scroll)
+        target = pygame.Surface((tw, th))
+        r.render(g, target)
+        return target, g.display_2.copy()
+
+    def _clear(layer, wx, wy):
+        lw, lh = layer.get_size()
+        cx, cy = int(wx / wsx), int(wy / wsy)
+        return all(
+            layer.get_at((max(0, min(lw - 1, cx + ox)), max(0, min(lh - 1, cy + oy)))).a == 0
+            for ox in (-1, 0, 1)
+            for oy in (-1, 0, 1)
+        )
+
+    a, layer_a = render_at((100.0, 40.0))
     hud = r._hud.copy()
-    b, _, layer_b = _frame(g, r, (100.5, 40.5))
+    b, layer_b = render_at((100.5, 40.5))
     # Background: pixels with no world or cloud in either frame are unchanged
-    sky = [
-        (x, y)
-        for x, y in _points(g)
-        if layer_a.get_at((x // 2, y // 2)).a == 0 and layer_b.get_at(((x + 1) // 2, (y + 1) // 2)).a == 0
-    ]
+    dx, dy = round(0.5 * wsx), round(0.5 * wsy)
+    pts = [(x, y) for y in range(80, th - dy - 2, 7) for x in range(2, tw - dx - 2, 11)]
+    sky = [(x, y) for x, y in pts if _clear(layer_a, x, y) and _clear(layer_b, x + dx, y + dy)]
     assert len(sky) > 100
     for p in sky:
         assert a.get_at(p) == b.get_at(p), p

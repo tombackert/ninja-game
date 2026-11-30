@@ -184,21 +184,25 @@ class GameOverOutro(Outro):
 # The iris ------------------------------------------------------------------
 def iris_center(game) -> tuple[float, float]:
     """Where the hole is: on the ninja (game px on screen)."""
+    view_w = getattr(game, "view_w", game.BASE_W)
+    view_h = getattr(game, "view_h", game.BASE_H)
     player = getattr(game, "player", None)
     if player is None:
-        return game.BASE_W / 2, game.BASE_H / 2
+        return view_w / 2, view_h / 2
     cx, cy = player.rect().center
     # on the screen's edge when the ninja is off it (fell out of the map)
     return (
-        min(max(cx - game.scroll[0], 0), game.BASE_W),
-        min(max(cy - game.scroll[1], 0), game.BASE_H),
+        min(max(cx - game.scroll[0], 0), view_w),
+        min(max(cy - game.scroll[1], 0), view_h),
     )
 
 
 def far_radius(game, center) -> float:
     """The radius that uncovers the whole screen around `center`."""
+    view_w = getattr(game, "view_w", game.BASE_W)
+    view_h = getattr(game, "view_h", game.BASE_H)
     cx, cy = center
-    return max(math.hypot(x - cx, y - cy) for x in (0, game.BASE_W) for y in (0, game.BASE_H)) + 2
+    return max(math.hypot(x - cx, y - cy) for x in (0, view_w) for y in (0, view_h)) + 2
 
 
 def iris_radius(game, center) -> Optional[float]:
@@ -231,7 +235,7 @@ class Iris:
         radius = iris_radius(game, center)
         if radius is None or radius >= far_radius(game, center):
             return False
-        size = (game.BASE_W, game.BASE_H)
+        size = (getattr(game, "view_w", game.BASE_W), getattr(game, "view_h", game.BASE_H))
         if self._mask is None or self._mask.get_size() != size:
             self._mask = pygame.Surface(size)
             self._mask.set_colorkey(self.KEY)

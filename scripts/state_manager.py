@@ -2665,7 +2665,7 @@ class OptionsState(State):
     MUTED = (150, 175, 200)
     PILL_ON_BG = (36, 120, 148, 210)
     PILL_OFF_BG = (28, 36, 56, 210)
-    ROW_SPACING = 58
+    ROW_SPACING = 52
 
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
@@ -2679,7 +2679,7 @@ class OptionsState(State):
         self.bg = pygame.image.load("data/images/background-big.png")
         self._ui = UI
         self.settings = settings
-        self.widget = ScrollableListWidget([], visible_rows=6, spacing=self.ROW_SPACING, font_size=26)
+        self.widget = ScrollableListWidget([], visible_rows=7, spacing=self.ROW_SPACING, font_size=26)
         self.back: BackButton = BackButton(self.loc.translate("menu.back"))
         self.request_back = False
         self.enter = False
@@ -2695,7 +2695,7 @@ class OptionsState(State):
         self.handle_actions(["options_right" if button == 1 else "options_left"])
 
     def handle_actions(self, actions: Sequence[str]) -> None:
-        from scripts.settings import CAMERA_STYLES
+        from scripts.settings import CAMERA_STYLES, CAMERA_ZOOMS
 
         for a in actions:
             if a == "menu_up":
@@ -2728,6 +2728,10 @@ class OptionsState(State):
                 elif idx == 5:
                     # app.py switches the window when the setting changes
                     self.settings.fullscreen = not self.settings.fullscreen
+                elif idx == 6:
+                    step = -1 if a == "options_left" else 1
+                    i = CAMERA_ZOOMS.index(self.settings.camera_zoom)
+                    self.settings.camera_zoom = CAMERA_ZOOMS[(i + step) % len(CAMERA_ZOOMS)]
 
     @staticmethod
     def _apply_audio_volumes() -> None:
@@ -2752,6 +2756,7 @@ class OptionsState(State):
                 "options.fullscreen",
                 self.loc.translate("options.on") if self.settings.fullscreen else self.loc.translate("options.off"),
             ),
+            self.loc.translate("options.camera_zoom", self.settings.camera_zoom.upper()),
         ]
 
     def update(self, dt: float) -> None:
@@ -2797,6 +2802,12 @@ class OptionsState(State):
                 "kind": "pill",
                 "text": on_txt if self.settings.fullscreen else off_txt,
                 "active": bool(self.settings.fullscreen),
+            },
+            {
+                "label": "Camera Zoom",
+                "kind": "pill",
+                "text": self.settings.camera_zoom.upper(),
+                "active": True,
             },
         ]
 
