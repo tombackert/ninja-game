@@ -413,6 +413,9 @@ class Enemy(PhysicsEntity):
         spawn_hit_sparks(self.game, self.rect().center)
         self.game.sparks.append(Spark(self.rect().center, 0, 5 + rng.random()))
         self.game.sparks.append(Spark(self.rect().center, math.pi, 5 + rng.random()))
+        from scripts.world_feedback import GOLD, emit_popup
+
+        emit_popup(self.game, "+1", (self.rect().centerx, self.rect().top - 2), GOLD)
 
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
@@ -707,6 +710,9 @@ class Player(PhysicsEntity):
         self.shield_rearm = SHIELD_REARM_FRAMES
         self.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
         spawn_hit_sparks(self.game, self.rect().center)
+        from scripts.world_feedback import BIG_LIFE, CYAN, emit_popup
+
+        emit_popup(self.game, "BLOCKED", (self.rect().centerx, self.rect().top - 4), CYAN, life=BIG_LIFE)
         return True
 
     def touch_damage(self) -> "tuple[str, float] | None":

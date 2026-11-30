@@ -74,11 +74,13 @@ def touch(checkpoints: list, player):
 def celebrate(game, cp) -> None:
     """Sparks off the hoisted banner (fixed angles: no gameplay RNG drawn) and a chime."""
     from scripts.spark import Spark
+    from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
 
     center = (cp.rect.x + 10, cp.rect.y + 7)
     for k in range(12):
         game.sparks.append(Spark(center, k * math.pi / 6, 1.5 + (k % 3) * 0.5))
     game.audio.play("checkpoint")
+    emit_popup(game, "CHECKPOINT!", (cp.rect.centerx, cp.rect.top - 4), AMBER, life=BIG_LIFE, rise=0.42)
 
 
 __all__ = ["CHECKPOINT", "FURLED", "HOISTED", "Checkpoint", "find_checkpoints", "touch", "celebrate"]

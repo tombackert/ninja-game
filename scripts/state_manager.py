@@ -785,6 +785,15 @@ class GameState(State):
 class PauseState(State):
     name = "PauseState"
 
+    # Visual language aligned with ResultScreen
+    ACCENT = (68, 157, 209)
+    BAR = (221, 110, 66)
+    BAR_FILL = (68, 157, 209)
+    BAR_ALPHA = 48
+    PANEL = (8, 12, 24, 208)
+    MUTED = (150, 175, 200)
+    VEIL = (6, 8, 18)
+
     def __init__(self) -> None:
         from scripts.localization import LocalizationService
 
@@ -797,23 +806,20 @@ class PauseState(State):
         self._underlying: State | None = None  # set in on_enter
         self._set_options(["menu.resume", "menu.restart", "level_complete.menu"])
         self.bg: pygame.Surface | None = None
-        # Background image (menu backdrop) for pause overlay decoration
-        try:
-            self.bg = pygame.image.load("data/images/background-big.png")
-        except Exception:  # pragma: no cover - asset optional in tests
-            pass
-        # Darkening overlay and faded menu background, built once per size
-        self._veil: tuple[pygame.Surface, pygame.Surface | None] | None = None
+        # Darkening gradient veil, built once per size
+        self._veil: pygame.Surface | None = None
         # The darkened game frame. A paused single-player game does not
         # change, so it is composed once instead of re-rendered every frame.
         self._backdrop: pygame.Surface | None = None
+        self._panel_cache: dict = {}
+        self._bar_y: float | None = None
 
     def _set_options(self, keys: list[str]) -> None:
         from scripts.ui_widgets import ScrollableListWidget
 
         self.options_keys = keys
         self.widget = ScrollableListWidget(
-            [self.loc.translate(k) for k in keys], visible_rows=3, spacing=60, font_size=30
+            [self.loc.translate(k) for k in keys], visible_rows=3, spacing=52, font_size=30
         )
 
     @property
@@ -824,6 +830,7 @@ class PauseState(State):
     def on_enter(self, previous: "State | None") -> None:  # capture underlying
         self._underlying = previous
         self.pause_start_ticks = pygame.time.get_ticks()
+        self._bar_y = None
         if not self.can_restart:
             self._set_options([k for k in self.options_keys if k != "menu.restart"])
 
@@ -872,6 +879,17 @@ class PauseState(State):
         if self._underlying and hasattr(self._underlying, "network_idle_update"):
             self._underlying.network_idle_update()
 
+    def _panel(self, size: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
+        cached = self._panel_cache.get(size)
+        if cached is None:
+            card = pygame.Surface(size, pygame.SRCALPHA)
+            card.fill(self.PANEL)
+            pygame.draw.rect(card, (*self.ACCENT, 150), card.get_rect().inflate(-12, -12), 2)
+            shadow = pygame.Surface(size, pygame.SRCALPHA)
+            shadow.fill((0, 0, 0, 90))
+            cached = self._panel_cache[size] = (card, shadow)
+        return cached
+
     def render(self, surface: pygame.Surface) -> None:
         # Multiplayer keeps its world running underneath: redraw it every frame
         live = hasattr(self._underlying, "network_idle_update")
@@ -880,9 +898,9 @@ class PauseState(State):
             # alpha 0 on macOS) the overlay would replace the game picture
             # instead of darkening it
             self._backdrop = pygame.Surface(surface.get_size())
-            self._render_backdrop(self._backdrop)
+            self._render_backdrop(self._backdrop, blur=not live)
         elif live:
-            self._render_backdrop(self._backdrop)
+            self._render_backdrop(self._backdrop, blur=False)
         else:
             # The game is not drawn, but a frame is shown: keep the perf HUD's
             # frame intervals continuous (resuming is measured from here)
@@ -890,66 +908,117 @@ class PauseState(State):
             if renderer is not None:
                 renderer.perf_hud.note_frame()
         surface.blit(self._backdrop, (0, 0))
-        # Title
+
         from scripts.ui import UI
 
-        font = UI.get_font(50)
+        w, h = surface.get_size()
+        cx, cy = w // 2, h // 2
+
+        # Subtitle: chapter + level name when pausing an active level
+        level_id = getattr(getattr(self._underlying, "game", None), "level", None)
+        chapter_line = ""
+        lvl_title = ""
+        if level_id is not None:
+            from scripts.transitions import card_lines
+
+            chapter_line, lvl_title = card_lines(level_id)
+
+        # Panel geometry
+        spacing = self.widget.spacing
+        n_opts = max(1, len(self.options_keys))
+        panel_w = min(440, max(220, w - 60))
+        panel_h = 84 + spacing * n_opts
+        panel = pygame.Rect(0, 0, panel_w, panel_h)
+        panel.center = (cx, cy + 28)
+
+        # Header above the panel
+        if chapter_line:
+            UI.draw_text_with_outline(
+                surface=surface,
+                font=UI.get_font(15),
+                text=chapter_line,
+                x=cx,
+                y=panel.top - 96,
+                text_color=self.MUTED,
+                center=True,
+                scale=2,
+            )
         UI.draw_text_with_outline(
             surface=surface,
-            font=font,
+            font=UI.get_font(50),
             text=self.loc.translate("menu.paused"),
-            x=surface.get_width() // 2,
-            y=140,
+            x=cx,
+            y=panel.top - 52,
+            text_color=(255, 255, 255),
             center=True,
             scale=3,
         )
-        # Options list (centered)
-        self.widget.render(surface, surface.get_width() // 2, 260)
-        # Footer hint
-        UI.render_menu_ui_element(
-            surface,
-            self.loc.translate("menu.enter_hint") + " / " + self.loc.translate("menu.resume"),
-            surface.get_width() // 2 - 130,
-            surface.get_height() - 60,
-        )
-        UI.render_menu_ui_element(
-            surface,
-            self.loc.translate("menu.navigate_hint"),
-            surface.get_width() // 2 - 110,
-            surface.get_height() - 40,
-        )
 
-    def _render_backdrop(self, surface: pygame.Surface) -> None:
-        """The underlying game frame, darkened, with the menu background faintly on top."""
-        # Render underlying (frozen) game frame if available before overlay.
+        # Card + drop shadow
+        card, shadow = self._panel(panel.size)
+        surface.blit(shadow, panel.move(8, 8))
+        surface.blit(card, panel)
+
+        # Optional level title + accent rule at top of card
+        inner_left = panel.left + 32
+        inner_right = panel.right - 32
+        if lvl_title:
+            UI.draw_text_with_outline(
+                surface=surface,
+                font=UI.get_font(18),
+                text=lvl_title,
+                x=cx,
+                y=panel.top + 30,
+                text_color=self.MUTED,
+                center=True,
+                scale=2,
+            )
+            rule = pygame.Surface((inner_right - inner_left, 2), pygame.SRCALPHA)
+            rule.fill((*self.ACCENT, 110))
+            surface.blit(rule, (inner_left, panel.top + 48))
+            options_y = panel.top + 82
+        else:
+            options_y = panel.top + 60
+
+        # Gliding selection highlight bar (same feel as ResultScreen)
+        target_y = options_y + spacing * self.widget.visible_selected_local_index()
+        self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
+        bar_w = max(80, inner_right - inner_left + 12)
+        bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
+        bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
+        bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
+        surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
+
+        # Options list (centered, keeps hit_rects clickable)
+        self.widget.render(surface, cx, options_y)
+
+        # Clean bottom-left footer hint
+        hint = self.loc.translate("menu.enter_hint") + "  /  ESC " + self.loc.translate("menu.resume")
+        if self.can_restart:
+            hint += "  /  R " + self.loc.translate("menu.restart")
+        UI.render_menu_ui_element(surface, hint, 20, h - 40)
+
+    def _render_backdrop(self, surface: pygame.Surface, blur: bool = True) -> None:
+        """The underlying game frame, softly blurred (once) and veiled."""
         if self._underlying and hasattr(self._underlying, "render"):
-            # Freeze underlying simulation-driven updates inside render path.
             underlying = self._underlying
             game_obj = getattr(underlying, "game", None)
             if game_obj is not None:
                 setattr(game_obj, "_paused_freeze", True)
-            # Render one frozen frame
             underlying.render(surface)
             if game_obj is not None:
                 setattr(game_obj, "_paused_freeze", False)
         size = surface.get_size()
-        if self._veil is None or self._veil[0].get_size() != size:
-            # Semi-transparent overlay
-            overlay = pygame.Surface(size, pygame.SRCALPHA)
-            overlay.fill((0, 0, 0, 140))  # semi-transparent darkening
-            # Optional faint menu background blended in
-            bg_scaled = None
-            if self.bg:
-                try:
-                    bg_scaled = pygame.transform.scale(self.bg, size)
-                    bg_scaled.set_alpha(60)
-                except Exception:  # pragma: no cover
-                    bg_scaled = None
-            self._veil = (overlay, bg_scaled)
-        overlay, bg_scaled = self._veil
-        surface.blit(overlay, (0, 0))
-        if bg_scaled:
-            surface.blit(bg_scaled, (0, 0))
+        w, h = size
+        if blur and w >= 64 and h >= 64:
+            small = pygame.transform.smoothscale(surface, (max(1, w // 6), max(1, h // 6)))
+            surface.blit(pygame.transform.smoothscale(small, size), (0, 0))
+        if self._veil is None or self._veil.get_size() != size:
+            veil = pygame.Surface(size, pygame.SRCALPHA)
+            for y in range(0, h, 4):
+                veil.fill((*self.VEIL, int(115 + 65 * y / max(1, h))), (0, y, w, 4))
+            self._veil = veil
+        surface.blit(self._veil, (0, 0))
 
 
 # ---------------- Additional Menu Sub-States (Issue 12) -----------------
@@ -1616,6 +1685,17 @@ class OptionsState(State):
     living_backdrop = True
     name = "OptionsState"
 
+    # Visual language aligned with ResultScreen & PauseState
+    ACCENT = (68, 157, 209)
+    BAR = (221, 110, 66)
+    BAR_FILL = (68, 157, 209)
+    BAR_ALPHA = 48
+    PANEL = (8, 12, 24, 212)
+    MUTED = (150, 175, 200)
+    PILL_ON_BG = (36, 120, 148, 210)
+    PILL_OFF_BG = (28, 36, 56, 210)
+    ROW_SPACING = 58
+
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
         from scripts.settings import settings
@@ -1628,10 +1708,13 @@ class OptionsState(State):
         self.bg = pygame.image.load("data/images/background-big.png")
         self._ui = UI
         self.settings = settings
-        self.widget = ScrollableListWidget([], visible_rows=6, spacing=50, font_size=30)
+        self.widget = ScrollableListWidget([], visible_rows=6, spacing=self.ROW_SPACING, font_size=26)
         self.back: BackButton = BackButton(self.loc.translate("menu.back"))
         self.request_back = False
         self.enter = False
+        self._panel_cache: dict = {}
+        self._bar_y: float | None = None
+        self._refresh_options()
 
     def pointer_widgets(self):
         return (self.widget,)
@@ -1656,10 +1739,11 @@ class OptionsState(State):
                 if idx == 0:
                     change = -0.1 if a == "options_left" else 0.1
                     self.settings.music_volume += change
-                    pygame.mixer.music.set_volume(self.settings.music_volume)
+                    self._apply_audio_volumes()
                 elif idx == 1:
                     change = -0.1 if a == "options_left" else 0.1
                     self.settings.sound_volume += change
+                    self._apply_audio_volumes()
                 elif idx == 2:
                     self.settings.ghost_enabled = not self.settings.ghost_enabled
                 elif idx == 3:
@@ -1674,14 +1758,22 @@ class OptionsState(State):
                     # app.py switches the window when the setting changes
                     self.settings.fullscreen = not self.settings.fullscreen
 
-    def update(self, dt: float) -> None:
-        # Refresh options list each frame to reflect current values
+    @staticmethod
+    def _apply_audio_volumes() -> None:
+        try:
+            from scripts.audio_service import AudioService
+
+            AudioService.get().apply_volumes()
+        except Exception:  # pragma: no cover - headless/no-mixer safe
+            pass
+
+    def _refresh_options(self) -> None:
         ghosts_status = (
             self.loc.translate("options.on") if self.settings.ghost_enabled else self.loc.translate("options.off")
         )
         self.widget.options = [
-            self.loc.translate("options.music_volume", int(self.settings.music_volume * 100)),
-            self.loc.translate("options.sound_volume", int(self.settings.sound_volume * 100)),
+            self.loc.translate("options.music_volume", int(round(self.settings.music_volume * 100))),
+            self.loc.translate("options.sound_volume", int(round(self.settings.sound_volume * 100))),
             self.loc.translate("options.ghosts", ghosts_status),
             self.loc.translate("options.ghost_mode", self.settings.ghost_mode.upper()),
             self.loc.translate("options.camera", self.settings.camera_style.upper()),
@@ -1691,12 +1783,195 @@ class OptionsState(State):
             ),
         ]
 
+    def update(self, dt: float) -> None:
+        self._refresh_options()
+
+    def _panel(self, size: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
+        cached = self._panel_cache.get(size)
+        if cached is None:
+            card = pygame.Surface(size, pygame.SRCALPHA)
+            card.fill(self.PANEL)
+            pygame.draw.rect(card, (*self.ACCENT, 150), card.get_rect().inflate(-12, -12), 2)
+            shadow = pygame.Surface(size, pygame.SRCALPHA)
+            shadow.fill((0, 0, 0, 90))
+            cached = self._panel_cache[size] = (card, shadow)
+        return cached
+
+    def _option_rows(self) -> list[dict]:
+        on_txt = self.loc.translate("options.on").strip()
+        off_txt = self.loc.translate("options.off").strip()
+        return [
+            {"label": "Music Volume", "kind": "slider", "value": float(self.settings.music_volume)},
+            {"label": "Sound Volume", "kind": "slider", "value": float(self.settings.sound_volume)},
+            {
+                "label": "Ghosts",
+                "kind": "pill",
+                "text": on_txt if self.settings.ghost_enabled else off_txt,
+                "active": bool(self.settings.ghost_enabled),
+            },
+            {
+                "label": "Ghost Mode",
+                "kind": "pill",
+                "text": self.settings.ghost_mode.upper(),
+                "active": True,
+            },
+            {
+                "label": "Camera",
+                "kind": "pill",
+                "text": self.settings.camera_style.upper(),
+                "active": True,
+            },
+            {
+                "label": "Fullscreen",
+                "kind": "pill",
+                "text": on_txt if self.settings.fullscreen else off_txt,
+                "active": bool(self.settings.fullscreen),
+            },
+        ]
+
     def render(self, surface: pygame.Surface) -> None:
         UI = self._ui
         UI.render_menu_bg(surface, self.display, self.bg)
-        UI.render_menu_title(surface, self.loc.translate("options.title"), surface.get_width() // 2, 160)
-        self.widget.render(surface, surface.get_width() // 2, 260)
+
+        w, h = surface.get_size()
+        cx, cy = w // 2, h // 2
+        rows = self._option_rows()
+        spacing = self.ROW_SPACING
+        panel_w = min(680, max(320, w - 80))
+        panel_h = 64 + spacing * len(rows)
+        panel = pygame.Rect(0, 0, panel_w, panel_h)
+        panel.center = (cx, cy + 28)
+
+        # Title above card
+        UI.draw_text_with_outline(
+            surface=surface,
+            font=UI.get_font(50),
+            text=self.loc.translate("options.title"),
+            x=cx,
+            y=panel.top - 56,
+            text_color=(255, 255, 255),
+            center=True,
+            scale=3,
+        )
+
+        # Card + drop shadow
+        card, shadow = self._panel(panel.size)
+        surface.blit(shadow, panel.move(8, 8))
+        surface.blit(card, panel)
+
+        inner_left = panel.left + 38
+        inner_right = panel.right - 38
+        start_y = panel.top + 32 + spacing // 2
+
+        # Gliding selection highlight bar
+        sel = self.widget.selected_index
+        target_y = start_y + spacing * max(0, sel)
+        self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
+        bar_w = max(80, inner_right - inner_left + 20)
+        bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
+        bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
+        bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
+        surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
+
+        label_font = UI.get_font(24)
+        val_font = UI.get_font(20)
+        self.widget.clear_hit_rects()
+
+        for i, row in enumerate(rows):
+            ry = start_y + i * spacing
+            is_sel = i == sel
+            lbl_col = UI.SELECTOR_COLOR if is_sel else self.MUTED
+            UI.draw_text_with_outline(
+                surface=surface,
+                font=label_font,
+                text=row["label"],
+                x=inner_left,
+                y=ry - label_font.get_height() // 2,
+                text_color=lbl_col,
+                scale=2,
+            )
+
+            if row["kind"] == "slider":
+                val = max(0.0, min(1.0, row["value"]))
+                pct_str = f"{int(round(val * 100))}%"
+                pct_box_w = val_font.size("100%")[0]
+                pct_w = val_font.size(pct_str)[0]
+                pct_x = inner_right - pct_w
+                UI.draw_text_with_outline(
+                    surface=surface,
+                    font=val_font,
+                    text=pct_str,
+                    x=pct_x,
+                    y=ry - val_font.get_height() // 2,
+                    text_color=(255, 255, 255) if is_sel else self.MUTED,
+                    scale=2,
+                )
+                track_w = min(168, max(80, panel_w // 4))
+                track_h = 14
+                track = pygame.Rect(inner_right - pct_box_w - 16 - track_w, ry - track_h // 2, track_w, track_h)
+                pygame.draw.rect(surface, (20, 28, 44), track, border_radius=3)
+                fill_w = round(track.w * val)
+                if fill_w > 0:
+                    fill_col = self.BAR if is_sel else self.ACCENT
+                    pygame.draw.rect(
+                        surface,
+                        fill_col,
+                        pygame.Rect(track.x, track.y, fill_w, track.h),
+                        border_radius=3,
+                    )
+                # Subtle 10% step ticks
+                for step in range(1, 10):
+                    tx = track.x + round(track.w * step / 10)
+                    pygame.draw.line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
+                pygame.draw.rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
+            else:
+                pill_text = row["text"]
+                pill_w = max(164, val_font.size(pill_text)[0] + 34)
+                pill_h = 34
+                pill_rect = pygame.Rect(inner_right - 18 - pill_w, ry - pill_h // 2, pill_w, pill_h)
+                pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
+                bg_col = self.PILL_ON_BG if row["active"] else self.PILL_OFF_BG
+                pygame.draw.rect(pill_surf, bg_col, pill_surf.get_rect(), border_radius=5)
+                edge_col = (*self.BAR, 230) if is_sel else (*self.ACCENT, 160)
+                pygame.draw.rect(pill_surf, edge_col, pill_surf.get_rect(), width=2, border_radius=5)
+                surface.blit(pill_surf, pill_rect)
+                UI.draw_text_with_outline(
+                    surface=surface,
+                    font=val_font,
+                    text=pill_text,
+                    x=pill_rect.centerx,
+                    y=pill_rect.centery,
+                    text_color=(255, 255, 255) if (is_sel or row["active"]) else self.MUTED,
+                    center=True,
+                    scale=2,
+                )
+                if is_sel:
+                    UI.draw_text_with_outline(
+                        surface=surface,
+                        font=val_font,
+                        text="<",
+                        x=pill_rect.left - 14,
+                        y=pill_rect.centery,
+                        text_color=UI.SELECTOR_COLOR,
+                        center=True,
+                        scale=2,
+                    )
+                    UI.draw_text_with_outline(
+                        surface=surface,
+                        font=val_font,
+                        text=">",
+                        x=pill_rect.right + 14,
+                        y=pill_rect.centery,
+                        text_color=UI.SELECTOR_COLOR,
+                        center=True,
+                        scale=2,
+                    )
+
+            row_hit = pygame.Rect(inner_left - 10, ry - spacing // 2, inner_right - inner_left + 20, spacing)
+            self.widget.record_row(i, row_hit, pad_x=0)
+
         self.back.render(surface)
+        UI.render_menu_ui_element(surface, "Left/Right or Click to change", w - 20, h - 40, align="right")
 
 
 class ResultScreen(State):

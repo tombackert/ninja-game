@@ -246,18 +246,22 @@ class CollectableManager:
                 self.hearts.append(Heart(tile["pos"], item_fx.image(HEART_IMAGE)))
 
     def update(self, player_rect):
+        from scripts.world_feedback import CYAN, GOLD, emit_popup
+
         self._apply_coin_magnet(player_rect)
         for coin in self.coin_list[:]:
             if coin.update(player_rect):
                 self.coin_list.remove(coin)
                 self.coins += 1
                 self.game.audio.play("coin")
+                emit_popup(self.game, "+1", (coin.pos[0] + 8, coin.pos[1] + 2), GOLD)
 
         for ammo in self.ammo_pickups[:]:
             if ammo.update(player_rect):
                 self.ammo_pickups.remove(ammo)
                 self.ammo += 5
                 self.game.audio.play("collect")
+                emit_popup(self.game, "+5 AMMO", (ammo.pos[0] + 8, ammo.pos[1] + 2), CYAN)
 
         for heart in self.hearts[:]:
             if heart.update(player_rect):
@@ -268,6 +272,7 @@ class CollectableManager:
         """A life back, up to the lives the level started with (with the
         Lucky Charm one more); with full lives, HEART_COINS coins instead."""
         from scripts.constants import HEART_COINS
+        from scripts.world_feedback import BIG_LIFE, GOLD, HEART_RED, emit_popup
 
         game = self.game
         player = game.player
@@ -275,8 +280,10 @@ class CollectableManager:
         life = player.lives < getattr(game, "start_lives", player.lives)
         if life:
             player.lives += 1
+            emit_popup(game, "+1 LIFE", (heart.pos[0] + 8, heart.pos[1] + 2), HEART_RED, life=BIG_LIFE)
         else:
             self.coins += HEART_COINS
+            emit_popup(game, f"+{HEART_COINS}", (heart.pos[0] + 8, heart.pos[1] + 2), GOLD, life=BIG_LIFE)
         death_log.record_heart(game, player, life)
         game.audio.play("heart")
 

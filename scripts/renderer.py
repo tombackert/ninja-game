@@ -104,8 +104,10 @@ class Renderer:
         # Where the world's light was last centered (kept while the player is dead)
         self._light_at: Optional[tuple] = None
         # Level start, death and level end (scripts/transitions.py)
+        from scripts.hud import GameHUD
         from scripts.transitions import Iris
 
+        self._game_hud = GameHUD()
         self._iris = Iris()
         self._flash: Optional[pygame.Surface] = None
         self._gray: Optional[pygame.Surface] = None
@@ -186,6 +188,12 @@ class Renderer:
         for player in getattr(game, "players", None) or ():
             if getattr(player, "lives", 0) > 0 and hasattr(player, "render_trail"):
                 player.render_trail(game.display_2, render_scroll)
+        # World-space feedback popups (+1, CHECKPOINT!, BLOCKED): kept sharp above the grade
+        popups = getattr(game, "popups", None)
+        if popups is not None and not clean:
+            if not getattr(game, "hitstop", 0) and not getattr(game, "_paused_freeze", False):
+                popups.update()
+            popups.render(game.display_2, render_scroll)
         if seq is not None:
             seq.append("compose")
 
@@ -411,40 +419,8 @@ class Renderer:
         return cached[1], cached[2]
 
     def _render_hud(self, game, surface, game_counts=None) -> Optional[pygame.Rect]:
-        """Draw the HUD text onto `surface`; return the area drawn on."""
-        from scripts.level_info import level_name
-        from scripts.ui import UI
-
-        from scripts.transitions import render_card
-
-        drawn = [
-            render_card(surface, game),
-            UI.render_game_ui_element(surface, f"{game.timer.text}", game.BASE_W - 70, 5),
-            UI.render_game_ui_element(surface, f"{game.timer.best_time_text}", game.BASE_W - 70, 15),
-            UI.render_game_ui_element(surface, level_name(game.level), game.BASE_W // 2, 5, align="center"),
-        ]
-        if getattr(game, "player", None):
-            lives = getattr(game.player, "lives", getattr(game.player, "lifes", 0))
-            drawn.append(UI.render_game_ui_element(surface, f"Lives: {lives}", 5, 5))
-        drawn.append(UI.render_game_ui_element(surface, f"${game.cm.coins}", 5, 15))
-        drawn.append(UI.render_game_ui_element(surface, f"Ammo:  {game.cm.ammo}", 5, 25))
-        # Contextual HUD lines for new store items (only when relevant)
-        y = 35
-        try:
-            from scripts.collectableManager import CollectableManager as CM
-            from scripts.settings import settings as _settings
-
-            if (
-                0 <= _settings.selected_weapon < len(CM.WEAPONS)
-                and CM.WEAPONS[_settings.selected_weapon] == "Ninja Stars"
-            ):
-                drawn.append(UI.render_game_ui_element(surface, f"Stars: {game.cm.ninja_stars}", 5, y))
-                y += 10
-            if 0 <= _settings.selected_gear < len(CM.GEAR) and CM.GEAR[_settings.selected_gear] == "Shield":
-                drawn.append(UI.render_game_ui_element(surface, f"Shield: {game.cm.shield}", 5, y))
-                y += 10
-        except Exception:  # pragma: no cover - HUD is best-effort
-            pass
+        """Draw the HUD onto `surface`; return the area drawn on."""
+        area = self._game_hud.render(game, surface)
         # Pass counts to performance HUD via perf_hud.overlay call later
         if game_counts is not None:
             try:
@@ -452,16 +428,7 @@ class Renderer:
                 self.perf_hud._game_counts = game_counts  # type: ignore[attr-defined]
             except Exception:
                 pass
-        area = None
-        for rect in drawn:
-            area = _union(area, rect)
         return area
-
-
-def _union(a: Optional[pygame.Rect], b: Optional[pygame.Rect]) -> Optional[pygame.Rect]:
-    if not b:
-        return a
-    return b.copy() if not a else a.union(b)
 
 
 __all__ = ["Renderer"]

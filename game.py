@@ -36,6 +36,7 @@ from scripts.settings import settings
 from scripts.tilemap import Tilemap
 from scripts.timer import Timer
 from scripts.utils import BASE_IMG_PATH
+from scripts.world_feedback import PopupSystem
 
 # Enemy animations by action: (frames per image, loops); shoot plays once
 ENEMY_ANIMATIONS = {"idle": (6, True), "run": (4, True), "alert": (6, True), "shoot": (6, False)}
@@ -160,6 +161,7 @@ class Game:
         # replays, training and the netcode simulate the same with it.
         self.hitstop = 0
         self.timer = Timer(self.level)
+        self.popups = PopupSystem()
 
         # Collectable Manager
         self.start_lives = 3  # lives of the current run's start (Game.load_level)
@@ -192,7 +194,9 @@ class Game:
         self.audio.apply_volumes()
 
     def load_level(self, map_id, lives=3, respawn=False):
-        self.timer.reset()
+        self.timer.reset(map_id)
+        if hasattr(self, "popups"):
+            self.popups.clear()
         path = "data/maps/" + str(map_id) + ".json"
         if respawn and self.tilemap.loaded_path == path:
             # Tiles only change by extraction (spawners, pickups) and by
