@@ -129,6 +129,11 @@ DASH_TRAIL_ALPHA = 150  # the newest afterimage; older ones fade linearly
 # Breath warning beeps when the meter drops to 2 of 6 bubbles, then 1
 BREATH_WARN_FRAMES = (BREATH_FRAMES // 3, BREATH_FRAMES // 6)
 
+# Input feel (GameState / Input-level only: never changes game.step() physics)
+JUMP_BUFFER_FRAMES = 6  # frames a jump press waits for landing or wall contact
+DASH_BUFFER_FRAMES = 5  # frames a dash press waits for the dash cooldown to finish
+WALL_JUMP_GRACE_FRAMES = 5  # frames after leaving a wall slide where a wall jump still fires
+
 # Camera
 CAMERA_EASE_FRAMES = 30  # each frame covers 1/N of the remaining distance ("classic")
 CALM_CAMERA_EASE_FRAMES = 15  # same for the "calm" style

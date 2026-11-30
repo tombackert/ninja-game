@@ -425,6 +425,11 @@ class GameState(State):
         self._held_actions: list[str] = []
         self._held_events: list[pygame.event.Event] = []
         self._hold_ticks: int | None = None
+        # Input buffering (jump/dash buffer + wall-jump grace): GameState-level
+        # only so Game.step() physics stay unchanged for routes and replays.
+        from scripts.input_buffer import InputBuffer
+
+        self._input_buffer = InputBuffer()
         # One death sound per death, one fanfare per cleared level
         self._death_heard = False
         self._clear_heard = False
@@ -520,10 +525,35 @@ class GameState(State):
         if replay and player:
             replay.update(player, list(actions))
 
+    def _on_jump_press(self) -> None:
+        player = getattr(self._game, "player", None)
+        if player is None:
+            return
+        if self._input_buffer.press_jump(player):
+            self._game.audio.play(player.jump_kind)
+
+    def _on_dash_press(self) -> None:
+        player = getattr(self._game, "player", None)
+        if player is None:
+            return
+        self._input_buffer.press_dash(player)
+
+    def _record_buffered_action(self, action: str) -> None:
+        replay = getattr(self._game, "replay", None)
+        if replay is None:
+            return
+        recording = getattr(replay, "recording", None)
+        if recording is None or not recording.data.inputs:
+            return
+        last = recording.data.inputs[-1]
+        if last.get("tick") == replay.tick_counter - 1 and action not in last["inputs"]:
+            last["inputs"].append(action)
+
     # Raw event handling (for continuous movement / jump / dash until migrated to action axes)
     def handle(self, events: Sequence[pygame.event.Event]) -> None:  # pragma: no cover - thin delegation
         # Delegate to legacy KeyboardManager in batch-processing mode to update movement flags
         if self._game.endpoint:  # the run is over: no jumps or dashes from the keys
+            self._input_buffer.reset()
             return
         if self._holding():
             self._held_events.extend(events)
@@ -534,7 +564,7 @@ class GameState(State):
         km = getattr(self._game, "km", None)
         if km and hasattr(km, "process_events"):
             try:
-                km.process_events(events)
+                km.process_events(events, on_jump=self._on_jump_press, on_dash=self._on_dash_press)
             except Exception:
                 pass
 
@@ -655,6 +685,7 @@ class GameState(State):
             if getattr(g, "outro", None) is None:
                 self._begin_game_over(g)
         if g.dead and not g.endpoint:
+            self._input_buffer.reset()
             g.dead += 1
             if g.dead >= DEAD_ANIM_FADE_START:
                 g.transition = min(TRANSITION_MAX, g.transition + 1)
@@ -697,7 +728,25 @@ class GameState(State):
             pass
 
         # --- World simulation (shared with TrainingEnv and prediction) ---
+        was_wall_slide = False
+        if g.dead or g.endpoint:
+            self._input_buffer.reset()
+        elif hasattr(g, "player") and g.player is not None:
+            fired = self._input_buffer.consume_buffered(g.player)
+            if "jump" in fired:
+                g.audio.play(g.player.jump_kind)
+                self._record_buffered_action("jump")
+            if "dash" in fired:
+                self._record_buffered_action("dash")
+            was_wall_slide = bool(g.player.wall_slide)
+
         g.step()
+
+        if g.dead or g.endpoint:
+            self._input_buffer.reset()
+        elif hasattr(g, "player") and g.player is not None:
+            self._input_buffer.after_step(g.player, was_wall_slide=was_wall_slide)
+
         if g.endpoint and getattr(g, "outro", None) is None:
             self._begin_clear(g)
         self._event_sounds(g)

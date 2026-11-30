@@ -1190,19 +1190,9 @@ class Player(PhysicsEntity):
 
         if self.wall_slide:
             if self.flip and self.last_movement[0] < 0:
-                self.velocity[0] = WALL_JUMP_HORIZONTAL_VEL
-                self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                self._wall_kick(self.rect().midleft, 1)
-                return True
+                return self.wall_jump(-1)
             elif not self.flip and self.last_movement[0] > 0:
-                self.velocity[0] = -WALL_JUMP_HORIZONTAL_VEL
-                self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                self._wall_kick(self.rect().midright, -1)
-                return True
+                return self.wall_jump(1)
 
         elif self.jumps:
             on_ground = self.air_time <= 4  # not a jump left over after walking off a ledge
@@ -1237,13 +1227,31 @@ class Player(PhysicsEntity):
                 rng.random(), rng.random(), rng.randint(0, 7)
             return True
 
+    def wall_jump(self, wall_dir: int) -> bool:
+        """Kick off a wall on side `wall_dir` (-1 left wall, +1 right wall)."""
+        if wall_dir == -1:
+            self.velocity[0] = WALL_JUMP_HORIZONTAL_VEL
+            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
+            self.air_time = 5
+            self.jumps = max(0, self.jumps - 1)
+            self._wall_kick(self.rect().midleft, 1)
+            return True
+        if wall_dir == 1:
+            self.velocity[0] = -WALL_JUMP_HORIZONTAL_VEL
+            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
+            self.air_time = 5
+            self.jumps = max(0, self.jumps - 1)
+            self._wall_kick(self.rect().midright, -1)
+            return True
+        return False
+
     def _wall_kick(self, wall_point, away: int) -> None:
         self.jump_kind = "wall_jump"
         self._squash(-JUMP_STRETCH * 0.8)
         if self.feedback():
             dust.wall_kick(self.game, wall_point, away)
 
-    def dash(self):
+    def dash(self) -> bool:
         if not self.dashing:
             if self.services:
                 self.services.play("dash")
@@ -1253,3 +1261,5 @@ class Player(PhysicsEntity):
                 self.dashing = -DASH_DURATION_FRAMES
             else:
                 self.dashing = DASH_DURATION_FRAMES
+            return True
+        return False

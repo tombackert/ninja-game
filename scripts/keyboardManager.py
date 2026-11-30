@@ -19,7 +19,7 @@ class KeyboardManager:
         self.game = game
 
     # New centralized event processing (Issue 10 migration support)
-    def process_events(self, events):
+    def process_events(self, events, *, on_jump=None, on_dash=None):
         """Process a batch of pygame events.
 
         Takes the events instead of polling the global event queue, so
@@ -36,10 +36,15 @@ class KeyboardManager:
                 if event.key in keys.get("right", ()):
                     self.game.movement[1] = True
                 if event.key in keys.get("jump", ()):
-                    if self.game.player.jump():
+                    if on_jump is not None:
+                        on_jump()
+                    elif self.game.player.jump():
                         self.game.audio.play(self.game.player.jump_kind)
                 if event.key in keys.get("dash", ()):
-                    self.game.player.dash()
+                    if on_dash is not None:
+                        on_dash()
+                    else:
+                        self.game.player.dash()
                 if event.key in keys.get("roll", ()):
                     self.game.player.roll()
                 if event.key in keys.get("shoot", ()):
