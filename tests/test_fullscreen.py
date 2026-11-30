@@ -59,6 +59,39 @@ def test_options_entry_toggles_fullscreen(monkeypatch):
     assert state.widget.options[entry].startswith("Fullscreen: ON")
 
 
+def test_menu_renders_backdrop_cleanly_on_srcalpha_surface():
+    """On macOS a non-SCALED window carries SRCALPHA with alpha 0. Rendering
+    MenuState through StateManager must keep the live playback visible instead
+    of letting the scrim overwrite the left side in solid blue and wipe the
+    right side to black."""
+    from scripts import menu_demo
+    from scripts.state_manager import MenuState, StateManager
+
+    pygame.init()
+    apply_window_mode(False)
+    menu_demo.reset()
+    sm = StateManager()
+    ms = MenuState()
+    sm.set(ms)
+    for _ in range(35):  # past the initial fade-in
+        sm.update(1 / 60)
+
+    target = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
+    target.fill((0, 0, 0, 0))
+    sm.render(target)
+
+    # Compare against an opaque reference surface: RGB on the right side (live
+    # playback) and under the fading scrim must match (within 1-2 LSB between
+    # 24-bit and 32-bit SDL blitters).
+    ref = pygame.Surface(WINDOW_SIZE)
+    ms.render(ref)
+    for pt in ((700, 360), (960, 360), (1100, 200)):
+        got = target.get_at(pt)[:3]
+        exp = ref.get_at(pt)[:3]
+        assert max(abs(a - b) for a, b in zip(got, exp)) <= 2, (pt, got, exp)
+    menu_demo.reset()
+
+
 def test_apply_window_mode_requests_vsync_and_falls_back(monkeypatch):
     pygame.init()
     calls = []

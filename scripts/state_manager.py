@@ -124,6 +124,7 @@ class StateManager:
         self._pointer_state: State | None = None  # the state the pointer last worked on
         self._menu_rendered = False
         self._preload_scheduled = False
+        self._opaque: pygame.Surface | None = None
         _state_log.debug("StateManager init (empty stack)")
 
     # Introspection -------------------------------------------------
@@ -208,7 +209,18 @@ class StateManager:
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
-            self.current.render(surface)
+            # On macOS, a non-SCALED window surface has an alpha channel with
+            # alpha 0, so alpha overlays (scrim, shades, fades, cards) overwrite
+            # the pixels beneath them instead of blending. Compose in an opaque
+            # 24-bit buffer whenever the target carries an alpha channel.
+            if surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]:
+                size = surface.get_size()
+                if self._opaque is None or self._opaque.get_size() != size:
+                    self._opaque = pygame.Surface(size, 0, 24)
+                self.current.render(self._opaque)
+                surface.blit(self._opaque, (0, 0))
+            else:
+                self.current.render(surface)
             if self.current.living_backdrop:
                 self._menu_rendered = True
 

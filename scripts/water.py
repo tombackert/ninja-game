@@ -405,14 +405,19 @@ class WaterRenderer:
         self.ts = tile_size
         self.assets = assets
         self.water = water
-        self.top = min(ty for _, ty in water) if water else 0
 
         def is_solid(tx, ty):
             return solid_type(tx, ty) is not None
 
+        # Water ends at solid tiles: solid cells kept inside map water runs are
+        # skipped so water never draws behind, over, or with crests on rock.
+        open_water = [t for t in water if not is_solid(*t)]
+        open_set = set(open_water)
+        self.top = min((ty for _, ty in open_water), default=0)
+
         # ty -> [[tx0, tx1, crest], ...]
         self.rows: dict = {}
-        for tx, ty in sorted(water, key=lambda t: (t[1], t[0])):
+        for tx, ty in sorted(open_water, key=lambda t: (t[1], t[0])):
             # The crest shows only where the water meets open air, not a ceiling
             crest = (tx, ty - 1) not in water and not is_solid(tx, ty - 1)
             runs = self.rows.setdefault(ty, [])
@@ -420,6 +425,22 @@ class WaterRenderer:
                 runs[-1][1] = tx
             else:
                 runs.append([tx, tx, crest])
+        # 2x2 sea patches behind rounded outer corners of submerged solid tiles
+        # (autotiles 0/2/4/6 leave 3 transparent corner pixels), drawn only in
+        # render_back when both sides of that corner hold open water.
+        self._corners: dict = {}
+        adj_solid: set = set()
+        for tx, ty in open_water:
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                n = (tx + dx, ty + dy)
+                if n not in open_set and is_solid(*n):
+                    adj_solid.add(n)
+        for tx, ty in sorted(adj_solid, key=lambda t: (t[1], t[0])):
+            for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                if (tx + dx, ty) in open_set and (tx, ty + dy) in open_set:
+                    cx = 0 if dx < 0 else tile_size - 2
+                    cy = 0 if dy < 0 else tile_size - 2
+                    self._corners.setdefault(ty, []).append((tx, cx, cy))
         self.lanes_h, self.lanes_v = current_lanes(water, is_solid, tile_size)
         rng = random.Random(11)
         self.pockets = [Pocket(r, water, solid_type, assets, tile_size, rng) for r in find_pockets(water, solid_type)]
@@ -490,6 +511,15 @@ class WaterRenderer:
                 if b >= x0 and a <= x1:
                     a, b = max(a, x0), min(b, x1)
                     blit(back, (a * ts - ox, py), (0, gy, (b - a + 1) * ts, ts))
+        if self._corners:
+            for ty in range(oy // ts, (oy + surf.get_height()) // ts + 1):
+                corners = self._corners.get(ty)
+                if not corners:
+                    continue
+                py, gy = ty * ts - oy, self._gradient_y(ty)
+                for tx, cx, cy in corners:
+                    if x0 <= tx <= x1:
+                        blit(back, (tx * ts + cx - ox, py + cy), (0, gy + cy, 2, 2))
 
     def render_rock(self, surf: pygame.Surface, offset) -> None:
         """The air pockets' rounded rock, drawn with the tiles (so it gets their outline)."""

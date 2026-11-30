@@ -648,12 +648,14 @@ class WaterGodrays:
                 h = _tile_hash(tx, ty, 73)
                 shape_idx = h % len(_RAY_SHAPES)
                 bw, bh = _RAY_SHAPES[shape_idx]
-                # Measure how many tiles of water exist vertically below (along slight slant)
+                # Measure how many tiles of open water exist vertically below (along slight slant)
                 max_tiles = math.ceil(bh / ts)
                 depth_tiles = 0
                 for k in range(max_tiles):
                     probe_tx = tx + int(k * _RAY_SLANT * 0.7)
-                    if (probe_tx, ty + k) in water or (tx, ty + k) in water:
+                    if ((probe_tx, ty + k) in water and tilemap.solid_type(probe_tx, ty + k) is None) or (
+                        (tx, ty + k) in water and tilemap.solid_type(tx, ty + k) is None
+                    ):
                         depth_tiles = k + 1
                     else:
                         break
