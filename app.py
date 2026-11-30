@@ -12,7 +12,7 @@ import os
 
 import pygame
 
-from scripts.frame_pacer import FramePacer
+from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.controller_input import ControllerInput
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
@@ -42,12 +42,12 @@ def main():
 
     death_log.enable()
     pygame.init()
-    from scripts.displayManager import apply_window_mode
+    from scripts.displayManager import apply_window_mode, vsync_enabled
     from scripts.settings import settings
 
     screen = apply_window_mode(settings.fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
     window_fullscreen = settings.fullscreen
-    pacer = FramePacer(60)
+    pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if vsync_enabled() else 0.0)
 
     sm = StateManager()
     router = InputRouter()
@@ -89,6 +89,7 @@ def main():
             )
         )
 
+    dt = 0.0
     running = True
     while running:
         # --- Single central event poll (Issue 10 + 11) ---
@@ -105,6 +106,8 @@ def main():
             screen = apply_window_mode(settings.fullscreen)
             # A failed switch leaves the window: the setting says so too
             settings.fullscreen = window_fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
+            pacer.set_vsync_lead(VSYNC_LEAD if vsync_enabled() else 0.0)
+            pacer.reset()
 
         # Input routing -> actions -> state handling
         current_name = sm.current.name if sm.current else ""
@@ -235,11 +238,13 @@ def main():
                 sm.set(fresh_game_state(sm.current.game.level))
 
         # --- Update & Render cycle ---
-        dt = pacer.tick()  # exactly 60 FPS; dt in seconds
         sm.update(dt)
         # Mark end of work segment just after state update & render prep but before present
         sm.render(screen)
+        dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
         pygame.display.flip()
+        if vsync_enabled():
+            pacer.after_present()
 
     # Graceful shutdown. Closing the window skips the states' on_exit, but a
     # multiplayer session still has to leave the server, stop the server it

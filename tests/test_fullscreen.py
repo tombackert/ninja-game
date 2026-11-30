@@ -9,7 +9,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 
 import pygame  # noqa: E402
 
-from scripts.displayManager import WINDOW_SIZE, apply_window_mode  # noqa: E402
+from scripts.displayManager import WINDOW_SIZE, apply_window_mode, vsync_enabled  # noqa: E402
 from scripts.settings import Settings, settings  # noqa: E402
 
 
@@ -57,3 +57,36 @@ def test_options_entry_toggles_fullscreen(monkeypatch):
 
     assert settings.fullscreen is True
     assert state.widget.options[entry].startswith("Fullscreen: ON")
+
+
+def test_apply_window_mode_requests_vsync_and_falls_back(monkeypatch):
+    pygame.init()
+    calls = []
+    real_set_mode = pygame.display.set_mode
+
+    def fake_ok(size, flags=0, depth=0, display=0, vsync=0):
+        calls.append((size, flags, vsync))
+        return real_set_mode(size, flags, depth, display, vsync)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_ok)
+    apply_window_mode(False)
+    assert calls[-1] == (WINDOW_SIZE, pygame.SCALED, 1)
+    assert vsync_enabled() is True
+
+    apply_window_mode(True)
+    assert calls[-1] == (WINDOW_SIZE, pygame.SCALED | pygame.FULLSCREEN, 1)
+    assert vsync_enabled() is True
+
+    # Driver rejects vsync=1: falls back cleanly to vsync=0 and reports vsync_enabled() == False
+    calls.clear()
+
+    def fake_no_vsync(size, flags=0, depth=0, display=0, vsync=0):
+        calls.append((size, flags, vsync))
+        if vsync:
+            raise pygame.error("vsync not supported")
+        return real_set_mode(size, flags, depth, display, 0)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_no_vsync)
+    apply_window_mode(False)
+    assert calls == [(WINDOW_SIZE, pygame.SCALED, 1), (WINDOW_SIZE, pygame.SCALED, 0)]
+    assert vsync_enabled() is False
