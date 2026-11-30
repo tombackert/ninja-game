@@ -17,7 +17,6 @@ Keeps all drawing strictly in the top band well above the F1 performance overlay
 
 from __future__ import annotations
 
-import os
 from typing import Dict, Optional, Tuple
 
 import pygame
@@ -98,13 +97,10 @@ def _load_icon(rel_path: str, max_w: int, max_h: int, variant: str = "normal") -
     key = (rel_path, max_w, max_h, variant)
     if key in _ICON_CACHE:
         return _ICON_CACHE[key]
-    full = os.path.join("data/images", rel_path)
+    from scripts.asset_manager import AssetManager
+
     try:
-        raw = pygame.image.load(full)
-        rgba = pygame.Surface(raw.get_size(), pygame.SRCALPHA)
-        if raw.get_alpha() is None and not (raw.get_flags() & pygame.SRCALPHA):
-            raw.set_colorkey((0, 0, 0))
-        rgba.blit(raw, (0, 0))
+        rgba = AssetManager.get().get_image_alpha(rel_path)
     except Exception:
         _ICON_CACHE[key] = None
         return None
@@ -123,6 +119,36 @@ def _load_icon(rel_path: str, max_w: int, max_h: int, variant: str = "normal") -
         surf = _outline_surface(rgba, OUTLINE_COLOR)
     _ICON_CACHE[key] = surf
     return surf
+
+
+def preload_hud_assets(weapon_idx: Optional[int] = None, gear_idx: Optional[int] = None) -> None:
+    """Warm up HUD icons, dash glyphs and digit sprites during idle menu frames."""
+    from scripts.collectableManager import ITEM_ICONS, CollectableManager
+
+    for variant in ("normal", "gold", "empty", "flash"):
+        _load_icon("gear/heart.png", 9, 8, variant)
+    _load_icon("collectables/coin/0.png", 9, 9, "normal")
+    if isinstance(weapon_idx, int) and 0 <= weapon_idx < len(CollectableManager.WEAPONS):
+        wname = CollectableManager.WEAPONS[weapon_idx]
+        if wname in ITEM_ICONS:
+            _load_icon(ITEM_ICONS[wname], 13, 9, "normal")
+        if wname in ("Gun", "Rifle"):
+            _load_icon("weapons/ammo.png", 11, 9, "normal")
+    if isinstance(gear_idx, int) and 0 <= gear_idx < len(CollectableManager.GEAR):
+        gname = CollectableManager.GEAR[gear_idx]
+        if gname in ITEM_ICONS:
+            _load_icon(ITEM_ICONS[gname], 10, 10, "normal")
+    _dash_icons()
+    _digit_advance(8)
+    _digit_advance(10)
+    for ch in (":", ".", "+", "-"):
+        _glyph(ch, 10, TEXT_PRIMARY)
+    try:
+        from scripts.level_info import chapter_of
+
+        chapter_of(0)
+    except Exception:
+        pass
 
 
 def _dash_icons() -> Tuple[pygame.Surface, pygame.Surface]:

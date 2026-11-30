@@ -46,8 +46,8 @@ AUTOTILE_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck"}
 DETAIL_SHARE = 110
 # Share (of 256) of those details that are a rare find (a bone, a shell, ore)
 RARE_SHARE = 8
-# The detail overlays by tile type, once loaded (Tilemap.tile_detail)
-_DETAILS: "dict | None" = None
+# The detail overlays by tile type, loaded lazily per tileset (Tilemap.tile_detail_for)
+_DETAILS: dict = {}
 
 
 def detail_hash(x: int, y: int) -> int:
@@ -327,35 +327,43 @@ class Tilemap:
                 tile["variant"] = AUTOTILE_MAP[neighbors]
         self._dress = None
 
+    @staticmethod
+    def _load_detail_strip(rel: str) -> list:
+        from scripts.asset_manager import AssetManager
+
+        try:
+            sheet = AssetManager.get().get_image(rel)
+        except (FileNotFoundError, OSError, pygame.error):
+            return []
+        size = sheet.get_height()
+        out = []
+        for n in range(sheet.get_width() // size):
+            frame = sheet.subsurface((n * size, 0, size, size)).copy()
+            frame.set_colorkey((0, 0, 0))
+            out.append(frame)
+        return out
+
+    @classmethod
+    def preload_tile_detail(cls, kind: str):
+        """Load detail overlays for a single autotile type (cached session-wide)."""
+        if kind not in AUTOTILE_TILES:
+            return None
+        if kind not in _DETAILS:
+            common = cls._load_detail_strip(f"tile_detail/{kind}.png")
+            _DETAILS[kind] = (common, cls._load_detail_strip(f"tile_detail/{kind}-rare.png")) if common else None
+        return _DETAILS[kind]
+
+    def tile_detail_for(self, kind: str):
+        """Detail overlays (common, rare) for `kind`, loaded lazily per tileset."""
+        return self.preload_tile_detail(kind)
+
     def tile_detail(self):
         """Overlays for the flat insides of autotiles (tools/gen_tile_detail.py),
-        by tile type: (common overlays, rare finds); loaded on the first render,
-        render-only. Loaded once per session and shared by all maps: two strip
-        files per tileset (~1 ms), cut into 16 px frames."""
-        global _DETAILS
+        by tile type: (common overlays, rare finds). Loads any remaining sets."""
         if self._details is None:
-            if _DETAILS is None:
-                from scripts.asset_manager import AssetManager
-
-                def frames(rel):
-                    try:
-                        sheet = AssetManager.get().get_image(rel)
-                    except (FileNotFoundError, OSError, pygame.error):
-                        return []
-                    size = sheet.get_height()
-                    out = []
-                    for n in range(sheet.get_width() // size):
-                        frame = sheet.subsurface((n * size, 0, size, size)).copy()
-                        frame.set_colorkey((0, 0, 0))
-                        out.append(frame)
-                    return out
-
-                _DETAILS = {}
-                for kind in AUTOTILE_TILES:
-                    common = frames(f"tile_detail/{kind}.png")
-                    if common:
-                        _DETAILS[kind] = (common, frames(f"tile_detail/{kind}-rare.png"))
-            self._details = _DETAILS
+            for kind in AUTOTILE_TILES:
+                self.preload_tile_detail(kind)
+            self._details = {k: v for k, v in _DETAILS.items() if v is not None}
         return self._details
 
     def render(self, surf, offset=(0, 0)):
@@ -364,7 +372,6 @@ class Tilemap:
             if image:
                 surf.blit(image, (tile["pos"][0] - offset[0], tile["pos"][1] - offset[1]))
 
-        details = self.tile_detail()
         if getattr(self, "_dress", None) is None or self._dress_n != len(self.tilemap):
             self._dress = dressing.Dresser(self.tilemap, PHYSICS_TILES, AUTOTILE_TILES)
             self._dress_n = len(self.tilemap)
@@ -394,14 +401,16 @@ class Tilemap:
                             surf.blit(dressing.shaded(image, d[0]), pos)
                         else:
                             surf.blit(image, pos)
-                        if tile["variant"] == 8 and tile["type"] in details:
-                            h = detail_hash(x, y)
-                            if h & 0xFF < DETAIL_SHARE:
-                                common, rare = details[tile["type"]]
-                                pick = h >> 8
-                                frames = rare if rare and pick < RARE_SHARE else common
-                                frame = frames[pick % len(frames)]
-                                surf.blit(dressing.shaded(frame, d[0] if d is not None else None), pos)
+                        if tile["variant"] == 8 and tile["type"] in AUTOTILE_TILES:
+                            pair = self.tile_detail_for(tile["type"])
+                            if pair is not None:
+                                h = detail_hash(x, y)
+                                if h & 0xFF < DETAIL_SHARE:
+                                    common, rare = pair
+                                    pick = h >> 8
+                                    frames = rare if rare and pick < RARE_SHARE else common
+                                    frame = frames[pick % len(frames)]
+                                    surf.blit(dressing.shaded(frame, d[0] if d is not None else None), pos)
                         if d is not None:
                             if d[1] >= 0:  # stands on the ground, sunk a pixel into its edge
                                 sprite = dressing.top_sprite(tile["type"], d[1])

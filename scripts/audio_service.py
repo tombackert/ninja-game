@@ -25,7 +25,12 @@ import pygame
 from scripts.asset_manager import AssetManager
 from scripts.settings import settings
 
-# Every effect in data/sfx, loaded at start (more load lazily on first play)
+# Menu sounds needed immediately for UI responsiveness (also ensures tests
+# checking apply_volumes() right after AudioService.get() see a loaded sound).
+MENU_SFX = ("menu_move", "menu_select", "menu_back")
+
+# Every effect in data/sfx; menu sounds load on init, the rest preload
+# incrementally during idle menu frames or lazily on first play.
 SFX_NAMES = [
     "jump", "dash", "hit", "shoot", "ambience", "collect",
     # tools/gen_audio.py
@@ -91,6 +96,24 @@ def music_for(meta_data: dict) -> str:
     return WORLD_MUSIC.get(meta_data.get("background") or "", DEFAULT_MUSIC)
 
 
+_NP_UNSET = object()
+_np: object = _NP_UNSET
+_NP_DTYPES = {-16: "<i2", 16: "<u2", 32: "<f4", -8: "<i1", 8: "<u1"}
+
+
+def _get_numpy():
+    """Import numpy lazily on first resample so module import stays instant."""
+    global _np
+    if _np is _NP_UNSET:
+        try:
+            import numpy as np  # type: ignore[import-not-found]
+
+            _np = np
+        except Exception:  # pragma: no cover - optional accelerator
+            _np = None
+    return _np
+
+
 def _resampled(snd: "pygame.mixer.Sound", factor: float) -> "pygame.mixer.Sound | None":
     """`snd` played `factor` times as fast (higher and shorter), or None if
     the mixer format is not one this handles. Nearest-sample resampling is
@@ -102,14 +125,47 @@ def _resampled(snd: "pygame.mixer.Sound", factor: float) -> "pygame.mixer.Sound 
     code = {-16: "h", 16: "H", 32: "f", -8: "b", 8: "B"}.get(size)
     if code is None:
         return None
+    raw = snd.get_raw()
+    np = _get_numpy()
+    if np is not None and size in _NP_DTYPES:
+        src_arr = np.frombuffer(raw, dtype=_NP_DTYPES[size])
+        frames = len(src_arr) // channels
+        count = int(frames / factor)
+        if count < 2:
+            return None
+        idx = (np.arange(count, dtype=np.float64) * factor).astype(np.intp)
+        if channels == 1:
+            out_bytes = src_arr[idx].tobytes()
+        else:
+            out_bytes = src_arr.reshape(frames, channels)[idx].tobytes()
+        return pygame.mixer.Sound(buffer=out_bytes)
+    # Fast stdlib path for standard 16-bit stereo (4 bytes/frame -> single uint32 per frame)
+    if abs(size) == 16 and channels == 2 and len(raw) % 4 == 0:
+        src32 = array("I")
+        src32.frombytes(raw)
+        frames = len(src32)
+        count = int(frames / factor)
+        if count < 2:
+            return None
+        step = int(factor * 65536)
+        if step <= 0:
+            return None
+        get = src32.__getitem__
+        out32 = array("I", map(get, (x >> 16 for x in range(0, count * step, step))))
+        return pygame.mixer.Sound(buffer=out32.tobytes())
     src = array(code)
-    src.frombytes(snd.get_raw())
+    src.frombytes(raw)
     frames = len(src) // channels
     count = int(frames / factor)
     if count < 2:
         return None
     if channels == 1:
-        out = array(code, [src[int(i * factor)] for i in range(count)])
+        step = int(factor * 65536)
+        if step > 0:
+            get = src.__getitem__
+            out = array(code, map(get, (x >> 16 for x in range(0, count * step, step))))
+        else:
+            out = array(code, [src[int(i * factor)] for i in range(count)])
     else:
         out = array(code, [src[int(i * factor) * channels + c] for i in range(count) for c in range(channels)])
     return pygame.mixer.Sound(buffer=out.tobytes())
@@ -158,14 +214,13 @@ class AudioService:
         self._rand = random.Random()
         self._music_track: str | None = None
         self._loops: Dict[str, "pygame.mixer.Channel | None"] = {}
-        # Pre-register known sounds (can lazily add later)
-        for name in SFX_NAMES:
+        # Load only tiny menu SFX synchronously; gameplay SFX and pitch variants
+        # preload incrementally during idle menu frames or lazily on first play.
+        for name in MENU_SFX:
             try:
                 self._sfx[name] = self._am.get_sound(f"{name}.wav")
             except Exception:
                 continue
-            if name in VARIED:
-                self._variants[name] = self._make_variants(self._sfx[name])
         self._duck_factor = 1.0
         self._duck_target = 1.0
         self._duck_speed = 0.1
@@ -244,20 +299,81 @@ class AudioService:
         except Exception:
             pass
 
+    def preload_sfx(self, name: str) -> "pygame.mixer.Sound | None":
+        """Load a single sound effect into the cache and apply its volume."""
+        snd = self._sfx.get(name)
+        if snd is not None:
+            return snd
+        try:
+            snd = self._am.get_sound(f"{name}.wav")
+        except Exception:
+            return None
+        self._sfx[name] = snd
+        v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
+        try:
+            snd.set_volume(v)
+        except Exception:
+            pass
+        return snd
+
+    def preload_variant(self, name: str, factor_index: int) -> None:
+        """Build a single pitch variant incrementally (used by budgeted menu preloading)."""
+        if name not in VARIED or not (0 <= factor_index < len(PITCH_VARIANTS)):
+            return
+        snd = self.preload_sfx(name)
+        if snd is None:
+            return
+        variants = self._variants.setdefault(name, [snd])
+        # Already fully built
+        if len(variants) >= len(PITCH_VARIANTS) + 1:
+            return
+        try:
+            v_snd = _resampled(snd, PITCH_VARIANTS[factor_index])
+        except Exception:
+            v_snd = None
+        if v_snd is not None:
+            v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
+            try:
+                v_snd.set_volume(v)
+            except Exception:
+                pass
+            variants.append(v_snd)
+
+    def ensure_variants(self, name: str) -> List["pygame.mixer.Sound"]:
+        """Build pitch variants for `name` once (used lazily by `play`)."""
+        snd = self.preload_sfx(name)
+        if snd is None:
+            return []
+        variants = self._variants.get(name)
+        if variants is not None and (name not in VARIED or len(variants) >= len(PITCH_VARIANTS) + 1):
+            return variants
+        if name in VARIED:
+            variants = self._make_variants(snd)
+        else:
+            variants = [snd]
+        v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
+        for variant in variants:
+            try:
+                variant.set_volume(v)
+            except Exception:
+                pass
+        self._variants[name] = variants
+        return variants
+
     # SFX ----------------------------------------------------------------
     def play(self, name: str, loops: int = 0, volume: float = 1.0) -> None:
         """Play effect `name`; `volume` scales it for this play (e.g. by how hard a landing was)."""
-        snd = self._sfx.get(name)
-        if snd is None:  # lazy load unknown
-            try:
-                snd = self._am.get_sound(f"{name}.wav")
-                self._sfx[name] = snd
-            except Exception:
-                return
-            self.apply_volumes()
-        variants = self._variants.get(name)
-        if variants and loops == 0:
-            snd = self._rand.choice(variants)
+        snd = self.preload_sfx(name)
+        if snd is None:
+            return
+        if name in VARIED and loops == 0:
+            variants = self.ensure_variants(name)
+            if variants:
+                snd = self._rand.choice(variants)
+        else:
+            cached = self._variants.get(name)
+            if cached and loops == 0:
+                snd = self._rand.choice(cached)
         try:
             channel = snd.play(loops)
             if channel is not None and volume != 1.0:
@@ -275,9 +391,8 @@ class AudioService:
                 return
         except Exception:
             pass
-        snd = self._sfx.get(name)
+        snd = self.preload_sfx(name)
         if snd is None:
-            self.play(name, loops=-1)
             return
         try:
             self._loops[name] = snd.play(-1)

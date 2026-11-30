@@ -55,8 +55,8 @@ DECOR_TOP = {
 }
 TILESETS = tuple(DECOR_TOP)
 
-# Sprites by tileset once loaded: (tops, unders, decor)
-_SPRITES: "Dict[str, Tuple[list, list, list]] | None" = None
+# Sprites by tileset once loaded lazily per tileset: (tops, unders, decor)
+_SPRITES: Dict[str, Tuple[list, list, list]] = {}
 # Shaded copies: (id(image), corners) -> (image, shaded copy)
 _SHADED: Dict[tuple, Tuple[pygame.Surface, pygame.Surface]] = {}
 # Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
@@ -197,11 +197,13 @@ def plan(tilemap: dict, solid_types, shade_types=None) -> Dict[str, Optional[tup
     return out
 
 
-def _strip(path: str) -> list:
-    if not os.path.exists(path):
+def _strip(rel_path: str) -> list:
+    from scripts.asset_manager import AssetManager
+
+    try:
+        sheet = AssetManager.get().get_image(rel_path)
+    except (FileNotFoundError, OSError, pygame.error):
         return []
-    sheet = pygame.image.load(path).convert()
-    sheet.set_colorkey((0, 0, 0))
     out = []
     for i in range(sheet.get_width() // 16):
         frame = sheet.subsurface((i * 16, 0, 16, 16)).copy()
@@ -210,34 +212,45 @@ def _strip(path: str) -> list:
     return out
 
 
+def sprites_for(kind: str) -> Tuple[list, list, list]:
+    """The dressing sprites for a single tileset, loaded lazily via AssetManager."""
+    hit = _SPRITES.get(kind)
+    if hit is not None:
+        return hit
+    if kind not in DECOR_TOP:
+        return ([], [], [])
+    from scripts.asset_manager import AssetManager
+
+    am = AssetManager.get()
+    decor = []
+    for v in DECOR_TOP[kind]:
+        try:
+            decor.append(am.get_image(f"tiles/decor/{v}.png"))
+        except (FileNotFoundError, OSError, pygame.error):
+            continue
+    tops = _strip(f"dressing/{kind}-top.png")
+    unders = _strip(f"dressing/{kind}-under.png")
+    hit = (tops, unders, decor)
+    _SPRITES[kind] = hit
+    return hit
+
+
 def sprites() -> Dict[str, Tuple[list, list, list]]:
     """The dressing sprites by tileset, loaded on first use (needs a display)."""
-    global _SPRITES
-    if _SPRITES is None:
-        _SPRITES = {}
-        for kind in TILESETS:
-            decor = []
-            for v in DECOR_TOP[kind]:
-                p = os.path.join(DECOR_DIR, f"{v}.png")
-                if os.path.exists(p):
-                    im = pygame.image.load(p).convert()
-                    im.set_colorkey((0, 0, 0))
-                    decor.append(im)
-            tops = _strip(os.path.join(DRESSING_DIR, f"{kind}-top.png"))
-            unders = _strip(os.path.join(DRESSING_DIR, f"{kind}-under.png"))
-            _SPRITES[kind] = (tops, unders, decor)
+    for kind in TILESETS:
+        sprites_for(kind)
     return _SPRITES
 
 
 def top_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
-    tops, _unders, decor = sprites().get(kind, ((), (), ()))
+    tops, _unders, decor = sprites_for(kind)
     if decor and (pick * 7) & 0xFF < DECOR_SHARE:
         return decor[pick % len(decor)]
     return tops[pick % len(tops)] if tops else None
 
 
 def under_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
-    _tops, unders, _decor = sprites().get(kind, ((), (), ()))
+    _tops, unders, _decor = sprites_for(kind)
     return unders[pick % len(unders)] if unders else None
 
 

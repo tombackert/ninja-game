@@ -100,3 +100,27 @@ def test_audio_ducking(patch_sounds, monkeypatch):
         svc.update()
 
     assert music_vols[-1] >= 0.95  # Should be back near 1.0
+
+
+def test_incremental_sfx_and_variant_preloading():
+    from scripts import asset_manager
+    from scripts.audio_service import MENU_SFX, PITCH_VARIANTS
+
+    asset_manager.AssetManager._instance = None
+    AudioService._instance = None
+    try:
+        svc = AudioService.get()
+        # Only tiny menu SFX loaded at init; gameplay SFX and variants stay deferred
+        assert set(svc._sfx.keys()).issubset(set(MENU_SFX))
+        assert svc._variants == {}
+
+        # Incremental variant preload builds one variant at a time
+        for idx in range(len(PITCH_VARIANTS)):
+            svc.preload_variant("jump", idx)
+        assert "jump" in svc._sfx
+        variants = svc._variants.get("jump", [])
+        if pygame.mixer.get_init():
+            assert len(variants) == len(PITCH_VARIANTS) + 1
+    finally:
+        asset_manager.AssetManager._instance = None
+        AudioService._instance = None

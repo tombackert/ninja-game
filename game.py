@@ -1,8 +1,9 @@
-import os
+from functools import partial
+from typing import Any, Callable, Dict
 
 import pygame
 
-from scripts.asset_manager import AssetManager
+from scripts.asset_manager import AssetManager, LazyAssetMap
 from scripts.audio_service import AudioService
 from scripts.atmosphere import Atmosphere
 from scripts.clouds import Clouds
@@ -35,11 +36,77 @@ from scripts.safe_start import start_zones
 from scripts.settings import settings
 from scripts.tilemap import Tilemap
 from scripts.timer import Timer
-from scripts.utils import BASE_IMG_PATH
 from scripts.world_feedback import PopupSystem
 
 # Enemy animations by action: (frames per image, loops); shoot plays once
 ENEMY_ANIMATIONS = {"idle": (6, True), "run": (4, True), "alert": (6, True), "shoot": (6, False)}
+
+
+def _build_game_assets(am: AssetManager) -> LazyAssetMap:
+    """Create a lazy asset map for ``Game`` backed by ``AssetManager``.
+
+    All keys (tiles, enemy kinds, player skins) are registered up front so
+    membership checks (`key in game.assets`) match the eager dict, while each
+    image/animation loads only when first requested (or warmed by menu preload).
+    """
+    loaders: Dict[str, Callable[[], Any]] = {
+        "decor": partial(am.get_image_frames, "tiles/decor"),
+        "grass": partial(am.get_image_frames, "tiles/grass"),
+        "large_decor": partial(am.get_image_frames, "tiles/large_decor"),
+        "stone": partial(am.get_image_frames, "tiles/stone"),
+        "sand": partial(am.get_image_frames, "tiles/sand"),
+        "mars": partial(am.get_image_frames, "tiles/mars"),
+        "reef": partial(am.get_image_frames, "tiles/reef"),
+        "wreck": partial(am.get_image_frames, "tiles/wreck"),
+        "spikes": partial(am.get_image_frames, "tiles/spikes"),
+        "crumble": partial(am.get_image_frames, "tiles/crumble"),
+        "flamejet": partial(am.get_image_frames, "tiles/flamejet"),
+        "water/surface": partial(am.get_image_frames, "water/surface"),
+        "player": partial(am.get_image, "entities/player.png"),
+        "background": partial(am.get_image, "background-big.png"),
+        "clouds": partial(am.get_image_frames, "clouds"),
+        "enemy/idle": partial(am.get_animation, "entities/enemy/idle", img_dur=6),
+        "enemy/run": partial(am.get_animation, "entities/enemy/run", img_dur=4),
+        "particle/leaf": partial(am.get_animation, "particles/leaf", img_dur=20, loop=False),
+        "particle/particle": partial(am.get_animation, "particles/particle", img_dur=6, loop=False),
+        "particle/bubble": partial(am.get_animation, "particles/bubble", img_dur=7, loop=False),
+        "breath": partial(am.get_image, "breath.png"),
+        "breath-low": partial(am.get_image, "breath-low.png"),
+        "coin": partial(am.get_animation, "collectables/coin", img_dur=6),
+        "flag": partial(am.get_image_frames, "tiles/collectables/flag"),
+        "checkpoint": partial(am.get_image_frames, "tiles/collectables/checkpoint"),
+        "gun": partial(am.get_image, "gun.png"),  # the enemies' gun (the ninja's weapons: scripts/item_fx.py)
+        "star": partial(am.get_image, "star.png"),
+        "projectile": partial(am.get_image, "projectile.png"),
+    }
+    # Each enemy kind's own character and animations (tools/gen_enemy_art.py);
+    # the gunner is the default enemy. A kind without an alert or shoot
+    # animation shows its idle one (Enemy.set_action).
+    for kind in KINDS:
+        if kind == "gunner":
+            continue
+        for action, (img_dur, loop) in ENEMY_ANIMATIONS.items():
+            rel_dir = f"entities/enemy/{kind}/{action}"
+            if am.has_image_dir(rel_dir):
+                # the jumper's run is one hop, held on its landing pose after
+                once = (kind, action) == ("jumper", "run")
+                loaders[f"enemy/{kind}/{action}"] = partial(
+                    am.get_animation, rel_dir, img_dur=img_dur, loop=loop and not once
+                )
+    # Register every store skin's animation set lazily (only equipped / used skins decode)
+    for skin_path in CollectableManager.SKIN_PATHS:
+        base = f"entities/player/{skin_path}"
+        loaders[f"player/{skin_path}/idle"] = partial(am.get_animation, f"{base}/idle", img_dur=6)
+        loaders[f"player/{skin_path}/run"] = partial(am.get_animation, f"{base}/run", img_dur=4)
+        loaders[f"player/{skin_path}/jump"] = partial(am.get_animation, f"{base}/jump")
+        loaders[f"player/{skin_path}/fall"] = partial(am.get_animation, f"{base}/fall", img_dur=6)
+        loaders[f"player/{skin_path}/dash"] = partial(am.get_animation, f"{base}/dash", img_dur=3)
+        # The tuck turning over; picked by how far it has turned (Player._advance_roll)
+        loaders[f"player/{skin_path}/roll"] = partial(am.get_animation, f"{base}/roll", img_dur=1)
+        loaders[f"player/{skin_path}/slide"] = partial(am.get_animation, f"{base}/slide")
+        loaders[f"player/{skin_path}/wall_slide"] = partial(am.get_animation, f"{base}/wall_slide")
+        loaders[f"player/{skin_path}/swim"] = partial(am.get_animation, f"{base}/swim", img_dur=8)
+    return LazyAssetMap(loaders)
 
 
 class Game:
@@ -49,7 +116,7 @@ class Game:
     world one tick and `scripts.renderer.Renderer` draws it.
     """
 
-    def __init__(self, fullscreen=True):
+    def __init__(self, fullscreen=True, *, audio=None, replay=None, level=None):
         pygame.init()
 
         dm = DisplayManager()
@@ -87,74 +154,20 @@ class Game:
 
         RNGService.get()
 
-        # Asset Manager (Issue 15). Gradually replace direct util calls with manager.
+        # Asset Manager (Issue 15): lazy-loaded dict backed by shared AssetManager caches.
         am = AssetManager.get()
-        self.assets = {
-            "decor": am.get_image_frames("tiles/decor"),
-            "grass": am.get_image_frames("tiles/grass"),
-            "large_decor": am.get_image_frames("tiles/large_decor"),
-            "stone": am.get_image_frames("tiles/stone"),
-            "sand": am.get_image_frames("tiles/sand"),
-            "mars": am.get_image_frames("tiles/mars"),
-            "reef": am.get_image_frames("tiles/reef"),
-            "wreck": am.get_image_frames("tiles/wreck"),
-            "spikes": am.get_image_frames("tiles/spikes"),
-            "crumble": am.get_image_frames("tiles/crumble"),
-            "flamejet": am.get_image_frames("tiles/flamejet"),
-            "water/surface": am.get_image_frames("water/surface"),
-            "player": am.get_image("entities/player.png"),
-            "background": am.get_image("background-big.png"),
-            "clouds": am.get_image_frames("clouds"),
-            "enemy/idle": am.get_animation("entities/enemy/idle", img_dur=6),
-            "enemy/run": am.get_animation("entities/enemy/run", img_dur=4),
-            "particle/leaf": am.get_animation("particles/leaf", img_dur=20, loop=False),
-            "particle/particle": am.get_animation("particles/particle", img_dur=6, loop=False),
-            "particle/bubble": am.get_animation("particles/bubble", img_dur=7, loop=False),
-            "breath": am.get_image("breath.png"),
-            "breath-low": am.get_image("breath-low.png"),
-            "coin": am.get_animation("collectables/coin", img_dur=6),
-            "flag": am.get_image_frames("tiles/collectables/flag"),
-            "checkpoint": am.get_image_frames("tiles/collectables/checkpoint"),
-            "gun": am.get_image("gun.png"),  # the enemies' gun (the ninja's weapons: scripts/item_fx.py)
-            "star": am.get_image("star.png"),
-            "projectile": am.get_image("projectile.png"),
-        }
-        # Each enemy kind's own character and animations (tools/gen_enemy_art.py);
-        # the gunner is the default enemy. A kind without an alert or shoot
-        # animation shows its idle one (Enemy.set_action).
-        for kind in KINDS:
-            if kind == "gunner":
-                continue
-            for action, (img_dur, loop) in ENEMY_ANIMATIONS.items():
-                if os.path.isdir(os.path.join(BASE_IMG_PATH, "entities", "enemy", kind, action)):
-                    # the jumper's run is one hop, held on its landing pose after
-                    once = (kind, action) == ("jumper", "run")
-                    self.assets[f"enemy/{kind}/{action}"] = am.get_animation(
-                        f"entities/enemy/{kind}/{action}", img_dur=img_dur, loop=loop and not once
-                    )
-        # Register every store skin's animation set (all palette swaps of default)
-        for skin_path in CollectableManager.SKIN_PATHS:
-            base = f"entities/player/{skin_path}"
-            self.assets[f"player/{skin_path}/idle"] = am.get_animation(f"{base}/idle", img_dur=6)
-            self.assets[f"player/{skin_path}/run"] = am.get_animation(f"{base}/run", img_dur=4)
-            self.assets[f"player/{skin_path}/jump"] = am.get_animation(f"{base}/jump")
-            self.assets[f"player/{skin_path}/fall"] = am.get_animation(f"{base}/fall", img_dur=6)
-            self.assets[f"player/{skin_path}/dash"] = am.get_animation(f"{base}/dash", img_dur=3)
-            # The tuck turning over; picked by how far it has turned (Player._advance_roll)
-            self.assets[f"player/{skin_path}/roll"] = am.get_animation(f"{base}/roll", img_dur=1)
-            self.assets[f"player/{skin_path}/slide"] = am.get_animation(f"{base}/slide")
-            self.assets[f"player/{skin_path}/wall_slide"] = am.get_animation(f"{base}/wall_slide")
-            self.assets[f"player/{skin_path}/swim"] = am.get_animation(f"{base}/swim", img_dur=8)
+        self.assets = _build_game_assets(am)
 
-        # Audio service replaces direct sound dict (Issue 16)
-        self.audio = AudioService.get()
+        # Audio service replaces direct sound dict (Issue 16).
+        # Silent callers (e.g. menu DemoGame) pass their own stub to skip mixer/SFX init at boot.
+        self.audio = audio if audio is not None else AudioService.get()
 
         # Entities
         self.clouds = Clouds(self.assets["clouds"], count=LEAF_SPAWNER_CLOUD_COUNT)
         self.tilemap = Tilemap(self, tile_size=16)
 
         # Global variables
-        self.level = settings.selected_level
+        self.level = settings.selected_level if level is None else level
         self.screenshake = 0
         # Hit-stop: frames the picture holds after a kill or a hit. Only
         # GameState reads it (it skips its steps); step() never does, so
@@ -170,7 +183,7 @@ class Game:
         self.cm.load_collectables()
 
         # Replay / ghost manager (Issue 30)
-        self.replay = ReplayManager(self)
+        self.replay = replay if replay is not None else ReplayManager(self)
 
         # Keyboard Manager
         self.km = KeyboardManager(self)

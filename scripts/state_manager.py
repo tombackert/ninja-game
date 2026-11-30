@@ -122,6 +122,8 @@ class StateManager:
         self._stack: List[State] = []
         self.pointer = PointerRouter()
         self._pointer_state: State | None = None  # the state the pointer last worked on
+        self._menu_rendered = False
+        self._preload_scheduled = False
         _state_log.debug("StateManager init (empty stack)")
 
     # Introspection -------------------------------------------------
@@ -196,10 +198,19 @@ class StateManager:
                 from scripts import menu_demo
 
                 menu_demo.tick()
+                if self._menu_rendered:
+                    from scripts.asset_manager import AssetManager, schedule_menu_preload
+
+                    if not self._preload_scheduled:
+                        schedule_menu_preload()
+                        self._preload_scheduled = True
+                    AssetManager.get().preload_step(budget_ms=3.5)
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
             self.current.render(surface)
+            if self.current.living_backdrop:
+                self._menu_rendered = True
 
 
 # Minimal placeholder state implementations -------------------------
@@ -220,8 +231,10 @@ class MenuState(State):
         self.dm = DisplayManager()
         self.BASE_W = self.dm.BASE_W
         self.BASE_H = self.dm.BASE_H
+        from scripts.asset_manager import AssetManager
+
         self.display = pygame.Surface((self.BASE_W, self.BASE_H), pygame.SRCALPHA)
-        self.bg = pygame.image.load("data/images/background-big.png")
+        self.bg = AssetManager.get().get_image("background-big.png")
         self.options_keys = [
             "menu.play",
             "menu.multiplayer",
@@ -388,12 +401,7 @@ class GameState(State):
         from game import Game
 
         # Underlying Game object (entities, systems, assets)
-        self._game = Game(fullscreen=False)
-        if level is not None:
-            # A map outside the campaign, by name (data/maps/<name>.json; app.py --map):
-            # the menu and the settings only know numbered levels
-            self._game.level = level
-            self._game.load_level(level)
+        self._game = Game(fullscreen=False, level=level)
         # Death log (scripts/death_log.py): only when app.main() switched it on
         from scripts import death_log
 
