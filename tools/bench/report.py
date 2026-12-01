@@ -653,11 +653,15 @@ def write() -> None:
         " frames however maps and enemies changed; a run that still misses the finish plays its full length and"
         " the next level starts directly. The"
         " frame loop is app.py's without the frame pacer, so a frame's time is its cost (update + render + flip),"
-        " headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...).",
-        "- **Isolated scenarios**: start and respawn of every level, level 1 with and without the F1 HUD, saving and"
-        " loading a replay, level 25 (the water level that costs the most to draw) played to the finish once per"
-        " session, one level of each other world (cave 9, desert 14, mars 18, lagoon 21) for 1500 frames, both"
-        " skipped by `--quick` and not part of the score, `TrainingEnv` steps per second.",
+        " headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...). Long"
+        " runs simulate 100% of ticks (keeping determinism, finishes and ghosts intact) while rendering evenly-spaced"
+        " 60-frame bursts across the full level (`--full` renders every frame).",
+        "- **Isolated scenarios**: start and respawn of every level (plus cold first-world visits from lazy asset"
+        " loading), level 1 with interleaved on/off F1 HUD blocks, saving and loading a replay, level 25 (water)"
+        " and one level of each other world (cave 9, desert 14, mars 18, lagoon 21), a zero-overhead render-stage"
+        " breakdown (world / compose / hud / present), a classic 640x360 camera-zoom worst-case check (cave + deep"
+        " water), and `TrainingEnv` steps per second. Use `--only <scenarios>` or `--profile [target]` for fast"
+        " targeted iteration.",
         "- **Sandbox**: each session runs in a fresh process on links to the working tree, without data/'s player"
         " files (best times, coins, replays, settings), so it starts like a fresh install and never changes yours.",
         "- **Sleep**: a machine that sleeps mid-run (on battery, macOS does so after a minute idle) stops perf_counter"
@@ -673,7 +677,7 @@ def write() -> None:
         " Interval, Hitches > 25 ms).",
         "",
         "Numbers are only comparable on the same machine. Close other heavy apps while measuring; a full run takes"
-        " about 4 minutes (`--quick`: 15 s).",
+        " about 2.5 minutes (`--quick`: 15 s, `--only <scenario>`: 5-25 s).",
         "",
     ]
     with open(MD, "w") as f:

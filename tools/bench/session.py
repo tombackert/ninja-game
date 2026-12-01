@@ -42,6 +42,7 @@ the others still run.
 from __future__ import annotations
 
 import argparse
+from array import array
 import gc
 import hashlib
 import importlib.util
@@ -85,6 +86,20 @@ FALLBACK_RUNS = ("best", "dev", "evening", "last", "plan")
 # shows up here
 WORLD_LEVELS = [("cave", 9, "dev"), ("desert", 14, "best"), ("mars", 18, "best"), ("lagoon", 21, "plan")]
 WORLD_FRAMES = 1500
+# Stratified burst rendering: simulation still runs every tick of every level
+# (preserving determinism, finishes, ghosts and pause), while long levels
+# render evenly-spaced contiguous bursts spanning 0%-100% of the level.
+BURST_FRAMES = 60  # 1 s of contiguous play per burst
+BURST_WARMUP = 3  # pre-burst rendered frames so chunk/RLE/glow caches are warm
+PLAY_RENDER_BUDGET = 480  # per campaign level (~3.8k-4k timed campaign frames total)
+WORLD_RENDER_BUDGET = 480  # per world level across WORLD_FRAMES ticks
+WATER_RENDER_BUDGET = 480  # across the full L25 run (dry start, deep sea, currents, exit)
+HUD_WARMUP = 20  # frames before alternating F1 HUD on/off
+HUD_BLOCK = 20  # frames per on/off block (2 perf overlay rebuilds per block)
+STAGE_SAMPLES = [("sky", 6, "best", 100), ("cave", 9, "dev", 100), ("water", 25, "best", 1000)]
+STAGE_FRAMES = 60  # diagnostic render-stage pass per representative world
+ZOOM_SAMPLES = [("cave", 9, "dev", 100), ("water", 25, "best", 1000)]
+ZOOM_FRAMES = 180  # classic 640x360 worst-case check per sample
 LEVEL_REPEATS = 3  # starts and respawns per level in the level sweep (median)
 # The water level that costs the most to draw. Its run is the route plan's
 # inputs as they are, with the start snapshot only: from later snapshots `Run`
@@ -95,8 +110,108 @@ WATER_LEVEL = 25
 # WAKE_FRAMES frames from there on are left out of the statistics.
 SLEEP_GAP_S = 0.5
 WAKE_FRAMES = 300
+SLEEP_CHECK_EVERY = 30  # check wall clock every N frames (or after any slow frame)
+
+SCENARIOS = ("campaign", "levels", "hud", "replay_files", "water", "worlds", "stages", "zoom", "training")
 
 clock = time.perf_counter  # system-wide on macOS and Linux, so comparable with the parent's BENCH_T0
+
+
+def render_schedule(
+    total_frames: int,
+    budget: int | None,
+    burst: int = BURST_FRAMES,
+    warmup: int = BURST_WARMUP,
+) -> tuple[set[int] | None, set[int]]:
+    """Choose `budget` frame indices as evenly-spaced contiguous bursts across [0, total_frames).
+
+    Returns (measured, warm). When `budget` is None or covers `total_frames`,
+    returns (None, set()) meaning every frame is rendered and timed.
+    """
+    if budget is None or total_frames <= budget:
+        return None, set()
+    n_bursts = max(1, budget // burst)
+    span = max(1, total_frames - burst)
+    measured: set[int] = set()
+    warm: set[int] = set()
+    for i in range(n_bursts):
+        start = round(i * span / (n_bursts - 1)) if n_bursts > 1 else 0
+        for f in range(max(0, start - warmup), start):
+            if f not in measured:
+                warm.add(f)
+        for f in range(start, min(total_frames, start + burst)):
+            measured.add(f)
+            warm.discard(f)
+    return measured, warm
+
+
+class _FrameLog:
+    """Compact, GC-light storage for timed campaign frames.
+
+    Storing 20k Python dicts in a list adds 20k Gen-2 GC-tracked containers
+    during the campaign, inflating gc.max_pause_ms and peak RSS. Parallel
+    typed arrays avoid cyclic-GC tracking for all numeric frame timings.
+    """
+
+    __slots__ = ("kind", "level", "wake", "ms", "update", "render", "flip")
+
+    def __init__(self) -> None:
+        self.kind: list[str] = []
+        self.level: list = []
+        self.wake = bytearray()
+        self.ms = array("d")
+        self.update = array("d")
+        self.render = array("d")
+        self.flip = array("d")
+
+    def __len__(self) -> int:
+        return len(self.ms)
+
+    def append(self, kind: str, level, ms: float, update: float, render: float, flip: float, wake: bool) -> int:
+        idx = len(self.ms)
+        self.kind.append(kind)
+        self.level.append(level)
+        self.wake.append(1 if wake else 0)
+        self.ms.append(ms)
+        self.update.append(update)
+        self.render.append(render)
+        self.flip.append(flip)
+        return idx
+
+
+class _StageClock:
+    """Drop-in `capture_sequence` receiver for Renderer.render that times each stage."""
+
+    __slots__ = ("_last", "stages")
+
+    def __init__(self) -> None:
+        self._last = 0.0
+        self.stages: dict[str, list[float]] = {
+            "world": [],
+            "compose": [],
+            "hud": [],
+            "present": [],
+        }
+
+    def begin(self) -> None:
+        self._last = clock()
+
+    def append(self, name: str) -> None:
+        if name == "effects_transition":
+            # Fired after _present() when the iris is active; keep _last at effects_post
+            # so "blit" captures the full _present() duration.
+            return
+        now = clock()
+        dt = (now - self._last) * 1000
+        self._last = now
+        if name == "world":
+            self.stages["world"].append(dt)
+        elif name == "compose":
+            self.stages["compose"].append(dt)
+        elif name == "hud":
+            self.stages["hud"].append(dt)
+        elif name == "blit":
+            self.stages["present"].append(dt)
 
 
 def load_run_class():
@@ -116,9 +231,11 @@ def load_run_class():
 
 
 class Session:
-    def __init__(self, quick: bool):
+    def __init__(self, quick: bool, full: bool = False):
         self.quick = quick
-        self.frames: list[dict] = []  # every timed frame of the campaign
+        self.full = full
+        self.frames = _FrameLog()  # every timed frame of the campaign (GC-light typed arrays)
+        self._start_render_first: list[float] = []
         self.metrics: dict = {}
         self.detail: dict = {}
         self.fingerprint: dict = {}
@@ -127,6 +244,7 @@ class Session:
         self._gc_start = 0.0
         self.wakes = 0  # times the machine slept during the session
         self._wake_until = -1  # frames up to this index ran right after a wake
+        self._step_count = 0
         self._clocks = (time.time(), clock())
 
     # --- harness ---------------------------------------------------------
@@ -194,7 +312,25 @@ class Session:
                     pass
         self.detail["file_warmup"] = {"files": files, "mb": size / 2**20, "ms": (clock() - t0) * 1000}
 
-    def step(self, actions=(), kind=None, level=None) -> dict:
+    def _check_sleep(self, perf: float, frame_s: float) -> bool:
+        """Detect OS sleep without calling time.time() on every single fast frame."""
+        self._step_count += 1
+        if self._step_count % SLEEP_CHECK_EVERY == 0 or frame_s > 0.05:
+            wall = time.time()
+            if (wall - self._clocks[0]) - (perf - self._clocks[1]) > SLEEP_GAP_S:
+                self.wakes += 1
+                self._wake_until = self._step_count + WAKE_FRAMES
+            self._clocks = (wall, perf)
+        return self._step_count <= self._wake_until
+
+    def _step_sim(self, actions=()) -> None:
+        """Advance simulation one tick without rendering or flipping."""
+        sm = self.sm
+        sm.handle_actions(list(actions))
+        self.app_transitions()
+        sm.update(DT)
+
+    def step(self, actions=(), kind=None, level=None, log: _FrameLog | None = None) -> dict:
         """One iteration of app.py's loop, timed (without the frame pacer's wait)."""
         sm = self.sm
         t0 = clock()
@@ -206,24 +342,25 @@ class Session:
         t3 = clock()
         self.pg.display.flip()
         t4 = clock()
-        frame = {
+        ms = (t4 - t0) * 1000
+        upd = (t2 - t0) * 1000  # actions and state changes count as update work
+        rnd = (t3 - t2) * 1000
+        flp = (t4 - t3) * 1000
+        wake = self._check_sleep(t4, t4 - t0)
+        idx = None
+        if kind:
+            target = self.frames if log is None else log
+            idx = target.append(kind, level, ms, upd, rnd, flp, wake)
+        return {
+            "idx": idx,
             "kind": kind,
             "level": level,
-            "ms": (t4 - t0) * 1000,
-            "update": (t2 - t0) * 1000,  # actions and state changes count as update work
-            "render": (t3 - t2) * 1000,
-            "flip": (t4 - t3) * 1000,
+            "ms": ms,
+            "update": upd,
+            "render": rnd,
+            "flip": flp,
+            "wake": wake,
         }
-        wall, perf = time.time(), clock()
-        if (wall - self._clocks[0]) - (perf - self._clocks[1]) > SLEEP_GAP_S:
-            self.wakes += 1
-            self._wake_until = len(self.frames) + WAKE_FRAMES
-        self._clocks = (wall, perf)
-        if len(self.frames) <= self._wake_until:
-            frame["wake"] = True
-        if kind:
-            self.frames.append(frame)
-        return frame
 
     def app_transitions(self) -> None:
         """The state changes app.py's loop makes between input and update."""
@@ -261,6 +398,7 @@ class Session:
             self.step(kind="menu")
         plan = QUICK_CAMPAIGN if self.quick else CAMPAIGN
         prev = None
+        budget = None if self.full else PLAY_RENDER_BUDGET
         for i, (level, kind) in enumerate(plan):
             self.seed(level)
             # The frame that builds the GameState is the level start stall
@@ -274,9 +412,9 @@ class Session:
                 frame = self.choose_on_complete_screen(level, replay=(level == prev))
             gs = self.sm.current
             assert isinstance(gs, m.GameState), f"level {level} did not start ({type(gs).__name__})"
-            frame["render_first"] = frame["render"]
+            self._start_render_first.append(frame["render"])
             label = f"L{level}" + ("-ghost" if level == prev else "")
-            self.play(gs, level, kind, label=label)
+            self.play(gs, level, kind, label=label, render_budget=budget)
             prev = level
             if not self.fingerprint[label]["finished"]:
                 continue  # no level-complete screen: the next level starts directly
@@ -301,6 +439,8 @@ class Session:
                 if self.sm.current is not cur:
                     break
                 frame = self.step(kind="complete", level=level)
+            if frame["idx"] is not None:
+                self.frames.kind[frame["idx"]] = "start"
             frame["kind"] = "start"
             return frame
         # Older level-complete screens: start the level directly
@@ -309,16 +449,32 @@ class Session:
         self.sm.set(self.sm_mod.GameState())
         built = (clock() - t0) * 1000
         frame = self.step(kind="start", level=level)
+        if frame["idx"] is not None:
+            self.frames.ms[frame["idx"]] += built
+            self.frames.update[frame["idx"]] += built
         frame["ms"] += built
         frame["update"] += built
         return frame
 
-    def play(self, gs, level: int, kind: str, label: str, max_frames: int | None = None) -> None:
+    def play(
+        self,
+        gs,
+        level: int,
+        kind: str,
+        label: str,
+        max_frames: int | None = None,
+        render_budget: int | None = None,
+        log: _FrameLog | None = None,
+    ) -> None:
         """Play a level with a recorded run until it is finished, or as long as the run lasts.
 
         The player never runs out of lives: a run that no longer fits the map
         dies and respawns instead of ending on the game-over screen, so a
         level costs the same number of frames on every version.
+
+        When `render_budget` is set and shorter than the run, the simulation
+        still runs every tick (preserving determinism, finishes and ghosts),
+        while rendering evenly-spaced contiguous bursts across the whole level.
         """
         g = gs.game
         run, kind = self.load_run(level, kind)
@@ -332,15 +488,17 @@ class Session:
         coins0 = g.cm.coins
         duration = run.data.get("duration_frames") or len(run.data["inputs"])
         limit = duration + FINISH_SLACK if max_frames is None else min(duration + FINISH_SLACK, max_frames)
+        est_len = min(duration, max_frames) if max_frames is not None else duration
+        measured, warm = render_schedule(est_len, render_budget)
         pause_at = PAUSE[1] if (PAUSE[0] == level and kind == "best" and not self.quick) else None
+        target_log = self.frames if log is None else log
         tick = 0
         finished = False
         world = None  # md5 of the world picture halfway (the end fades to black)
+        half_tick = duration // 2
         for n in range(limit):
             keep_alive(g.player)
-            if tick == duration // 2 and world is None and n:
-                # Without the HUD layer: its timer runs on wall-clock time
-                world = hashlib.md5(self.pg.image.tobytes(g.display_2, "RGBA")).hexdigest()[:12]
+            want_world = tick == half_tick and world is None and n > 0
             kind_now = "play"
             extra = []
             if n == pause_at:
@@ -356,11 +514,34 @@ class Session:
                 run.feed(tick, g.player, g.movement, g.audio)
                 actions = recorded.get(tick, [])
                 tick += 1
-            frame = self.step(actions + extra, kind=kind_now, level=label)
-            if self.sm.current is not gs:
-                frame["kind"] = "finish"  # replay saved, best time saved, level-complete screen built
-                finished = True
-                break
+            do_measure = measured is None or n in measured or n == pause_at
+            near_end = n >= est_len - 5 or bool(getattr(g, "outro", None)) or bool(getattr(g, "endpoint", False))
+            if do_measure or n in warm or want_world or near_end:
+                rec_kind = kind_now if do_measure else None
+                frame = self.step(actions + extra, kind=rec_kind, level=label, log=target_log)
+                if want_world:
+                    # Without the HUD layer: its timer runs on wall-clock time
+                    world = hashlib.md5(self.pg.image.tobytes(g.display_2, "RGBA")).hexdigest()[:12]
+                if self.sm.current is not gs:
+                    if frame["idx"] is not None:
+                        target_log.kind[frame["idx"]] = "finish"
+                    else:
+                        target_log.append(
+                            "finish",
+                            label,
+                            frame["ms"],
+                            frame["update"],
+                            frame["render"],
+                            frame["flip"],
+                            frame["wake"],
+                        )
+                    finished = True
+                    break
+            else:
+                self._step_sim(actions + extra)
+                if self.sm.current is not gs:
+                    finished = True
+                    break
         p = g.player
         self.fingerprint[label] = {
             "run": kind,
@@ -399,52 +580,112 @@ class Session:
         """Start and respawn of every level as a first visit (assets are loaded by now).
 
         Each is the median of LEVEL_REPEATS, so the worst level is not one noisy sample.
+        First visits that trigger lazy asset loading are also recorded in cold_start_ms.
         """
         from scripts.level_cache import list_levels
 
-        start, respawn = {}, {}
+        start, respawn, cold_start = {}, {}, {}
         for level in list_levels():
+            self.forget_runs(level)
             starts, respawns = [], []
-            for _ in range(LEVEL_REPEATS):
-                self.forget_runs(level)
+            repeats = 1 if self.quick else LEVEL_REPEATS
+            i = 0
+            while i < repeats:
                 self.seed(level)
                 self.settings.selected_level = level
+                loads0 = self.image_loads
                 t0 = clock()
                 self.sm.set(self.sm_mod.GameState())
                 self.step()
-                starts.append((clock() - t0) * 1000)
+                dt_start = (clock() - t0) * 1000
+                if i == 0 and self.image_loads > loads0:
+                    cold_start[str(level)] = dt_start
+                    if self.quick:
+                        # One warm repeat so quick mode does not report a cold world load as warm start
+                        repeats = 2
+                elif i == 0 and self.quick and dt_start > 25.0:
+                    # Slow levels can have a single noisy sample; take median of 3
+                    repeats = LEVEL_REPEATS
+                starts.append(dt_start)
                 g = self.sm.current.game
                 lives = getattr(g.player, "lives", 3)
                 t0 = clock()
                 g.load_level(level, lives, respawn=True)
                 respawns.append((clock() - t0) * 1000)
-            start[str(level)] = pct(starts, 0.5)
+                i += 1
+            warm_starts = starts[1:] if (self.quick and len(starts) == 2) else starts
+            start[str(level)] = pct(warm_starts, 0.5)
             respawn[str(level)] = pct(respawns, 0.5)
         self.detail["level_start_ms"] = start
         self.detail["respawn_ms"] = respawn
+        if cold_start:
+            self.detail["level_cold_start_ms"] = cold_start
 
     def hud(self) -> None:
-        """Level 1 played twice, without and with the F1 performance HUD."""
-        p50 = {}
-        cache = {}
-        for on in (False, True):
-            self.forget_runs(1)
-            self.seed(1)
-            self.settings.selected_level = 1
-            self.sm.set(self.sm_mod.GameState())
-            gs = self.sm.current
-            gs.perf_enabled = on
-            before = text_cache_stats()
-            n0 = len(self.frames)
-            self.play(gs, 1, "best", label="hud" if on else "nohud")
-            ms = [f["ms"] for f in self.frames[n0:] if f["kind"] == "play"]
-            del self.frames[n0:]  # not part of the campaign
-            p50[on] = pct(ms, 0.5)
-            cache[on] = hit_rate(before, text_cache_stats())
-        self.metrics["hud.frame_p50_ms"] = p50[True]
-        self.metrics["hud.overhead_ms"] = p50[True] - p50[False]
-        if cache[True] is not None:
-            self.metrics["hud.text_cache_hit_pct"] = cache[True]
+        """F1 performance HUD overhead: one run of level 1 with interleaved on/off blocks.
+
+        Alternating every HUD_BLOCK frames eliminates run-to-run thermal/OS drift
+        while keeping the HUD's 10-frame overlay rebuild cadence intact, in half
+        the time of running the level twice.
+        """
+        selected = self.settings.selected_level
+        self.forget_runs(1)
+        self.seed(1)
+        self.settings.selected_level = 1
+        self.sm.set(self.sm_mod.GameState())
+        gs = self.sm.current
+        g = gs.game
+        run, _ = self.load_run(1, "best")
+        run.place(g.player)
+        g.movement = list(run.held)
+        recorded = {
+            e["tick"]: [a for a in e["inputs"] if a not in ("pause_toggle", "debug_toggle")] for e in run.data["inputs"]
+        }
+        duration = run.data.get("duration_frames") or len(run.data["inputs"])
+        off_ms: list[float] = []
+        on_ms: list[float] = []
+        tc_hits, tc_misses = 0, 0
+        tc_before = None
+        was_on = False
+        tick = 0
+        try:
+            for n in range(duration + FINISH_SLACK):
+                keep_alive(g.player)
+                on = n >= HUD_WARMUP and ((n - HUD_WARMUP) // HUD_BLOCK) % 2 == 1
+                if on != was_on:
+                    if on:
+                        tc_before = text_cache_stats()
+                    elif tc_before is not None:
+                        tc_after = text_cache_stats()
+                        if tc_after:
+                            tc_hits += tc_after["hits"] - tc_before["hits"]
+                            tc_misses += tc_after["misses"] - tc_before["misses"]
+                        tc_before = None
+                    was_on = on
+                gs.perf_enabled = on
+                actions = []
+                if not g.dead and not getattr(g, "hitstop", 0):
+                    run.resync(tick, g.player)
+                    run.feed(tick, g.player, g.movement, g.audio)
+                    actions = recorded.get(tick, [])
+                    tick += 1
+                frame = self.step(actions)
+                if self.sm.current is not gs:
+                    break
+                if n >= HUD_WARMUP and not frame["wake"]:
+                    (on_ms if on else off_ms).append(frame["ms"])
+            if was_on and tc_before is not None:
+                tc_after = text_cache_stats()
+                if tc_after:
+                    tc_hits += tc_after["hits"] - tc_before["hits"]
+                    tc_misses += tc_after["misses"] - tc_before["misses"]
+        finally:
+            self.settings.selected_level = selected
+        if on_ms and off_ms:
+            self.metrics["hud.frame_p50_ms"] = pct(on_ms, 0.5)
+            self.metrics["hud.overhead_ms"] = pct(on_ms, 0.5) - pct(off_ms, 0.5)
+        if tc_hits + tc_misses:
+            self.metrics["hud.text_cache_hit_pct"] = 100 * tc_hits / (tc_hits + tc_misses)
 
     def replay_files(self) -> None:
         """Save and load the longest replay (level 5's best run, ~4900 ticks)."""
@@ -474,35 +715,139 @@ class Session:
         self.seed(WATER_LEVEL)
         self.settings.selected_level = WATER_LEVEL
         self.sm.set(self.sm_mod.GameState())
-        n0 = len(self.frames)
-        self.step(kind="start", level=label)  # the player's first frame, the water renderer's build included
-        self.play(self.sm.current, WATER_LEVEL, "best", label=label)
-        frames = [f for f in self.frames[n0:] if not f.get("wake")]
-        del self.frames[n0:]  # not part of the campaign
+        log = _FrameLog()
+        self.step(kind="start", level=label, log=log)  # the player's first frame, the water renderer's build included
+        budget = None if self.full else WATER_RENDER_BUDGET
+        self.play(self.sm.current, WATER_LEVEL, "best", label=label, render_budget=budget, log=log)
         self.settings.selected_level = selected  # what comes next builds a Game on it
-        ms = [f["ms"] for f in frames if f["kind"] == "play"]
+        shown = [log.ms[i] for i in range(len(log)) if not log.wake[i]]
+        ms = [log.ms[i] for i in range(len(log)) if not log.wake[i] and log.kind[i] == "play"]
         self.metrics["water.frame_p50_ms"] = pct(ms, 0.5)
         self.metrics["water.frame_p99_ms"] = pct(ms, 0.99)
         # Every frame the player sees on the level (stalls included), as frames.over_budget
-        self.metrics["water.frames_over_budget"] = sum(f["ms"] > BUDGET_MS for f in frames)
+        self.metrics["water.frames_over_budget"] = sum(x > BUDGET_MS for x in shown)
 
     def worlds(self) -> None:
         """One level of every other world, WORLD_FRAMES frames each, outside the campaign."""
         selected = self.settings.selected_level
+        budget = None if self.full else WORLD_RENDER_BUDGET
         for name, level, kind in WORLD_LEVELS:
             label = f"W{level}"
             self.forget_runs(level)
             self.seed(level)
             self.settings.selected_level = level
             self.sm.set(self.sm_mod.GameState())
-            n0 = len(self.frames)
-            self.step(kind="start", level=label)
-            self.play(self.sm.current, level, kind, label=label, max_frames=WORLD_FRAMES)
-            ms = [f["ms"] for f in self.frames[n0:] if f["kind"] == "play" and not f.get("wake")]
-            del self.frames[n0:]  # not part of the campaign
+            log = _FrameLog()
+            self.step(kind="start", level=label, log=log)
+            self.play(self.sm.current, level, kind, label=label, max_frames=WORLD_FRAMES, render_budget=budget, log=log)
+            ms = [log.ms[i] for i in range(len(log)) if not log.wake[i] and log.kind[i] == "play"]
             self.metrics[f"world.{name}.frame_p50_ms"] = pct(ms, 0.5)
             self.metrics[f"world.{name}.frame_p99_ms"] = pct(ms, 0.99)
         self.settings.selected_level = selected
+
+    def _prepare_slice(self, level: int, kind: str, skip_ticks: int):
+        """Start `level`, fast-forward `skip_ticks` simulation ticks, and render 3 warmup frames."""
+        self.forget_runs(level)
+        self.seed(level)
+        self.settings.selected_level = level
+        self.sm.set(self.sm_mod.GameState())
+        gs = self.sm.current
+        g = gs.game
+        run, _ = self.load_run(level, kind)
+        run.place(g.player)
+        g.movement = list(run.held)
+        recorded = {
+            e["tick"]: [a for a in e["inputs"] if a not in ("pause_toggle", "debug_toggle")] for e in run.data["inputs"]
+        }
+        tick = 0
+        for n in range(skip_ticks):
+            keep_alive(g.player)
+            actions = []
+            if not g.dead and not getattr(g, "hitstop", 0):
+                run.resync(tick, g.player)
+                run.feed(tick, g.player, g.movement, g.audio)
+                actions = recorded.get(tick, [])
+                tick += 1
+            if n >= skip_ticks - BURST_WARMUP:
+                self.step(actions)
+            else:
+                self._step_sim(actions)
+            if self.sm.current is not gs:
+                break
+        return gs, run, recorded, tick
+
+    def stages(self) -> None:
+        """Zero-overhead render stage breakdown (world, compose, hud, present) via capture_sequence."""
+        selected = self.settings.selected_level
+        breakdown: dict[str, dict[str, float]] = {}
+        try:
+            for name, level, kind, skip in STAGE_SAMPLES:
+                gs, run, recorded, tick = self._prepare_slice(level, kind, skip)
+                if self.sm.current is not gs:
+                    continue
+                renderer = getattr(gs, "_renderer", None)
+                if renderer is None:
+                    continue
+                g = gs.game
+                sc = _StageClock()
+                for _ in range(STAGE_FRAMES):
+                    keep_alive(g.player)
+                    actions = []
+                    if not g.dead and not getattr(g, "hitstop", 0):
+                        run.resync(tick, g.player)
+                        run.feed(tick, g.player, g.movement, g.audio)
+                        actions = recorded.get(tick, [])
+                        tick += 1
+                    self._step_sim(actions)
+                    if self.sm.current is not gs:
+                        break
+                    sc.begin()
+                    renderer.render(g, self.screen, capture_sequence=sc)
+                    self.pg.display.flip()
+                if sc.stages["world"] and sc.stages["present"]:
+                    breakdown[name] = {k: pct(v, 0.5) for k, v in sc.stages.items() if v}
+        finally:
+            self.settings.selected_level = selected
+        if breakdown:
+            self.detail["render_stages"] = breakdown
+            sky = breakdown.get("sky")
+            if sky:
+                for stage in ("world", "compose", "hud", "present"):
+                    if stage in sky:
+                        self.metrics[f"render.{stage}_p50_ms"] = sky[stage]
+
+    def classic_zoom(self) -> None:
+        """Worst-case frame time at classic 640x360 camera zoom (cave + deep water)."""
+        if not hasattr(self.settings, "camera_zoom"):
+            return
+        selected = self.settings.selected_level
+        prev_zoom = self.settings.camera_zoom
+        try:
+            self.settings.camera_zoom = "classic"
+            for name, level, kind, skip in ZOOM_SAMPLES:
+                gs, run, recorded, tick = self._prepare_slice(level, kind, skip)
+                if self.sm.current is not gs:
+                    continue
+                g = gs.game
+                ms: list[float] = []
+                for _ in range(ZOOM_FRAMES):
+                    keep_alive(g.player)
+                    actions = []
+                    if not g.dead and not getattr(g, "hitstop", 0):
+                        run.resync(tick, g.player)
+                        run.feed(tick, g.player, g.movement, g.audio)
+                        actions = recorded.get(tick, [])
+                        tick += 1
+                    frame = self.step(actions)
+                    if self.sm.current is not gs:
+                        break
+                    if not frame["wake"]:
+                        ms.append(frame["ms"])
+                if ms:
+                    self.metrics[f"zoom.classic_{name}_p50_ms"] = pct(ms, 0.5)
+        finally:
+            self.settings.camera_zoom = prev_zoom
+            self.settings.selected_level = selected
 
     def training(self) -> None:
         """Steps per second of the headless training env (random actions, level 0)."""
@@ -530,61 +875,68 @@ class Session:
 
     # --- results -----------------------------------------------------------
     def summarize(self) -> None:
-        m, d = self.metrics, self.detail
-        frames = [f for f in self.frames if not f.get("wake")]
-        by_kind: dict[str, list[dict]] = {}
-        for f in frames:
-            by_kind.setdefault(f["kind"], []).append(f)
+        m, d, f = self.metrics, self.detail, self.frames
+        valid = [i for i in range(len(f)) if not f.wake[i]]
+        by_kind: dict[str, list[int]] = {}
+        for i in valid:
+            by_kind.setdefault(f.kind[i], []).append(i)
         play = by_kind.get("play", [])
         if play:
-            ms = [f["ms"] for f in play]
+            ms = [f.ms[i] for i in play]
             m["frame.p50_ms"] = pct(ms, 0.5)
             m["frame.p95_ms"] = pct(ms, 0.95)
             m["frame.p99_ms"] = pct(ms, 0.99)
             m["frame.max_ms"] = max(ms)
-            m["update.p50_ms"] = pct([f["update"] for f in play], 0.5)
-            m["update.p99_ms"] = pct([f["update"] for f in play], 0.99)
-            m["render.p50_ms"] = pct([f["render"] for f in play], 0.5)
-            m["render.p99_ms"] = pct([f["render"] for f in play], 0.99)
-            m["frame.budget_pct"] = 100 * pct(ms, 0.5) / BUDGET_MS
+            m["update.p50_ms"] = pct([f.update[i] for i in play], 0.5)
+            m["update.p99_ms"] = pct([f.update[i] for i in play], 0.99)
+            m["render.p50_ms"] = pct([f.render[i] for i in play], 0.5)
+            m["render.p99_ms"] = pct([f.render[i] for i in play], 0.99)
+            m["frame.budget_pct"] = 100 * m["frame.p50_ms"] / BUDGET_MS
             m["frames.played"] = len(play)
             # Every frame the player sees in the campaign (stalls included)
-            shown = [f["ms"] for f in frames]
+            shown = [f.ms[i] for i in valid]
             m["frames.over_budget"] = sum(x > BUDGET_MS for x in shown)
             m["frames.hitches"] = sum(x > HITCH_MS for x in shown)
-            per_level: dict[str, dict] = {}
-            for f in play:
-                per_level.setdefault(str(f["level"]), []).append(f["ms"])  # type: ignore[arg-type]
+            per_level: dict[str, list[float]] = {}
+            for i in play:
+                per_level.setdefault(str(f.level[i]), []).append(f.ms[i])
             d["campaign_frame_ms"] = {
                 k: {"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": max(v), "frames": len(v)}
                 for k, v in per_level.items()
             }
         starts = by_kind.get("start", [])
         if starts:
-            d["campaign_start_ms"] = {str(f["level"]): f["ms"] for f in starts}
-            m["level_start.first_ms"] = starts[0]["ms"]  # the first level of a session loads every asset
-            m["level_start.p50_ms"] = pct([f["ms"] for f in starts[1:]] or [starts[0]["ms"]], 0.5)
-            m["level_start.max_ms"] = max(f["ms"] for f in starts[1:]) if len(starts) > 1 else starts[0]["ms"]
-            m["first_frame.render_p50_ms"] = pct([f["render_first"] for f in starts], 0.5)
+            d["campaign_start_ms"] = {str(f.level[i]): f.ms[i] for i in starts}
+            m["level_start.first_ms"] = f.ms[starts[0]]  # the first level of a session loads every asset
+            m["level_start.p50_ms"] = pct([f.ms[i] for i in starts[1:]] or [f.ms[starts[0]]], 0.5)
+            m["level_start.max_ms"] = max(f.ms[i] for i in starts[1:]) if len(starts) > 1 else f.ms[starts[0]]
+            if self._start_render_first:
+                m["first_frame.render_p50_ms"] = pct(self._start_render_first, 0.5)
         finishes = by_kind.get("finish", [])
         if finishes:
-            d["campaign_finish_ms"] = {str(f["level"]): f["ms"] for f in finishes}
-            m["level_finish.p50_ms"] = pct([f["ms"] for f in finishes], 0.5)
-            m["level_finish.max_ms"] = max(f["ms"] for f in finishes)
+            d["campaign_finish_ms"] = {str(f.level[i]): f.ms[i] for i in finishes}
+            m["level_finish.p50_ms"] = pct([f.ms[i] for i in finishes], 0.5)
+            m["level_finish.max_ms"] = max(f.ms[i] for i in finishes)
         for kind, name in (("menu", "menu"), ("complete", "complete_screen"), ("pause", "pause")):
-            if by_kind.get(kind):
-                m[f"{name}.frame_p50_ms"] = pct([f["ms"] for f in by_kind[kind]], 0.5)
+            idxs = by_kind.get(kind)
+            if idxs:
+                vals = [f.ms[i] for i in idxs]
+                m[f"{name}.frame_p50_ms"] = pct(vals, 0.5)
+                if kind == "menu":
+                    m["menu.max_ms"] = max(vals)
         if by_kind.get("pause_first"):
-            m["pause.first_ms"] = by_kind["pause_first"][0]["ms"]
+            m["pause.first_ms"] = f.ms[by_kind["pause_first"][0]]
         if by_kind.get("resume"):
-            m["pause.resume_ms"] = by_kind["resume"][0]["ms"]
-        if frames:
-            m["campaign.wall_s"] = sum(f["ms"] for f in frames) / 1000
+            m["pause.resume_ms"] = f.ms[by_kind["resume"][0]]
+        if valid:
+            m["campaign.wall_s"] = sum(f.ms[i] for i in valid) / 1000
         if d.get("level_start_ms"):
             vals = list(d["level_start_ms"].values())
             m["levels.start_max_ms"] = max(vals)
             m["levels.respawn_max_ms"] = max(d["respawn_ms"].values())
             m["levels.respawn_p50_ms"] = pct(list(d["respawn_ms"].values()), 0.5)
+        if d.get("level_cold_start_ms"):
+            m["levels.cold_start_max_ms"] = max(d["level_cold_start_ms"].values())
         if self.gc_pauses:
             m["gc.max_pause_ms"] = max(self.gc_pauses)
             m["gc.collections"] = len(self.gc_pauses)
@@ -685,8 +1037,23 @@ def main() -> None:
     ap.add_argument("--root", required=True, help="game root to run in (a sandbox or a checkout)")
     ap.add_argument("--out", required=True, help="where to write the JSON result")
     ap.add_argument("--quick", action="store_true", help="a shorter campaign and fewer steps")
+    ap.add_argument("--full", action="store_true", help="render every single frame (no stratified burst sampling)")
+    ap.add_argument(
+        "--only",
+        help=f"comma-separated subset of scenarios to run ({', '.join(SCENARIOS)})",
+    )
     args = ap.parse_args()
     out = os.path.abspath(args.out)
+
+    selected: set[str] | None = None
+    if args.only:
+        selected = {part.strip() for part in args.only.split(",") if part.strip()}
+        unknown = selected - set(SCENARIOS)
+        if unknown:
+            ap.error(f"unknown scenario(s): {', '.join(sorted(unknown))} (choose from {', '.join(SCENARIOS)})")
+
+    def want(name: str, default: bool = True) -> bool:
+        return (name in selected) if selected is not None else default
 
     os.chdir(args.root)  # the game loads data/ relative to its root
     sys.path[0] = os.path.abspath(args.root)  # replaces this script's directory
@@ -695,26 +1062,35 @@ def main() -> None:
     os.environ["NINJA_GAME_TESTING"] = "0"  # as app.py: music and ambience play
     os.environ.setdefault("NINJA_LOG_LEVEL", "WARN")
 
-    s = Session(quick=args.quick)
+    s = Session(quick=args.quick, full=args.full)
     s.scenario("startup", s.boot, t0)
     env = environment(s.pg) if hasattr(s, "pg") else {}
     if "startup" not in s.errors:
         before = text_cache_stats()
         s.scenario("warm_files", s.warm_files)
-        s.watch_gc()
-        s.scenario("campaign", s.campaign)
-        s.unwatch_gc()
-        s.caches(before)
-        s.metrics["memory.campaign_peak_mb"] = peak_rss_mb()  # what a player's session peaks at
+        if want("campaign"):
+            s.watch_gc()
+            s.scenario("campaign", s.campaign)
+            s.unwatch_gc()
+            s.caches(before)
+            s.metrics["memory.campaign_peak_mb"] = peak_rss_mb()  # what a player's session peaks at
+        if want("levels"):
+            s.scenario("levels", s.levels)
         s.summarize()
-        s.scenario("levels", s.levels)
-        s.summarize()  # adds the level sweep
-        s.scenario("hud", s.hud)
-        s.scenario("replay_files", s.replay_files)
-        if not args.quick:
+        if want("hud"):
+            s.scenario("hud", s.hud)
+        if want("replay_files"):
+            s.scenario("replay_files", s.replay_files)
+        if want("water", not args.quick):
             s.scenario("water", s.water)
+        if want("worlds", not args.quick):
             s.scenario("worlds", s.worlds)
-        s.scenario("training", s.training)  # last: the env opens a fullscreen display
+        if want("stages", not args.quick):
+            s.scenario("stages", s.stages)
+        if want("zoom", not args.quick):
+            s.scenario("zoom", s.classic_zoom)
+        if want("training"):
+            s.scenario("training", s.training)  # last: the env opens a fullscreen display
     with open(out, "w") as f:
         json.dump(
             {
