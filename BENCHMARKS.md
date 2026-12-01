@@ -167,13 +167,21 @@ Stalls the player waits for, slowest first (where to look next):
 | Stall | ms |
 |---|---:|
 | Start-up to menu | 254.8 |
+| Cold world visit, level 9 | 88.5 |
 | Start of level 37 | 77.1 |
 | Start of level 36 | 73.9 |
 | Start of level 22 | 69.9 |
 | Start of level 9 | 65.3 |
 | Start of level 10 | 62.5 |
 | Start of level 40 | 59.3 |
-| Start of level 38 | 48.9 |
+
+Render stages by world (p50 ms, via `Renderer.render` stage markers):
+
+| World | World (tiles/entities) | Compose | HUD | Present | Sum |
+|---|---:|---:|---:|---:|---:|
+| sky | 1.77 | 0.18 | 0.17 | 1.87 | 3.98 |
+| cave | 3.52 | 0.17 | 0.15 | 1.33 | 5.16 |
+| water | 2.70 | 0.25 | 0.09 | 1.20 | 4.25 |
 
 ## How it works
 

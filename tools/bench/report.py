@@ -267,7 +267,7 @@ def bars(name: str, title: str, subtitle: str, panels: list[tuple[str, dict[str,
         bar_x, bar_w = ox + 30, pw - 30 - 56
         for i, (lvl, v) in enumerate(data.items()):
             cy = T + 20 + i * 20
-            w = max(2.0, bar_w * v / top)
+            w = max(4.0, bar_w * v / top)
             out.append(f'<text class="a" x="{ox + 22}" y="{cy + 12}" text-anchor="end">{escape(lvl)}</text>')
             out.append(
                 f'<path class="d1" d="M{bar_x},{cy + 3}h{w - 3:.1f}a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h{-(w - 3):.1f}z"/>'
@@ -352,10 +352,12 @@ def stalls(base: dict) -> list[tuple[str, float]]:
     """Every stall the player waits for, slowest first (where to look next)."""
     m, d = base["metrics"], base.get("detail", {})
     out = [(f"Start of level {lvl}", v) for lvl, v in d.get("level_start_ms", {}).items()]
+    out += [(f"Cold world visit, level {lvl}", v) for lvl, v in d.get("level_cold_start_ms", {}).items()]
     out += [(f"Respawn in level {lvl}", v) for lvl, v in d.get("respawn_ms", {}).items()]
     out += [(f"Finish of {lvl}", v) for lvl, v in d.get("campaign_finish_ms", {}).items()]
     for key, label in (
         ("level_start.first_ms", "First level start of a session"),
+        ("menu.max_ms", "Menu frame max (preload stall)"),
         ("pause.first_ms", "Opening the pause screen"),
         ("startup.to_menu_ms", "Start-up to menu"),
         ("gc.max_pause_ms", "Longest GC pause"),
@@ -480,6 +482,7 @@ def dashboard(base: dict | None, history: dict) -> None:
                 for lvl, v in level_sort(d.get("level_start_ms", {})).items()
             ],
             "stalls": stalls(base)[:8],
+            "render_stages": d.get("render_stages"),
         }
     # "<" escaped: no subject can end the <script> the data sits in
     payload = json.dumps(rounded(data), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -641,6 +644,20 @@ def write() -> None:
         for label, v in stalls(base)[:8]:
             md.append(f"| {label} | {v:.1f} |")
         md.append("")
+        stages = base.get("detail", {}).get("render_stages")
+        if stages:
+            md += [
+                "Render stages by world (p50 ms, via `Renderer.render` stage markers):",
+                "",
+                "| World | World (tiles/entities) | Compose | HUD | Present | Sum |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+            for wname, st in stages.items():
+                vals = [st.get(k, 0.0) for k in ("world", "compose", "hud", "present")]
+                md.append(
+                    f"| {wname} | {vals[0]:.2f} | {vals[1]:.2f} | {vals[2]:.2f} | {vals[3]:.2f} | {sum(vals):.2f} |"
+                )
+            md.append("")
 
     md += [
         "## How it works",

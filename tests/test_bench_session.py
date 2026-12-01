@@ -128,3 +128,48 @@ def test_merge_sessions_trimmed_spread_resists_single_outlier_with_five_sessions
     assert merged["metrics"]["frame.p50_ms"] == 3.52
     # Trimmed spread drops the single extreme min/max (3.50 and 9.99) -> tight spread
     assert merged["spread"]["frame.p50_ms"] < 0.02
+
+
+def test_probe_ignores_demo_game_loads_and_strips_scaled(monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.tilemap import Tilemap
+    from tools.bench.probe import Probe
+
+    recorded_modes = []
+    fake_pg = SimpleNamespace(
+        SCALED=512,
+        display=SimpleNamespace(
+            set_mode=lambda size=(0, 0), flags=0, depth=0, display=0, vsync=0: recorded_modes.append((flags, vsync)),
+            flip=lambda: None,
+            update=lambda: None,
+        ),
+        time=SimpleNamespace(Clock=None, wait=None, delay=None),
+    )
+    orig_load = Tilemap.load
+    monkeypatch.setattr(Tilemap, "load", lambda self, path, *a, **k: None)
+    try:
+        probe = Probe(0.0)
+        probe.install(fake_pg)
+        # SCALED and vsync are stripped on the dummy video driver
+        fake_pg.display.set_mode((1280, 720), 512 | 4, 0, 0, 1)
+        assert recorded_modes == [(4, 0)]
+
+        # DemoGame map loads on the title screen do not start gameplay timing
+        class DemoGame:
+            pass
+
+        class Game:
+            pass
+
+        demo_tm = SimpleNamespace(game=DemoGame())
+        Tilemap.load(demo_tm, "data/maps/36.json")
+        assert probe.play_from is None and probe.loads == []
+
+        # A real Game load starts gameplay timing
+        probe.flips.extend([0.1] * 30)
+        real_tm = SimpleNamespace(game=Game())
+        Tilemap.load(real_tm, "data/maps/0.json")
+        assert probe.play_from == 30 and len(probe.loads) == 1
+    finally:
+        Tilemap.load = orig_load
