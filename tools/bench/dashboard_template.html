@@ -156,7 +156,7 @@ footer { color: var(--muted); font-size: 12px; }
 
   <section id="levels">
     <h2>Per level, now</h2>
-    <p class="note">Start and respawn of every level as a first visit, and the median frame while playing levels 0-6 in the campaign. Hover a level to read all three.</p>
+    <p class="note">Start and respawn of every level as a first visit, and the median frame p50 for every played level (campaign 0-6, worlds 9/14/18/21, water 25). Hover a level to read all three.</p>
     <div class="card"><div class="chart" id="levels-chart"></div></div>
   </section>
 
@@ -686,7 +686,7 @@ function levelBars() {
   const cols = [
     ['start', 'Level start'],
     ['respawn', 'Respawn'],
-    ['frame', 'Frame p50 in the campaign'],
+    ['frame', 'Frame p50 (played levels)'],
   ];
   const W = Math.max(220, box.clientWidth);
   const narrow = W < 640;

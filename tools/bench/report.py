@@ -264,11 +264,12 @@ def bars(name: str, title: str, subtitle: str, panels: list[tuple[str, dict[str,
         ox = 16 + k * (pw + gap)
         out.append(f'<text class="s" x="{ox}" y="{T + 8}">{escape(label)}</text>')
         top = max(data.values()) or 1
-        bar_x, bar_w = ox + 30, pw - 30 - 56
+        lbl_w = max(22, max((len(str(lvl)) for lvl in data), default=2) * 6 + 4)
+        bar_x, bar_w = ox + lbl_w + 8, pw - (lbl_w + 8) - 48
         for i, (lvl, v) in enumerate(data.items()):
             cy = T + 20 + i * 20
             w = max(4.0, bar_w * v / top)
-            out.append(f'<text class="a" x="{ox + 22}" y="{cy + 12}" text-anchor="end">{escape(lvl)}</text>')
+            out.append(f'<text class="a" x="{ox + lbl_w}" y="{cy + 12}" text-anchor="end">{escape(lvl)}</text>')
             out.append(
                 f'<path class="d1" d="M{bar_x},{cy + 3}h{w - 3:.1f}a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h{-(w - 3):.1f}z"/>'
             )
@@ -342,6 +343,32 @@ def windows(entries: list[dict]) -> str:
             parts.append(f"{w[0]}x{w[1]} from {e['date'][:10]}")
             seen = w
     return ", ".join(parts)
+
+
+# Standalone world / water levels whose frame p50 is measured outside the campaign
+EXTRA_LEVEL_FRAME_METRICS = (
+    ("9", "world.cave.frame_p50_ms"),
+    ("14", "world.desert.frame_p50_ms"),
+    ("18", "world.mars.frame_p50_ms"),
+    ("21", "world.lagoon.frame_p50_ms"),
+    ("25", "water.frame_p50_ms"),
+)
+
+
+def level_frame_p50(base: dict, include_ghost: bool = False) -> dict[str, float]:
+    """Measured gameplay frame p50 per level (campaign 0-6 plus world/water levels)."""
+    d = base.get("detail", {})
+    m = base.get("metrics", {})
+    out: dict[str, float] = {}
+    for k, v in d.get("campaign_frame_ms", {}).items():
+        if not include_ghost and "-" in k:
+            continue
+        label = k if include_ghost else k.lstrip("L")
+        out[label] = v["p50"]
+    for lvl, key in EXTRA_LEVEL_FRAME_METRICS:
+        if key in m:
+            out[f"L{lvl}" if include_ghost else lvl] = m[key]
+    return level_sort(out)
 
 
 def level_sort(d: dict) -> dict:
@@ -458,7 +485,7 @@ def dashboard(base: dict | None, history: dict) -> None:
     }
     if base:
         d = base.get("detail", {})
-        frames = d.get("campaign_frame_ms", {})
+        frames_by_lvl = level_frame_p50(base, include_ghost=False)
         data["base"] = {
             "commit": base["commit"],
             "subject": base["subject"],
@@ -477,7 +504,7 @@ def dashboard(base: dict | None, history: dict) -> None:
                     "level": lvl,
                     "start": v,
                     "respawn": d.get("respawn_ms", {}).get(lvl),
-                    "frame": frames.get(f"L{lvl}", {}).get("p50"),
+                    "frame": frames_by_lvl.get(lvl),
                 }
                 for lvl, v in level_sort(d.get("level_start_ms", {})).items()
             ],
@@ -607,10 +634,9 @@ def write() -> None:
     if base and base.get("detail", {}).get("level_start_ms"):
         d = base["detail"]
         panels = [("Level start (ms)", level_sort(d["level_start_ms"])), ("Respawn (ms)", level_sort(d["respawn_ms"]))]
-        if d.get("campaign_frame_ms"):
-            panels.append(
-                ("Frame p50 in the campaign (ms)", {k: v["p50"] for k, v in level_sort(d["campaign_frame_ms"]).items()})
-            )
+        played = level_frame_p50(base, include_ghost=True)
+        if played:
+            panels.append(("Frame p50, played levels (ms)", played))
         md += [
             "## Per level",
             "",
