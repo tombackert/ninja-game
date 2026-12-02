@@ -108,27 +108,43 @@ class _TransientGlow:
 @dataclass(frozen=True)
 class ArenaTheme:
     tile_tint: RGB
-    tile_haze: RGB
+    tile_lift: RGB
+    rim_top: RGB
+    rim_bevel: RGB
+    rim_side: RGB
+    outline_rgb: RGB
     vignette_alpha: int
     accent_rgb: RGB
 
 
 ARENA_THEMES: Dict[int, ArenaTheme] = {
     0: ArenaTheme(
-        tile_tint=(206, 218, 246),  # cool silver-indigo moonlight wash
-        tile_haze=(10, 16, 32),
+        tile_tint=(238, 244, 255),  # crisp moonlit stone (clear separation from midnight sky)
+        tile_lift=(18, 24, 38),  # subtle silver moonlight bounce lift
+        rim_top=(202, 226, 255),  # pale silver moonbeam specular edge
+        rim_bevel=(136, 172, 224),
+        rim_side=(122, 152, 204),
+        outline_rgb=(6, 9, 20),
         vignette_alpha=95,
         accent_rgb=(156, 206, 255),
     ),
     1: ArenaTheme(
-        tile_tint=(186, 182, 214),  # moody subterranean cavern slate
-        tile_haze=(12, 10, 24),
+        tile_tint=(226, 226, 248),  # crisp carved stone contrasting deep obsidian cavern
+        tile_lift=(20, 22, 34),  # subtle crystal/torch ambient bounce
+        rim_top=(162, 218, 242),  # cool bioluminescent top rim
+        rim_bevel=(108, 154, 192),
+        rim_side=(128, 176, 212),  # readable wall-kick pillar catchlight
+        outline_rgb=(5, 5, 14),
         vignette_alpha=125,
         accent_rgb=(112, 224, 244),
     ),
     2: ArenaTheme(
-        tile_tint=(255, 206, 176),  # warm golden-crimson sunset light on temple stone
-        tile_haze=(26, 12, 14),
+        tile_tint=(255, 228, 204),  # warm sunset-lit temple masonry
+        tile_lift=(28, 16, 10),  # golden-hour ambient lift
+        rim_top=(255, 228, 156),  # warm sunset gold top specular rim
+        rim_bevel=(232, 158, 94),
+        rim_side=(214, 142, 92),
+        outline_rgb=(20, 9, 16),
         vignette_alpha=88,
         accent_rgb=(255, 168, 92),
     ),
@@ -1061,9 +1077,105 @@ class ArenaStage:
 
         self._draw_particles(surf, fg=False)
 
-    def grade_tiles(self, tile_surf: pygame.Surface) -> None:
-        """Tint solid tiles subtly into the arena's lighting mood so they never look pasted-on."""
-        tile_surf.fill((*self.theme.tile_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    def grade_tiles(self, tile_surf: pygame.Surface, arena: Optional[object] = None) -> None:
+        """Grade solid tiles into the arena's lighting mood with crisp figure-ground separation.
+
+        Bakes once into the static tile layer (zero per-frame cost):
+        1. Soft grounding drop-shadows beneath floating ledges (lifts platforms off the backdrop).
+        2. Crisp 1px dark ink silhouette contour (matches Ninja Game's foreground outline style).
+        3. Theme-matched ambient bounce lift & top-edge specular rim light from the arena's
+           real light source (moonlight, cavern crystal sheen, or golden sunset) so every
+           walkable ledge and wall-kick column reads instantly without breaking the art style.
+        """
+        th = self.theme
+        solids = getattr(arena, "solids", None)
+        if solids is None:
+            solids = get_arena(self.arena_id).solids
+
+        # Copy raw rendered tiles and apply gentle theme tint + luminance lift (only on opaque pixels)
+        graded = tile_surf.copy()
+        graded.fill((*th.tile_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        # Apply subtle additive lift strictly inside the solid tile mask so transparent air stays clear
+        lift = pygame.Surface(graded.get_size(), pygame.SRCALPHA)
+        for tx, ty in solids:
+            pygame.draw.rect(lift, (*th.tile_lift, 0), (_wx(tx * TILE_SIZE), _wy(ty * TILE_SIZE), TILE_SIZE, TILE_SIZE))
+        graded.blit(lift, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+        # Build crisp 1px silhouette outline around solid geometry (exact Ninja Game renderer trick)
+        solid_mask = pygame.Surface(graded.get_size(), pygame.SRCALPHA)
+        for tx, ty in solids:
+            pygame.draw.rect(
+                solid_mask,
+                (255, 255, 255, 255),
+                (_wx(tx * TILE_SIZE), _wy(ty * TILE_SIZE), TILE_SIZE, TILE_SIZE),
+            )
+        mask = pygame.mask.from_surface(solid_mask)
+        outline = mask.to_surface(setcolor=(*th.outline_rgb, 240), unsetcolor=(0, 0, 0, 0))
+
+        # Compose final static layer: drop shadows -> 1px ink outline -> graded tiles -> specular rim
+        tile_surf.fill((0, 0, 0, 0))
+
+        # 1. Soft drop shadows below floating ledges and along exposed side walls
+        for tx, ty in solids:
+            if not (1 <= tx <= 22 and 1 <= ty <= 13):
+                continue
+            rx, ry = _wx(tx * TILE_SIZE), _wy(ty * TILE_SIZE)
+            if (tx, ty + 1) not in solids:
+                for dy_s, alpha_s in ((1, 130), (2, 85), (3, 45), (4, 20)):
+                    pygame.draw.rect(tile_surf, (4, 6, 14, alpha_s), (rx, ry + TILE_SIZE + dy_s - 1, TILE_SIZE, 1))
+            if (tx - 1, ty) not in solids:
+                pygame.draw.rect(tile_surf, (4, 6, 14, 70), (rx - 2, ry, 2, TILE_SIZE))
+            if (tx + 1, ty) not in solids:
+                pygame.draw.rect(tile_surf, (4, 6, 14, 70), (rx + TILE_SIZE, ry, 2, TILE_SIZE))
+
+        # 2. Crisp 1px silhouette outline behind solid geometry
+        for odx, ody in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            tile_surf.blit(outline, (odx, ody))
+
+        # 3. Graded tile art (including edge dressing)
+        tile_surf.blit(graded, (0, 0))
+
+        # 4. Natural environmental rim light along walkable platform tops & exposed pillar faces
+        rim_layer = pygame.Surface(tile_surf.get_size(), pygame.SRCALPHA)
+        for tx, ty in solids:
+            rx, ry = _wx(tx * TILE_SIZE), _wy(ty * TILE_SIZE)
+            is_interior = 1 <= tx <= 22 and 1 <= ty <= 13
+            # Exposed walkable top edge (skip grass floor y=14 on Moonlit Dojo where green grass pops)
+            if ty > 0 and (tx, ty - 1) not in solids and 1 <= tx <= 22:
+                if not (self.arena_id == 0 and ty == 14):
+                    pygame.draw.line(rim_layer, (*th.rim_top, 205), (rx, ry), (rx + TILE_SIZE - 1, ry))
+                    pygame.draw.line(rim_layer, (*th.rim_bevel, 95), (rx, ry + 1), (rx + TILE_SIZE - 1, ry + 1))
+            # Subtle side catchlight on interior floating ledges / vertical wall-kick pillars
+            if is_interior:
+                if (tx - 1, ty) not in solids:
+                    pygame.draw.line(rim_layer, (*th.rim_side, 125), (rx, ry + 1), (rx, ry + TILE_SIZE - 2))
+                if (tx + 1, ty) not in solids:
+                    pygame.draw.line(
+                        rim_layer,
+                        (*th.rim_side, 125),
+                        (rx + TILE_SIZE - 1, ry + 1),
+                        (rx + TILE_SIZE - 1, ry + TILE_SIZE - 2),
+                    )
+                # Subtle dark underside bevel on floating platforms so underside thickness reads crisply
+                if (tx, ty + 1) not in solids:
+                    pygame.draw.line(
+                        rim_layer,
+                        (*th.outline_rgb, 165),
+                        (rx, ry + TILE_SIZE - 1),
+                        (rx + TILE_SIZE - 1, ry + TILE_SIZE - 1),
+                    )
+            # Crisp inner rim on left/right arena boundary walls (wall-jump lanes!)
+            if tx == 0 and 1 <= ty <= 13:
+                pygame.draw.line(
+                    rim_layer,
+                    (*th.rim_side, 105),
+                    (rx + TILE_SIZE - 1, ry),
+                    (rx + TILE_SIZE - 1, ry + TILE_SIZE - 1),
+                )
+            elif tx == 23 and 1 <= ty <= 13:
+                pygame.draw.line(rim_layer, (*th.rim_side, 105), (rx, ry), (rx, ry + TILE_SIZE - 1))
+
+        tile_surf.blit(rim_layer, (0, 0))
 
     def render_foreground_fx(
         self,

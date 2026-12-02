@@ -415,7 +415,7 @@ class DuelGameState(State):
         ox0 = (ARENA_W_PX - VIEW_W) // 2
         oy0 = (ARENA_H_PX - VIEW_H) // 2
         self.tilemap.render(self._tile_layer, offset=(ox0, oy0))
-        self.stage.grade_tiles(self._tile_layer)
+        self.stage.grade_tiles(self._tile_layer, self.arena)
 
         try:
             self.star_img = self.am.get_image("star.png")
