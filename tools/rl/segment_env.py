@@ -330,8 +330,10 @@ def human_route(level: int, start: int, span: int, log=print) -> list:
     return frames
 
 
-def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> guide.Guide:
-    """The guide of the stretch (tools/rl/guide.py), cached like its route."""
+def stretch_guide(level: int, start: int, span: int, env=None, log=print, fast: bool = False) -> guide.Guide:
+    """The guide of the stretch (tools/rl/guide.py), cached like its route.
+    With `fast=True`, runs 1 refinement + 1 enemy round on a tighter node cap
+    for rapid level iteration."""
     path = os.path.join(CACHE_DIR, f"{level}_{start}_{span}_guide.json")
     key = _cache_key(level)
     table = guide.load(path, key)
@@ -344,6 +346,9 @@ def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> gui
         env.reset(0)
     flames = guide.Flames.from_hazards(env.game.hazards) if getattr(env.game, "hazards", None) else None
     flames = flames if flames is not None and flames.jets else None
+    g_rounds = 1 if fast else GUIDE_ROUNDS
+    e_rounds = 1 if fast else ENEMY_ROUNDS
+    miss_cap = min(500, guide.MISS_EXPAND) if fast else guide.MISS_EXPAND
     with guide.planners(env.solids, env.waypoints):
         anchors: set = set()
         spine: set = set()
@@ -359,7 +364,7 @@ def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> gui
             spine=spine,
         )
         last = 1.0
-        for r in range(GUIDE_ROUNDS):
+        for r in range(g_rounds):
             env.guide = guide.Guide(list(table.values()), flames)
             misses, timed, rate = _guide_misses(env, r)
             if last - rate < GUIDE_GAIN:
@@ -373,13 +378,13 @@ def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> gui
             # They end on the route, not on another plan: answers near the end
             # of one plan and the middle of another can go round in a loop
             plans = guide.plan_from(
-                env.solids, env.waypoints, misses, anchors=set(spine), stop=MISS_STOP, max_expand=guide.MISS_EXPAND
+                env.solids, env.waypoints, misses, anchors=set(spine), stop=MISS_STOP, max_expand=miss_cap
             )
             for k, v in plans.items():
                 table.setdefault(k, v)
             if timed:
                 plans = guide.plan_from(
-                    env.solids, env.waypoints, timed, flames=flames, anchors=anchors, max_expand=guide.MISS_EXPAND
+                    env.solids, env.waypoints, timed, flames=flames, anchors=anchors, max_expand=miss_cap
                 )
                 for k, v in plans.items():
                     table.setdefault(k, v)
@@ -387,14 +392,14 @@ def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> gui
         # leaves the route where the rounds above, without enemies, never go:
         # plan from the states the route action with the enemies in gets
         # lost in, so its way leads back
-        for r in range(ENEMY_ROUNDS):
+        for r in range(e_rounds):
             env.guide = guide.Guide(list(table.values()), flames)
             lost = _enemy_misses(env, r)
             if not lost:
                 break
             log(f"[guide] {len(table):,} states, enemy round {r + 1}: planning from {len(lost):,} states")
             plans = guide.plan_from(
-                env.solids, env.waypoints, lost, anchors=set(spine), stop=MISS_STOP, max_expand=guide.MISS_EXPAND
+                env.solids, env.waypoints, lost, anchors=set(spine), stop=MISS_STOP, max_expand=miss_cap
             )
             for k, v in plans.items():
                 table.setdefault(k, v)
@@ -722,6 +727,7 @@ class SegmentEnv:
         reward: dict | None = None,
         spread: float = 0.0,
         use_guide: bool = True,
+        fast_guide: bool = False,
         route_action: bool = False,
         stack: int = STACK,
         game=None,
@@ -845,7 +851,7 @@ class SegmentEnv:
         self._rejoined: dict = {}  # (state, down, waypoint, tick) -> whether the guide's way gets back (_rejoins)
         self._memo_by = None  # the guide these two are of
         if use_guide:
-            self.guide = stretch_guide(level, start, self.span, env=self)
+            self.guide = stretch_guide(level, start, self.span, env=self, fast=fast_guide)
 
     def _sim_step(self) -> None:
         """Advance simulation one tick, skipping cosmetic systems when headless."""

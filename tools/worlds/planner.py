@@ -374,6 +374,8 @@ class SegmentSearch:
             yield SegmentResult(True, [], start, 0)
             return
         durs = sorted(durations)
+        durs_max = durs[-1]
+        durs_len = len(durs)
         counter = itertools.count()
         next_c = counter.__next__
         nodes = [(start, start_down, -1, None)]  # id -> (state, down, parent, action)
@@ -388,7 +390,17 @@ class SegmentSearch:
         step_fn = ph.step
         press_jump_fn = ph.press_jump
         press_dash_fn = ph.press_dash
-        goal_contains = goal.wp.contains if type(goal) is FieldGoal else goal.contains
+        gtype = type(goal)
+        if gtype is Waypoint or gtype is FieldGoal:
+            gwp = goal.wp if gtype is FieldGoal else goal
+            gx0, gx1 = gwp._px0 - 4.0, gwp._px1 - 4.0
+            gy0, gy1 = gwp._py0 - 7.5, gwp._py1 - 7.5
+            g_ground = gwp.ground
+            goal_contains = None
+        else:
+            gx0 = gx1 = gy0 = gy1 = 0.0
+            g_ground = False
+            goal_contains = goal.contains
         goal_distance = goal.distance
         dash_min_active = ph.DASH_MIN_ACTIVE_ABS
         while heap and expanded < max_expand:
@@ -398,23 +410,29 @@ class SegmentSearch:
             self.expanded = expanded
             jumps = (False, True) if can_jump_fn(s, solids) else (False,)
             dashes = (False, True) if (allow_dash and s[7] == 0) else (False,)
-            ks = durs
+            wait_k = 0
             sdash = s[7]
             if wait and sdash != 0:
                 adash = sdash if sdash > 0 else -sdash
                 if adash <= dash_min_active and adash not in durs:
-                    ks = durs + [adash]  # F3: hold on until the dash is ready
-            max_k = ks[-1] if ks is durs else (ks[-1] if ks[-1] > durs[-1] else durs[-1])
+                    wait_k = adash  # F3: hold on until the dash is ready
+            max_k = wait_k if wait_k > durs_max else durs_max
             for m in (1, -1, 0):
                 for jump in jumps:
                     for dash in dashes:
                         if no_dash_climb and jump and dash_climb_press(s, dash, solids):
                             continue
-                        # Simulate once up to max_k frames, recording the trajectory;
-                        # each duration k in ks reuses its prefix identically.
+                        # Simulate once up to max_k frames, capturing only the
+                        # checkpoints in `durs` (plus optional `wait_k`) and any
+                        # goal hit to avoid per-frame list/tuple allocations.
                         cur = s
-                        traj: list = []  # (cur, cur_down) after frame 1..n
+                        snaps: list = []  # (k, cur, cur_down)
+                        wait_snap = None
+                        ki = 0
+                        next_k = durs[0]
                         reached_at = 0
+                        reached_s = None
+                        reached_down = False
                         for i in range(max_k):
                             if i == 0:
                                 if hazard is not None and hazard(g, press_dash_fn(cur) if dash else cur):
@@ -430,34 +448,29 @@ class SegmentSearch:
                                 break
                             if blocked is not None and blocked(cur):
                                 break
-                            traj.append((cur, cur_down))
-                            if goal_contains(cur, cur_down):
-                                reached_at = i + 1
+                            step_n = i + 1
+                            if goal_contains is None:
+                                hit = (not g_ground or cur_down) and gx0 <= cur[0] <= gx1 and gy0 <= cur[1] <= gy1
+                            else:
+                                hit = goal_contains(cur, cur_down)
+                            if hit:
+                                reached_at = step_n
+                                reached_s = cur
+                                reached_down = cur_down
                                 break
-                        n_sim = len(traj)
-                        if not n_sim:
+                            if step_n == next_k:
+                                snaps.append((step_n, cur, cur_down))
+                                ki += 1
+                                next_k = durs[ki] if ki < durs_len else 0
+                            if step_n == wait_k:
+                                wait_snap = (step_n, cur, cur_down)
+                        if wait_snap is not None:
+                            snaps.append(wait_snap)
+                        if not snaps and not reached_at:
                             continue
                         first_act = (m, jump, dash)
                         rest_act = (m, False, False)
-                        for k in ks:
-                            if reached_at and k >= reached_at:
-                                end_s, end_down = traj[reached_at - 1]
-                                ak = _arrival_key(end_s)
-                                if ak in arrived:
-                                    continue
-                                arrived.add(ak)
-                                child = len(nodes)
-                                act = (first_act,) + (rest_act,) * (reached_at - 1)
-                                nodes.append((end_s, end_down, nid, act))
-                                res = SegmentResult(True, _unwind(nodes, child), end_s, expanded)
-                                if safe and not can_land(end_s, solids, dash=True):
-                                    held.append(res)
-                                    continue
-                                yield res
-                                continue
-                            if k > n_sim:
-                                continue
-                            end_s, end_down = traj[k - 1]
+                        for k, end_s, end_down in snaps:
                             g2 = g + k
                             kk = key(end_s, end_down)
                             if hazard is not None:
@@ -469,6 +482,19 @@ class SegmentSearch:
                             act = (first_act,) + (rest_act,) * (k - 1)
                             nodes.append((end_s, end_down, nid, act))
                             heappush(heap, (g2 + weight * goal_distance(end_s), next_c(), g2, child))
+                        if reached_at:
+                            # Preserve exact original order: yields once for first k >= reached_at
+                            ak = _arrival_key(reached_s)
+                            if ak not in arrived:
+                                arrived.add(ak)
+                                child = len(nodes)
+                                act = (first_act,) + (rest_act,) * (reached_at - 1)
+                                nodes.append((reached_s, reached_down, nid, act))
+                                res = SegmentResult(True, _unwind(nodes, child), reached_s, expanded)
+                                if safe and not can_land(reached_s, solids, dash=True):
+                                    held.append(res)
+                                else:
+                                    yield res
         self.hit_limit = expanded >= max_expand
         self.exhausted = not heap  # every state was tried: within its moves there is no way
         for res in held:

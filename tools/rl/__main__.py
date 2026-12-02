@@ -80,6 +80,8 @@ def _env_kwargs(args) -> dict:
     }
     if getattr(args, "no_guide", False):
         kw["use_guide"] = False
+    if getattr(args, "fast_guide", False):
+        kw["fast_guide"] = True
     return kw
 
 
@@ -284,6 +286,7 @@ def main(argv=None) -> int:
         p.add_argument("--delay", type=int, default=12, help="reaction delay in frames")
         p.add_argument("--no-route-action", action="store_true", help="only the agent's own moves, no route action")
         p.add_argument("--no-guide", action="store_true", help="skip building/loading the search guide (fast pure RL)")
+        p.add_argument("--fast-guide", action="store_true", help="build a 1-round fast guide when uncached")
         if name == "train":
             p.add_argument("--steps", type=int, default=600_000)
             p.add_argument("--envs", type=int, default=os.cpu_count() or 2)
