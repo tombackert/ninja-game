@@ -377,24 +377,22 @@ def test_the_route_action_does_not_look_again_while_its_way_stays_clear(monkeypa
     assert len(looks) == 16 // segment_env.RECHECK
 
 
-def test_a_player_expects_the_shot_of_a_gunner_whose_walk_ends():
+def test_a_player_expects_the_shot_of_an_aiming_gunner():
     env = SegmentEnv(11, 9, span=3)
     env.reset(seed=0)
     gunner = next(e for e in env.game.enemies if e.kind.name == "gunner")
     p = env.game.player
     p.pos = [gunner.pos[0] + 60, gunner.pos[1]]  # in front of it, at its height
-    gunner.flip, gunner.walking = False, 5  # facing the player, 5 frames left of its walk
+    gunner.flip, gunner.walking, gunner.aim_timer = False, 0, 5  # aiming: fires in 5 frames
     armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
     shots = env._expected_shots(armed, age=0)
     assert len(shots) == 1
     x, y, vx, vy, grav, f, owner = shots[0]
     assert f == 5 and vx > 0 and vy == 0 and owner is gunner
+    assert x == gunner.rect().centerx + 8
     path = env._shot_path(x, y, vx, vy, grav, f)
     assert path[3] is None and path[5] is not None  # in the air from frame 6 on
-    gunner.flip = True  # facing away: no shot at the player
-    armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
-    assert env._expected_shots(armed, age=0) == []
-    gunner.flip, gunner.walking = False, 0  # standing: it fires when it next walks, unseen
+    gunner.aim_timer = 0  # not aiming: no shot expected yet
     armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
     assert env._expected_shots(armed, age=0) == []
 
@@ -498,7 +496,11 @@ def test_the_route_action_kills_a_gunner_in_its_way(monkeypatch):
 def test_the_route_action_leaves_a_gunner_that_is_no_danger_or_behind(monkeypatch):
     env = SegmentEnv(11, 9, span=3)
     monkeypatch.setattr(env, "_rejoins", lambda *a: True)
-    s, _gunner, ahead = _gunner_in_the_way(env, 50, faces_player=False)  # it faces away
+    s, gunner, ahead = _gunner_in_the_way(env, 50, faces_player=False)  # faces away and cooling down
+    gunner.cooldown = 60
+    env._walkers.clear()
+    for _ in range(env.reaction_delay + 2):
+        env._walkers.append(env._walker_snapshot())
     assert env._attack_move(s, env._threats(), ahead) is None
     s, _gunner, ahead = _gunner_in_the_way(env, -40, faces_player=True)  # behind: going back costs the dash
     assert env._attack_move(s, env._threats(), ahead) is None

@@ -90,9 +90,19 @@ import pygame  # noqa: E402
 
 from game import Game  # noqa: E402
 from scripts.ai.behaviors import (  # noqa: E402
+    CHASER_GAP_WAKE_X,
     CHASER_GIVE_UP,
     FEET,
     PROBE,
+    THROW_TELEGRAPH,
+    TURRET_TURN_DELAY,
+    _gap_between,
+    _ground_ahead,
+    _ground_ahead_blocked,
+    _has_los,
+    _hazards_along_hop,
+    _hop_ceiling_blocked,
+    _pick_throw,
     _spikes_ahead,
     _zone_ahead,
     throw_velocity,
@@ -546,13 +556,16 @@ def segment_threats(level: int, margin_x: int = 12, margin_y: int = 6) -> list:
     return out
 
 
-def _throw(kind, hx: float, hy: float, cx: float, cy: float) -> tuple | None:
+def _throw(kind, hx: float, hy: float, cx: float, cy: float, tilemap=None) -> tuple | None:
     """(vx, vy) of the star a thrower whose hand is at (hx, hy) throws at a
     player whose middle is at (cx, cy); None if they are out of its sight or
     reach (scripts/ai/behaviors.py, ThrowerPolicy)."""
     dx, dy = cx - hx, cy - hy
     if not (abs(dx) < kind.sight_x and abs(dy) < kind.sight_y):
         return None
+    if tilemap is not None:
+        sx = hx + (-6 if dx < 0 else 6)
+        return _pick_throw(kind, tilemap, sx, hy, dx, dy)
     return throw_velocity(kind, dx, dy)
 
 
@@ -577,11 +590,12 @@ class _Path(list):
 
 class _Hopper:
     """A jumper's hops ahead of time, by its own rules (scripts/ai/behaviors.py,
-    JumperPolicy): on the ground it waits out its cooldown, then hops
-    forward; in the air it keeps going forward and falls. Where it would
-    turn before a hop (a gap, a wall) is not foreseen."""
+    JumperPolicy): on the ground it waits out its cooldown, turns before a gap,
+    wall, low ceiling, hazard or start zone, then hops forward; in the air it
+    keeps going forward and falls."""
 
     def __init__(self, enemy, x: float, y: float, flip: bool, vy: float, cooldown: int):
+        self.game = enemy.game
         self.tm = enemy.game.tilemap
         self.kind = enemy.kind
         self.size = enemy.size
@@ -590,11 +604,29 @@ class _Hopper:
         w, h = self.size
         self.ground = vy >= 0 and bool(self.tm.solid_check((x + w // 2, y + h + 1)))
 
+    def rect(self) -> pygame.Rect:
+        return pygame.Rect(self.pos[0], self.pos[1], self.size[0], self.size[1])
+
     def step(self) -> None:
         kind = self.kind
-        if self.ground:  # waits out its cooldown, then hops
+        if self.ground:  # waits out its cooldown, turns if blocked, then hops
             self.cooldown = max(0, self.cooldown - 1)
             if self.cooldown:
+                return
+            reach = int(kind.speed * (2 * -kind.hop_velocity / GRAVITY_ACCEL)) + PROBE
+            tm = self.tm
+            for _ in range(2):
+                if (
+                    _ground_ahead(self, tm, reach)
+                    and not _ground_ahead_blocked(self, tm, reach)
+                    and not _hop_ceiling_blocked(self, tm, reach)
+                    and not _hazards_along_hop(self, tm, reach)
+                    and not _zone_ahead(self, reach)
+                ):
+                    break
+                self.flip = not self.flip
+            else:
+                self.cooldown = kind.hop_period
                 return
             self.vy, self.cooldown, self.ground = kind.hop_velocity, kind.hop_period, False
         w, h = self.size
@@ -656,15 +688,18 @@ class _Chaser(_Walker):
     def chase(self, px: float, py: float) -> None:
         """One frame, with the player at (px, py) (top left)."""
         kind = self.kind
+        tm = self.game.tilemap
         dx, dy = px - self.pos[0], py - self.pos[1]
         if abs(dx) < kind.sight_x and abs(dy) < kind.sight_y:
-            self.awake = True
+            r = self.rect()
+            if _has_los(tm, r.centerx, r.centery, px + PW // 2, py + PH // 2):
+                if not _gap_between(self, tm, dx) or abs(dx) <= CHASER_GAP_WAKE_X:
+                    self.awake = True
         elif abs(dx) > kind.sight_x * CHASER_GIVE_UP or abs(dy) > kind.sight_y * CHASER_GIVE_UP:
             self.awake = False
         if not self.awake or abs(dx) < 4:
             return
         self.flip = dx < 0
-        tm = self.game.tilemap
         r = self.rect()
         if not tm.solid_check((r.centerx + (-PROBE if self.flip else PROBE), self.pos[1] + FEET)):
             return  # the edge
@@ -1309,7 +1344,9 @@ class SegmentEnv:
             if getattr(kind, "contact", False) is True:
                 walkers.append((e, e.pos[0], e.pos[1], e.flip, e.velocity[1], e.cooldown, getattr(e, "awake", False)))
             elif getattr(kind, "armed", False):
-                armed.append((e, e.pos[0], e.pos[1], e.flip, e.walking, e.cooldown, e.awake))
+                armed.append(
+                    (e, e.pos[0], e.pos[1], e.flip, e.walking, e.cooldown, e.awake, getattr(e, "aim_timer", 0))
+                )
         shots = [
             (*pr["pos"], *pr["vel"], pr.get("gravity", 0.0)) for pr in g.projectiles if pr.get("owner") != "player"
         ]
@@ -1341,12 +1378,12 @@ class SegmentEnv:
     @staticmethod
     def _threat_key(threats: tuple) -> tuple:
         """What tells one look's threats from the next: which enemies, how
-        many shots, which armed enemies walk or are awake."""
+        many shots, which armed enemies walk, aim or are awake."""
         seen, shots, armed, _before, _age = threats
         return (
             tuple(id(w[0]) for w in seen),
             len(shots),
-            tuple((id(a[0]), a[4] > 0, a[6]) for a in armed),
+            tuple((id(a[0]), a[4] > 0, a[6], a[7] > 0) for a in armed),
         )
 
     def _walker_paths(self) -> list:
@@ -1411,13 +1448,13 @@ class SegmentEnv:
                 path = [(x + vx * (age + t), y + vy * (age + t), w, hgt, True) for t in range(1, look + 1)]
             paths.append(_Path(path, e))
         if bodies:
-            for e, x, y, flip, walking, _cooldown, _awake in armed:
+            for e, x, y, flip, walking, _cooldown, _awake, aim_timer in armed:
                 w, hgt = e.size
                 walker = _Walker(e, x, y, flip)
                 path = []
                 for t in range(age + look):
-                    if (t < walking and e.kind.policy == "gunner") or e.kind.pace:
-                        walker.step()  # a gunner to the end of its walk, a thrower paces
+                    if (aim_timer == 0 and t < walking and e.kind.policy == "gunner") or e.kind.pace:
+                        walker.step()  # a gunner walks unless aiming; a thrower paces
                     if t >= age:
                         path.append((walker.pos[0], walker.pos[1], w, hgt, True))
                 paths.append(_Path(path, e, hurts=False))
@@ -1442,7 +1479,7 @@ class SegmentEnv:
         throw_velocity). None: the player is out of its reach then."""
         kind = path.owner.kind
         hx, hy = path.aim
-        v = _throw(kind, hx, hy, int(s[ph.X]) + PW // 2, int(s[ph.Y]) + PH // 2)
+        v = _throw(kind, hx, hy, int(s[ph.X]) + PW // 2, int(s[ph.Y]) + PH // 2, self.game.tilemap)
         if v is None:
             return None
         out = self._shot_path(hx + (6 if v[0] > 0 else -6), hy, v[0], v[1], kind.throw_gravity, path.fired, look)
@@ -1470,37 +1507,42 @@ class SegmentEnv:
         saw `reaction_delay` frames ago, fired since or soon, at where the
         player is now: (x, y, vx, vy, gravity, frame from now it is fired,
         the enemy).
-        A gunner fires when its walk ends, if it then faces the player in
-        sight (scripts/ai/behaviors.py, GunnerPolicy); a turret or thrower
-        that is awake fires each time its cooldown runs out. Whether another
-        enemy close by fired just before (and holds this one's fire) is not
-        counted: a player expects the shot."""
+        Matches scripts/ai/behaviors.py: a gunner locks on in clear LOS when
+        cooldown reaches 0 and fires after GUNNER_AIM_FRAMES (or after its
+        remaining aim_timer if already aiming); a turret fires on its beat
+        in clear LOS (respecting TURRET_TURN_DELAY when crossed); a thrower
+        paces until THROW_TELEGRAPH frames before firing and uses _pick_throw."""
         p = self.game.player
         pr = p.rect()
+        tm = self.game.tilemap
         centers = getattr(self, "_centers", ())
         out = []
-        for e, x, y, flip, walking, cooldown, awake in armed:
+        for e, x, y, flip, walking, cooldown, awake, aim_timer in armed:
             kind = e.kind
             fires = []  # (frame from now, x, y, facing left)
             if kind.policy == "gunner":
-                if walking > 0 and walking - age <= look:
-                    w = _Walker(e, x, y, flip)
-                    for _ in range(walking):
-                        w.step()
-                    fires.append((walking - age, w.pos[0], w.pos[1], w.flip))
+                if aim_timer > 0:
+                    f = aim_timer - age
+                    if f <= look:
+                        fires.append((f, x, y, None))
             elif awake and kind.fire_period > 0:
-                # a thrower paces on until it throws (it stands while it throws)
+                # a thrower paces on until its pre-throw telegraph
                 w, walked = _Walker(e, x, y, flip), 0
-                f = max(cooldown, 1) - age
+                eff_cd = cooldown
+                if kind.projectile == "bullet" and flip != (p.pos[0] < x):
+                    eff_cd = max(eff_cd, TURRET_TURN_DELAY)
+                f = max(eff_cd, 1) - age
                 while f <= look:
-                    while kind.pace and walked < age + f - 1:
-                        w.step()
-                        walked += 1
+                    if kind.pace:
+                        walk_stop = max(0, age + f - 1 - THROW_TELEGRAPH)
+                        while walked < walk_stop:
+                            w.step()
+                            walked += 1
                     if kind.projectile == "star" and f <= 1 and centers:
                         # it throws the first frame the player is in reach:
                         # since the look's snapshot, where they were then
                         r = pygame.Rect(w.pos[0], w.pos[1], e.size[0], e.size[1])
-                        if _throw(kind, r.centerx, r.top + 3, *centers[max(0, len(centers) - 2 + f)]) is None:
+                        if _throw(kind, r.centerx, r.top + 3, *centers[max(0, len(centers) - 2 + f)], tm) is None:
                             f += 1
                             continue
                     fires.append((f, w.pos[0], w.pos[1], None))
@@ -1513,7 +1555,7 @@ class SegmentEnv:
                     # one still to come is aimed along each way (see _hits)
                     hx, hy = r.centerx, r.top + 3
                     cx, cy = centers[max(0, len(centers) - 2 + f)] if centers and f <= 1 else pr.center
-                    v = _throw(kind, hx, hy, cx, cy)
+                    v = _throw(kind, hx, hy, cx, cy, tm)
                     if v is not None:
                         out.append((hx + (6 if v[0] > 0 else -6), hy, v[0], v[1], kind.throw_gravity, f, e))
                     elif f > 1:  # out of reach for now: no flight yet, only the hand
@@ -1522,12 +1564,14 @@ class SegmentEnv:
                 dx, dy = p.pos[0] - ex, p.pos[1] - ey
                 if not (abs(dx) < kind.sight_x and abs(dy) < kind.sight_y):
                     continue
-                if left is None:  # a turret turns to the player
+                if not _has_los(tm, r.centerx, r.centery, pr.centerx, pr.centery):
+                    continue
+                if left is None:  # turret or aiming gunner turns to the player
                     left = dx < 0
                 elif left != (dx < 0):
-                    continue  # a gunner fires only the way it faces
+                    continue
                 d = -1 if left else 1
-                out.append((r.centerx + 15 * d, r.centery, d * kind.bullet_speed, 0.0, 0.0, f, e))
+                out.append((r.centerx + 8 * d, r.centery, d * kind.bullet_speed, 0.0, 0.0, f, e))
         return out
 
     def _hits(
@@ -1744,12 +1788,16 @@ class SegmentEnv:
             dx = (x - px) * ahead
             if -BEHIND <= dx <= REACH[0] and abs(y - py) <= REACH[1]:
                 out.append((abs(dx), e))
-        for e, x, y, flip, _walking, _cooldown, _awake in armed:
+        tm = self.game.tilemap
+        for e, x, y, flip, _walking, cooldown, _awake, aim_timer in armed:
             dx, dy = (x - px) * ahead, py - y
             if not (-BEHIND <= dx <= REACH[0] and abs(dy) <= REACH[1] and abs(dy) < max(e.kind.sight_y, 16) + 8):
                 continue
-            if e.kind.policy == "gunner" and flip != (px < x):
-                continue  # faces away: no danger
+            if e.kind.policy == "gunner":
+                if aim_timer == 0 and cooldown > 0 and flip != (px < x):
+                    continue  # cooling down and facing away: no immediate danger
+                if not _has_los(tm, x + e.size[0] // 2, y + e.size[1] // 2, px + PW // 2, py + PH // 2):
+                    continue
             out.append((abs(dx), e))
         return [e for _d, e in sorted(out, key=lambda o: o[0])]
 
@@ -1827,7 +1875,7 @@ class SegmentEnv:
         ex = min((path[0][0] for path in paths if path[0] is not None), key=lambda v: abs(v - s[ph.X]), default=s[ph.X])
         toward = 1 if ex > s[ph.X] else -1
         n = self.action_repeat
-        tries = []
+        base = []
         for m, jump, dash in (
             (0, False, False),
             (toward, False, True),
@@ -1839,13 +1887,21 @@ class SegmentEnv:
         ):
             if jump and dash_climb_press(s, dash, self.solids):
                 continue
-            tries.append([(m, jump, dash)] + [(m, False, False)] * (n - 1))
-        # One whose way gets back to the route first; else any that escapes
-        clear = [moves for moves in tries if not self._hits(s, moves, paths, look=look)]
-        for moves in clear:
-            if not self._hits(s, moves, [], look=look, lead_back=True):
-                return moves
-        return clear[0] if clear else None
+            base.append((m, jump, dash))
+        # Try 1-decision dodges first; if none clears (e.g. low ceiling or sustained
+        # fire where returning to the guide after 4 frames runs back into the shot),
+        # try 2- and 3-decision holds before giving up.
+        for mult in (1, 2, 3):
+            hold = n * mult - 1
+            tries = [[(m, j, d)] + [(m, False, False)] * hold for m, j, d in base]
+            clear = [moves for moves in tries if not self._hits(s, moves, paths, look=look)]
+            if not clear:
+                continue
+            for moves in clear:
+                if not self._hits(s, moves, [], look=look, lead_back=True):
+                    return moves
+            return clear[0]
+        return None
 
     def handoff(self, max_expand: int = 3000) -> bool:
         """After a goal: can the planner take over from where the agent stands?
@@ -2100,7 +2156,7 @@ class SegmentEnv:
                     out[pos + 9] = 1.0 if kind.projectile == "star" else 0.0
                 out[pos + 6] = 1.0 if e.flip else -1.0
                 out[pos + 7] = 1.0 if getattr(e, "awake", False) else 0.0
-                cd = getattr(e, "cooldown", 0)
+                cd = getattr(e, "aim_timer", 0) or getattr(e, "cooldown", 0)
                 out[pos + 8] = (cd if cd < 120 else 120) / 120.0
                 out[pos + 10] = 1.0
                 pos += ENEMY_FEATURES
