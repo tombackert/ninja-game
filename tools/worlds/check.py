@@ -121,7 +121,16 @@ def outline_for(map_id: int) -> dict | None:
 
 
 def run_check(
-    map_id: int, jobs: int = 1, shortcuts: bool = True, fresh: bool = False, stills=False, play=False, skips=False
+    map_id: int,
+    jobs: int = 1,
+    shortcuts: bool = True,
+    fresh: bool = False,
+    stills=False,
+    play=False,
+    skips=False,
+    combat: bool = False,
+    combat_episodes: int = 20,
+    combat_model: str | None = None,
 ):
     from tools.worlds import windows as W
     from tools.worlds.assess import checkpoint_boxes, checkpoint_frames
@@ -260,6 +269,26 @@ def run_check(
 
         lines.append(compose.versus_check(outline, els, summ))
 
+    if combat:
+        from tools.rl.evaluate import combat_profile
+
+        t0 = time.time()
+        cb = combat_profile(map_id, model_path=combat_model, episodes=combat_episodes)
+        cb_s = time.time() - t0
+        report["combat"] = cb
+        n_st = len(cb["stretches"])
+        if n_st:
+            tot_e = sum(r["enemies"] for r in cb["stretches"])
+            worst = min(cb["stretches"], key=lambda r: r["pass"])
+            tag = "OK  " if cb["pass_rate"] >= 0.5 else "HARD"
+            lines.append(
+                f"combat     {tag} {n_st} stretches ({tot_e} enemies): policy {cb['pass_rate']:.0%} pass "
+                f"(blind {cb['blind_rate']:.0%}), est +{cb['est_deaths']:.1f} deaths, "
+                f"hardest {worst['start']}-{worst['end'] - 1} ({worst['pass']:.0%}) ({cb_s:.0f} s)"
+            )
+        else:
+            lines.append("combat     OK   no enemy stretches along the route")
+
     if stills:
         from tools.worlds.stills import contact_sheet
 
@@ -305,10 +334,24 @@ def main() -> int:
     ap.add_argument("--fresh", action="store_true", help="ignore the caches")
     ap.add_argument("--stills", action="store_true")
     ap.add_argument("--play", action="store_true")
+    ap.add_argument("--combat", action="store_true", help="evaluate combat stretches with the NumPy RL generalist")
+    ap.add_argument("--combat-episodes", type=int, default=20, help="episodes per combat stretch")
+    ap.add_argument("--combat-model", default=None, help="explicit .npz/.pt combat policy path")
     args = ap.parse_args()
     bad = 0
     for n in args.levels:
-        lines, report = run_check(n, args.jobs, not args.no_shortcuts, args.fresh, args.stills, args.play, args.skips)
+        lines, report = run_check(
+            n,
+            args.jobs,
+            not args.no_shortcuts,
+            args.fresh,
+            args.stills,
+            args.play,
+            args.skips,
+            combat=args.combat,
+            combat_episodes=args.combat_episodes,
+            combat_model=args.combat_model,
+        )
         print("\n".join(lines), flush=True)
         bad += any(ln[11:15] == "FAIL" for ln in lines)
     return 1 if bad else 0

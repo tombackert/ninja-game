@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 
-from tools.rl.ppo import EVAL_SEED_BASE
+from tools.rl.policy_np import EVAL_SEED_BASE
 
 
 def _summary(results: list) -> dict:
@@ -43,11 +43,11 @@ def evaluate(
 ) -> dict:
     """`per_start` > 0 also plays that many episodes from every waypoint of
     the stretch on (report["from"]: label and goal share per start): where in
-    a long stretch the agent fails."""
-    import torch
+    a long stretch the agent fails. Loads `.npz` policies without PyTorch."""
+    import numpy as np
 
-    from tools.rl.ppo import Policy
-    from tools.rl.segment_env import SegmentEnv
+    from tools.rl.policy_np import NumpySegmentPolicy
+    from tools.rl.segment_env import SegmentEnv, phys_state
 
     # The guide backs the route action; without one, it only teaches
     use_guide = env_kwargs.get("use_guide", env_kwargs.get("route_action", False))
@@ -67,35 +67,15 @@ def evaluate(
             results.append(info)
         report["route action"] = _summary(results)
     if model_path and os.path.exists(model_path):
-        import numpy as np
-
-        from tools.rl.ppo import _np_forward
-        from tools.rl.segment_env import phys_state
-
-        torch.set_num_threads(1)
-        data = torch.load(model_path, weights_only=True)
-        policy = Policy.from_checkpoint(data, env.obs_size, env.n_actions)
-        weights = policy.export_numpy()
-        n_act = env.n_actions
+        policy = NumpySegmentPolicy.load(model_path, env.obs_size, env.n_actions)
         rng = np.random.default_rng(EVAL_SEED_BASE)
-
-        def _act(obs_arr: np.ndarray) -> int:
-            logits, _ = _np_forward(weights, obs_arr)
-            if greedy:
-                return int(np.argmax(logits))
-            ls = logits - float(logits.max())
-            exps = np.exp(ls)
-            cdf = np.cumsum(exps / float(exps.sum()))
-            a = int(np.searchsorted(cdf, rng.random()))
-            return n_act - 1 if a >= n_act else a
-
         results = []
         handoff_cache: dict = {}
         for i in range(episodes):
             obs = env.reset(EVAL_SEED_BASE + i)
             done = False
             while not done:
-                obs, _r, done, info = env.step(_act(obs))
+                obs, _r, done, info = env.step(policy.act(obs, greedy=greedy, rng=rng))
             if info["outcome"] == "goal":
                 p = env.game.player
                 hk = (phys_state(p), bool(p.collisions["down"]))
@@ -112,7 +92,7 @@ def evaluate(
                     obs = env.reset(EVAL_SEED_BASE + i, from_wp=w)
                     done = False
                     while not done:
-                        obs, _r, done, info = env.step(_act(obs))
+                        obs, _r, done, info = env.step(policy.act(obs, greedy=greedy, rng=rng))
                     runs.append(info)
                 label = env.waypoints[w - 1].label if w else "start"
                 report["from"].append((label, _summary(runs)["goal"]))
@@ -165,3 +145,113 @@ def evaluate_multi(
             if on_row is not None:
                 on_row(*row)
     return rows
+
+
+def detect_combat_stretches(level: int, max_stretches: int = 4, span: int = 3) -> list[tuple[int, int, int, int]]:
+    """Find disjoint highest-enemy stretches of a planned level: [(start, span, enemies, frames), ...]."""
+    from tools.rl.segment_env import handoff_end, route_starts, segment_threats
+
+    plan, _starts = route_starts(level)
+    wps = plan["waypoints"]
+    threats = segment_threats(level)
+    n = len(threats)
+    candidates: list[tuple[int, int, int, int]] = []
+    i = 0
+    while i < n:
+        if threats[i][2] <= 0:
+            i += 1
+            continue
+        end = handoff_end(wps, i, span)
+        enemies = sum(t[2] for t in threats[i:end])
+        frames = sum(t[1] for t in threats[i:end])
+        candidates.append((i, end - i, enemies, frames))
+        i = end
+    candidates.sort(key=lambda c: (-c[2], c[0]))
+    picked = sorted(candidates[:max_stretches], key=lambda c: c[0])
+    return picked
+
+
+def combat_profile(
+    level: int,
+    model_path: str | None = None,
+    episodes: int = 20,
+    max_stretches: int = 4,
+    use_guide: bool | None = None,
+    greedy: bool = True,
+) -> dict:
+    """Evaluate a level's top combat stretches with a pure-NumPy RL policy (no PyTorch).
+
+    When `use_guide` is None, uses any cached guide already on disk for each stretch
+    without triggering a slow guide build. Returns per-stretch pass rates, blind baseline,
+    and estimated additional enemy deaths per run (`sum((1 - p) / max(p, 0.1))`)."""
+    import logging
+
+    import numpy as np
+
+    from tools.rl.policy_np import DEFAULT_GENERALIST_NPZ, NumpySegmentPolicy
+    from tools.rl.segment_env import CACHE_DIR, SegmentEnv, handoff_end, route_starts
+
+    logging.getLogger("rng").setLevel(logging.WARNING)
+
+    if model_path is None and os.path.exists(DEFAULT_GENERALIST_NPZ):
+        model_path = DEFAULT_GENERALIST_NPZ
+    policy = NumpySegmentPolicy.load(model_path) if model_path and os.path.exists(model_path) else None
+    stretches = detect_combat_stretches(level, max_stretches=max_stretches)
+    if not stretches:
+        return {
+            "level": level,
+            "stretches": [],
+            "model": model_path,
+            "pass_rate": 1.0,
+            "blind_rate": 1.0,
+            "est_deaths": 0.0,
+        }
+
+    plan, _starts = route_starts(level)
+    shared_game = None
+    rows = []
+    rng = np.random.default_rng(EVAL_SEED_BASE)
+    for start, sp, _e_sum, _f_sum in stretches:
+        actual_span = handoff_end(plan["waypoints"], start, sp) - start
+        guide_file = os.path.join(CACHE_DIR, f"{level}_{start}_{actual_span}_guide.json")
+        ug = os.path.exists(guide_file) if use_guide is None else use_guide
+        env = SegmentEnv(level, start, sp, route_action=True, use_guide=ug, game=shared_game)
+        if shared_game is None:
+            shared_game = env.game
+        blind_res = [env.run_plan(EVAL_SEED_BASE + i) for i in range(episodes)]
+        blind_goal = sum(r["outcome"] == "goal" for r in blind_res) / episodes
+        pol_res = []
+        for i in range(episodes):
+            obs = env.reset(EVAL_SEED_BASE + i)
+            done = False
+            while not done:
+                act = policy.act(obs, greedy=greedy, rng=rng) if policy is not None else env.n_actions - 1
+                obs, _r, done, info = env.step(act)
+            pol_res.append(info)
+        pol_goal = sum(r["outcome"] == "goal" for r in pol_res) / episodes
+        pol_death = sum(r["outcome"] == "death" for r in pol_res) / episodes
+        rows.append(
+            {
+                "start": start,
+                "end": env.end,
+                "span": env.span,
+                "enemies": len(env.game.enemies),
+                "guided": ug,
+                "blind": round(blind_goal, 3),
+                "pass": round(pol_goal, 3),
+                "death": round(pol_death, 3),
+            }
+        )
+    mean_pass = sum(r["pass"] for r in rows) / len(rows)
+    mean_blind = sum(r["blind"] for r in rows) / len(rows)
+    # Expected extra attempts/deaths across these stretches: sum((1 - p) / max(p, 0.15))
+    est_deaths = sum((1.0 - r["pass"]) / max(r["pass"], 0.15) for r in rows)
+    return {
+        "level": level,
+        "model": model_path,
+        "episodes": episodes,
+        "stretches": rows,
+        "pass_rate": round(mean_pass, 3),
+        "blind_rate": round(mean_blind, 3),
+        "est_deaths": round(est_deaths, 2),
+    }

@@ -703,3 +703,36 @@ def test_ppo_train_multi_and_init_model_smoke(tmp_path):
     )
     pol_ft = train(specs[0], cfg_ft, log=lambda *_a, **_k: None)
     assert pol_ft.hidden == 32 and pol_ft.arch == "decoupled"
+
+
+def test_numpy_policy_npz_export_and_parity(tmp_path):
+    import numpy as np
+    import torch
+
+    from tools.rl.policy_np import NumpySegmentPolicy, export_checkpoint
+    from tools.rl.ppo import Policy
+
+    torch.manual_seed(0)
+    pol = Policy(64, 13, hidden=32, arch="decoupled")
+    pol.eval()
+    pt = tmp_path / "m.pt"
+    torch.save({"state": pol.state_dict(), "hidden": 32, "arch": "decoupled", "env": {"route_action": True}}, pt)
+    npz = export_checkpoint(str(pt), str(tmp_path / "m.npz"), actor_only=True)
+    np_pol = NumpySegmentPolicy.load(npz)
+    assert np_pol.obs_size == 64 and np_pol.n_actions == 13
+    assert not any(k.startswith("v_") for k in np_pol.weights)
+    obs = np.random.default_rng(1).standard_normal(64).astype(np.float32)
+    with torch.no_grad():
+        t_logits, _ = pol(torch.as_tensor(obs).unsqueeze(0))
+    n_logits, _ = np_pol.forward(obs)
+    assert float(np.max(np.abs(t_logits.squeeze(0).numpy() - n_logits))) < 1e-5
+    assert np_pol.act(obs, greedy=True) == pol.act(obs, greedy=True)
+
+
+def test_detect_combat_stretches_disjoint():
+    from tools.rl.evaluate import detect_combat_stretches
+
+    rows = detect_combat_stretches(11, max_stretches=4)
+    assert len(rows) >= 2
+    for a, b in zip(rows, rows[1:]):
+        assert a[0] + a[1] <= b[0]

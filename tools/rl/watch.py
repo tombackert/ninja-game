@@ -41,27 +41,26 @@ def main(argv=None) -> int:
         os.environ["NINJA_RL_WINDOW"] = "1"
     os.environ["NINJA_GAME_TESTING"] = "1"  # never write settings or best times
 
+    import numpy as np
     import pygame
-    import torch
 
     from scripts.renderer import Renderer
-    from tools.rl.__main__ import _model_path
-    from tools.rl.ppo import EVAL_SEED_BASE, Policy
+    from tools.rl.__main__ import _model_path, _named_model_path
+    from tools.rl.policy_np import EVAL_SEED_BASE, NumpySegmentPolicy
     from tools.rl.segment_env import SegmentEnv
 
-    path = args.model or _model_path(args.level, args.start, args.span)
+    path = _named_model_path(args.model) if args.model else _model_path(args.level, args.start, args.span)
     if not os.path.exists(path):
         print(f"no model at {path}: train it first (python -m tools.rl train {args.level} {args.start})")
         return 1
-    data = torch.load(path, weights_only=True)
-    ek = dict(data["env"])
+    policy = NumpySegmentPolicy.load(path)
+    ek = dict(policy.meta.get("env", {}))
     ek.update(level=args.level, start=args.start, span=args.span)
-    use_guide = False if args.no_guide else ek.get("use_guide", ek.get("route_action", False))
+    use_guide = False if args.no_guide else ek.get("use_guide", ek.get("route_action", True))
     ek.pop("use_guide", None)
     env = SegmentEnv(**ek, use_guide=use_guide)
     env._visual = True
-    policy = Policy.from_checkpoint(data, env.obs_size, env.n_actions)
-    torch.manual_seed(args.seed)  # the policy samples: the same video every time
+    rng = np.random.default_rng(args.seed)  # the policy samples: the same video every time
 
     g = env.game
     size = (g.BASE_W * args.scale, g.BASE_H * args.scale)
@@ -131,7 +130,7 @@ def main(argv=None) -> int:
                     env.on_frame = draw
                     done = False
                     while not done:
-                        obs, _r, done, info = env.step(policy.act(obs, greedy=args.greedy))
+                        obs, _r, done, info = env.step(policy.act(obs, greedy=args.greedy, rng=rng))
                 state["outcome"] = info["outcome"]
                 results.append((who, i, info["outcome"], info["frames"]))
                 print(f"[watch] seed {i} {who:<6} {info['outcome']:<7} {info['frames']} frames")

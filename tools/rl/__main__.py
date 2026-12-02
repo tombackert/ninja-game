@@ -58,9 +58,15 @@ def _model_path(level: int, start: int, span: int) -> str:
 
 
 def _named_model_path(name: str) -> str:
-    if name.endswith(".pt") or os.sep in name:
+    if name.endswith((".pt", ".npz")) or os.sep in name:
         return name
-    return os.path.join(MODELS, f"{name}.pt")
+    npz = os.path.join(MODELS, f"{name}.npz")
+    pt = os.path.join(MODELS, f"{name}.pt")
+    if os.path.exists(pt):
+        return pt
+    if os.path.exists(npz):
+        return npz
+    return pt
 
 
 def _env_kwargs(args) -> dict:
@@ -244,6 +250,26 @@ def cmd_eval_multi(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    import numpy as np
+
+    from tools.rl.policy_np import DEFAULT_GENERALIST_NPZ, NumpySegmentPolicy, export_checkpoint
+
+    src = _named_model_path(args.model)
+    dst = args.out or (DEFAULT_GENERALIST_NPZ if args.model == "generalist" else None)
+    out = export_checkpoint(src, dst, actor_only=not args.keep_critic)
+    pol = NumpySegmentPolicy.load(out)
+    # Benchmark inference latency
+    dummy = np.zeros(pol.obs_size, dtype=np.float32)
+    t0 = time.perf_counter()
+    for _ in range(500):
+        pol.forward(dummy)
+    ms = (time.perf_counter() - t0) * 1000.0 / 500.0
+    kb = os.path.getsize(out) / 1024.0
+    print(f"[export] {src} -> {out} ({kb:.0f} KB, obs={pol.obs_size}, act={pol.n_actions}, {ms:.3f} ms/step)")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.rl")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -305,6 +331,11 @@ def main(argv=None) -> int:
     em.add_argument("--greedy", action="store_true")
     em.add_argument("--json", action="store_true")
 
+    ex = sub.add_parser("export", help="export a .pt policy checkpoint to lightweight pure-NumPy .npz")
+    ex.add_argument("model", help="checkpoint name (e.g. generalist) or path")
+    ex.add_argument("--out", default=None, help="destination .npz path")
+    ex.add_argument("--keep-critic", action="store_true", help="include value head weights in .npz")
+
     args = ap.parse_args(argv)
     return {
         "threats": cmd_threats,
@@ -312,6 +343,7 @@ def main(argv=None) -> int:
         "eval": cmd_eval,
         "train-multi": cmd_train_multi,
         "eval-multi": cmd_eval_multi,
+        "export": cmd_export,
     }[args.cmd](args)
 
 

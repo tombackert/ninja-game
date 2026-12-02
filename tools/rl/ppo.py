@@ -27,7 +27,8 @@ import numpy as np
 import torch
 from torch import nn
 
-EVAL_SEED_BASE = 10**9
+from tools.rl.policy_np import EVAL_SEED_BASE as EVAL_SEED_BASE
+from tools.rl.policy_np import np_forward as _np_forward
 
 
 class Policy(nn.Module):
@@ -145,30 +146,6 @@ class Policy(nn.Module):
         policy.load_state_dict(state)
         policy.eval()
         return policy
-
-
-def _np_ln_silu(x: np.ndarray, gamma: np.ndarray, beta: np.ndarray) -> np.ndarray:
-    mean = x.mean()
-    diff = x - mean
-    inv_std = 1.0 / np.sqrt(float((diff * diff).mean()) + 1e-5)
-    h = diff * inv_std * gamma + beta
-    return h / (1.0 + np.exp(-np.clip(h, -20.0, 20.0)))
-
-
-def _np_forward(w: dict, obs: np.ndarray) -> tuple[np.ndarray, float]:
-    if int(w["arch"]) == 0:
-        h = np.tanh(obs @ w["w0"] + w["b0"])
-        h = np.tanh(h @ w["w1"] + w["b1"])
-        logits = h @ w["pi_w"] + w["pi_b"]
-        val = float((h @ w["v_w"] + w["v_b"])[0])
-        return logits, val
-    hp = _np_ln_silu(obs @ w["fc1_w"] + w["fc1_b"], w["ln1_w"], w["ln1_b"])
-    hp = _np_ln_silu(hp @ w["fc2_w"] + w["fc2_b"], w["ln2_w"], w["ln2_b"])
-    logits = hp @ w["pi_w"] + w["pi_b"]
-    hv = _np_ln_silu(obs @ w["v_fc1_w"] + w["v_fc1_b"], w["v_ln1_w"], w["v_ln1_b"])
-    hv = _np_ln_silu(hv @ w["v_fc2_w"] + w["v_fc2_b"], w["v_ln2_w"], w["v_ln2_b"])
-    val = float((hv @ w["v_w"] + w["v_b"])[0])
-    return logits, val
 
 
 def _worker(conn, env_specs: list[dict], seed_base: int, n_steps: int):
