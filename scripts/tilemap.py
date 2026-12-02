@@ -89,9 +89,86 @@ class Tilemap:
         # so a respawn can restore the level without reading the file again
         self.loaded_path = None
         self._extracted = []
+        # Integer-keyed spatial caches for fast collision/solid queries (rebuilt lazily)
+        self._tile_grid: dict[tuple[int, int], dict] = {}
+        self._solid_tiles: dict[tuple[int, int], dict] = {}
+        self._solid_rects: dict[tuple[int, int], pygame.Rect] = {}
+        self._rects_around_cache: dict[tuple[int, int], tuple[pygame.Rect, ...]] = {}
+        self._spatial_valid: bool = False
+        self._spatial_len: int = -1
+        self._spatial_tilemap_id: int = -1
+        self._spatial_ts: int = -1
         self.save_dir = "data/saves"
         if not os.path.exists(self.save_dir):
             os.makedirs(self.save_dir)
+
+    def invalidate_spatial_cache(self) -> None:
+        """Mark the integer-keyed spatial collision caches dirty."""
+        self._spatial_valid = False
+        self._rects_around_cache.clear()
+
+    def _rebuild_spatial_cache(self) -> None:
+        """Build integer-tuple lookup tables from self.tilemap for zero-alloc queries."""
+        ts = self.tile_size
+        tile_grid: dict[tuple[int, int], dict] = {}
+        solid_tiles: dict[tuple[int, int], dict] = {}
+        solid_rects: dict[tuple[int, int], pygame.Rect] = {}
+        phys = PHYSICS_TILES
+        for tile in self.tilemap.values():
+            pos = tile["pos"]
+            xy = (pos[0], pos[1])
+            tile_grid[xy] = tile
+            if tile["type"] in phys:
+                solid_tiles[xy] = tile
+                solid_rects[xy] = pygame.Rect(pos[0] * ts, pos[1] * ts, ts, ts)
+        self._tile_grid = tile_grid
+        self._solid_tiles = solid_tiles
+        self._solid_rects = solid_rects
+        self._rects_around_cache.clear()
+        self._spatial_valid = True
+        self._spatial_len = len(self.tilemap)
+        self._spatial_tilemap_id = id(self.tilemap)
+        self._spatial_ts = ts
+
+    def _ensure_spatial_cache(self) -> None:
+        if (
+            not self._spatial_valid
+            or self._spatial_len != len(self.tilemap)
+            or self._spatial_tilemap_id != id(self.tilemap)
+            or self._spatial_ts != self.tile_size
+        ):
+            self._rebuild_spatial_cache()
+
+    def _cache_remove_tile(self, tile: dict) -> None:
+        if not self._spatial_valid:
+            return
+        pos = tile["pos"]
+        xy = (pos[0], pos[1])
+        self._tile_grid.pop(xy, None)
+        if xy in self._solid_tiles:
+            self._solid_tiles.pop(xy, None)
+            self._solid_rects.pop(xy, None)
+            tx, ty = xy
+            cache = self._rects_around_cache
+            for dx, dy in NEIGHBOR_OFFSET:
+                cache.pop((tx - dx, ty - dy), None)
+        self._spatial_len = len(self.tilemap)
+
+    def _cache_add_tile(self, tile: dict) -> None:
+        if not self._spatial_valid:
+            return
+        pos = tile["pos"]
+        xy = (pos[0], pos[1])
+        self._tile_grid[xy] = tile
+        if tile["type"] in PHYSICS_TILES:
+            ts = self.tile_size
+            self._solid_tiles[xy] = tile
+            self._solid_rects[xy] = pygame.Rect(pos[0] * ts, pos[1] * ts, ts, ts)
+            tx, ty = xy
+            cache = self._rects_around_cache
+            for dx, dy in NEIGHBOR_OFFSET:
+                cache.pop((tx - dx, ty - dy), None)
+        self._spatial_len = len(self.tilemap)
 
     def extract(self, id_pairs, keep=False):
         matches = []
@@ -112,6 +189,7 @@ class Tilemap:
                 if not keep:
                     del self.tilemap[loc]
                     self._extracted.append((loc, tile))
+                    self._cache_remove_tile(tile)
 
         return matches
 
@@ -123,15 +201,20 @@ class Tilemap:
                 self.offgrid_tiles.append(tile)
             else:
                 self.tilemap[loc] = tile
+                self._cache_add_tile(tile)
         self._extracted = []
 
     def tiles_around(self, pos):
+        self._ensure_spatial_cache()
+        grid = self._tile_grid
+        ts = self.tile_size
+        tx = int(pos[0] // ts)
+        ty = int(pos[1] // ts)
         tiles = []
-        tile_loc = (int(pos[0] // self.tile_size), int(pos[1] // self.tile_size))
-        for offset in NEIGHBOR_OFFSET:
-            check_loc = str(tile_loc[0] + offset[0]) + ";" + str(tile_loc[1] + offset[1])
-            if check_loc in self.tilemap:
-                tiles.append(self.tilemap[check_loc])
+        for dx, dy in NEIGHBOR_OFFSET:
+            tile = grid.get((tx + dx, ty + dy))
+            if tile is not None:
+                tiles.append(tile)
         return tiles
 
     def save(self, path):
@@ -248,6 +331,7 @@ class Tilemap:
             self._water_renderer = None
             self._extracted = []
             self.loaded_path = path
+            self._rebuild_spatial_cache()
             self.kill_y = self.kill_line()
 
             self.players = []
@@ -292,26 +376,32 @@ class Tilemap:
             log.error("Error while loading Tilemap", e)
 
     def solid_check(self, pos):
-        tile_loc = str(int(pos[0] // self.tile_size)) + ";" + str(int(pos[1] // self.tile_size))
-        if tile_loc in self.tilemap:
-            if self.tilemap[tile_loc]["type"] in PHYSICS_TILES:
-                return self.tilemap[tile_loc]
+        self._ensure_spatial_cache()
+        ts = self.tile_size
+        return self._solid_tiles.get((int(pos[0] // ts), int(pos[1] // ts)))
 
     def water_at(self, pos):
         """Flow of the water at pixel `pos` (0 still, 1-4 a current), None if dry."""
         return self.water.get((int(pos[0] // self.tile_size), int(pos[1] // self.tile_size)))
 
     def physics_rects_around(self, pos):
-        return [
-            pygame.Rect(
-                tile["pos"][0] * self.tile_size,
-                tile["pos"][1] * self.tile_size,
-                self.tile_size,
-                self.tile_size,
-            )
-            for tile in self.tiles_around(pos)
-            if tile["type"] in PHYSICS_TILES
-        ]
+        if (
+            not self._spatial_valid
+            or self._spatial_len != len(self.tilemap)
+            or self._spatial_tilemap_id != id(self.tilemap)
+            or self._spatial_ts != self.tile_size
+        ):
+            self._rebuild_spatial_cache()
+        ts = self.tile_size
+        key = (int(pos[0] // ts), int(pos[1] // ts))
+        cached = self._rects_around_cache.get(key)
+        if cached is not None:
+            return cached
+        solid_rects = self._solid_rects
+        tx, ty = key
+        rects = tuple(r for dx, dy in NEIGHBOR_OFFSET if (r := solid_rects.get((tx + dx, ty + dy))) is not None)
+        self._rects_around_cache[key] = rects
+        return rects
 
     def autotile(self):
         for loc in self.tilemap:

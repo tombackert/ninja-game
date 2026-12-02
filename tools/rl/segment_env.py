@@ -738,7 +738,18 @@ class SegmentEnv:
         self._stacked: deque = deque(maxlen=self.stack)
         self._moves: deque = deque(maxlen=self.stack)  # the agent's own last actions
         _no_items()
-        self.game = Game(fullscreen=False)
+        if os.environ.get("NINJA_RL_WINDOW") != "1":
+            from scripts.network.headless_game import StubAudio
+
+            class _SilentReplay:
+                recording = None
+
+                def on_level_load(self, *a, **k):
+                    pass
+
+            self.game = Game(fullscreen=False, audio=StubAudio(), replay=_SilentReplay())
+        else:
+            self.game = Game(fullscreen=False)
         self.on_frame = None  # called after every simulated frame (watch.py draws it)
         self._loaded = False
         self._layers = None
@@ -837,10 +848,10 @@ class SegmentEnv:
         """Count it in `kills` when the player kills `enemy` (Enemy.die)."""
         die = enemy.die
 
-        def counted(killer=None):
+        def counted(killer=None, *args, **kwargs):
             if killer is self.game.player:
                 self.kills += 1
-            return die(killer)
+            return die(killer, *args, **kwargs)
 
         enemy.die = counted
 

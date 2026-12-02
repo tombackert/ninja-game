@@ -52,13 +52,20 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE) -> bool:
     hazards = getattr(entity.game, "hazards", None)
     zones = hazards.zones if isinstance(hazards, HazardSystem) else {}
     x = int(entity.rect().centerx + (-ahead if entity.flip else ahead)) // ts
+    ensure = getattr(tilemap, "_ensure_spatial_cache", None)
+    grid = None
+    if ensure is not None:
+        ensure()
+        grid = tilemap._tile_grid
     for y in (entity.pos[1] + 8, entity.pos[1] + 14):
         ty = int(y) // ts
-        tile = tiles.get(f"{x};{ty}")
+        tile = grid.get((x, ty)) if grid is not None else tiles.get(f"{x};{ty}")
         if tile is not None and tile["type"] == SPIKES:
             return True
-        if any(cause == "flame" for _r, cause, _j in zones.get((x, ty), ())):
-            return True
+        if zones:
+            for _r, cause, _j in zones.get((x, ty), ()):
+                if cause == "flame":
+                    return True
     return False
 
 

@@ -229,6 +229,8 @@ class HazardSystem:
                 del self.crumbling[key]
                 tile = tm.pop(key, None)
                 if tile is not None:
+                    if hasattr(self.tilemap, "_cache_remove_tile"):
+                        self.tilemap._cache_remove_tile(tile)
                     tile["variant"] = 0
                     self.fallen[key] = [tile, CRUMBLE_RETURN]
                     broke = True
@@ -254,6 +256,8 @@ class HazardSystem:
             if any(rect.colliderect(p.rect()) for p in players):
                 continue  # wait until nobody stands inside it
             tm[key] = tile
+            if hasattr(self.tilemap, "_cache_add_tile"):
+                self.tilemap._cache_add_tile(tile)
             del self.fallen[key]
 
     def restore(self) -> None:
@@ -262,6 +266,8 @@ class HazardSystem:
         for key, (tile, _left) in self.fallen.items():
             tile["variant"] = 0
             tm[key] = tile
+            if hasattr(self.tilemap, "_cache_add_tile"):
+                self.tilemap._cache_add_tile(tile)
         for key in self.crumbling:
             if key in tm:
                 tm[key]["variant"] = 0
