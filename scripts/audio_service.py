@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import random
+import sys
 from array import array
 from typing import Dict, List
 
@@ -102,16 +103,9 @@ _NP_DTYPES = {-16: "<i2", 16: "<u2", 32: "<f4", -8: "<i1", 8: "<u1"}
 
 
 def _get_numpy():
-    """Import numpy lazily on first resample so module import stays instant."""
-    global _np
-    if _np is _NP_UNSET:
-        try:
-            import numpy as np  # type: ignore[import-not-found]
-
-            _np = np
-        except Exception:  # pragma: no cover - optional accelerator
-            _np = None
-    return _np
+    """Return numpy only if already imported; otherwise let the fast stdlib
+    array path run so menu preloading never stalls ~50 ms importing numpy."""
+    return sys.modules.get("numpy")
 
 
 def _resampled(snd: "pygame.mixer.Sound", factor: float) -> "pygame.mixer.Sound | None":

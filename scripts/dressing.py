@@ -94,8 +94,18 @@ class Dresser:
       and decor block it; coins and spawners have left the tilemap by then,
       so dressing may stand behind them)."""
 
-    def __init__(self, tilemap: dict, solid_types, shade_types=None) -> None:
+    def __init__(
+        self,
+        tilemap: dict,
+        solid_types,
+        shade_types=None,
+        *,
+        tile_grid: Optional[Dict[Tuple[int, int], dict]] = None,
+        solid_tiles: Optional[Dict[Tuple[int, int], dict]] = None,
+        min_x: Optional[int] = None,
+    ) -> None:
         self.tilemap = tilemap
+        self._tile_grid = tile_grid
         self.solid_types = solid_types
         self.shade_types = solid_types if shade_types is None else shade_types
         self._out: Dict[Tuple[int, int], Optional[tuple]] = {}
@@ -103,14 +113,26 @@ class Dresser:
         # tile at (x, y) is at least k deep. Level 1 is the solid tiles; a tile
         # is k + 1 deep where it and its four neighbours are k deep. Whole
         # rows at once, so even a 20k-tile map takes a few ms.
-        cells = [tile["pos"] for tile in tilemap.values() if tile["type"] in solid_types]
-        self.x0 = min((x for x, _y in cells), default=0) - 1
-        rows: Dict[int, int] = {}
-        for x, y in cells:
-            rows[y] = rows.get(y, 0) | 1 << (x - self.x0)
+        if solid_tiles is not None:
+            cells = solid_tiles.keys()
+            self.x0 = (min_x if min_x is not None else min((x for x, _y in cells), default=0)) - 1
+            x0 = self.x0
+            rows: Dict[int, int] = {}
+            rows_get = rows.get
+            for x, y in cells:
+                rows[y] = rows_get(y, 0) | 1 << (x - x0)
+        else:
+            cells_list = [tile["pos"] for tile in tilemap.values() if tile["type"] in solid_types]
+            self.x0 = (min_x if min_x is not None else min((x for x, _y in cells_list), default=0)) - 1
+            x0 = self.x0
+            rows = {}
+            rows_get = rows.get
+            for x, y in cells_list:
+                rows[y] = rows_get(y, 0) | 1 << (x - x0)
         self.levels = [rows]
         for _k in range(1, MAX_DEPTH):
-            rows = {y: r & r << 1 & r >> 1 & rows.get(y - 1, 0) & rows.get(y + 1, 0) for y, r in rows.items()}
+            prev_get = rows.get
+            rows = {y: r & r << 1 & r >> 1 & prev_get(y - 1, 0) & prev_get(y + 1, 0) for y, r in rows.items()}
             self.levels.append({y: r for y, r in rows.items() if r})
 
     def depth(self, x: int, y: int) -> int:
@@ -127,43 +149,91 @@ class Dresser:
 
     def _corners(self, x: int, y: int) -> Optional[tuple]:
         i = x - 1 - self.x0  # x0 lies left of every tile: i >= 0
-        deep = self.levels[1]  # nothing at most 1 deep nearby: no shade (DEPTH_SHADE)
-        if not (deep.get(y - 1, 0) | deep.get(y, 0) | deep.get(y + 1, 0)) >> i & 7:
+        levels = self.levels
+        ym1 = y - 1
+        yp1 = y + 1
+        deep = levels[1]  # nothing at most 1 deep nearby: no shade (DEPTH_SHADE)
+        if not (deep.get(ym1, 0) | deep.get(y, 0) | deep.get(yp1, 0)) >> i & 7:
             return None
         # The 3x3 tiles around (x, y), as 3 bits per row and level: the key of their corners
         key = 0
-        for level in self.levels:
-            key = (
-                key << 9
-                | (level.get(y - 1, 0) >> i & 7) << 6
-                | (level.get(y, 0) >> i & 7) << 3
-                | level.get(y + 1, 0) >> i & 7
-            )
-        if key not in _CORNERS:
-            _CORNERS[key] = _corners_of(key)
-        return _CORNERS[key]
+        for level in levels:
+            lget = level.get
+            key = key << 9 | (lget(ym1, 0) >> i & 7) << 6 | (lget(y, 0) >> i & 7) << 3 | (lget(yp1, 0) >> i & 7)
+        hit = _CORNERS.get(key)
+        if hit is None and key not in _CORNERS:
+            hit = _CORNERS[key] = _corners_of(key)
+        return hit
+
+    def top_pick(self, x: int, y: int) -> int:
+        """Top dressing pick for (x, y) without computing depth-shading corners."""
+        c = (x, y)
+        cached = self._out.get(c)
+        if cached is not None:
+            return cached[1]
+        grid = self._tile_grid
+        if grid is not None:
+            tile = grid.get(c)
+            if tile is None:
+                return -1
+            kind = tile["type"]
+            if kind in DECOR_TOP and (x, y - 1) not in grid:
+                h = dress_hash(x, y, 1)
+                if h & 0xFF < TOP_SHARE:
+                    return h >> 8
+            return -1
+        tile = self.tilemap.get(f"{x};{y}")
+        if tile is None:
+            return -1
+        kind = tile["type"]
+        if kind in DECOR_TOP and f"{x};{y - 1}" not in self.tilemap:
+            h = dress_hash(x, y, 1)
+            if h & 0xFF < TOP_SHARE:
+                return h >> 8
+        return -1
 
     def get(self, x: int, y: int) -> Optional[tuple]:
         c = (x, y)
-        if c in self._out:
-            return self._out[c]
-        tile = self.tilemap.get(f"{x};{y}")
-        out = None
-        if tile is not None and tile["type"] in self.solid_types:
-            kind = tile["type"]
-            corners = self._corners(x, y) if kind in self.shade_types else None
-            top = under = -1
-            if kind in DECOR_TOP:
-                if f"{x};{y - 1}" not in self.tilemap:
-                    h = dress_hash(x, y, 1)
-                    if h & 0xFF < TOP_SHARE:
-                        top = h >> 8
-                if f"{x};{y + 1}" not in self.tilemap:
-                    h = dress_hash(x, y, 2)
-                    if h & 0xFF < UNDER_SHARE:
-                        under = h >> 8
-            out = (corners, top, under)
-        self._out[c] = out
+        out_map = self._out
+        if c in out_map:
+            return out_map[c]
+        grid = self._tile_grid
+        if grid is not None:
+            tile = grid.get(c)
+            out = None
+            if tile is not None and tile["type"] in self.solid_types:
+                kind = tile["type"]
+                corners = self._corners(x, y) if kind in self.shade_types else None
+                top = under = -1
+                if kind in DECOR_TOP:
+                    if (x, y - 1) not in grid:
+                        h = dress_hash(x, y, 1)
+                        if h & 0xFF < TOP_SHARE:
+                            top = h >> 8
+                    if (x, y + 1) not in grid:
+                        h = dress_hash(x, y, 2)
+                        if h & 0xFF < UNDER_SHARE:
+                            under = h >> 8
+                out = (corners, top, under)
+        else:
+            tm = self.tilemap
+            tile = tm.get(f"{x};{y}")
+            out = None
+            if tile is not None and tile["type"] in self.solid_types:
+                kind = tile["type"]
+                corners = self._corners(x, y) if kind in self.shade_types else None
+                top = under = -1
+                if kind in DECOR_TOP:
+                    if f"{x};{y - 1}" not in tm:
+                        h = dress_hash(x, y, 1)
+                        if h & 0xFF < TOP_SHARE:
+                            top = h >> 8
+                    if f"{x};{y + 1}" not in tm:
+                        h = dress_hash(x, y, 2)
+                        if h & 0xFF < UNDER_SHARE:
+                            under = h >> 8
+                out = (corners, top, under)
+        out_map[c] = out
         return out
 
 

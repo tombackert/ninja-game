@@ -518,6 +518,11 @@ class BackgroundArchSystem:
         self.water_count = len(getattr(tilemap, "water", None) or ())
         self._chunks: Dict[Tuple[int, int], _ChunkCacheEntry] = {}
         self._chunk_features: Dict[Tuple[int, int], List[ArchFeature]] = {}
+        if hasattr(tilemap, "_ensure_spatial_cache"):
+            tilemap._ensure_spatial_cache()
+            self._solid_tiles: Optional[dict] = tilemap._solid_tiles
+        else:
+            self._solid_tiles = None
 
     def stale(self, tilemap, world: str) -> bool:
         """True if the tilemap, world or water layout has changed."""
@@ -539,12 +544,34 @@ class BackgroundArchSystem:
         vertical neighbor ``ty + check_dy`` is non-solid, overlapping
         ``[x_min, x_max]``. Walks out to true run endpoints so chunk boundaries
         never alter placement decisions."""
+        solid_tiles = self._solid_tiles
+        ty2 = ty + check_dy
+        runs: List[Tuple[int, int]] = []
+        if solid_tiles is not None:
+            x = x_min
+            while x <= x_max:
+                if (x, ty) not in solid_tiles or (x, ty2) in solid_tiles:
+                    x += 1
+                    continue
+                rx0 = x
+                steps = 0
+                while steps < _MAX_RUN_SCAN and (rx0 - 1, ty) in solid_tiles and (rx0 - 1, ty2) not in solid_tiles:
+                    rx0 -= 1
+                    steps += 1
+                rx1 = x
+                steps = 0
+                while steps < _MAX_RUN_SCAN and (rx1 + 1, ty) in solid_tiles and (rx1 + 1, ty2) not in solid_tiles:
+                    rx1 += 1
+                    steps += 1
+                runs.append((rx0, rx1))
+                x = rx1 + 1
+            return runs
+
         tm = self.tilemap
 
         def eligible(tx: int) -> bool:
-            return _is_solid(tm, tx, ty) and not _is_solid(tm, tx, ty + check_dy)
+            return _is_solid(tm, tx, ty) and not _is_solid(tm, tx, ty2)
 
-        runs: List[Tuple[int, int]] = []
         x = x_min
         while x <= x_max:
             if not eligible(x):
@@ -568,6 +595,7 @@ class BackgroundArchSystem:
 
     def _build_chunk(self, cx: int, cy: int) -> _ChunkCacheEntry:
         tm = self.tilemap
+        solid_tiles = self._solid_tiles
         ts = tm.tile_size
         chunk_px = CHUNK_TILES * ts
         x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
@@ -575,9 +603,8 @@ class BackgroundArchSystem:
         chunk_wx, chunk_wy = x0 * ts, y0 * ts
 
         pal = _BIOME_PALETTES.get(self.world, _BIOME_PALETTES["sky"])
-        surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
+        surf: Optional[pygame.Surface] = None
         features: List[ArchFeature] = []
-        drew_any = False
 
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly
@@ -594,16 +621,23 @@ class BackgroundArchSystem:
                     if x0 - 1 <= px <= x1 + 1:
                         # Scan downward 2..MAX_PILLAR_SPAN tiles for a solid floor
                         floor_ty: Optional[int] = None
-                        for k in range(2, MAX_PILLAR_SPAN + 1):
-                            if _is_solid(tm, px, ty_top + k):
-                                floor_ty = ty_top + k
-                                break
+                        if solid_tiles is not None:
+                            for k in range(2, MAX_PILLAR_SPAN + 1):
+                                if (px, ty_top + k) in solid_tiles:
+                                    floor_ty = ty_top + k
+                                    break
+                        else:
+                            for k in range(2, MAX_PILLAR_SPAN + 1):
+                                if _is_solid(tm, px, ty_top + k):
+                                    floor_ty = ty_top + k
+                                    break
 
                         if floor_ty is not None:
                             # Full ceiling-to-floor column
                             if floor_ty > y0 and (ty_top + 1) <= y1:
+                                if surf is None:
+                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
                                 _draw_pillar(surf, chunk_wx, chunk_wy, px, ty_top, floor_ty, True, ts, self.world, pal)
-                                drew_any = True
                                 if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
                                     features.append(ArchFeature("pillar_full", px, px, ty_top, floor_ty))
                         elif run_w >= 3 and (_tile_hash(px, ty_top, 109) & 0xFF) < 96:
@@ -611,8 +645,9 @@ class BackgroundArchSystem:
                             drop = 3 + (_tile_hash(px, ty_top, 113) % 3)
                             bot_open = ty_top + 1 + drop
                             if bot_open > y0 and (ty_top + 1) <= y1:
+                                if surf is None:
+                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
                                 _draw_pillar(surf, chunk_wx, chunk_wy, px, ty_top, bot_open, False, ts, self.world, pal)
-                                drew_any = True
                                 if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
                                     features.append(ArchFeature("pillar_broken", px, px, ty_top, bot_open))
                     # Rhythmic spacing: every 4..7 tiles along ceiling/bridge
@@ -641,7 +676,12 @@ class BackgroundArchSystem:
                             for tx in range(seg_x, seg_end + 1):
                                 open_h = 1
                                 for k in (2, 3):
-                                    if not _is_solid(tm, tx, ty_floor - k):
+                                    is_s = (
+                                        (tx, ty_floor - k) in solid_tiles
+                                        if solid_tiles is not None
+                                        else _is_solid(tm, tx, ty_floor - k)
+                                    )
+                                    if not is_s:
                                         open_h = k
                                     else:
                                         break
@@ -664,6 +704,8 @@ class BackgroundArchSystem:
                                 else:
                                     kind = "ruin_wall"
 
+                                if surf is None:
+                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
                                 _draw_ruin_wall(
                                     surf,
                                     chunk_wx,
@@ -676,7 +718,6 @@ class BackgroundArchSystem:
                                     ts,
                                     pal,
                                 )
-                                drew_any = True
                                 if x0 <= seg_x <= x1 and y0 <= ty_floor - 1 <= y1:
                                     features.append(ArchFeature(kind, seg_x, seg_end, ty_floor - max_h, ty_floor))
                         seg_x += seg_w + 2 + ((h >> 6) % 3)
@@ -684,7 +725,7 @@ class BackgroundArchSystem:
                         seg_x += 3 + ((h >> 6) % 3)
 
         self._chunk_features[(cx, cy)] = features
-        if not drew_any:
+        if surf is None:
             return None
 
         bbox = surf.get_bounding_rect()

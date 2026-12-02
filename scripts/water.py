@@ -140,6 +140,12 @@ def depth_shade(d_px: float, ts: int = 16) -> float:
 
 
 def _mix(a, b, t: float) -> tuple:
+    if len(a) == 3:
+        return (
+            round(a[0] + (b[0] - a[0]) * t),
+            round(a[1] + (b[1] - a[1]) * t),
+            round(a[2] + (b[2] - a[2]) * t),
+        )
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
@@ -196,27 +202,45 @@ def current_lanes(water: dict, is_solid, ts: int = 16, seed: int = 7):
     return by_row, by_col
 
 
-def find_pockets(water: dict, solid_type, limit: int = POCKET_MAX) -> list:
+def find_pockets(water: dict, solid_type, limit: int = POCKET_MAX, solid_tiles=None) -> list:
     """Air trapped over water: connected air tiles (neither rock nor water)
     that rock and water close in, at most `limit` tiles, standing on water
     for at least half their floor (a dry cave by a pool is no pocket)."""
     seen: set = set()
     pockets = []
-    for tx, ty in sorted(water):
-        start = (tx, ty - 1)
-        if start in water or start in seen or solid_type(*start):
+    # Only tiles with air directly above them can seed a pocket; sort only those
+    # (a few dozen instead of thousands of submerged tiles) to preserve order.
+    if solid_tiles is not None:
+        candidates = [(tx, ty - 1) for tx, ty in water if (tx, ty - 1) not in water and (tx, ty - 1) not in solid_tiles]
+    else:
+        candidates = [(tx, ty - 1) for tx, ty in water if (tx, ty - 1) not in water]
+    candidates.sort()
+    for start in candidates:
+        if start in seen or (solid_tiles is None and solid_type(*start)):
             continue
         region, queue, enclosed = {start}, deque([start]), True
-        while queue and enclosed:
-            cx, cy = queue.popleft()
-            for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if n in region or n in water or solid_type(*n):
-                    continue
-                region.add(n)
-                queue.append(n)
-                if len(region) > limit:
-                    enclosed = False
-                    break
+        if solid_tiles is not None:
+            while queue and enclosed:
+                cx, cy = queue.popleft()
+                for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if n in region or n in water or n in solid_tiles:
+                        continue
+                    region.add(n)
+                    queue.append(n)
+                    if len(region) > limit:
+                        enclosed = False
+                        break
+        else:
+            while queue and enclosed:
+                cx, cy = queue.popleft()
+                for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if n in region or n in water or solid_type(*n):
+                        continue
+                    region.add(n)
+                    queue.append(n)
+                    if len(region) > limit:
+                        enclosed = False
+                        break
         seen |= region
         floor = [(x, y + 1) for x, y in region if (x, y + 1) not in region]
         if enclosed and 2 * sum(t in water for t in floor) >= len(floor):
@@ -237,17 +261,39 @@ def caustic_tiles() -> list:
     """
     if not _caustic_tiles:
         n, k = CAUSTIC_TILE, 2 * math.pi / CAUSTIC_TILE
+        sin = math.sin
+        cr, cg, cb = CAUSTIC_COLOR
+        u_off = n - 1
+        has_display = bool(pygame.display.get_init() and pygame.display.get_surface())
         for f in range(CAUSTIC_FRAMES):
             p = f * 2 * math.pi / CAUSTIC_FRAMES
-            tile = pygame.Surface((n, n))
-            tile.fill((0, 0, 0))
-            for x in range(n):
-                for y in range(n):
-                    a = math.sin(k * (x + 2 * y) + p + 1.1 * math.sin(k * (2 * x - y) - p))
-                    b = math.sin(k * (2 * x - y) - p + 1.1 * math.sin(k * (x + 2 * y) + 2 * p))
-                    ridge = max(1 - abs(a) * 4, 1 - abs(b) * 4)
-                    if ridge > 0:
-                        tile.set_at((x, y), _mix((0, 0, 0), CAUSTIC_COLOR, min(1.0, ridge * 1.5)))
+            p2 = 2 * p
+            buf = bytearray(n * n * 3)
+            sin_u = [1.1 * sin(k * u - p) for u in range(-(n - 1), 2 * n - 1)]
+            sin_v = [1.1 * sin(k * v + p2) for v in range(0, 3 * n - 2)]
+            kv_p = [k * v + p for v in range(0, 3 * n - 2)]
+            ku_mp = [k * u - p for u in range(-(n - 1), 2 * n - 1)]
+            for y in range(n):
+                row_off = y * n * 3
+                y2 = 2 * y
+                for x in range(n):
+                    v = x + y2
+                    u = 2 * x - y + u_off
+                    a = sin(kv_p[v] + sin_u[u])
+                    b = sin(ku_mp[u] + sin_v[v])
+                    ra = 1.0 - (a if a >= 0.0 else -a) * 4.0
+                    rb = 1.0 - (b if b >= 0.0 else -b) * 4.0
+                    ridge = ra if ra >= rb else rb
+                    if ridge > 0.0:
+                        t = ridge * 1.5
+                        if t > 1.0:
+                            t = 1.0
+                        idx = row_off + x * 3
+                        buf[idx] = round(cr * t)
+                        buf[idx + 1] = round(cg * t)
+                        buf[idx + 2] = round(cb * t)
+            tile = pygame.image.frombuffer(buf, (n, n), "RGB")
+            tile = tile.convert() if has_display else tile.copy()
             _caustic_tiles.append(tile)
     return _caustic_tiles
 
@@ -724,19 +770,33 @@ class WaterRenderer:
     """Draws one level's water. Built once per map, cheap per frame: the
     layer is kept as horizontal runs per row, each drawn with one blit."""
 
-    def __init__(self, water: dict, assets, solid_type, tile_size: int = 16) -> None:
+    def __init__(self, water: dict, assets, solid_type, tile_size: int = 16, *, solid_tiles=None) -> None:
         self.ts = tile_size
         self.assets = assets
         self.water = water
 
-        def is_solid(tx, ty):
-            return solid_type(tx, ty) is not None
+        if solid_tiles is not None:
+
+            def is_solid(tx, ty):
+                return (tx, ty) in solid_tiles
+
+            def fast_solid_type(tx, ty):
+                t = solid_tiles.get((tx, ty))
+                return t["type"] if t is not None else None
+
+            open_water = [t for t in water if t not in solid_tiles]
+        else:
+
+            def is_solid(tx, ty):
+                return solid_type(tx, ty) is not None
+
+            fast_solid_type = solid_type
+            open_water = [t for t in water if not is_solid(*t)]
 
         self._is_solid = is_solid
 
         # Water ends at solid tiles: solid cells kept inside map water runs are
         # skipped so water never draws behind, over, or with crests on rock.
-        open_water = [t for t in water if not is_solid(*t)]
         open_set = set(open_water)
         self._open_set = open_set
         self.top = min((ty for _, ty in open_water), default=0)
@@ -745,7 +805,10 @@ class WaterRenderer:
         self.rows: dict = {}
         for tx, ty in sorted(open_water, key=lambda t: (t[1], t[0])):
             # The crest shows only where the water meets open air, not a ceiling
-            crest = (tx, ty - 1) not in water and not is_solid(tx, ty - 1)
+            above = (tx, ty - 1)
+            crest = above not in water and (
+                above not in solid_tiles if solid_tiles is not None else not is_solid(tx, ty - 1)
+            )
             runs = self.rows.setdefault(ty, [])
             if runs and runs[-1][1] == tx - 1 and runs[-1][2] == crest:
                 runs[-1][1] = tx
@@ -756,11 +819,17 @@ class WaterRenderer:
         # render_back when both sides of that corner hold open water.
         self._corners: dict = {}
         adj_solid: set = set()
-        for tx, ty in open_water:
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                n = (tx + dx, ty + dy)
-                if n not in open_set and is_solid(*n):
-                    adj_solid.add(n)
+        if solid_tiles is not None:
+            for tx, ty in open_water:
+                for n in ((tx - 1, ty), (tx + 1, ty), (tx, ty - 1), (tx, ty + 1)):
+                    if n not in open_set and n in solid_tiles:
+                        adj_solid.add(n)
+        else:
+            for tx, ty in open_water:
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    n = (tx + dx, ty + dy)
+                    if n not in open_set and is_solid(*n):
+                        adj_solid.add(n)
         for tx, ty in sorted(adj_solid, key=lambda t: (t[1], t[0])):
             for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 if (tx + dx, ty) in open_set and (tx, ty + dy) in open_set:
@@ -769,7 +838,10 @@ class WaterRenderer:
                     self._corners.setdefault(ty, []).append((tx, cx, cy))
         self.lanes_h, self.lanes_v = current_lanes(water, is_solid, tile_size)
         rng = random.Random(11)
-        self.pockets = [Pocket(r, water, solid_type, assets, tile_size, rng) for r in find_pockets(water, solid_type)]
+        self.pockets = [
+            Pocket(r, water, fast_solid_type, assets, tile_size, rng)
+            for r in find_pockets(water, fast_solid_type, solid_tiles=solid_tiles)
+        ]
         self.waves = WaterSurfaceWaves(self.rows, is_solid, tile_size)
         self._drops: list[_SplashDrop] = []
         self._tracked: dict[int, tuple[float, float, bool]] = {}
@@ -1248,44 +1320,74 @@ class WaterRenderer:
         border lane runs past still water, they fade."""
         ts, (ox, oy) = self.ts, offset
         width, height = surf.get_size()
-        water, streaks, bubbles = self.water, self._streaks, self._bubbles
-        draw = []
+        water_get = self.water.get
+        streaks = self._streaks
+        bubbles = self._bubbles
+        ceil = math.ceil
+        sin = math.sin
+        fade_levels = FADE_LEVELS
+        fade_px = FADE_PX
+        draw: list = []
+        draw_append = draw.append
         for horizontal, lanes, lo, hi, cross_lo, cross_hi in (
             (True, self.lanes_h, ox - ts, ox + width + ts, oy // ts, (oy + height) // ts),
             (False, self.lanes_v, oy - ts, oy + height + ts, ox // ts, (ox + width) // ts),
         ):
+            if not lanes:
+                continue
+            lanes_get = lanes.get
             for fixed in range(cross_lo, cross_hi + 1):
-                for across, a, b, flow, speed, gap, phase, length, k in lanes.get(fixed, ()):
-                    vis_a, vis_b = max(a, lo), min(b, hi)
+                lane_list = lanes_get(fixed)
+                if not lane_list:
+                    continue
+                for across, a, b, flow, speed, gap, phase, length, k in lane_list:
+                    vis_a = a if a > lo else lo
+                    vis_b = b if b < hi else hi
                     if vis_a >= vis_b:
                         continue
-                    forward = flow in (RIGHT, DOWN)
+                    forward = flow == RIGHT or flow == DOWN
                     # s: distance of a streak's head from the lane's upstream end
-                    s_lo, s_hi = (vis_a - a, vis_b - a + length) if forward else (b - vis_b, b - vis_a + length)
+                    if forward:
+                        s_lo = vis_a - a
+                        s_hi = vis_b - a + length
+                    else:
+                        s_lo = b - vis_b
+                        s_hi = b - vis_a + length
                     shift = (phase + tick * speed) % gap
-                    n = max(0, math.ceil((s_lo - shift) / gap))
+                    n = ceil((s_lo - shift) / gap)
+                    if n < 0:
+                        n = 0
                     s = shift + n * gap
-                    bubble = flow == UP and k != 1
+                    span = b - a
+                    half_len = length // 2
+                    is_border = k != 1
+                    side = (-1 if k == 0 else 1) if is_border else 0
+                    neighbor_fixed = fixed + side
+                    bubble = flow == UP and is_border
+                    across_off = across - (oy if horizontal else ox)
                     while s <= s_hi:
-                        dist = min(s - length, b - a - s)
+                        d1 = s - length
+                        d2 = span - s
+                        dist = d1 if d1 < d2 else d2
                         if dist > 0:
-                            level = min(FADE_LEVELS, 1 + dist * FADE_LEVELS // FADE_PX)
-                            pos = a + s - length if forward else b - s
-                            mid = (pos + length // 2) // ts
-                            if k != 1:  # a border lane: dim where the neighbour is not this current
-                                side = -1 if k == 0 else 1
-                                n_tile = (mid, fixed + side) if horizontal else (fixed + side, mid)
-                                if water.get(n_tile) != flow:
+                            level = 1 + dist * fade_levels // fade_px
+                            if level > fade_levels:
+                                level = fade_levels
+                            pos = (a + s - length) if forward else (b - s)
+                            if is_border:  # a border lane: dim where the neighbour is not this current
+                                mid = (pos + half_len) // ts
+                                n_tile = (mid, neighbor_fixed) if horizontal else (neighbor_fixed, mid)
+                                if water_get(n_tile) != flow:
                                     level //= 2
                             if level:
                                 if horizontal:
-                                    draw.append((streaks[(flow, length, level)], (pos - ox, across - oy)))
+                                    draw_append((streaks[(flow, length, level)], (pos - ox, across_off)))
                                 elif bubble:
-                                    wobble = round(1.2 * math.sin((s + phase) * 0.18))
+                                    wobble = round(1.2 * sin((s + phase) * 0.18))
                                     size = (length + k) % 4
-                                    draw.append((bubbles[(size, level)], (across + wobble - 3 - ox, pos - 3 - oy)))
+                                    draw_append((bubbles[(size, level)], (across_off + wobble - 3, pos - 3 - oy)))
                                 else:
-                                    draw.append((streaks[(flow, length, level)], (across - ox, pos - oy)))
+                                    draw_append((streaks[(flow, length, level)], (across_off, pos - oy)))
                         s += gap
         if draw:
             surf.fblits(draw)

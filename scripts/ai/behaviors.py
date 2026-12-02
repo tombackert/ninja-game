@@ -140,22 +140,37 @@ def _enemy_ahead(entity: Any, tilemap: Any) -> bool:
     """Another grounded enemy right in front of this walker (Goomba-style spacing):
     turns away only when the reverse direction is safe, avoiding corner jitters."""
     enemies = getattr(entity.game, "enemies", None)
-    if not isinstance(enemies, list) or len(enemies) < 2:
+    if type(enemies) is not list or len(enemies) < 2:
         return False
-    ex, ey = entity.pos[0], entity.pos[1]
+    epos = entity.pos
+    ex, ey = epos[0], epos[1]
+    ey_lo = ey - 10
+    ey_hi = ey + 10
     facing_left = entity.flip
-    for other in enemies:
-        if other is entity or abs(other.pos[1] - ey) > 10:
-            continue
-        odx = other.pos[0] - ex
-        if (facing_left and -ALLY_BUMP_DIST < odx < 0) or (not facing_left and 0 < odx < ALLY_BUMP_DIST):
-            back = not facing_left
-            if (
-                _ground_ahead(entity, tilemap, flip=back)
-                and not _spikes_ahead(entity, tilemap, flip=back)
-                and not _zone_ahead(entity, flip=back)
-            ):
-                return True
+    if facing_left:
+        x_lo = ex - ALLY_BUMP_DIST
+        for other in enemies:
+            opos = other.pos
+            ox = opos[0]
+            if x_lo < ox < ex and ey_lo <= opos[1] <= ey_hi and other is not entity:
+                if (
+                    _ground_ahead(entity, tilemap, flip=False)
+                    and not _spikes_ahead(entity, tilemap, flip=False)
+                    and not _zone_ahead(entity, flip=False)
+                ):
+                    return True
+    else:
+        x_hi = ex + ALLY_BUMP_DIST
+        for other in enemies:
+            opos = other.pos
+            ox = opos[0]
+            if ex < ox < x_hi and ey_lo <= opos[1] <= ey_hi and other is not entity:
+                if (
+                    _ground_ahead(entity, tilemap, flip=True)
+                    and not _spikes_ahead(entity, tilemap, flip=True)
+                    and not _zone_ahead(entity, flip=True)
+                ):
+                    return True
     return False
 
 

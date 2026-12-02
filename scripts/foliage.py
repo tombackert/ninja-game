@@ -485,9 +485,17 @@ class FoliageSystem:
         return chunk
 
     def _build_chunk(self, cx: int, cy: int) -> List[_FoliageItem]:
-        tm = self.tilemap.tilemap
-        ts = self.tilemap.tile_size
-        water = getattr(self.tilemap, "water", None) or {}
+        tilemap = self.tilemap
+        tm = tilemap.tilemap
+        if hasattr(tilemap, "_ensure_spatial_cache"):
+            tilemap._ensure_spatial_cache()
+            grid = tilemap._tile_grid
+            solid_tiles = tilemap._solid_tiles
+        else:
+            grid = None
+            solid_tiles = None
+        ts = tilemap.tile_size
+        water = getattr(tilemap, "water", None) or {}
         world = self.world
 
         x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
@@ -495,17 +503,23 @@ class FoliageSystem:
 
         for ty in range(y0, y0 + CHUNK_TILES):
             for tx in range(x0, x0 + CHUNK_TILES):
-                tile = tm.get(f"{tx};{ty}")
-                if tile is None:
-                    continue
-                ttype = tile.get("type")
-                if ttype not in PHYSICS_TILES:
-                    continue
-
-                above_key = f"{tx};{ty - 1}"
-                # Exclude any tile whose cell above holds a solid tile, spike, flag or decor
-                if above_key in tm or _is_solid(self.tilemap, tx, ty - 1):
-                    continue
+                if solid_tiles is not None:
+                    tile = solid_tiles.get((tx, ty))
+                    if tile is None:
+                        continue
+                    if (tx, ty - 1) in grid:
+                        continue
+                    ttype = tile["type"]
+                else:
+                    tile = tm.get(f"{tx};{ty}")
+                    if tile is None:
+                        continue
+                    ttype = tile.get("type")
+                    if ttype not in PHYSICS_TILES:
+                        continue
+                    above_key = f"{tx};{ty - 1}"
+                    if above_key in tm or _is_solid(tilemap, tx, ty - 1):
+                        continue
 
                 above_water = (tx, ty - 1) in water
                 h = _tile_hash(tx, ty, 53)
@@ -526,8 +540,10 @@ class FoliageSystem:
 
                     flow = int(water.get((tx, ty - 1), FLOW_STILL))
                     # Tall kelp only when at least 2 open water cells sit above the anchor
-                    can_tall = (
-                        (tx, ty - 2) in water and f"{tx};{ty - 2}" not in tm and not _is_solid(self.tilemap, tx, ty - 2)
+                    can_tall = (tx, ty - 2) in water and (
+                        (tx, ty - 2) not in grid
+                        if grid is not None
+                        else (f"{tx};{ty - 2}" not in tm and not _is_solid(tilemap, tx, ty - 2))
                     )
                     if can_tall and (sub & 0x3) != 0:
                         variant = (sub >> 2) % len(_KELP_VARIANTS)
@@ -612,8 +628,13 @@ class FoliageSystem:
             if box is not None and box[2] >= x0 and box[0] <= x1 and box[3] >= y0 and box[1] <= y1:
                 movers.append((*box, 1.0))
 
+        ex_min, ex_max = x0 - 24.0, x1 + 24.0
+        ey_min, ey_max = y0 - 24.0, y1 + 24.0
         for enemy in getattr(game, "enemies", None) or ():
             if not getattr(enemy, "alive", True):
+                continue
+            epos = getattr(enemy, "pos", None)
+            if epos is not None and not (ex_min <= epos[0] <= ex_max and ey_min <= epos[1] <= ey_max):
                 continue
             box = _entity_box(enemy)
             if box is not None and box[2] >= x0 and box[0] <= x1 and box[3] >= y0 and box[1] <= y1:
@@ -636,9 +657,18 @@ class FoliageSystem:
         cy0 = math.floor(y0 / chunk_px)
         cy1 = math.floor(y1 / chunk_px)
 
+        sin = math.sin
+        pi = math.pi
+        phase_092 = phase * 0.92
+        phase_185 = phase * 1.85
+        phase_072 = phase * 0.72
+        phase_052 = phase * 0.52
+        get_chunk = self._get_chunk
+        has_movers = bool(movers)
+
         for cy in range(cy0, cy1 + 1):
             for cx in range(cx0, cx1 + 1):
-                chunk = self._get_chunk(cx, cy)
+                chunk = get_chunk(cx, cy)
                 if not chunk:
                     continue
                 for item in chunk:
@@ -654,43 +684,59 @@ class FoliageSystem:
                         elif flow == FLOW_LEFT:
                             bias = -0.56
                         elif flow == FLOW_DOWN:
-                            bias = 0.24 if item.phase < math.pi else -0.24
+                            bias = 0.24 if item.phase < pi else -0.24
                         else:
                             bias = 0.0
-                        freq = 0.72 if flow == FLOW_UP else 0.52
-                        undul = 0.22 * math.sin(phase * freq - wx * 0.014 + item.phase)
-                        target = max(-0.92, min(0.92, bias + undul))
+                        undul = 0.22 * sin((phase_072 if flow == FLOW_UP else phase_052) - wx * 0.014 + item.phase)
+                        target = bias + undul
+                        if target > 0.92:
+                            target = 0.92
+                        elif target < -0.92:
+                            target = -0.92
                         stiffness = 0.065
                         damping = 0.18
                         fluid_scale = 0.72
                     else:
+                        iphase = item.phase
                         target = wind_amp * (
-                            0.72 * math.sin(phase * 0.92 - wx * 0.018 + item.phase * 0.3)
-                            + 0.28 * math.sin(phase * 1.85 - wx * 0.043 + item.phase)
+                            0.72 * sin(phase_092 - wx * 0.018 + iphase * 0.3)
+                            + 0.28 * sin(phase_185 - wx * 0.043 + iphase)
                         )
                         stiffness = 0.14
                         damping = 0.22
                         fluid_scale = 1.0
 
                     # 2. Entity overlap / brush impulses
-                    if movers:
+                    vel = item.vel
+                    if has_movers:
                         ix0 = wx - 7.0
                         ix1 = wx + 7.0
                         iy0 = wy - h - 2.0
                         iy1 = wy + 2.0
                         for ex0, ey0, ex1, ey1, ecx, vx, vy, scale in movers:
                             if ex1 >= ix0 and ex0 <= ix1 and ey1 >= iy0 and ey0 <= iy1:
-                                if abs(vx) >= 0.35:
+                                if vx >= 0.35 or vx <= -0.35:
                                     impulse = vx * 0.14 * scale * fluid_scale
                                 else:
                                     # Part away from entity center on landing/stomp/vertical pass
                                     sign = 1.0 if wx >= ecx else -1.0
-                                    impulse = sign * (0.07 + min(0.24, abs(vy) * 0.075)) * scale * fluid_scale
-                                item.vel += max(-0.38, min(0.38, impulse))
+                                    avy = vy if vy >= 0.0 else -vy
+                                    av_term = avy * 0.075
+                                    if av_term > 0.24:
+                                        av_term = 0.24
+                                    impulse = sign * (0.07 + av_term) * scale * fluid_scale
+                                if impulse > 0.38:
+                                    impulse = 0.38
+                                elif impulse < -0.38:
+                                    impulse = -0.38
+                                vel += impulse
 
                     # 3. Spring-damper integration
-                    vel = item.vel + (target - item.bend) * stiffness - item.vel * damping
-                    vel = max(-0.45, min(0.45, vel))
+                    vel = vel + (target - item.bend) * stiffness - vel * damping
+                    if vel > 0.45:
+                        vel = 0.45
+                    elif vel < -0.45:
+                        vel = -0.45
                     bend = item.bend + vel
                     if bend > 1.0:
                         bend = 1.0

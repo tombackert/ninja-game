@@ -366,19 +366,30 @@ class WorldFixtures:
         return out
 
     def _build_chunk(self, cx: int, cy: int) -> List[_FixtureEntry]:
-        tm = self.tilemap.tilemap
-        ts = self.tilemap.tile_size
-        water = getattr(self.tilemap, "water", None) or {}
-        dress = getattr(self.tilemap, "_dress", None)
+        tilemap = self.tilemap
+        tm = tilemap.tilemap
+        if hasattr(tilemap, "_ensure_spatial_cache"):
+            tilemap._ensure_spatial_cache()
+            grid = tilemap._tile_grid
+        else:
+            grid = None
+        ts = tilemap.tile_size
+        water = getattr(tilemap, "water", None) or {}
+        dress = getattr(tilemap, "_dress", None)
+        dress_top_pick = getattr(dress, "top_pick", None) if dress is not None else None
         world = self.world
 
         x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
         entries: List[_FixtureEntry] = []
         placed_proc: List[Tuple[int, int]] = []  # spacing guard for procedural fixtures
+        decor_top = dressing.DECOR_TOP
+        top_share = dressing.TOP_SHARE
+        decor_share = dressing.DECOR_SHARE
+        dress_hash = dressing.dress_hash
 
         for ty in range(y0, y0 + CHUNK_TILES):
             for tx in range(x0, x0 + CHUNK_TILES):
-                tile = tm.get(f"{tx};{ty}")
+                tile = grid.get((tx, ty)) if grid is not None else tm.get(f"{tx};{ty}")
                 if tile is None:
                     continue
                 ttype = tile["type"]
@@ -398,25 +409,29 @@ class WorldFixtures:
 
                 # 2. Dresser-placed glowing decor (matches scripts/dressing.py)
                 top_pick = -1
-                if dress is not None:
+                if dress_top_pick is not None:
+                    top_pick = dress_top_pick(tx, ty)
+                elif dress is not None:
                     d = dress.get(tx, ty)
                     if d is not None:
                         top_pick = d[1]
-                elif ttype in dressing.DECOR_TOP and f"{tx};{ty - 1}" not in tm:
-                    h = dressing.dress_hash(tx, ty, 1)
-                    if h & 0xFF < dressing.TOP_SHARE:
+                elif ttype in decor_top and (
+                    (tx, ty - 1) not in grid if grid is not None else f"{tx};{ty - 1}" not in tm
+                ):
+                    h = dress_hash(tx, ty, 1)
+                    if h & 0xFF < top_share:
                         top_pick = h >> 8
 
                 if top_pick >= 0 and ttype == "mars":
-                    decor_ids = dressing.DECOR_TOP["mars"]
-                    if (top_pick * 7) & 0xFF < dressing.DECOR_SHARE and decor_ids[top_pick % len(decor_ids)] == 7:
+                    decor_ids = decor_top["mars"]
+                    if (top_pick * 7) & 0xFF < decor_share and decor_ids[top_pick % len(decor_ids)] == 7:
                         entries.append(
                             ("", 0, 0, tx * ts + 8, (ty - 1) * ts + 10, 42, (72, 232, 255), 0.66, 0.32, phase)
                         )
                         continue
                 elif top_pick >= 0 and ttype == "reef" and world in ("deep", "lagoon"):
-                    decor_ids = dressing.DECOR_TOP["reef"]
-                    if (top_pick * 7) & 0xFF < dressing.DECOR_SHARE:
+                    decor_ids = decor_top["reef"]
+                    if (top_pick * 7) & 0xFF < decor_share:
                         dv = decor_ids[top_pick % len(decor_ids)]
                         if dv == 11:
                             mul, add = (0.55, 0.20) if world == "deep" else (0.0, 0.12)
@@ -432,11 +447,17 @@ class WorldFixtures:
 
                 # 3. Procedural Cave torches & crystals on open stone ledges
                 if world == "cave" and ttype == "stone" and top_pick < 0:
-                    if f"{tx};{ty - 1}" in tm or f"{tx};{ty - 2}" in tm:
-                        continue
-                    # Needs a solid neighbor so it sits on a real ledge, not a 1-tile spike
-                    if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
-                        continue
+                    if grid is not None:
+                        if (tx, ty - 1) in grid or (tx, ty - 2) in grid:
+                            continue
+                        if (tx - 1, ty) not in grid and (tx + 1, ty) not in grid:
+                            continue
+                    else:
+                        if f"{tx};{ty - 1}" in tm or f"{tx};{ty - 2}" in tm:
+                            continue
+                        # Needs a solid neighbor so it sits on a real ledge, not a 1-tile spike
+                        if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
+                            continue
                     h = _tile_hash(tx, ty, 31)
                     if (h & 0xFF) >= 34:
                         continue
@@ -458,12 +479,20 @@ class WorldFixtures:
 
                 # 4. Procedural Deep-Sea bioluminescent crystals on underwater reef/stone ledges
                 elif world == "deep" and ttype in ("reef", "stone") and top_pick < 0:
-                    if f"{tx};{ty - 1}" in tm:
-                        continue
-                    if water and (tx, ty - 1) not in water:
-                        continue
-                    if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
-                        continue
+                    if grid is not None:
+                        if (tx, ty - 1) in grid:
+                            continue
+                        if water and (tx, ty - 1) not in water:
+                            continue
+                        if (tx - 1, ty) not in grid and (tx + 1, ty) not in grid:
+                            continue
+                    else:
+                        if f"{tx};{ty - 1}" in tm:
+                            continue
+                        if water and (tx, ty - 1) not in water:
+                            continue
+                        if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
+                            continue
                     h = _tile_hash(tx, ty, 47)
                     if (h & 0xFF) >= 28:
                         continue

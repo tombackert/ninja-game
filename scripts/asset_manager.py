@@ -37,6 +37,9 @@ IMG_ROOT = BASE_IMG_PATH  # 'data/images/'
 SFX_ROOT = "data/sfx/"
 
 
+_MISSING = object()
+
+
 class LazyAssetMap(dict):
     """Dictionary whose entries materialize lazily on first access.
 
@@ -58,15 +61,16 @@ class LazyAssetMap(dict):
         if loader is None:
             raise KeyError(key)
         value = loader()
-        super().__setitem__(key, value)
+        dict.__setitem__(self, key, value)
         return value
 
     def __contains__(self, key: object) -> bool:
-        return super().__contains__(key) or key in self._loaders
+        return dict.__contains__(self, key) or key in self._loaders
 
     def get(self, key: str, default: Any = None) -> Any:
-        if super().__contains__(key):
-            return super().__getitem__(key)
+        val = dict.get(self, key, _MISSING)
+        if val is not _MISSING:
+            return val
         if key in self._loaders:
             return self[key]
         return default

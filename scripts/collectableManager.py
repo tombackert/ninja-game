@@ -311,10 +311,20 @@ class CollectableManager:
                 coin.rect.topleft = (coin.pos[0], coin.pos[1])
 
     def render(self, surf, offset=(0, 0)):
+        ox, oy = offset[0], offset[1]
+        sw, sh = surf.get_size()
+        min_x = ox - 24
+        max_x = ox + sw + 8
+        min_y = oy - 24
+        max_y = oy + sh + 8
         for coin in self.coin_list:
-            coin.render(surf, offset=offset)
+            cx, cy = coin.pos[0], coin.pos[1]
+            if min_x <= cx <= max_x and min_y <= cy <= max_y:
+                coin.render(surf, offset=offset)
         for heart in getattr(self, "hearts", []):
-            heart.render(surf, offset=offset)
+            hx, hy = heart.pos[0], heart.pos[1]
+            if min_x <= hx <= max_x and min_y <= hy <= max_y:
+                heart.render(surf, offset=offset)
 
     def load_collectables(self):
         if os.path.exists(DATA_FILE):

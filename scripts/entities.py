@@ -228,7 +228,8 @@ class PhysicsEntity:
         turned sprite spins about its middle instead (and is not squashed).
         pos, flip, scale and angle default to the entity's own."""
         x, y = self.sprite_pos(img, offset, pos)
-        img = pygame.transform.flip(img, self.flip if flip is None else flip, False)
+        if self.flip if flip is None else flip:
+            img = _flip_x(img)
         angle = self.sprite_angle() if angle is None else angle
         if angle:
             # Turn the drawn pixels about their own middle, not the frame's
@@ -253,6 +254,16 @@ class PhysicsEntity:
 
 _AFTERIMAGES: dict = {}
 _CONTENT_BOTTOMS: dict = {}
+_FLIPPED_X: dict = {}
+
+
+def _flip_x(img: pygame.Surface) -> pygame.Surface:
+    """Horizontally flipped copy of `img` (cached; holds `img` to keep its id alive)."""
+    key = id(img)
+    hit = _FLIPPED_X.get(key)
+    if hit is None or hit[0] is not img:
+        hit = _FLIPPED_X[key] = (img, pygame.transform.flip(img, True, False))
+    return hit[1]
 
 
 def _content_bottom(img: pygame.Surface) -> int:
@@ -439,6 +450,11 @@ class Enemy(PhysicsEntity):
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
     def render(self, surf, offset=(0, 0)):
+        sw, sh = surf.get_size()
+        sx = self.pos[0] - offset[0]
+        sy = self.pos[1] - offset[1]
+        if sx < -32 or sy < -32 or sx > sw + 32 or sy > sh + 32:
+            return
         if self.hit_flash > 0:
             img = self.animation.img()
             surf.blit(white_silhouette(img, self.flip), self.sprite_pos(img, offset))
@@ -477,18 +493,20 @@ class Enemy(PhysicsEntity):
                 hx = self.rect().centerx + (-6 if self.flip else 6) - star.get_width() // 2
                 surf.blit(star, (hx - offset[0], self.rect().top - 2 - offset[1]))
             return
+        gun = self.game.assets["gun"]
+        r = self.rect()
         if self.flip:
             surf.blit(
-                pygame.transform.flip(self.game.assets["gun"], True, False),
+                _flip_x(gun),
                 (
-                    self.rect().centerx - 4 - self.game.assets["gun"].get_width() - offset[0],
-                    self.rect().centery - offset[1],
+                    r.centerx - 4 - gun.get_width() - offset[0],
+                    r.centery - offset[1],
                 ),
             )
         else:
             surf.blit(
-                self.game.assets["gun"],
-                (self.rect().centerx + 4 - offset[0], self.rect().centery - offset[1]),
+                gun,
+                (r.centerx + 4 - offset[0], r.centery - offset[1]),
             )
 
 

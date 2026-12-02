@@ -64,6 +64,7 @@ _log = get_logger("renderer")
 # buffer per level would make SDL encode the parallax layers' RLE again
 # against it, ~2.5 ms on a level's first frame.
 _FRAMES: dict = {}
+_SCALED_WORLDS: dict = {}
 
 
 def _frame_buffer(size) -> pygame.Surface:
@@ -71,6 +72,14 @@ def _frame_buffer(size) -> pygame.Surface:
     if frame is None:
         frame = _FRAMES[size] = pygame.Surface(size)
     return frame
+
+
+def _scaled_world_buffer(size, has_alpha: bool) -> pygame.Surface:
+    key = (size, has_alpha)
+    buf = _SCALED_WORLDS.get(key)
+    if buf is None:
+        buf = _SCALED_WORLDS[key] = pygame.Surface(size, pygame.SRCALPHA) if has_alpha else pygame.Surface(size)
+    return buf
 
 
 class Renderer:
@@ -361,7 +370,10 @@ class Renderer:
         oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
         if (wsx, wsy) != (1, 1):
             w, h = world.get_size()
-            world = pygame.transform.scale(world, (round(w * wsx), round(h * wsy)))
+            scaled_size = (round(w * wsx), round(h * wsy))
+            has_alpha = bool(world.get_flags() & pygame.SRCALPHA)
+            dst = _scaled_world_buffer(scaled_size, has_alpha)
+            world = pygame.transform.scale(world, scaled_size, dst)
         frame.blit(world, (ox, oy))
         # Open worlds: emissive glows and vignette over background, layers and
         # level, under the HUD (lit worlds compose both at game size)

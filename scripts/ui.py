@@ -278,8 +278,8 @@ class UI:
             w, h = base.get_width(), base.get_height()
             outline_pad = scale + 1
             surf = pygame.Surface((w + outline_pad * 2, h + outline_pad * 2), pygame.SRCALPHA)
+            outline_surf = font.render(text, True, outline_color)
             for ox, oy in offsets:
-                outline_surf = font.render(text, True, outline_color)
                 surf.blit(
                     outline_surf,
                     (ox + outline_pad, oy + outline_pad),

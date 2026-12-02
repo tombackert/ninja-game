@@ -137,7 +137,12 @@ class HazardSystem:
         def solid(x, y):
             return bool(tilemap.solid_check((x * ts, y * ts)))
 
-        for tile in list(tilemap.tilemap.values()):
+        tiles_iter = (
+            tilemap.tiles_of_type(SPIKES, FLAMEJET, CRUMBLE)
+            if hasattr(tilemap, "tiles_of_type")
+            else tilemap.tilemap.values()
+        )
+        for tile in tiles_iter:
             kind = tile["type"]
             tx, ty = tile["pos"]
             if kind == SPIKES:

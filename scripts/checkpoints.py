@@ -45,7 +45,8 @@ def find_checkpoints(tilemap) -> list:
     for tile in tilemap.offgrid_tiles:
         if tile["type"] == CHECKPOINT:
             found.append((tile, tile["pos"][0], tile["pos"][1]))
-    for tile in tilemap.tilemap.values():
+    grid_iter = tilemap.tiles_of_type(CHECKPOINT) if hasattr(tilemap, "tiles_of_type") else tilemap.tilemap.values()
+    for tile in grid_iter:
         if tile["type"] == CHECKPOINT:
             found.append((tile, tile["pos"][0] * ts, tile["pos"][1] * ts))
     found.sort(key=lambda f: (f[1], f[2]))

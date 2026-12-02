@@ -332,6 +332,8 @@ class Atmosphere:
         self._ref_y: Optional[float] = None
         self._layers: Optional[List[_Layer]] = None
         self._motes: List[_Mote] = []
+        self._motes_back: List[_Mote] = []
+        self._motes_front: List[_Mote] = []
         self._bg: Optional[pygame.Surface] = None
         self._bg_fill: Tuple[int, ...] = (0, 0, 0)
         # Layers scaled to the window: (window size, [(scaled image, scaled fill)])
@@ -370,6 +372,8 @@ class Atmosphere:
             rng = random.Random(zlib.crc32(self.world.encode()))
             sprites = [_mote_sprites(pspec["kind"], c) for c in pspec["colors"]]
             self._motes = sorted((_Mote(rng, pspec, sprites) for _ in range(pspec["count"])), key=lambda m: m.depth)
+            self._motes_back = [m for m in self._motes if m.depth <= 1.0]
+            self._motes_front = [m for m in self._motes if m.depth > 1.0]
 
     def _place(self, layer: _Layer, scroll: Tuple[float, float]) -> Tuple[float, float]:
         """Exact screen position (game px) of the strip's left copy and its top."""
@@ -664,18 +668,29 @@ class Atmosphere:
         self.apply_vignette(out)
 
     def _draw_motes(self, surf: pygame.Surface, scroll: Tuple[float, float], front: bool) -> None:
-        if not self._motes:
+        motes = self._motes_front if front else self._motes_back
+        if not motes:
             return
-        fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        sx, sy = scroll[0], scroll[1]
+        fx, fy = _frac(sx), _frac(sy)
         t = self.frame * 0.05
-        steps = len(_TWINKLE)
-        for m in self._motes:
-            if (m.depth > 1.0) != front:
-                continue
-            x = (m.x - scroll[0] * m.depth) % _FIELD_W - _PAD + fx
-            y = (m.y - scroll[1] * m.depth) % _FIELD_H - _PAD + fy + 3 * math.sin(t + m.phase)
-            level = int((math.sin(t * 0.7 + m.phase * 3) * 0.5 + 0.5) * (steps - 0.01))
-            surf.blit(m.sprites[level], (round(x), round(y)))
+        t07 = t * 0.7
+        scale_steps = len(_TWINKLE) - 0.01
+        sin = math.sin
+        fw = _FIELD_W
+        fh = _FIELD_H
+        pad = _PAD
+        blits = [
+            (
+                m.sprites[int((sin(t07 + m.phase * 3) * 0.5 + 0.5) * scale_steps)],
+                (
+                    round((m.x - sx * m.depth) % fw - pad + fx),
+                    round((m.y - sy * m.depth) % fh - pad + fy + 3 * sin(t + m.phase)),
+                ),
+            )
+            for m in motes
+        ]
+        surf.fblits(blits)
 
 
 __all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light", "vignette"]

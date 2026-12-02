@@ -59,6 +59,23 @@ def detail_hash(x: int, y: int) -> int:
 
 
 class Tilemap:
+    # Safe class defaults so tests creating Tilemap.__new__(Tilemap) work cleanly
+    _spatial_valid: bool = False
+    _spatial_len: int = -1
+    _spatial_tilemap_id: int = -1
+    _spatial_ts: int = -1
+    _chunk_dress = None
+    _chunk_ts: int = -1
+    _chunk_tilemap_id: int = -1
+    _chunk_tile_len: int = -1
+    _chunk_assets_id: int = -1
+    _offgrid_cache_id: int = -1
+    _offgrid_cache_len: int = -1
+    _offgrid_max_w: int = 48
+    _offgrid_max_h: int = 48
+    _max_solid_y: int | None = None
+    _min_solid_x: int | None = None
+
     def __init__(self, game, tile_size=16):
         self.game = game
         self.level = settings.get_selected_editor_level()
@@ -93,38 +110,84 @@ class Tilemap:
         self._tile_grid: dict[tuple[int, int], dict] = {}
         self._solid_tiles: dict[tuple[int, int], dict] = {}
         self._solid_rects: dict[tuple[int, int], pygame.Rect] = {}
+        self._by_type: dict[str, dict[str, dict]] = {}
+        self._type_counts: dict[str, int] = {}
+        self._max_solid_y: int | None = None
+        self._min_solid_x: int | None = None
         self._rects_around_cache: dict[tuple[int, int], tuple[pygame.Rect, ...]] = {}
         self._spatial_valid: bool = False
         self._spatial_len: int = -1
         self._spatial_tilemap_id: int = -1
         self._spatial_ts: int = -1
+        # Chunked render cache (8x8-tile SRCALPHA surfaces, bounded LRU) & spatial offgrid index
+        self._render_chunks: dict[tuple[int, int], tuple] = {}
+        self._chunk_dress = None
+        self._chunk_ts: int = -1
+        self._chunk_tilemap_id: int = -1
+        self._chunk_tile_len: int = -1
+        self._chunk_assets_id: int = -1
+        self._offgrid_chunks: dict[tuple[int, int], list[tuple[int, dict]]] = {}
+        self._offgrid_cache_id: int = -1
+        self._offgrid_cache_len: int = -1
+        self._offgrid_max_w: int = 48
+        self._offgrid_max_h: int = 48
         self.save_dir = "data/saves"
         if not os.path.exists(self.save_dir):
             os.makedirs(self.save_dir)
 
     def invalidate_spatial_cache(self) -> None:
-        """Mark the integer-keyed spatial collision caches dirty."""
+        """Mark the integer-keyed spatial collision and render caches dirty."""
         self._spatial_valid = False
         self._rects_around_cache.clear()
+        self._render_chunks.clear()
+        self._offgrid_chunks.clear()
+        self._offgrid_cache_len = -1
+
+    def invalidate_render_cache(self) -> None:
+        """Drop cached tilemap render chunks and offgrid spatial buckets."""
+        self._render_chunks.clear()
+        self._offgrid_chunks.clear()
+        self._offgrid_cache_len = -1
 
     def _rebuild_spatial_cache(self) -> None:
-        """Build integer-tuple lookup tables from self.tilemap for zero-alloc queries."""
+        """Build integer-tuple lookup tables and non-bulk per-type index in a single pass."""
         ts = self.tile_size
         tile_grid: dict[tuple[int, int], dict] = {}
         solid_tiles: dict[tuple[int, int], dict] = {}
-        solid_rects: dict[tuple[int, int], pygame.Rect] = {}
+        by_type: dict[str, dict[str, dict]] = {}
+        type_counts: dict[str, int] = {}
         phys = PHYSICS_TILES
-        for tile in self.tilemap.values():
+        bulk = AUTOTILE_TILES
+        max_solid_y: int | None = None
+        min_solid_x: int | None = None
+        for loc, tile in self.tilemap.items():
             pos = tile["pos"]
-            xy = (pos[0], pos[1])
+            px, py = pos[0], pos[1]
+            xy = (px, py)
             tile_grid[xy] = tile
-            if tile["type"] in phys:
+            ttype = tile["type"]
+            type_counts[ttype] = type_counts.get(ttype, 0) + 1
+            if ttype not in bulk:
+                bucket = by_type.get(ttype)
+                if bucket is None:
+                    by_type[ttype] = {loc: tile}
+                else:
+                    bucket[loc] = tile
+            if ttype in phys:
                 solid_tiles[xy] = tile
-                solid_rects[xy] = pygame.Rect(pos[0] * ts, pos[1] * ts, ts, ts)
+                if max_solid_y is None or py > max_solid_y:
+                    max_solid_y = py
+                if min_solid_x is None or px < min_solid_x:
+                    min_solid_x = px
         self._tile_grid = tile_grid
         self._solid_tiles = solid_tiles
-        self._solid_rects = solid_rects
-        self._rects_around_cache.clear()
+        self._solid_rects = {}
+        self._by_type = by_type
+        self._type_counts = type_counts
+        self._max_solid_y = max_solid_y
+        self._min_solid_x = min_solid_x
+        self._rects_around_cache = {}
+        self._render_chunks = {}
         self._spatial_valid = True
         self._spatial_len = len(self.tilemap)
         self._spatial_tilemap_id = id(self.tilemap)
@@ -139,69 +202,174 @@ class Tilemap:
         ):
             self._rebuild_spatial_cache()
 
-    def _cache_remove_tile(self, tile: dict) -> None:
+    def tiles_of_type(self, *types: str):
+        """Iterate grid tiles matching any of `types` in insertion order."""
+        self._ensure_spatial_cache()
+        by_type = self._by_type
+        bulk = AUTOTILE_TILES
+        for t in types:
+            if t in bulk:
+                for tile in self.tilemap.values():
+                    if tile["type"] == t:
+                        yield tile
+            else:
+                bucket = by_type.get(t)
+                if bucket:
+                    yield from bucket.values()
+
+    def _invalidate_chunks_for_tile(self, tx: int, ty: int) -> None:
+        """Drop the 1-2 cached render chunks affected by a tile edit at (tx, ty)."""
+        if not self._render_chunks:
+            return
+        cx = tx // 8
+        cy = ty // 8
+        self._render_chunks.pop((cx, cy), None)
+        # Top/under dressing and 16x32 banners can reach 1 tile vertically
+        rem = ty & 7
+        if rem == 0:
+            self._render_chunks.pop((cx, cy - 1), None)
+        elif rem == 7:
+            self._render_chunks.pop((cx, cy + 1), None)
+
+    def _cache_remove_tile(self, tile: dict, loc: str | None = None) -> None:
         if not self._spatial_valid:
             return
         pos = tile["pos"]
         xy = (pos[0], pos[1])
         self._tile_grid.pop(xy, None)
+        ttype = tile["type"]
+        cnt = self._type_counts.get(ttype, 0)
+        if cnt > 1:
+            self._type_counts[ttype] = cnt - 1
+        elif cnt == 1:
+            self._type_counts.pop(ttype, None)
+        if ttype not in AUTOTILE_TILES:
+            bucket = self._by_type.get(ttype)
+            if bucket is not None:
+                if loc is None:
+                    loc = f"{pos[0]};{pos[1]}"
+                bucket.pop(loc, None)
         if xy in self._solid_tiles:
             self._solid_tiles.pop(xy, None)
             self._solid_rects.pop(xy, None)
+            if pos[1] == self._max_solid_y:
+                self._max_solid_y = max((y for _, y in self._solid_tiles), default=None)
+            if pos[0] == self._min_solid_x:
+                self._min_solid_x = min((x for x, _ in self._solid_tiles), default=None)
             tx, ty = xy
             cache = self._rects_around_cache
             for dx, dy in NEIGHBOR_OFFSET:
                 cache.pop((tx - dx, ty - dy), None)
+        self._invalidate_chunks_for_tile(pos[0], pos[1])
         self._spatial_len = len(self.tilemap)
 
-    def _cache_add_tile(self, tile: dict) -> None:
+    def _cache_add_tile(self, tile: dict, loc: str | None = None) -> None:
         if not self._spatial_valid:
             return
         pos = tile["pos"]
         xy = (pos[0], pos[1])
         self._tile_grid[xy] = tile
-        if tile["type"] in PHYSICS_TILES:
-            ts = self.tile_size
+        ttype = tile["type"]
+        self._type_counts[ttype] = self._type_counts.get(ttype, 0) + 1
+        if ttype not in AUTOTILE_TILES:
+            if loc is None:
+                loc = f"{pos[0]};{pos[1]}"
+            bucket = self._by_type.get(ttype)
+            if bucket is None:
+                self._by_type[ttype] = {loc: tile}
+            else:
+                bucket[loc] = tile
+        if ttype in PHYSICS_TILES:
             self._solid_tiles[xy] = tile
-            self._solid_rects[xy] = pygame.Rect(pos[0] * ts, pos[1] * ts, ts, ts)
+            self._solid_rects.pop(xy, None)
+            if self._max_solid_y is None or pos[1] > self._max_solid_y:
+                self._max_solid_y = pos[1]
+            if self._min_solid_x is None or pos[0] < self._min_solid_x:
+                self._min_solid_x = pos[0]
             tx, ty = xy
             cache = self._rects_around_cache
             for dx, dy in NEIGHBOR_OFFSET:
                 cache.pop((tx - dx, ty - dy), None)
+        self._invalidate_chunks_for_tile(pos[0], pos[1])
         self._spatial_len = len(self.tilemap)
 
     def extract(self, id_pairs, keep=False):
+        pairs = set(id_pairs)
+        if not pairs:
+            return []
+        types = {p[0] for p in pairs}
         matches = []
-        for tile in self.offgrid_tiles.copy():
-            if (tile["type"], tile["variant"]) in id_pairs:
-                matches.append(tile.copy())
-                if not keep:
-                    self.offgrid_tiles.remove(tile)
-                    self._extracted.append((None, tile))
+        offgrid = self.offgrid_tiles
+        if offgrid:
+            if keep:
+                for tile in offgrid:
+                    if (tile["type"], tile["variant"]) in pairs:
+                        matches.append(tile.copy())
+            else:
+                kept = []
+                removed_any = False
+                extracted = self._extracted
+                for tile in offgrid:
+                    if (tile["type"], tile["variant"]) in pairs:
+                        matches.append(tile.copy())
+                        extracted.append((None, tile))
+                        removed_any = True
+                    else:
+                        kept.append(tile)
+                if removed_any:
+                    offgrid[:] = kept
+                    self._offgrid_chunks.clear()
+                    self._offgrid_cache_len = -1
 
-        for loc in self.tilemap.copy():
-            tile = self.tilemap[loc]
-            if (tile["type"], tile["variant"]) in id_pairs:
-                matches.append(tile.copy())
-                matches[-1]["pos"] = matches[-1]["pos"].copy()
-                matches[-1]["pos"][0] *= self.tile_size
-                matches[-1]["pos"][1] *= self.tile_size
+        self._ensure_spatial_cache()
+        by_type = self._by_type
+        type_counts = self._type_counts
+        ts = self.tile_size
+        if len(types) == 1:
+            only_type = next(iter(types))
+            if not type_counts.get(only_type):
+                return matches
+            if only_type not in AUTOTILE_TILES:
+                bucket = by_type.get(only_type)
+                if not bucket:
+                    return matches
+                candidates = list(bucket.items())
+            else:
+                candidates = list(self.tilemap.items())
+        else:
+            if not any(type_counts.get(t) for t in types):
+                return matches
+            candidates = list(self.tilemap.items())
+
+        tm = self.tilemap
+        extracted = self._extracted
+        for loc, tile in candidates:
+            if (tile["type"], tile["variant"]) in pairs:
+                copied = tile.copy()
+                p = copied["pos"]
+                copied["pos"] = [p[0] * ts, p[1] * ts]
+                matches.append(copied)
                 if not keep:
-                    del self.tilemap[loc]
-                    self._extracted.append((loc, tile))
-                    self._cache_remove_tile(tile)
+                    del tm[loc]
+                    extracted.append((loc, tile))
+                    self._cache_remove_tile(tile, loc)
 
         return matches
 
     def restore_extracted(self):
         """Put back every tile extract() removed since load(), as a reload would."""
         # In removal order, so extracting again yields the same order (entity IDs)
+        restored_offgrid = False
         for loc, tile in self._extracted:
             if loc is None:
                 self.offgrid_tiles.append(tile)
+                restored_offgrid = True
             else:
                 self.tilemap[loc] = tile
-                self._cache_add_tile(tile)
+                self._cache_add_tile(tile, loc)
+        if restored_offgrid:
+            self._offgrid_chunks.clear()
+            self._offgrid_cache_len = -1
         self._extracted = []
 
     def tiles_around(self, pos):
@@ -330,6 +498,8 @@ class Tilemap:
             self._dress = None
             self._water_renderer = None
             self._extracted = []
+            self._offgrid_chunks.clear()
+            self._offgrid_cache_len = -1
             self.loaded_path = path
             self._rebuild_spatial_cache()
             self.kill_y = self.kill_line()
@@ -397,9 +567,20 @@ class Tilemap:
         cached = self._rects_around_cache.get(key)
         if cached is not None:
             return cached
+        solid_tiles = self._solid_tiles
         solid_rects = self._solid_rects
         tx, ty = key
-        rects = tuple(r for dx, dy in NEIGHBOR_OFFSET if (r := solid_rects.get((tx + dx, ty + dy))) is not None)
+        rects_list = []
+        for dx, dy in NEIGHBOR_OFFSET:
+            nxy = (tx + dx, ty + dy)
+            r = solid_rects.get(nxy)
+            if r is None:
+                if nxy not in solid_tiles:
+                    continue
+                r = pygame.Rect(nxy[0] * ts, nxy[1] * ts, ts, ts)
+                solid_rects[nxy] = r
+            rects_list.append(r)
+        rects = tuple(rects_list)
         self._rects_around_cache[key] = rects
         return rects
 
@@ -416,6 +597,7 @@ class Tilemap:
             if tile["type"] in AUTOTILE_TILES and neighbors in AUTOTILE_MAP:
                 tile["variant"] = AUTOTILE_MAP[neighbors]
         self._dress = None
+        self._render_chunks.clear()
 
     @staticmethod
     def _load_detail_strip(rel: str) -> list:
@@ -456,77 +638,244 @@ class Tilemap:
             self._details = {k: v for k, v in _DETAILS.items() if v is not None}
         return self._details
 
-    def render(self, surf, offset=(0, 0)):
-        for tile in self.offgrid_tiles:
-            image = self.get_image(tile)
-            if image:
-                surf.blit(image, (tile["pos"][0] - offset[0], tile["pos"][1] - offset[1]))
+    def _ensure_offgrid_chunks(self, chunk_px: int) -> dict:
+        offgrid = self.offgrid_tiles
+        if self._offgrid_cache_id != id(offgrid) or self._offgrid_cache_len != len(offgrid):
+            buckets: dict[tuple[int, int], list[tuple[int, dict]]] = {}
+            for idx, tile in enumerate(offgrid):
+                pos = tile["pos"]
+                key = (int(pos[0]) // chunk_px, int(pos[1]) // chunk_px)
+                bucket = buckets.get(key)
+                if bucket is None:
+                    buckets[key] = [(idx, tile)]
+                else:
+                    bucket.append((idx, tile))
+            self._offgrid_chunks = buckets
+            self._offgrid_cache_id = id(offgrid)
+            self._offgrid_cache_len = len(offgrid)
+        return self._offgrid_chunks
 
-        if getattr(self, "_dress", None) is None or self._dress_n != len(self.tilemap):
-            self._dress = dressing.Dresser(self.tilemap, PHYSICS_TILES, AUTOTILE_TILES)
-            self._dress_n = len(self.tilemap)
-        dress = self._dress
+    def _build_render_chunk(self, cx: int, cy: int, dress) -> tuple:
         ts = self.tile_size
-        # one row more above and below the view: dressing reaches into the next row
-        for x in range(
-            int(offset[0] // ts),
-            int((offset[0] + surf.get_width()) // ts) + 1,
-        ):
-            for y in range(
-                int(offset[1] // ts) - 1,
-                int((offset[1] + surf.get_height()) // ts) + 2,
-            ):
-                loc = str(x) + ";" + str(y)
-                if loc in self.tilemap:
-                    tile = self.tilemap[loc]
+        chunk_px = 8 * ts
+        x0 = cx * 8
+        y0 = cy * 8
+        x1 = x0 + 8
+        y1 = y0 + 8
+        tile_grid = self._tile_grid
+        assets_get = self.game.assets.get
+        csurf = None
+        watch = []
+        has_anim = False
+        autotiles = AUTOTILE_TILES
+        dress_get = dress.get
+        shaded = dressing.shaded
+        top_sprite = dressing.top_sprite
+        under_sprite = dressing.under_sprite
+
+        for x in range(x0, x1):
+            for y in range(y0 - 1, y1 + 1):
+                tile = tile_grid.get((x, y))
+                if tile is None:
+                    continue
+                ttype = tile["type"]
+                variant = tile["variant"]
+                if ttype in ("crumble", "checkpoint"):
+                    watch.append((tile, variant))
+                asset = assets_get(ttype)
+                if asset is None:
+                    log.warn(f"Missing asset for tile type {ttype}")
+                    continue
+                if type(asset) is list:
+                    if 0 <= variant < len(asset):
+                        image = asset[variant]
+                    else:
+                        log.warn(f"Variant index {variant} out of bounds for tile type {ttype}")
+                        continue
+                elif isinstance(asset, pygame.Surface):
+                    image = asset
+                elif isinstance(asset, Animation):
+                    has_anim = True
+                    frame = asset.get_current_frame()
+                    if isinstance(frame, pygame.Surface):
+                        image = frame
+                    else:
+                        log.warn(f"Animation frame not Surface for tile type {ttype}")
+                        continue
+                else:
+                    log.warn(f"Unexpected asset type for tile type {ttype}: {type(asset)}")
+                    continue
+
+                px = (tile["pos"][0] - x0) * ts
+                py = (tile["pos"][1] - y0) * ts
+                iw, ih = image.get_size()
+                d = dress_get(x, y)
+                base_vis = py + ih > 0 and py < chunk_px
+                top_vis = d is not None and d[1] >= 0 and y >= y0
+                under_vis = d is not None and d[2] >= 0 and y < y1
+                if not (base_vis or top_vis or under_vis):
+                    continue
+                if csurf is None:
+                    csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
+                if base_vis:
+                    if d is not None and d[0] is not None and iw == ts and ih == ts:
+                        csurf.blit(shaded(image, d[0]), (px, py))
+                    else:
+                        csurf.blit(image, (px, py))
+                    if variant == 8 and ttype in autotiles:
+                        pair = self.tile_detail_for(ttype)
+                        if pair is not None:
+                            h = detail_hash(x, y)
+                            if h & 0xFF < DETAIL_SHARE:
+                                common, rare = pair
+                                pick = h >> 8
+                                frames = rare if rare and pick < RARE_SHARE else common
+                                frame = frames[pick % len(frames)]
+                                csurf.blit(shaded(frame, d[0] if d is not None else None), (px, py))
+                if top_vis:
+                    sprite = top_sprite(ttype, d[1])
+                    if sprite:
+                        csurf.blit(sprite, (px, py - ts + 1))
+                if under_vis:
+                    sprite = under_sprite(ttype, d[2])
+                    if sprite:
+                        csurf.blit(sprite, (px, py + ts - 1))
+
+        entry = (csurf, tuple(watch), has_anim)
+        chunks = self._render_chunks
+        if len(chunks) >= 48:
+            chunks.pop(next(iter(chunks)))
+        chunks[(cx, cy)] = entry
+        return entry
+
+    def render(self, surf, offset=(0, 0)):
+        ts = self.tile_size
+        chunk_px = 8 * ts
+        offgrid_chunk_px = 16 * ts
+        ox, oy = offset[0], offset[1]
+        sw, sh = surf.get_size()
+
+        offgrid = self.offgrid_tiles
+        if offgrid:
+            if len(offgrid) <= 32:
+                for tile in offgrid:
                     image = self.get_image(tile)
                     if image:
-                        pos = (
-                            tile["pos"][0] * ts - offset[0],
-                            tile["pos"][1] * ts - offset[1],
-                        )
-                        d = dress.get(x, y)
-                        # Ground: darker the deeper it lies; a flat inside gets a detail now and then
-                        if d is not None and d[0] is not None and image.get_size() == (ts, ts):
-                            surf.blit(dressing.shaded(image, d[0]), pos)
-                        else:
-                            surf.blit(image, pos)
-                        if tile["variant"] == 8 and tile["type"] in AUTOTILE_TILES:
-                            pair = self.tile_detail_for(tile["type"])
-                            if pair is not None:
-                                h = detail_hash(x, y)
-                                if h & 0xFF < DETAIL_SHARE:
-                                    common, rare = pair
-                                    pick = h >> 8
-                                    frames = rare if rare and pick < RARE_SHARE else common
-                                    frame = frames[pick % len(frames)]
-                                    surf.blit(dressing.shaded(frame, d[0] if d is not None else None), pos)
-                        if d is not None:
-                            if d[1] >= 0:  # stands on the ground, sunk a pixel into its edge
-                                sprite = dressing.top_sprite(tile["type"], d[1])
-                                if sprite:
-                                    surf.blit(sprite, (pos[0], pos[1] - ts + 1))
-                            if d[2] >= 0:  # hangs under it
-                                sprite = dressing.under_sprite(tile["type"], d[2])
-                                if sprite:
-                                    surf.blit(sprite, (pos[0], pos[1] + ts - 1))
+                        surf.blit(image, (tile["pos"][0] - ox, tile["pos"][1] - oy))
+            else:
+                buckets = self._ensure_offgrid_chunks(offgrid_chunk_px)
+                max_w = self._offgrid_max_w
+                max_h = self._offgrid_max_h
+                min_x = ox - max_w
+                max_x = ox + sw
+                min_y = oy - max_h
+                max_y = oy + sh
+                bx0 = int(min_x // offgrid_chunk_px)
+                bx1 = int(max_x // offgrid_chunk_px)
+                by0 = int(min_y // offgrid_chunk_px)
+                by1 = int(max_y // offgrid_chunk_px)
+                visible = []
+                for bx in range(bx0, bx1 + 1):
+                    for by in range(by0, by1 + 1):
+                        bucket = buckets.get((bx, by))
+                        if bucket:
+                            for idx, tile in bucket:
+                                tx_px, ty_px = tile["pos"]
+                                if min_x <= tx_px < max_x and min_y <= ty_px < max_y:
+                                    visible.append((idx, tile))
+                if visible:
+                    if len(visible) > 1:
+                        visible.sort(key=lambda item: item[0])
+                    get_image = self.get_image
+                    blit = surf.blit
+                    for _idx, tile in visible:
+                        image = get_image(tile)
+                        if image:
+                            iw, ih = image.get_size()
+                            if iw > self._offgrid_max_w:
+                                self._offgrid_max_w = iw
+                            if ih > self._offgrid_max_h:
+                                self._offgrid_max_h = ih
+                            blit(image, (tile["pos"][0] - ox, tile["pos"][1] - oy))
+
+        self._ensure_spatial_cache()
+        if getattr(self, "_dress", None) is None or self._dress_n != len(self.tilemap):
+            self._dress = dressing.Dresser(
+                self.tilemap,
+                PHYSICS_TILES,
+                AUTOTILE_TILES,
+                tile_grid=self._tile_grid,
+                solid_tiles=self._solid_tiles,
+                min_x=self._min_solid_x,
+            )
+            self._dress_n = len(self.tilemap)
+        dress = self._dress
+
+        if (
+            self._chunk_dress is not dress
+            or self._chunk_ts != ts
+            or self._chunk_tilemap_id != id(self.tilemap)
+            or self._chunk_tile_len != len(self.tilemap)
+            or self._chunk_assets_id != id(self.game.assets)
+        ):
+            self._render_chunks.clear()
+            self._chunk_dress = dress
+            self._chunk_ts = ts
+            self._chunk_tilemap_id = id(self.tilemap)
+            self._chunk_tile_len = len(self.tilemap)
+            self._chunk_assets_id = id(self.game.assets)
+
+        if sw <= 0 or sh <= 0 or not self.tilemap:
+            return
+
+        cx0 = int(ox // chunk_px)
+        cx1 = int((ox + sw - 1) // chunk_px)
+        cy0 = int(oy // chunk_px)
+        cy1 = int((oy + sh - 1) // chunk_px)
+        chunks = self._render_chunks
+        build = self._build_render_chunk
+        blit = surf.blit
+        for cx in range(cx0, cx1 + 1):
+            dx = cx * chunk_px - ox
+            for cy in range(cy0, cy1 + 1):
+                key = (cx, cy)
+                entry = chunks.get(key)
+                if entry is None:
+                    entry = build(cx, cy, dress)
+                else:
+                    watch = entry[1]
+                    if entry[2] or (watch and any(t["variant"] != v for t, v in watch)):
+                        entry = build(cx, cy, dress)
+                csurf = entry[0]
+                if csurf is not None:
+                    blit(csurf, (dx, cy * chunk_px - oy))
 
     def kill_line(self):
         """y (px) below which a falling player is dead: FALL_KILL_DEPTH tiles under
         the level's lowest solid tile, where nothing can catch the fall any more.
         None for a level without solid tiles."""
-        rows = [t["pos"][1] for t in self.tilemap.values() if t["type"] in PHYSICS_TILES]
-        return (max(rows) + FALL_KILL_DEPTH) * self.tile_size if rows else None
+        self._ensure_spatial_cache()
+        if self._max_solid_y is None:
+            return None
+        return (self._max_solid_y + FALL_KILL_DEPTH) * self.tile_size
 
     def water_renderer(self):
         if self._water_renderer is None:
-            self._water_renderer = WaterRenderer(self.water, self.game.assets, self.solid_type, self.tile_size)
+            self._ensure_spatial_cache()
+            self._water_renderer = WaterRenderer(
+                self.water,
+                self.game.assets,
+                self.solid_type,
+                self.tile_size,
+                solid_tiles=self._solid_tiles,
+            )
         return self._water_renderer
 
     def solid_type(self, tx, ty):
         """Type of the solid tile at tile (tx, ty), None if nothing solid is there."""
-        t = self.tilemap.get(f"{tx};{ty}", {}).get("type")
-        return t if t in PHYSICS_TILES else None
+        self._ensure_spatial_cache()
+        t = self._solid_tiles.get((tx, ty))
+        return t["type"] if t is not None else None
 
     def render_water_back(self, surf, offset=(0, 0), tick=0):
         """Draw the sea and the air pockets' rock behind the level (before the tiles)."""
@@ -616,25 +965,17 @@ class Tilemap:
 
     # Internal helper to build counts (called once at load)
     def _recompute_type_counts(self) -> dict:
-        counts: dict[str, int] = {}
-        for tile in self.tilemap.values():
-            t = tile.get("type")
-            if t:
-                counts[t] = counts.get(t, 0) + 1
+        self._ensure_spatial_cache()
+        counts: dict[str, int] = dict(self._type_counts)
         for tile in self.offgrid_tiles:
             t = tile.get("type")
             if t:
                 counts[t] = counts.get(t, 0) + 1
         if self.water:
             counts["water"] = len(self.water)
-        try:
-            from scripts.tilemap import PHYSICS_TILES  # local import safe
-
-            physics_total = sum(v for k, v in counts.items() if k in PHYSICS_TILES)
-            if physics_total:
-                counts["_physics"] = physics_total
-        except Exception:
-            pass
+        physics_total = sum(v for k, v in counts.items() if k in PHYSICS_TILES)
+        if physics_total:
+            counts["_physics"] = physics_total
         return counts
 
     def extract_entities(self):
