@@ -42,6 +42,7 @@ from scripts.enemy_kinds import SPAWNER_IDS, kind_for_variant
 from scripts.entities import Enemy, Player
 from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
+from scripts.input_buffer import InputBuffer
 from scripts.level_cache import list_levels
 from scripts.projectile_system import ProjectileSystem
 from scripts.safe_start import start_zones
@@ -173,6 +174,8 @@ class HeadlessGame:
         self._pending_steps: Dict[int, List[Tuple[Tuple[float, float], List[str]]]] = {}
         # Movement of players without steps (tests, tools): {player_id: (dx, dy)}
         self._pending_inputs: Dict[int, Tuple[float, float]] = {}
+        # Per-player wall-jump grace trackers (matches client InputBuffer parity)
+        self._input_buffers: Dict[int, InputBuffer] = {}
 
         # Initialize tilemap and load level
         self.tilemap = Tilemap(self)
@@ -326,12 +329,13 @@ class HeadlessGame:
                 p.id,
                 getattr(getattr(p, "loadout", None), "weapon", "Default"),
                 getattr(p, "mp_name", f"P{p.id}"),
+                getattr(p, "skin", 0),
             )
             for p in self.players
         ]
         self._load_level(target)
-        for pid, weapon, pname in roster:
-            self.add_player(pid, weapon=weapon, name=pname)
+        for pid, weapon, pname, skin in roster:
+            self.add_player(pid, weapon=weapon, name=pname, skin=skin)
         self._pending_steps.clear()
         self._pending_inputs.clear()
         if increment_round:
@@ -373,7 +377,7 @@ class HeadlessGame:
         self.friendly_fire = mode == MODE_RACE
         return True
 
-    def add_player(self, player_id: int, weapon: str = "Default", name: str = "") -> Player:
+    def add_player(self, player_id: int, weapon: str = "Default", name: str = "", skin: int = 0) -> Player:
         """Create a new player at the next available spawn point, holding
         `weapon` (a CollectableManager.WEAPONS name; "Default" = none)."""
         if self._spawn_points:
@@ -390,13 +394,14 @@ class HeadlessGame:
             lives=self.MP_START_LIVES,
             respawn_pos=list(pos),
         )
-        player.skin = 0
+        player.skin = skin if isinstance(skin, int) and skin >= 0 else 0
         player.air_time = 0
         player.mp_coins = 0
         player.mp_ammo = self.MP_START_AMMO
         player.mp_name = name or f"P{player_id}"
         player.loadout = Loadout(player, weapon)
         self.players.append(player)
+        self._input_buffers[player_id] = InputBuffer()
         self.session_wins.setdefault(player_id, 0)
 
         # Keep self.player pointing at a valid entity (enemy AI + snapshot
@@ -411,6 +416,7 @@ class HeadlessGame:
         for i, p in enumerate(self.players):
             if p.id == player_id:
                 removed = self.players.pop(i)
+                self._input_buffers.pop(player_id, None)
                 if self.players:
                     self.player = self.players[0]
                 if self.host_id == player_id:
@@ -437,7 +443,11 @@ class HeadlessGame:
 
     def _apply_action(self, player: Player, action: str) -> None:
         if action == "jump":
-            player.jump()
+            ib = self._input_buffers.get(player.id)
+            if ib is not None:
+                ib._try_jump(player)
+            else:
+                player.jump()
         elif action == "dash":
             player.dash()
         elif action == "roll":
@@ -570,15 +580,21 @@ class HeadlessGame:
             steps = self._pending_steps.get(player.id)
             if steps is None:
                 steps = [(self._pending_inputs.get(player.id, (0, 0)), [])]
+            ib = self._input_buffers.get(player.id)
             for movement, actions in steps:
                 for action in actions:
                     self._apply_action(player, action)
+                was_wall_slide = player.wall_slide
                 player.update(self.tilemap, movement)
+                if ib is not None:
+                    ib.after_step(player, was_wall_slide=was_wall_slide)
                 # fell (out of the level or for too long) or drowned; spikes,
                 # flames and enemies that hurt on touch cost a life in update
                 # (Player.take_hit), the last one respawns below
                 if player.air_time > AIR_TIME_FATAL or player.breath <= 0 or player.fell_out(self.tilemap):
                     self._respawn(player, lose_life=True)
+                    if ib is not None:
+                        ib.reset()
                 else:
                     touch_checkpoint(self.checkpoints, player)
         self._pending_steps.clear()

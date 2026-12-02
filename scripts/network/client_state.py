@@ -124,7 +124,13 @@ class ClientState:
     server_view: Dict[str, Any] = field(default_factory=dict)
     snapshot_ack: Optional[int] = None
     weapon: str = "Default"
+    skin: int = 0
     last_host_cmd_seq: int = 0
+    # Adaptive 0..2-tick input jitter cushion: keeps 1-2 queued inputs on jittery
+    # links so bursts do not immediately drain to 0 and starve the next tick.
+    _target_buffer: int = 0
+    _jitter_events: int = 0
+    _cushion_ttl: int = 0
 
     @property
     def ack_tick(self) -> int:
@@ -200,6 +206,8 @@ class ClientState:
             self.tick_counts["dropped"] += skipped
         steps: List[Tuple[int, List[bool], List[str]]] = []
         while len(steps) < max_steps:
+            if steps and len(self.input_queue) <= self._target_buffer:
+                break
             nxt = self.last_processed_tick + 1
             entry = self.input_queue.pop(nxt, None)
             if entry is None:
@@ -234,8 +242,27 @@ class ClientState:
         self.tick_counts["ticks"] += 1
         if n == 0:
             self.tick_counts["starved"] += 1
+            self._jitter_events = min(12, self._jitter_events + 2)
         elif n >= 2:
             self.tick_counts["burst"] += 1
+            self._jitter_events = min(12, self._jitter_events + 2)
+        else:
+            if self._jitter_events > 0:
+                self._jitter_events -= 1
+
+        # Adapt the server input jitter cushion (0 on clean links, 1-2 on jittery Wi-Fi)
+        if self._jitter_events >= 6:
+            self._target_buffer = 2
+            self._cushion_ttl = 240
+        elif self._jitter_events >= 3:
+            self._target_buffer = max(self._target_buffer, 1)
+            self._cushion_ttl = 180
+        elif self._cushion_ttl > 0:
+            self._cushion_ttl -= 1
+            if self._cushion_ttl == 0 and self._target_buffer > 0:
+                self._target_buffer -= 1
+                if self._target_buffer > 0:
+                    self._cushion_ttl = 180
 
     def take_tick_counts(self) -> Dict[str, int]:
         """Return this window's tick classification and start a new window."""

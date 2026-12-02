@@ -1,0 +1,257 @@
+"""Tests for multiplayer transport, snapshot, netbench, and gameplay optimizations."""
+
+from __future__ import annotations
+
+import json
+import os
+import zlib
+
+import pygame
+import pytest
+
+os.environ["NINJA_GAME_TESTING"] = "1"
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+from scripts.network.client_state import ClientState
+from scripts.network.codec import MAGIC_BIN, MAGIC_BIN_ZLIB, decode_packet, encode_message_body, encode_packet
+from scripts.network.delta import apply_delta, compute_delta
+from scripts.network.headless_game import HeadlessGame
+from scripts.network.interpolation import SnapshotBuffer
+from scripts.network.messages import Message
+from scripts.network.udp_transport import Packet, PacketHeader
+from scripts.snapshot import EntitySnapshot, SimulationSnapshot, SnapshotService
+
+
+@pytest.fixture(autouse=True)
+def init_pygame():
+    pygame.init()
+    yield
+
+
+class TestBinaryCodec:
+    def test_input_packet_compact_roundtrip(self):
+        payload = {
+            "tick": 1234,
+            "move": [False, True],
+            "history": [
+                [False, True],
+                [True, False],
+                [False, False],
+                [True, True],
+                [False, True],
+                [False, True],
+                [True, False],
+            ],
+            "actions": [[1, "jump", 1234], [2, "dash", 1232], [3, "custom_act"]],
+            "snap": 1230,
+        }
+        raw = encode_packet(42, 10, 0xABCD, 123456.789, Message("input", payload))
+        assert raw[0] == MAGIC_BIN
+        # 22B header + compact bit-packed body (much smaller than ~230B JSON)
+        assert len(raw) < 75
+        decoded = decode_packet(raw)
+        assert decoded is not None
+        seq, ack, bf, ts, msg = decoded
+        assert (seq, ack, bf) == (42, 10, 0xABCD)
+        assert abs(ts - 123456.789) < 1e-6
+        assert msg.type == "input"
+        assert msg.payload == payload
+
+    def test_large_snapshot_compresses_and_stays_under_mtu(self):
+        g = HeadlessGame(level=9, countdown_ticks=0)
+        g.add_player(1, weapon="Gun", name="Host", skin=1)
+        g.add_player(2, weapon="Rifle", name="Friend", skin=2)
+        g.simulate_tick()
+        snap = SnapshotService.capture(g, include_rng=False, network=True)
+        msg = Message(
+            type="snapshot",
+            payload={
+                "tick": snap.tick,
+                "is_delta": False,
+                "acks": {"1": 1, "2": 1},
+                "holds": {"1": 0.5, "2": 1.2},
+                "data": SnapshotService.serialize(snap),
+            },
+        )
+        raw = Packet(PacketHeader(1, 0, 0, 1.0), msg).to_bytes()
+        assert raw[0] == MAGIC_BIN_ZLIB
+        assert len(raw) < 1200  # Fits inside safe internet MTU without fragmentation
+        restored = Packet.from_bytes(raw)
+        assert restored is not None
+        reconstructed = SnapshotService.deserialize(restored.message.payload["data"])
+        assert SnapshotService.serialize(reconstructed) == SnapshotService.serialize(snap)
+
+    def test_legacy_json_fallback_decodes(self):
+        legacy = json.dumps(
+            {
+                "header": {"sequence": 7, "ack": 3, "ack_bitfield": 1, "time": 2.5},
+                "message": {"type": "ping", "payload": {"k": "v"}},
+            }
+        ).encode("utf-8")
+        p1 = Packet.from_bytes(legacy)
+        assert p1 is not None and p1.header.sequence == 7 and p1.message.payload == {"k": "v"}
+        p2 = Packet.from_bytes(b"Z" + zlib.compress(legacy))
+        assert p2 is not None and p2.header.sequence == 7 and p2.message.payload == {"k": "v"}
+
+    def test_malformed_binary_returns_none(self):
+        assert decode_packet(b"") is None
+        assert decode_packet(bytes([MAGIC_BIN, 0, 1, 2])) is None
+        assert decode_packet(bytes([MAGIC_BIN_ZLIB]) + b"\x00" * 30) is None
+        assert encode_message_body(Message("custom_type", {"x": 1}))[1] == 255
+
+
+class TestSnapshotAndDeltaOptimizations:
+    def test_network_capture_suppresses_stationary_enemy_floor_bounce(self):
+        g = HeadlessGame(level=9, countdown_ticks=0)
+        g.add_player(1, name="Host")
+        for _ in range(10):
+            g.simulate_tick()
+        s1 = SnapshotService.capture(g, include_rng=False, network=True)
+        g.simulate_tick()
+        s2 = SnapshotService.capture(g, include_rng=False, network=True)
+        d = compute_delta(s1, s2)
+        # Turrets and idle enemies must not churn every tick
+        assert len(d.get("enemies_diff", {})) < len(s1.enemies)
+        assert all("walking" not in diff for diff in d.get("enemies_diff", {}).values())
+
+    def test_apply_delta_copy_on_write_shares_unchanged_entities(self):
+        e1 = EntitySnapshot(type="enemy", id=1, pos=[10.0, 20.0], velocity=[0.0, 0.0], flip=False, action="idle")
+        e2 = EntitySnapshot(type="enemy", id=2, pos=[50.0, 20.0], velocity=[0.0, 0.0], flip=False, action="idle")
+        base = SimulationSnapshot(tick=1, rng_state=(), players=[], enemies=[e1, e2], projectiles=[])
+        e2_moved = EntitySnapshot(type="enemy", id=2, pos=[55.0, 20.0], velocity=[1.0, 0.0], flip=False, action="run")
+        curr = SimulationSnapshot(tick=2, rng_state=(), players=[], enemies=[e1, e2_moved], projectiles=[])
+        delta = compute_delta(base, curr)
+        out = apply_delta(base, delta)
+        by_id = {e.id: e for e in out.enemies}
+        assert by_id[1] is e1  # Unchanged entity shared without deep copy
+        assert by_id[2] is not e2
+        assert by_id[2].pos == [55.0, 20.0]
+        assert e2.pos == [50.0, 20.0]  # Base was not mutated
+
+
+class TestSnapshotBufferReorder:
+    def test_allow_reorder_inserts_in_sorted_order(self):
+        buf = SnapshotBuffer(max_size=10, allow_reorder=True)
+        buf.push(10, "s10")
+        buf.push(14, "s14")
+        buf.push(12, "s12")
+        buf.push(12, "dup")
+        assert [t for t, _ in buf.buffer] == [10, 12, 14]
+        prev, nxt, frac = buf.get_surrounding_snapshots(11.0)
+        assert prev == (10, "s10") and nxt == (12, "s12") and frac == pytest.approx(0.5)
+
+
+class TestAdaptiveInputCushion:
+    def test_clean_link_keeps_zero_cushion_and_jitter_activates_cushion(self):
+        cs = ClientState(player_id=1, player_name="Friend", address=("127.0.0.1", 5000))
+        cs.receive_input(1, [False, True], [], arrival=1.0)
+        cs.count_tick_inputs()
+        assert cs._target_buffer == 0
+        assert len(cs.take_steps()) == 1
+
+        # Simulate starvation/burst jitter oscillation
+        for i in range(4):
+            cs.count_tick_inputs()  # n=0 -> starved
+        assert cs._target_buffer >= 1
+
+        # When 2 inputs arrive while target_buffer=1, take_steps runs 1 and keeps 1 cushioned
+        cs.receive_input(2, [False, True], [], arrival=1.02)
+        cs.receive_input(3, [False, True], [], arrival=1.03)
+        steps = cs.take_steps()
+        assert len(steps) == 1
+        assert len(cs.input_queue) == 1  # 1 input preserved for next tick
+
+
+class TestMultiplayerUpgrades:
+    def test_visual_smoothing_and_respawn_reset(self):
+        from unittest.mock import MagicMock
+
+        from scripts.multiplayer_state import MultiplayerGameState
+
+        state = MultiplayerGameState()
+        player = MagicMock()
+        player.pos = [110.0, 100.0]
+        player.action = "idle"
+        player.lives = 3
+        state._client = MagicMock()
+        state._client.get_unacknowledged_inputs.return_value = {}
+        state._game = MagicMock()
+        state._game.tilemap = MagicMock()
+        state._game.popups = None
+
+        snap = EntitySnapshot(
+            type="player", id=1, pos=[100.0, 100.0], velocity=[0.0, 0.0], flip=False, action="idle", lives=3
+        )
+        state._reconcile_local_player(player, snap)
+        # Physics snapped to authoritative pos, while visual offset absorbed +10px smoothly
+        assert player.pos == [100.0, 100.0]
+        assert state._visual_offset[0] == pytest.approx(10.0)
+
+        # Respawn (lives changed) must clear visual smoothing immediately
+        player.pos = [300.0, 100.0]
+        snap_respawn = EntitySnapshot(
+            type="player", id=1, pos=[100.0, 100.0], velocity=[0.0, 0.0], flip=False, action="idle", lives=2
+        )
+        state._reconcile_local_player(player, snap_respawn)
+        assert state._visual_offset == [0.0, 0.0]
+
+    def test_input_buffer_delays_jump_until_legal(self):
+        from unittest.mock import MagicMock
+
+        from scripts.multiplayer_state import MultiplayerGameState
+
+        state = MultiplayerGameState()
+        player = MagicMock()
+        player.grapple_point = None
+        player.water = None
+        player.wall_slide = False
+        player.jumps = 0
+        player.dashing = 0
+        player.collisions = {}
+        player.air_time = 10
+
+        # Pressing jump mid-air with 0 jumps arms buffer without firing yet
+        assert state._resolve_buffered_actions(player, ["jump"]) == []
+        # Two frames later player lands (jumps restored) -> buffered jump fires!
+        player.jumps = 1
+        assert state._resolve_buffered_actions(player, []) == ["jump"]
+
+    def test_offscreen_indicator_progress_bar_and_hud_render(self):
+        from unittest.mock import MagicMock
+
+        from scripts.multiplayer_state import MultiplayerGameState
+
+        state = MultiplayerGameState()
+        state._connected = True
+        state._phase = "playing"
+        state._my_player_id = 1
+        state._spawn_x = 0.0
+        state._flag_x = 500.0
+
+        p1 = MagicMock()
+        p1.id = 1
+        p1.pos = [100.0, 100.0]
+        p1.mp_name = "Host"
+        p1.rect.return_value = pygame.Rect(100, 100, 8, 15)
+
+        p2 = MagicMock()
+        p2.id = 2
+        p2.pos = [420.0, 100.0]
+        p2.mp_name = "Friend"
+        p2.rect.return_value = pygame.Rect(420, 100, 8, 15)
+
+        g = MagicMock()
+        g.players = [p1, p2]
+        g.scroll = [0.0, 0.0]
+        g.view_w = 480
+        g.view_h = 270
+        g.clock.get_fps.return_value = 60.0
+        state._game = g
+        state._client = MagicMock()
+        state._client.rtt = 0.032
+
+        surf = pygame.Surface((640, 360))
+        state._render_player_tags(surf)
+        state._render_progress_bar(surf)
+        state._render_mp_hud(surf)

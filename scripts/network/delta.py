@@ -206,58 +206,72 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
 def apply_entity_list_delta(
     base_list: List[EntitySnapshot], delta: Dict[str, Any], prefix: str
 ) -> List[EntitySnapshot]:
-    """Apply ID-based delta to entity list."""
-    # Start with copies of base entities
-    by_id = {e.id: copy_entity(e) for e in base_list}
+    """Apply ID-based delta to entity list (copy-on-write for unchanged entities)."""
+    removed_ids = delta.get(prefix + "removed")
+    diffs = delta.get(prefix + "diff")
+    added = delta.get(prefix + "added")
+    if not removed_ids and not diffs and not added:
+        return list(base_list)
+
+    by_id = {e.id: e for e in base_list}
 
     # Remove entities
-    removed_ids = delta.get(prefix + "removed", [])
-    for eid in removed_ids:
-        by_id.pop(eid, None)
+    if removed_ids:
+        for eid in removed_ids:
+            by_id.pop(eid, None)
 
-    # Apply diffs to existing entities
-    diffs = delta.get(prefix + "diff", {})
-    for eid_str, changes in diffs.items():
-        eid = int(eid_str) if isinstance(eid_str, str) else eid_str
-        if eid in by_id:
-            apply_entity_diff(by_id[eid], changes)
+    # Apply diffs only to entities that actually changed (copy-on-write)
+    if diffs:
+        for eid_str, changes in diffs.items():
+            eid = int(eid_str) if isinstance(eid_str, str) else eid_str
+            existing = by_id.get(eid)
+            if existing is not None:
+                cloned = copy_entity(existing)
+                apply_entity_diff(cloned, changes)
+                by_id[eid] = cloned
 
     # Add new entities
-    added = delta.get(prefix + "added", [])
-    for entity_data in added:
-        entity = EntitySnapshot(**entity_data)
-        by_id[entity.id] = entity
+    if added:
+        for entity_data in added:
+            entity = EntitySnapshot(**entity_data)
+            by_id[entity.id] = entity
 
-    # Return as list (order by ID for consistency)
     return list(by_id.values())
 
 
 def apply_projectile_list_delta(
     base_list: List[ProjectileSnapshot], delta: Dict[str, Any], prefix: str
 ) -> List[ProjectileSnapshot]:
-    """Apply ID-based delta to projectile list."""
-    # Start with copies of base projectiles
-    by_id = {p.id: copy_projectile(p) for p in base_list}
+    """Apply ID-based delta to projectile list (copy-on-write)."""
+    removed_ids = delta.get(prefix + "removed")
+    diffs = delta.get(prefix + "diff")
+    added = delta.get(prefix + "added")
+    if not removed_ids and not diffs and not added:
+        return list(base_list)
+
+    by_id = {p.id: p for p in base_list}
 
     # Remove projectiles
-    removed_ids = delta.get(prefix + "removed", [])
-    for pid in removed_ids:
-        by_id.pop(pid, None)
+    if removed_ids:
+        for pid in removed_ids:
+            by_id.pop(pid, None)
 
-    # Apply diffs to existing projectiles
-    diffs = delta.get(prefix + "diff", {})
-    for pid_str, changes in diffs.items():
-        pid = int(pid_str) if isinstance(pid_str, str) else pid_str
-        if pid in by_id:
-            apply_projectile_diff(by_id[pid], changes)
+    # Apply diffs to existing projectiles (copy-on-write)
+    if diffs:
+        for pid_str, changes in diffs.items():
+            pid = int(pid_str) if isinstance(pid_str, str) else pid_str
+            existing = by_id.get(pid)
+            if existing is not None:
+                cloned = copy_projectile(existing)
+                apply_projectile_diff(cloned, changes)
+                by_id[pid] = cloned
 
     # Add new projectiles
-    added = delta.get(prefix + "added", [])
-    for proj_data in added:
-        proj = ProjectileSnapshot(**proj_data)
-        by_id[proj.id] = proj
+    if added:
+        for proj_data in added:
+            proj = ProjectileSnapshot(**proj_data)
+            by_id[proj.id] = proj
 
-    # Return as list (order by ID for consistency)
     return list(by_id.values())
 
 
@@ -295,6 +309,7 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         grapple_point=list(e.grapple_point) if e.grapple_point is not None else None,
         grapple_frames=e.grapple_frames,
         name=e.name,
+        skin=e.skin,
     )
 
 
@@ -358,6 +373,8 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["grapple_frames"] = b.grapple_frames
     if a.name != b.name:
         d["name"] = b.name
+    if a.skin != b.skin:
+        d["skin"] = b.skin
     return d
 
 

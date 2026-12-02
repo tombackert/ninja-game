@@ -11,7 +11,8 @@ import json
 #    multiplayer round loop (mode, countdown, finish evaluation, level advance)
 # 5: host-led multiplayer round director (lobby phase, host_id, session_wins,
 #    reliable host_command / host_command_ack control messages)
-PROTOCOL_VERSION = 5
+# 6: compact binary wire codec, 60 Hz snapshots, player skins, and input buffer parity
+PROTOCOL_VERSION = 6
 
 
 @dataclass

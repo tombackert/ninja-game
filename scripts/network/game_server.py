@@ -20,6 +20,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from scripts.network.client_state import ClientManager, ClientState
+from scripts.network.codec import encode_message_body
 from scripts.network.delta import compute_delta
 from scripts.network.messages import PROTOCOL_VERSION, Message
 from scripts.network.netstats import NetStats
@@ -50,12 +51,12 @@ class GameServer:
         tick: Current simulation tick
     """
 
-    # Broadcast snapshot every N ticks (~30 Hz at 60 fps)
-    SNAPSHOT_INTERVAL = 2
+    # Broadcast snapshot every N ticks (60 Hz with compact binary deltas)
+    SNAPSHOT_INTERVAL = 1
 
-    # Broadcasts kept as delta bases (~1 s at 30 Hz): a client whose acked
+    # Broadcasts kept as delta bases (~1 s at 60 Hz): a client whose acked
     # snapshot is older than that gets a full snapshot
-    SNAPSHOT_HISTORY = 32
+    SNAPSHOT_HISTORY = 64
 
     # Client timeout in seconds
     CLIENT_TIMEOUT = 10.0
@@ -230,6 +231,10 @@ class GameServer:
             client = self.clients.add_client(addr, player_name)
             weapon = payload.get("weapon", "Default")
             client.weapon = weapon if isinstance(weapon, str) else "Default"
+            raw_skin = payload.get("skin", 0)
+            client.skin = (
+                raw_skin if isinstance(raw_skin, int) and not isinstance(raw_skin, bool) and raw_skin >= 0 else 0
+            )
             token = payload.get("host_token", "")
             if self._host_token:
                 if isinstance(token, str) and token == self._host_token:
@@ -488,9 +493,9 @@ class GameServer:
         if not self.game:
             return
 
-        # Capture current state (without RNG state: clients never restore it
-        # and the Mersenne tuple would add ~5KB of JSON to every snapshot)
-        snapshot = SnapshotService.capture(self.game, include_rng=False)
+        # Capture current state (without RNG state and with compact enemy
+        # coordinates so stationary enemies produce zero delta traffic)
+        snapshot = SnapshotService.capture(self.game, include_rng=False, network=True)
 
         # When the level or round advances, force a clean full snapshot to
         # every client so nobody applies a delta across different levels.
@@ -501,62 +506,93 @@ class GameServer:
                 self._clients_needing_full.add(client.address)
         self._last_round_key = round_key
 
+        all_clients = self.clients.get_all_clients()
+        if not all_clients:
+            self._sent_snapshots[snapshot.tick] = snapshot
+            while len(self._sent_snapshots) > self.SNAPSHOT_HISTORY:
+                del self._sent_snapshots[next(iter(self._sent_snapshots))]
+            return
+
         # Per-player input acknowledgements (client tick of the newest input
         # that has run) — clients use these for prediction reconciliation.
-        acks = {str(c.player_id): c.ack_tick for c in self.clients.get_all_clients()}
+        acks = {str(c.player_id): c.ack_tick for c in all_clients}
+
+        # Stamp input hold times once right before serializing & sending so
+        # shared messages (full or same-base delta) can be encoded/compressed
+        # ONCE and sent to all matching clients.
+        now = time.time()
+        holds = {
+            str(c.player_id): round(max(0.0, now - c.last_processed_arrival) * 1000.0, 3)
+            for c in all_clients
+            if c.last_processed_arrival
+        }
+
+        # Use the fast pre-encoded broadcast path unless transport.send or
+        # _send_snapshot was monkeypatched on this instance (e.g. unit tests).
+        use_encoded = (
+            hasattr(self.transport, "send_encoded")
+            and "send" not in getattr(self.transport, "__dict__", {})
+            and "_send_snapshot" not in getattr(self, "__dict__", {})
+        )
 
         self.stats["snapshots_sent"] += 1
         full_msg: Optional[Message] = None
         deltas: Dict[int, Message] = {}  # base tick -> delta message, shared by clients with the same base
-        for client in self.clients.get_all_clients():
-            base = self._sent_snapshots.get(client.snapshot_ack) if client.snapshot_ack is not None else None
-            if base is None or client.address in self._clients_needing_full:
-                if full_msg is None:
-                    full_msg = Message(
+        encoded_cache: Dict[int, Tuple[int, int, bytes]] = {}
+        self._encoded_cache = encoded_cache
+        try:
+            for client in all_clients:
+                base = self._sent_snapshots.get(client.snapshot_ack) if client.snapshot_ack is not None else None
+                if base is None or client.address in self._clients_needing_full:
+                    if full_msg is None:
+                        full_msg = Message(
+                            type="snapshot",
+                            payload={
+                                "tick": snapshot.tick,
+                                "is_delta": False,
+                                "acks": acks,
+                                "holds": holds,
+                                "data": SnapshotService.serialize(snapshot),
+                            },
+                        )
+                        if use_encoded:
+                            encoded_cache[id(full_msg)] = encode_message_body(full_msg)
+                    self._send_snapshot(full_msg, client.address, "full_bytes")
+                    self._clients_needing_full.discard(client.address)
+                    continue
+                msg = deltas.get(base.tick)
+                if msg is None:
+                    msg = Message(
                         type="snapshot",
                         payload={
                             "tick": snapshot.tick,
-                            "is_delta": False,
+                            "is_delta": True,
+                            # Clients apply it to exactly this snapshot
+                            "base_tick": base.tick,
                             "acks": acks,
-                            "data": SnapshotService.serialize(snapshot),
+                            "holds": holds,
+                            "data": compute_delta(base, snapshot),
                         },
                     )
-                self._send_snapshot(full_msg, client.address, "full_bytes")
-                self._clients_needing_full.discard(client.address)
-                continue
-            msg = deltas.get(base.tick)
-            if msg is None:
-                msg = Message(
-                    type="snapshot",
-                    payload={
-                        "tick": snapshot.tick,
-                        "is_delta": True,
-                        # Clients apply it to exactly this snapshot
-                        "base_tick": base.tick,
-                        "acks": acks,
-                        "data": compute_delta(base, snapshot),
-                    },
-                )
-                deltas[base.tick] = msg
-            self._send_snapshot(msg, client.address, "delta_bytes")
+                    deltas[base.tick] = msg
+                    if use_encoded:
+                        encoded_cache[id(msg)] = encode_message_body(msg)
+                self._send_snapshot(msg, client.address, "delta_bytes")
+        finally:
+            self._encoded_cache = {}
 
         self._sent_snapshots[snapshot.tick] = snapshot
         while len(self._sent_snapshots) > self.SNAPSHOT_HISTORY:
             del self._sent_snapshots[next(iter(self._sent_snapshots))]
 
     def _send_snapshot(self, msg: Message, addr: Address, size_metric: str) -> None:
-        """Send one snapshot, stamped with input hold times; record its size."""
-        # How long each acked input has been here (in the socket buffer,
-        # the input queue and until this send): the client subtracts it from
-        # (snapshot arrival - input send) to get the network RTT, so it is
-        # measured right before the send. None for an input filled in.
-        now = time.time()
-        msg.payload["holds"] = {
-            str(c.player_id): round(max(0.0, now - c.last_processed_arrival) * 1000.0, 3)
-            for c in self.clients.get_all_clients()
-            if c.last_processed_arrival
-        }
-        if self.transport.send(msg, addr):
+        """Send one snapshot (reusing pre-encoded bytes when available); record its size."""
+        encoded = getattr(self, "_encoded_cache", {}).get(id(msg))
+        if encoded is not None:
+            sent = self.transport.send_encoded(encoded[0], encoded[1], encoded[2], addr)
+        else:
+            sent = self.transport.send(msg, addr)
+        if sent:
             size = self.transport.last_send_bytes
             self.netstats.add(size_metric, size)
             self.stats["last_snapshot_bytes" if size_metric == "full_bytes" else "last_delta_bytes"] = size

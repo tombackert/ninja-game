@@ -24,6 +24,7 @@ import time
 
 import pygame
 
+from scripts.frame_pacer import FramePacer
 from scripts.network.game_server import GameServer
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame
 from scripts.network.netstats import SessionLog
@@ -105,9 +106,8 @@ def main() -> None:
         )
         print(f"Session log: {log.path}", flush=True)
 
-    # Fixed-timestep loop: next_tick accumulates so a slow tick is caught up
-    # instead of permanently lowering the tick rate.
-    next_tick = time.perf_counter()
+    # Precision 60 Hz fixed-timestep pacer (eliminates 1-3 ms OS time.sleep overshoot)
+    pacer = FramePacer(TICK_RATE)
     ticks_this_second = 0
     last_report = time.perf_counter()
     last_start = 0.0
@@ -155,13 +155,7 @@ def main() -> None:
                     print("Host game exited, shutting down", flush=True)
                     break
 
-            next_tick += TICK_INTERVAL
-            sleep_time = next_tick - time.perf_counter()
-            if sleep_time > 0:
-                time.sleep(sleep_time)
-            elif sleep_time < -1.0:
-                # Fell way behind (e.g. suspended); don't try to catch up
-                next_tick = time.perf_counter()
+            pacer.tick()
     except KeyboardInterrupt:
         print("\nShutting down...")
     finally:
@@ -222,8 +216,9 @@ def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: Session
 def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) -> None:
     client = server.clients.get_client_by_id(player_id)
     weapon = client.weapon if client is not None else "Default"
-    player = game.add_player(player_id, weapon=weapon, name=name)
-    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon}", flush=True)
+    skin = client.skin if client is not None else 0
+    player = game.add_player(player_id, weapon=weapon, name=name, skin=skin)
+    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon} (skin {skin})", flush=True)
 
 
 def _on_leave(game: HeadlessGame, player_id: int, reason: str) -> None:

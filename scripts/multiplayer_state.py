@@ -31,6 +31,7 @@ import pygame
 from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.enemy_kinds import KINDS
 from scripts.entities import Enemy, Player
+from scripts.input_buffer import InputBuffer
 from scripts.net_hud import NetHUD
 from scripts.network.interpolation import SnapshotBuffer, interpolate_entity
 from scripts.network.netstats import NetStats, SessionLog
@@ -41,12 +42,46 @@ from scripts.weapons import WEAPON_KEYS, equipped_weapon, get_weapon
 from scripts.weapons.loadout import Loadout, brought_weapon
 
 # Tuning constants
-INTERP_DELAY = 4  # Minimum ticks the remote-entity clock trails the newest snapshot (~67ms)
+INTERP_DELAY = 3  # Minimum ticks the remote-entity clock trails the newest snapshot (~50ms at 60Hz)
 INTERP_DELAY_MAX = 24  # Adaptive ceiling under jitter/burst delivery (~400ms)
 INTERP_HARD_SNAP = 40  # Snap the interp clock if it drifts further than this
 INTERP_HEADROOM_MARGIN = 2.5  # Spare buffered ticks required before shrinking the delay
 INTERP_GROW_MARGIN = 1.0  # Ticks of delay beyond the snapshot gap that starved the clock
 INTERP_SHRINK_WINDOW = 300  # Frames of sustained headroom before shrinking (~5s)
+
+# Visual reconciliation smoothing (physics remains 100% authoritative)
+VISUAL_SMOOTH_MAX_PX = 48.0  # Errors larger than this (e.g. respawn) snap immediately
+VISUAL_SMOOTH_CLAMP_PX = 32.0
+VISUAL_SMOOTH_DECAY = 0.72  # Exponential decay per frame (~95% gone in 9 frames)
+
+# Distinct per-player accent colors (P1..P4)
+PLAYER_COLORS: Tuple[Tuple[int, int, int], ...] = (
+    (112, 232, 255),  # Cyan
+    (255, 134, 114),  # Coral
+    (118, 238, 152),  # Emerald
+    (206, 156, 255),  # Violet
+)
+
+
+def _player_color(player_id: int) -> Tuple[int, int, int]:
+    return PLAYER_COLORS[(max(1, player_id) - 1) % len(PLAYER_COLORS)]
+
+
+def _brought_skin(cm: Any) -> int:
+    """Return the player's equipped single-player skin index if owned, else 0."""
+    from scripts.collectableManager import CollectableManager
+    from scripts.settings import settings
+
+    idx = getattr(settings, "selected_skin", 0)
+    if not isinstance(idx, int) or idx <= 0 or idx >= len(CollectableManager.SKIN_PATHS):
+        return 0
+    try:
+        if cm is not None and hasattr(cm, "is_skin_owned") and cm.is_skin_owned(idx):
+            return idx
+    except Exception:
+        pass
+    return 0
+
 
 # Netcode health metrics
 TICK_MS = 1000.0 / 60.0
@@ -89,9 +124,20 @@ class MPPlayer(Player):
         super().__init__(*args, **kwargs)
         self.loadout = Loadout(self, "Default")
         self._seen_cooldown = 0  # shoot cooldown in the last snapshot (remote fire animation)
+        self.visual_offset: List[float] = [0.0, 0.0]  # visual-only reconciliation smoothing
 
     def set_weapon(self, weapon: str) -> None:
         self.loadout.weapon = weapon if weapon else "Default"
+
+    def set_skin(self, skin: int) -> None:
+        from scripts.collectableManager import CollectableManager
+
+        valid = skin if isinstance(skin, int) and 0 <= skin < len(CollectableManager.SKIN_PATHS) else 0
+        if self.skin != valid:
+            self.skin = valid
+            cur = self.action
+            self.action = ""
+            self.set_action(cur or "idle")
 
     def note_cooldown(self, cooldown: int) -> None:
         """Remote player: a shoot cooldown that rose since the last snapshot
@@ -113,12 +159,14 @@ class MPPlayer(Player):
     def render(self, surf, offset=(0, 0)):
         if self.blink_hidden():
             return
+        vo = self.visual_offset
+        eff_offset = (offset[0] - vo[0], offset[1] - vo[1]) if (vo[0] or vo[1]) else offset
         if abs(self.dashing) <= DASH_MIN_ACTIVE_ABS:
             # Skip Player.render (it checks local settings); use base sprite.
             from scripts.entities import PhysicsEntity
 
-            PhysicsEntity.render(self, surf, offset=offset)
-        ox, oy = int(offset[0]), int(offset[1])
+            PhysicsEntity.render(self, surf, offset=eff_offset)
+        ox, oy = int(eff_offset[0]), int(eff_offset[1])
         rect = self.rect().move(-ox, -oy)
         self._render_held_weapon(surf, rect, self.fx_tick, ox, oy)
 
@@ -166,6 +214,10 @@ class MultiplayerGameState(State):
         self._my_player_id: int | None = None
         self._movement = [False, False]  # [left, right]
         self._action_buffer: List[str] = []
+        self._input_buffer = InputBuffer()
+        self._visual_offset: List[float] = [0.0, 0.0]
+        self._spawn_x: float = 0.0
+        self._flag_x: Optional[float] = None
         self._connected = False
         self._level_loaded = False
         self._disconnected = False
@@ -273,6 +325,7 @@ class MultiplayerGameState(State):
             transport=self._transport,
             weapon=brought_weapon(self._game.cm),
             host_token=self._host_token,
+            skin=_brought_skin(self._game.cm),
         )
 
         self._client.on_connected(self._on_connected)
@@ -473,6 +526,17 @@ class MultiplayerGameState(State):
             self._collectable_registry.append((cid, "ammo", ammo))
             cid += 1
         self._removed_collectables = set()
+        self._input_buffer.reset()
+        self._visual_offset = [0.0, 0.0]
+        # Track spawn & finish-flag X coordinates for the live race/co-op progress bar
+        self._spawn_x = float(g.player.pos[0]) if getattr(g, "player", None) else 0.0
+        flags = getattr(g, "flags", None) or []
+        if not flags and getattr(g, "tilemap", None):
+            flags = [
+                pygame.Rect(tile["pos"][0], tile["pos"][1], 16, 16)
+                for tile in g.tilemap.extract([("flag", 0)], keep=True)
+            ]
+        self._flag_x = float(flags[0].centerx) if flags else None
         self._level_loaded = True
         self._mode = getattr(self._client, "mode", self._mode)
         g.friendly_fire = self._mode == "race"
@@ -526,11 +590,27 @@ class MultiplayerGameState(State):
         self._action_buffer = []
         if self._phase == "playing":
             move = (self._movement[0], self._movement[1])
+            local = self._find_local_player()
+            if local is not None and not self._autopilot:
+                actions = self._resolve_buffered_actions(local, actions)
             self._client.send_input_state(move, actions)
             # 4. Predict local player for this frame
             self._predict_local(move, actions)
         else:
+            self._input_buffer.reset()
             self._client.send_input_state((False, False), [])
+
+        # Decay visual reconciliation offset smoothly each frame
+        if self._visual_offset[0] or self._visual_offset[1]:
+            self._visual_offset[0] *= VISUAL_SMOOTH_DECAY
+            self._visual_offset[1] *= VISUAL_SMOOTH_DECAY
+            if abs(self._visual_offset[0]) < 0.25:
+                self._visual_offset[0] = 0.0
+            if abs(self._visual_offset[1]) < 0.25:
+                self._visual_offset[1] = 0.0
+        local_for_vo = self._find_local_player()
+        if isinstance(local_for_vo, MPPlayer):
+            local_for_vo.visual_offset = list(self._visual_offset)
 
         # 5. Advance remote entities on the smooth interpolation clock
         self._interp_tick += 1.0
@@ -760,15 +840,71 @@ class MultiplayerGameState(State):
     # Local player prediction
     # ------------------------------------------------------------------
 
+    def _can_jump_now(self, player: Any) -> bool:
+        """True if a jump/wall-jump/swim action will fire on `player` this tick."""
+        if getattr(player, "grapple_point", None) is not None:
+            return False
+        if getattr(player, "water", None) is not None:
+            return getattr(player, "swim_cooldown", 0) <= 0
+        if getattr(player, "wall_slide", False):
+            return True
+        if self._input_buffer._can_wall_grace(player):
+            return True
+        return getattr(player, "jumps", 0) > 0
+
+    def _can_dash_now(self, player: Any) -> bool:
+        """True if a dash action will fire on `player` this tick."""
+        return not getattr(player, "dashing", 0) and getattr(player, "grapple_point", None) is None
+
+    def _resolve_buffered_actions(self, player: Any, raw_actions: List[str]) -> List[str]:
+        """Resolve jump/dash input buffers so actions fire on the exact legal tick
+        (matching single-player responsiveness while keeping server & prediction in lockstep)."""
+        ib = self._input_buffer
+        ib._sync_player(player)
+        out: List[str] = []
+        want_jump = False
+        want_dash = False
+        for act in raw_actions:
+            if act == "jump":
+                want_jump = True
+            elif act == "dash":
+                want_dash = True
+            else:
+                out.append(act)
+
+        if want_jump:
+            ib.jump_buffer = ib.jump_buffer_frames
+        if ib.jump_buffer > 0:
+            if self._can_jump_now(player):
+                ib.jump_buffer = 0
+                out.append("jump")
+            else:
+                ib.jump_buffer -= 1
+
+        if want_dash:
+            ib.dash_buffer = ib.dash_buffer_frames
+        if ib.dash_buffer > 0:
+            if self._can_dash_now(player):
+                ib.dash_buffer = 0
+                out.append("dash")
+            else:
+                ib.dash_buffer -= 1
+
+        return out
+
     def _predict_local(self, move: Tuple[bool, bool], actions: List[str]) -> None:
         g = self._game
         player = self._find_local_player()
         if player is None or not getattr(g, "tilemap", None):
             return
 
+        use_grace = isinstance(player, Player)
         for action in actions:
             if action == "jump":
-                player.jump()
+                if use_grace:
+                    self._input_buffer._try_jump(player)
+                else:
+                    player.jump()
             elif action == "dash":
                 player.dash()
             elif action == "roll":
@@ -784,12 +920,17 @@ class MultiplayerGameState(State):
         if hazards is not None:
             hazards.update(g.players, g)
             hazards.clock = int(getattr(g, "tick", hazards.clock))
+        was_wall_slide = bool(getattr(player, "wall_slide", False))
         player.update(g.tilemap, movement)
+        if use_grace:
+            self._input_buffer.after_step(player, was_wall_slide=was_wall_slide)
 
     def _predict_shoot(self, player: Any) -> None:
         """The grapple hook pulls the own ninja: predicted like a jump. The
-        server fires every other weapon; here it only sounds and animates."""
+        server fires every other weapon; here it plays sound, animation and
+        instant muzzle sparks so shots feel snappy on any ping."""
         from scripts import item_fx
+        from scripts.spark import Spark
 
         name = equipped_weapon(player)
         if name == "Grapple Hook":
@@ -802,6 +943,14 @@ class MultiplayerGameState(State):
         if name in item_fx.FIRE_FRAMES:
             player.fire_fx_kind = name
             player.fire_fx = item_fx.FIRE_FRAMES[name]
+        # Instant client-side muzzle sparks (purely cosmetic, never touches sim RNG)
+        if hasattr(self._game, "sparks") and isinstance(self._game.sparks, list):
+            rect = player.rect()
+            direction = -1 if getattr(player, "flip", False) else 1
+            muzzle = (rect.centerx + direction * 7, rect.centery)
+            base_angle = math.pi if direction < 0 else 0.0
+            for delta in (-0.32, 0.0, 0.32):
+                self._game.sparks.append(Spark(muzzle, base_angle + delta, 2.6))
 
     def _find_local_player(self) -> Any:
         if self._my_player_id is None:
@@ -820,17 +969,12 @@ class MultiplayerGameState(State):
         if not new_snaps:
             return
 
-        # Feed EVERY received snapshot into the interpolation buffers.
-        # Under bursty delivery (Wi-Fi aggregation/power-save) several
-        # snapshots arrive in one frame; buffering only the newest would
-        # halve the effective sample rate exactly when jitter is worst.
-        newest: Optional[SimulationSnapshot] = None
-        for snap in new_snaps:
-            if newest is None or snap.tick > newest.tick:
-                newest = snap
-        for snap in new_snaps:
-            if snap is newest:
-                continue  # buffered below via the full apply path
+        # Feed EVERY received snapshot into the interpolation buffers in tick
+        # order so reordered Wi-Fi bursts never drop intermediate samples.
+        if len(new_snaps) > 1:
+            new_snaps.sort(key=lambda s: s.tick)
+        newest: Optional[SimulationSnapshot] = new_snaps[-1]
+        for snap in new_snaps[:-1]:
             for p_snap in snap.players:
                 if p_snap.id != self._my_player_id:
                     self._buffer_remote_player(p_snap, snap.tick)
@@ -853,6 +997,7 @@ class MultiplayerGameState(State):
         level_changed = self._level_loaded and (
             snapshot.level != g.level or (had_snapshot and snapshot.round_number != self._round_number)
         )
+        prev_finished = set(self._finished_players)
         self._mode = snapshot.mode
         self._phase = snapshot.phase
         self._round_timer = snapshot.round_timer
@@ -865,6 +1010,9 @@ class MultiplayerGameState(State):
         self._host_id = snapshot.host_id
         self._session_wins = dict(snapshot.session_wins)
         g.friendly_fire = self._mode == "race"
+        newly_finished = [pid for pid in self._finished_players if pid not in prev_finished]
+        if newly_finished and had_snapshot and not level_changed and self._phase == "playing":
+            g.audio.play("checkpoint")
 
         if self._phase != prev_phase:
             self._hovered_btn = None
@@ -924,12 +1072,29 @@ class MultiplayerGameState(State):
                 player.mp_name = p_snap.name
             if isinstance(player, MPPlayer):
                 player.set_weapon(p_snap.weapon)
+                player.set_skin(getattr(p_snap, "skin", 0))
+            prev_coins = getattr(player, "mp_coins", 0)
+            prev_ammo = getattr(player, "mp_ammo", 0)
             if p_snap.id == self._my_player_id:
                 self._reconcile_local_player(player, p_snap)
+                if had_snapshot and not level_changed and hasattr(g, "popups") and g.popups is not None:
+                    if p_snap.coins > prev_coins:
+                        from scripts.world_feedback import GOLD
+
+                        g.popups.spawn(
+                            f"+${p_snap.coins - prev_coins}", (player.rect().centerx, player.rect().top - 4), GOLD
+                        )
+                    if p_snap.ammo > prev_ammo:
+                        from scripts.world_feedback import CYAN
+
+                        g.popups.spawn(
+                            f"+{p_snap.ammo - prev_ammo} AMMO", (player.rect().centerx, player.rect().top - 4), CYAN
+                        )
             else:
                 self._buffer_remote_player(p_snap, server_tick)
                 player.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 player.grapple_frames = p_snap.grapple_frames
+                player.dashing = p_snap.dashing
                 if isinstance(player, MPPlayer):
                     player.note_cooldown(p_snap.shoot_cooldown)
             player.mp_coins = p_snap.coins
@@ -1017,12 +1182,31 @@ class MultiplayerGameState(State):
         if err > CORRECTION_PX and p_snap.lives != lives_before:
             # Died on the server and respawned: a teleport the game shows on
             # purpose, not a prediction error
+            self._visual_offset = [0.0, 0.0]
+            self._input_buffer.reset()
+            if hasattr(g, "popups") and g.popups is not None:
+                from scripts.world_feedback import HEART_RED
+
+                g.popups.spawn("RESPAWN", (player.rect().centerx, player.rect().top - 6), HEART_RED)
             self._netstats.count("respawns")
             self._netstats.event("respawn", tick=self._last_applied_tick, px=round(err, 1))
             return
         self._netstats.add("reconcile_px", err)
         if err > MISPREDICT_PX:
             self._netstats.count("mispredictions")
+            # Smooth small-to-medium corrections visually while keeping physics
+            # 100% authoritative (metrics above still report true raw error).
+            if err <= VISUAL_SMOOTH_MAX_PX:
+                self._visual_offset[0] = max(
+                    -VISUAL_SMOOTH_CLAMP_PX,
+                    min(VISUAL_SMOOTH_CLAMP_PX, self._visual_offset[0] + (predicted[0] - player.pos[0])),
+                )
+                self._visual_offset[1] = max(
+                    -VISUAL_SMOOTH_CLAMP_PX,
+                    min(VISUAL_SMOOTH_CLAMP_PX, self._visual_offset[1] + (predicted[1] - player.pos[1])),
+                )
+            else:
+                self._visual_offset = [0.0, 0.0]
         if err > CORRECTION_PX:
             self._netstats.count("corrections")
             self._net_hud.note_snap(err)
@@ -1051,7 +1235,7 @@ class MultiplayerGameState(State):
 
     def _buffer_remote_player(self, p_snap: EntitySnapshot, server_tick: int) -> None:
         if p_snap.id not in self._remote_player_buffers:
-            self._remote_player_buffers[p_snap.id] = SnapshotBuffer(max_size=20)
+            self._remote_player_buffers[p_snap.id] = SnapshotBuffer(max_size=40, allow_reorder=True)
         self._remote_player_buffers[p_snap.id].push(server_tick, p_snap)
 
     def _sync_interp_clock(self) -> None:
@@ -1194,7 +1378,7 @@ class MultiplayerGameState(State):
             if enemy is None:
                 enemy = Enemy(g, list(e_snap.pos), (8, 15), e_snap.id, kind=KINDS.get(e_snap.kind))
                 self._enemy_entities[e_snap.id] = enemy
-                self._enemy_buffers[e_snap.id] = SnapshotBuffer(max_size=20)
+                self._enemy_buffers[e_snap.id] = SnapshotBuffer(max_size=40, allow_reorder=True)
             self._enemy_buffers[e_snap.id].push(server_tick, e_snap)
             enemy.walking = e_snap.walking
 
@@ -1284,6 +1468,8 @@ class MultiplayerGameState(State):
 
         if self._connected:
             self._render_player_tags(surface)
+            if self._phase == "playing":
+                self._render_progress_bar(surface)
             self._render_round_overlays(surface)
         elif not self._disconnected:
             self._render_connecting_overlay(surface)
@@ -1355,7 +1541,9 @@ class MultiplayerGameState(State):
             surface.blit(dot, dot.get_rect(center=(panel.centerx + (i - 1) * 26, panel.bottom - 36)))
 
     def _render_player_tags(self, surface: pygame.Surface) -> None:
-        """Draw compact name tags above remote players in world space."""
+        """Draw colored name tags above visible remote players and edge
+        directional arrows with distance for off-screen teammates/rivals."""
+        from scripts.menu_theme import PANEL_BG_DEEP, draw_pill, pixel_status_dot
         from scripts.ui import UI
 
         g = self._game
@@ -1363,18 +1551,84 @@ class MultiplayerGameState(State):
             return
         view_w = getattr(g, "view_w", g.BASE_W)
         view_h = getattr(g, "view_h", g.BASE_H)
-        sx = surface.get_width() / view_w
-        sy = surface.get_height() / view_h
+        W, H = surface.get_size()
+        sx = W / view_w
+        sy = H / view_h
         font = UI.get_font(12)
+        local = self._find_local_player()
         for p in g.players:
             if p.id == self._my_player_id:
                 continue
             name = getattr(p, "mp_name", "") or f"P{p.id}"
+            accent = (106, 236, 146) if p.id in self._finished_players else _player_color(p.id)
             cx = (p.rect().centerx - g.scroll[0]) * sx
             ty = (p.rect().top - g.scroll[1] - 10) * sy
-            if -80 <= cx <= surface.get_width() + 80 and -40 <= ty <= surface.get_height() + 40:
-                color = (106, 236, 146) if p.id in self._finished_players else (244, 246, 252)
-                UI.draw_text_with_outline(surface, font, name, int(cx), int(ty), color, center=True, scale=2)
+            if -40 <= cx <= W + 40 and -20 <= ty <= H + 20:
+                UI.draw_text_with_outline(surface, font, name, int(cx), int(ty), accent, center=True, scale=2)
+            elif self._phase == "playing" and local is not None:
+                # Off-screen directional edge tracker pill with distance in tiles
+                dist_m = max(1, int(math.hypot(p.pos[0] - local.pos[0], p.pos[1] - local.pos[1]) / 16.0))
+                margin_x, margin_y = 66, 78
+                if cx < 0:
+                    label = f"< {name} {dist_m}m"
+                elif cx > W:
+                    label = f"{name} {dist_m}m >"
+                elif ty < 0:
+                    label = f"^ {name} {dist_m}m"
+                else:
+                    label = f"v {name} {dist_m}m"
+                tw = font.size(label)[0] + 22
+                px = int(max(margin_x, min(W - margin_x, cx)))
+                py = int(max(margin_y, min(H - 64, ty)))
+                pill = pygame.Rect(0, 0, tw, 22)
+                pill.center = (px, py)
+                draw_pill(surface, pill, bg=PANEL_BG_DEEP, border=(*accent, 210), radius=4, outer_border=False)
+                dot = pixel_status_dot(accent, 1)
+                surface.blit(dot, dot.get_rect(center=(pill.left + 8, pill.centery)))
+                UI.draw_text_with_outline(
+                    surface,
+                    font,
+                    label,
+                    pill.left + 15,
+                    pill.centery - font.get_height() // 2,
+                    accent,
+                    scale=1,
+                )
+
+    def _render_progress_bar(self, surface: pygame.Surface) -> None:
+        """Compact live Race/Co-op progress track showing every player's position
+        from spawn toward the finish flag."""
+        from scripts.menu_theme import ACCENT_RIM, COIN_GOLD, PANEL_BG_DEEP, draw_pill
+
+        g = self._game
+        if not g or self._flag_x is None or not getattr(g, "players", None):
+            return
+        span = self._flag_x - self._spawn_x
+        if abs(span) < 64.0:
+            return
+        W, _ = surface.get_size()
+        bar_w = min(220, max(120, W // 5))
+        bar_h = 10
+        bar_r = pygame.Rect(W // 2 - bar_w // 2, 70, bar_w, bar_h)
+        draw_pill(surface, bar_r, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=3, outer_border=False)
+        # Goal marker on the right end
+        pygame.draw.rect(surface, COIN_GOLD, (bar_r.right - 5, bar_r.top + 2, 3, bar_h - 4))
+        # Draw remote players first, then local player on top
+        ordered = sorted(g.players, key=lambda p: 1 if p.id == self._my_player_id else 0)
+        inner_left = bar_r.left + 5
+        inner_w = max(1, bar_w - 12)
+        for p in ordered:
+            frac = 1.0 if p.id in self._finished_players else max(0.0, min(1.0, (p.pos[0] - self._spawn_x) / span))
+            dx = inner_left + int(frac * inner_w)
+            dy = bar_r.centery
+            col = _player_color(p.id)
+            is_me = p.id == self._my_player_id
+            if is_me:
+                pygame.draw.circle(surface, (255, 255, 255), (dx, dy), 5)
+                pygame.draw.circle(surface, col, (dx, dy), 3)
+            else:
+                pygame.draw.circle(surface, (10, 12, 20), (dx, dy), 4)
+                pygame.draw.circle(surface, col, (dx, dy), 3)
 
     def _render_round_overlays(self, surface: pygame.Surface) -> None:
         """Render mode badge, lobby card, countdown, in-play host button, and results screen."""
@@ -2051,14 +2305,15 @@ class MultiplayerGameState(State):
                 surface.blit(dot, dot.get_rect(center=(panel.centerx + (i - 1) * 24, panel.bottom - 18)))
 
     def _render_mp_hud(self, surface: pygame.Surface) -> None:
-        """Render minimal multiplayer HUD info (game font + outline)."""
+        """Render multiplayer HUD info with live signal-quality bars."""
         from scripts.ui import UI
 
+        rtt_ms = self._client.rtt * 1000.0 if (self._connected and self._client) else 0.0
         if self._connected and self._client:
             mode_tag = self._mode.upper()
             status = (
-                f"{mode_tag} | Players: {len(self._game.players)} | RTT: {self._client.rtt * 1000:.0f}ms"
-                f" | FPS: {self._game.clock.get_fps():.0f}"
+                f"{mode_tag} | Players: {len(self._game.players)} | {rtt_ms:.0f}ms"
+                f" | {self._game.clock.get_fps():.0f} FPS | [F2] Net"
             )
         elif self._disconnected:
             status = f"Disconnected: {self._disconnect_reason}"
@@ -2077,19 +2332,33 @@ class MultiplayerGameState(State):
             label += " | via " + {"v6": "IPv6", "v4": "IPv4", "lan": "LAN"}.get(self._via, self._via)
 
         font = UI.get_font(14)
+        H = surface.get_height()
         UI.draw_text_with_outline(
             surface=surface,
             font=font,
             text=label,
             x=10,
-            y=surface.get_height() - 50,
+            y=H - 50,
         )
+        status_x = 10
+        if self._connected and self._client:
+            # 4-bar pixel connection quality indicator
+            bars = 4 if rtt_ms < 50 else (3 if rtt_ms < 85 else (2 if rtt_ms < 140 else 1))
+            bar_col = (110, 225, 120) if bars >= 3 else ((240, 205, 80) if bars == 2 else (245, 95, 85))
+            bx = 10
+            base_y = H - 18
+            for i in range(4):
+                bh = 4 + i * 3
+                col = bar_col if i < bars else (65, 72, 88)
+                pygame.draw.rect(surface, (10, 12, 20), (bx + i * 5 - 1, base_y - bh - 1, 5, bh + 2))
+                pygame.draw.rect(surface, col, (bx + i * 5, base_y - bh, 3, bh))
+            status_x = 34
         UI.draw_text_with_outline(
             surface=surface,
             font=font,
             text=status,
-            x=10,
-            y=surface.get_height() - 30,
+            x=status_x,
+            y=H - 30,
         )
 
 

@@ -41,7 +41,7 @@ MAX_CONNECT_ATTEMPTS = 5  # give up after this many
 HEARTBEAT_INTERVAL = 1.0  # seconds between heartbeats
 SERVER_TIMEOUT = 10.0  # disconnect if no messages for this long
 TICK_LEAD = 2  # the first local tick: this far ahead of the server's tick at connect
-INPUT_REDUNDANCY = 4  # each input packet carries this many ticks of movement
+INPUT_REDUNDANCY = 8  # each input packet carries this many ticks of movement (2 bytes in binary)
 ACTION_RESEND_WINDOW = 30  # re-send unacked actions for this many ticks
 STALL_MS = 100.0  # a snapshot gap this long is a visible network stall (3 snapshot intervals)
 MAX_RTT_SAMPLE = 5.0  # seconds; anything outside 0..this is a clock step, not a measurement
@@ -77,12 +77,14 @@ class GameClient:
         transport: UDPTransport | None = None,
         weapon: str = "Default",
         host_token: str = "",
+        skin: int = 0,
     ):
         self.transport = transport if transport is not None else UDPTransport(port=0)
         self._server_addr: Address = resolve_address(server_host, server_port)
         self._player_name = player_name
-        # The weapon this player brings (equipped and owned in single player)
+        # The weapon and skin this player brings (equipped and owned in single player)
         self._weapon = weapon
+        self._skin = skin if isinstance(skin, int) and skin >= 0 else 0
         self._host_token = host_token
 
         # Connection state
@@ -101,7 +103,7 @@ class GameClient:
         self._local_tick = 0
 
         # Snapshot storage
-        self._snapshot_buffer = SnapshotBuffer(max_size=20)
+        self._snapshot_buffer = SnapshotBuffer(max_size=40, allow_reorder=True)
         self._last_full_snapshot: SimulationSnapshot | None = None
         # Snapshots received since the last drain_new_snapshots() call.
         # Bounded so a paused client cannot grow it without limit.
@@ -404,6 +406,7 @@ class GameClient:
             "player_name": self._player_name,
             "version": PROTOCOL_VERSION,
             "weapon": self._weapon,
+            "skin": self._skin,
         }
         if self._host_token:
             payload["host_token"] = self._host_token
@@ -588,10 +591,10 @@ class GameClient:
             )
         self._snapshot_buffer.push(tick, snapshot)
         self._new_snapshots.append(snapshot)
-        if len(self._new_snapshots) > 30:
+        if len(self._new_snapshots) > 60:
             self._new_snapshots.pop(0)
         self._recent_by_tick[tick] = snapshot
-        while len(self._recent_by_tick) > 32:
+        while len(self._recent_by_tick) > 64:
             self._recent_by_tick.pop(next(iter(self._recent_by_tick)))
 
         pending = self._pending_deltas.pop(tick, None)
@@ -680,7 +683,7 @@ class GameClient:
     def _prune_input_history(self) -> None:
         """Drop acknowledged/stale input history and pending actions."""
         # Parked deltas whose base never arrived are unrecoverable
-        stale = [bt for bt in self._pending_deltas if bt < self._server_tick - 30]
+        stale = [bt for bt in self._pending_deltas if bt < self._server_tick - 60]
         for bt in stale:
             del self._pending_deltas[bt]
             self.net_stats["deltas_dropped"] += 1

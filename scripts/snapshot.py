@@ -1,4 +1,5 @@
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
+import math
 from typing import Any, List, Tuple, Dict
 
 from scripts.constants import BREATH_FRAMES
@@ -49,6 +50,7 @@ class EntitySnapshot:
     grapple_point: List[float] | None = None  # Player specific: active grapple anchor
     grapple_frames: int = 0  # Player specific: frames spent in the current pull
     name: str = ""  # Player specific (multiplayer): display name
+    skin: int = 0  # Player specific (multiplayer): equipped skin index
 
 
 @dataclass
@@ -93,7 +95,12 @@ class SimulationSnapshot:
 
 class SnapshotService:
     @staticmethod
-    def capture(game, optimized: bool = False, include_rng: bool = True) -> SimulationSnapshot:
+    def capture(
+        game,
+        optimized: bool = False,
+        include_rng: bool = True,
+        network: bool = False,
+    ) -> SimulationSnapshot:
         """Capture the current simulation state.
 
         Args:
@@ -101,6 +108,9 @@ class SnapshotService:
             optimized: Skip enemies, projectiles and RNG (fast player-only capture).
             include_rng: Capture RNG state. Network snapshots set this to False —
                 the Mersenne state is ~5KB of JSON and clients never restore it.
+            network: Compact enemy state for network transmission (suppresses
+                sub-pixel grounded floor-bounce oscillation and unused AI timers
+                so stationary enemies produce zero delta traffic).
         """
         rng_state = () if (optimized or not include_rng) else RNGService.get().get_state()
 
@@ -132,6 +142,7 @@ class SnapshotService:
                 grapple_point=_grapple_of(p),
                 grapple_frames=_int_attr(p, "grapple_frames"),
                 name=str(getattr(p, "mp_name", "") or ""),
+                skin=_int_attr(p, "skin"),
             )
             players.append(player_snap)
 
@@ -139,15 +150,37 @@ class SnapshotService:
         enemies: List[EntitySnapshot] = []
         if not optimized:
             for e in game.enemies:
+                if network:
+                    ex = round(float(e.pos[0]), 1)
+                    ey_raw = float(e.pos[1])
+                    evx = round(float(e.velocity[0]), 1)
+                    evy_raw = float(e.velocity[1])
+                    # Stationary grounded enemies oscillate y by 0.0 -> 0.1 -> 0.3 -> 0.6 -> 0.0
+                    # because pygame.Rect truncates pos[1] to int; collapse that no-op bounce
+                    # so idle enemies produce zero delta traffic.
+                    ey_floor = math.floor(ey_raw)
+                    if 0.0 <= evy_raw <= 0.45 and (ey_raw - ey_floor) < 0.95:
+                        ey = float(ey_floor)
+                        evy = 0.0
+                    else:
+                        ey = round(ey_raw, 1)
+                        evy = round(evy_raw, 1)
+                    epos = [ex, ey]
+                    evel = [evx, evy]
+                    ewalking = 0  # AI-only timer, unused by multiplayer clients
+                else:
+                    epos = list(e.pos)
+                    evel = list(e.velocity)
+                    ewalking = e.walking
                 enemy_snap = EntitySnapshot(
                     type="enemy",
                     id=e.id,
-                    pos=list(e.pos),
-                    velocity=list(e.velocity),
+                    pos=epos,
+                    velocity=evel,
                     flip=e.flip,
                     action=e.action,
                     owner_id=None,  # Enemies are server-owned in multiplayer
-                    walking=e.walking,
+                    walking=ewalking,
                     kind=getattr(getattr(e, "kind", None), "name", ""),
                 )
                 enemies.append(enemy_snap)
@@ -285,7 +318,101 @@ class SnapshotService:
 
     @staticmethod
     def serialize(snapshot: SimulationSnapshot) -> Dict[str, Any]:
-        return asdict(snapshot)
+        """Fast direct dict serialization (avoids slow recursive dataclasses.asdict)."""
+        return {
+            "tick": snapshot.tick,
+            "rng_state": snapshot.rng_state,
+            "players": [
+                {
+                    "type": e.type,
+                    "id": e.id,
+                    "pos": list(e.pos),
+                    "velocity": list(e.velocity),
+                    "flip": e.flip,
+                    "action": e.action,
+                    "owner_id": e.owner_id,
+                    "lives": e.lives,
+                    "air_time": e.air_time,
+                    "jumps": e.jumps,
+                    "wall_slide": e.wall_slide,
+                    "dashing": e.dashing,
+                    "shoot_cooldown": e.shoot_cooldown,
+                    "walking": e.walking,
+                    "kind": e.kind,
+                    "coins": e.coins,
+                    "ammo": e.ammo,
+                    "breath": e.breath,
+                    "swim_cooldown": e.swim_cooldown,
+                    "invulnerable": e.invulnerable,
+                    "weapon": e.weapon,
+                    "grapple_point": list(e.grapple_point) if e.grapple_point is not None else None,
+                    "grapple_frames": e.grapple_frames,
+                    "name": e.name,
+                    "skin": e.skin,
+                }
+                for e in snapshot.players
+            ],
+            "enemies": [
+                {
+                    "type": e.type,
+                    "id": e.id,
+                    "pos": list(e.pos),
+                    "velocity": list(e.velocity),
+                    "flip": e.flip,
+                    "action": e.action,
+                    "owner_id": e.owner_id,
+                    "lives": e.lives,
+                    "air_time": e.air_time,
+                    "jumps": e.jumps,
+                    "wall_slide": e.wall_slide,
+                    "dashing": e.dashing,
+                    "shoot_cooldown": e.shoot_cooldown,
+                    "walking": e.walking,
+                    "kind": e.kind,
+                    "coins": e.coins,
+                    "ammo": e.ammo,
+                    "breath": e.breath,
+                    "swim_cooldown": e.swim_cooldown,
+                    "invulnerable": e.invulnerable,
+                    "weapon": e.weapon,
+                    "grapple_point": list(e.grapple_point) if e.grapple_point is not None else None,
+                    "grapple_frames": e.grapple_frames,
+                    "name": e.name,
+                    "skin": e.skin,
+                }
+                for e in snapshot.enemies
+            ],
+            "projectiles": [
+                {
+                    "id": p.id,
+                    "pos": list(p.pos),
+                    "velocity": p.velocity,
+                    "timer": p.timer,
+                    "owner": p.owner,
+                    "owner_id": p.owner_id,
+                    "vy": p.vy,
+                    "gravity": p.gravity,
+                    "kind": p.kind,
+                }
+                for p in snapshot.projectiles
+            ],
+            "score": snapshot.score,
+            "dead_count": snapshot.dead_count,
+            "transition": snapshot.transition,
+            "collected": list(snapshot.collected),
+            "level": snapshot.level,
+            "mode": snapshot.mode,
+            "phase": snapshot.phase,
+            "round_timer": snapshot.round_timer,
+            "round_elapsed": snapshot.round_elapsed,
+            "round_number": snapshot.round_number,
+            "winner_id": snapshot.winner_id,
+            "finished_players": list(snapshot.finished_players),
+            "finish_times": dict(snapshot.finish_times),
+            "next_level": snapshot.next_level,
+            "host_id": snapshot.host_id,
+            "session_wins": dict(snapshot.session_wins),
+        }
 
     @staticmethod
     def deserialize(data: Dict[str, Any]) -> SimulationSnapshot:
