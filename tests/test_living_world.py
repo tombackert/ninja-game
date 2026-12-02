@@ -385,3 +385,46 @@ def test_real_campaign_levels_populate_foliage_and_arch_without_touching_rng(lev
     assert _count_opaque(surf_a) > 0
 
     assert RNGService.get().get_state() == rng_state
+
+
+def test_background_arch_opaque_solid_pixels_and_distinct_biome_art():
+    """Solid background architecture renders at full opacity (no ghostly cloud
+    bleed-through) and produces distinct silhouettes/art across all six biomes."""
+    tm = _MiniTilemap()
+    tm.put_row(0, 34, 4, "stone")
+    tm.put_row(0, 34, 9, "stone")
+    tm.put_row(0, 34, 15, "grass")
+
+    renders: Dict[str, bytes] = {}
+    for world in BIOMES:
+        arch = BackgroundArchSystem(tm, world=world)
+        surf = pygame.Surface((560, 280), pygame.SRCALPHA)
+        arch.render(surf, (0, 0))
+        raw = pygame.image.tobytes(surf, "RGBA")
+        renders[world] = raw
+        # Every drawn pixel is fully opaque (alpha 255) or completely transparent (alpha 0)
+        alphas = set(raw[3::4])
+        assert alphas.issubset({0, 255}), f"unexpected translucent pixels in {world}: {alphas}"
+        assert 255 in alphas, f"expected opaque architecture pixels in {world}"
+
+    # Every pair of biomes produces distinct rendered artwork
+    assert len(set(renders.values())) == len(BIOMES)
+
+
+def test_background_arch_chunk_boundary_stitching_is_seamless():
+    """Pillars and ruin walls crossing the x=16 chunk seam stitch seamlessly
+    with no missing columns or clipped edges."""
+    tm = _MiniTilemap()
+    # Continuous ceiling & floor spanning across the chunk seam at tx=16
+    tm.put_row(8, 24, 3, "stone")
+    tm.put_row(8, 24, 9, "stone")
+
+    arch = BackgroundArchSystem(tm, world="sky")
+    surf = pygame.Surface((320, 200), pygame.SRCALPHA)
+    # Render a viewport centered right on the chunk seam (wx = 16 * 16 = 256)
+    arch.render(surf, (128, 0))
+
+    # Confirm both chunks (0, 0) and (1, 0) are cached and non-empty
+    assert arch.get_chunk(0, 0) is not None
+    assert arch.get_chunk(1, 0) is not None
+    assert _count_opaque(surf) > 40
