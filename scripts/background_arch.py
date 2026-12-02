@@ -518,11 +518,6 @@ class BackgroundArchSystem:
         self.water_count = len(getattr(tilemap, "water", None) or ())
         self._chunks: Dict[Tuple[int, int], _ChunkCacheEntry] = {}
         self._chunk_features: Dict[Tuple[int, int], List[ArchFeature]] = {}
-        if hasattr(tilemap, "_ensure_spatial_cache"):
-            tilemap._ensure_spatial_cache()
-            self._solid_tiles: Optional[dict] = tilemap._solid_tiles
-        else:
-            self._solid_tiles = None
 
     def stale(self, tilemap, world: str) -> bool:
         """True if the tilemap, world or water layout has changed."""
@@ -539,12 +534,12 @@ class BackgroundArchSystem:
         x_min: int,
         x_max: int,
         check_dy: int,
+        solid_tiles: Optional[dict] = None,
     ) -> List[Tuple[int, int]]:
         """Find contiguous horizontal runs of solid tiles on row ``ty`` whose
         vertical neighbor ``ty + check_dy`` is non-solid, overlapping
         ``[x_min, x_max]``. Walks out to true run endpoints so chunk boundaries
         never alter placement decisions."""
-        solid_tiles = self._solid_tiles
         ty2 = ty + check_dy
         runs: List[Tuple[int, int]] = []
         if solid_tiles is not None:
@@ -595,7 +590,11 @@ class BackgroundArchSystem:
 
     def _build_chunk(self, cx: int, cy: int) -> _ChunkCacheEntry:
         tm = self.tilemap
-        solid_tiles = self._solid_tiles
+        if hasattr(tm, "_ensure_spatial_cache"):
+            tm._ensure_spatial_cache()
+            solid_tiles: Optional[dict] = tm._solid_tiles
+        else:
+            solid_tiles = None
         ts = tm.tile_size
         chunk_px = CHUNK_TILES * ts
         x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
@@ -609,7 +608,7 @@ class BackgroundArchSystem:
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly
         for ty_top in range(y0 - MAX_PILLAR_SPAN, y1 + 1):
-            ceiling_runs = self._find_horizontal_runs(ty_top, x0 - 1, x1 + 1, check_dy=1)
+            ceiling_runs = self._find_horizontal_runs(ty_top, x0 - 1, x1 + 1, check_dy=1, solid_tiles=solid_tiles)
             for rx0, rx1 in ceiling_runs:
                 run_w = rx1 - rx0 + 1
                 if run_w < 2:
@@ -656,7 +655,7 @@ class BackgroundArchSystem:
         # 2. Ruin Walls, Recessed Arches, Bulkheads & Shrine Torii behind open-top platforms
         # Scan up to 4 rows below chunk bottom because walls rise 1..3 tiles upward
         for ty_floor in range(y0, y1 + 5):
-            floor_runs = self._find_horizontal_runs(ty_floor, x0 - 1, x1 + 1, check_dy=-1)
+            floor_runs = self._find_horizontal_runs(ty_floor, x0 - 1, x1 + 1, check_dy=-1, solid_tiles=solid_tiles)
             for rx0, rx1 in floor_runs:
                 run_w = rx1 - rx0 + 1
                 if run_w < 3:

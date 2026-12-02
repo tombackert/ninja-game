@@ -775,6 +775,9 @@ class WaterRenderer:
         self.assets = assets
         self.water = water
 
+        def live_is_solid(tx, ty):
+            return solid_type(tx, ty) is not None
+
         if solid_tiles is not None:
 
             def is_solid(tx, ty):
@@ -786,14 +789,12 @@ class WaterRenderer:
 
             open_water = [t for t in water if t not in solid_tiles]
         else:
-
-            def is_solid(tx, ty):
-                return solid_type(tx, ty) is not None
-
+            is_solid = live_is_solid
             fast_solid_type = solid_type
             open_water = [t for t in water if not is_solid(*t)]
 
-        self._is_solid = is_solid
+        # Keep live lookup for post-init runtime checks so cache rebuilds never go stale.
+        self._is_solid = live_is_solid
 
         # Water ends at solid tiles: solid cells kept inside map water runs are
         # skipped so water never draws behind, over, or with crests on rock.
@@ -842,7 +843,7 @@ class WaterRenderer:
             Pocket(r, water, fast_solid_type, assets, tile_size, rng)
             for r in find_pockets(water, fast_solid_type, solid_tiles=solid_tiles)
         ]
-        self.waves = WaterSurfaceWaves(self.rows, is_solid, tile_size)
+        self.waves = WaterSurfaceWaves(self.rows, live_is_solid, tile_size)
         self._drops: list[_SplashDrop] = []
         self._tracked: dict[int, tuple[float, float, bool]] = {}
         self._rng = random.Random(73)

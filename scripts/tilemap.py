@@ -1,6 +1,7 @@
 import json
 import os
 import traceback
+from collections import OrderedDict
 from datetime import datetime
 
 import pygame
@@ -71,8 +72,9 @@ class Tilemap:
     _chunk_assets_id: int = -1
     _offgrid_cache_id: int = -1
     _offgrid_cache_len: int = -1
-    _offgrid_max_w: int = 48
-    _offgrid_max_h: int = 48
+    _offgrid_chunk_px: int = -1
+    _offgrid_max_w: int = 64
+    _offgrid_max_h: int = 64
     _max_solid_y: int | None = None
     _min_solid_x: int | None = None
 
@@ -119,8 +121,8 @@ class Tilemap:
         self._spatial_len: int = -1
         self._spatial_tilemap_id: int = -1
         self._spatial_ts: int = -1
-        # Chunked render cache (8x8-tile SRCALPHA surfaces, bounded LRU) & spatial offgrid index
-        self._render_chunks: dict[tuple[int, int], tuple] = {}
+        # Chunked render cache (8x8-tile SRCALPHA surfaces, true LRU) & spatial offgrid index
+        self._render_chunks: OrderedDict[tuple[int, int], tuple] = OrderedDict()
         self._chunk_dress = None
         self._chunk_ts: int = -1
         self._chunk_tilemap_id: int = -1
@@ -129,8 +131,9 @@ class Tilemap:
         self._offgrid_chunks: dict[tuple[int, int], list[tuple[int, dict]]] = {}
         self._offgrid_cache_id: int = -1
         self._offgrid_cache_len: int = -1
-        self._offgrid_max_w: int = 48
-        self._offgrid_max_h: int = 48
+        self._offgrid_chunk_px: int = -1
+        self._offgrid_max_w: int = 64
+        self._offgrid_max_h: int = 64
         self.save_dir = "data/saves"
         if not os.path.exists(self.save_dir):
             os.makedirs(self.save_dir)
@@ -138,15 +141,15 @@ class Tilemap:
     def invalidate_spatial_cache(self) -> None:
         """Mark the integer-keyed spatial collision and render caches dirty."""
         self._spatial_valid = False
-        self._rects_around_cache.clear()
-        self._render_chunks.clear()
-        self._offgrid_chunks.clear()
+        self._rects_around_cache = {}
+        self._render_chunks = OrderedDict()
+        self._offgrid_chunks = {}
         self._offgrid_cache_len = -1
 
     def invalidate_render_cache(self) -> None:
         """Drop cached tilemap render chunks and offgrid spatial buckets."""
-        self._render_chunks.clear()
-        self._offgrid_chunks.clear()
+        self._render_chunks = OrderedDict()
+        self._offgrid_chunks = {}
         self._offgrid_cache_len = -1
 
     def _rebuild_spatial_cache(self) -> None:
@@ -187,7 +190,7 @@ class Tilemap:
         self._max_solid_y = max_solid_y
         self._min_solid_x = min_solid_x
         self._rects_around_cache = {}
-        self._render_chunks = {}
+        self._render_chunks = OrderedDict()
         self._spatial_valid = True
         self._spatial_len = len(self.tilemap)
         self._spatial_tilemap_id = id(self.tilemap)
@@ -218,18 +221,23 @@ class Tilemap:
                     yield from bucket.values()
 
     def _invalidate_chunks_for_tile(self, tx: int, ty: int) -> None:
-        """Drop the 1-2 cached render chunks affected by a tile edit at (tx, ty)."""
-        if not self._render_chunks:
+        """Drop cached render chunks affected by a tile edit at (tx, ty)."""
+        chunks = getattr(self, "_render_chunks", None)
+        if not chunks:
             return
         cx = tx // 8
         cy = ty // 8
-        self._render_chunks.pop((cx, cy), None)
-        # Top/under dressing and 16x32 banners can reach 1 tile vertically
-        rem = ty & 7
-        if rem == 0:
-            self._render_chunks.pop((cx, cy - 1), None)
-        elif rem == 7:
-            self._render_chunks.pop((cx, cy + 1), None)
+        chunks.pop((cx, cy), None)
+        # Top/under dressing and oversized sprites can cross into adjacent chunks
+        rem_y = ty & 7
+        if rem_y == 0:
+            chunks.pop((cx, cy - 1), None)
+        elif rem_y >= 6:
+            chunks.pop((cx, cy + 1), None)
+        if (tx & 7) >= 6:
+            chunks.pop((cx + 1, cy), None)
+            if rem_y >= 6:
+                chunks.pop((cx + 1, cy + 1), None)
 
     def _cache_remove_tile(self, tile: dict, loc: str | None = None) -> None:
         if not self._spatial_valid:
@@ -318,7 +326,7 @@ class Tilemap:
                         kept.append(tile)
                 if removed_any:
                     offgrid[:] = kept
-                    self._offgrid_chunks.clear()
+                    self._offgrid_chunks = {}
                     self._offgrid_cache_len = -1
 
         self._ensure_spatial_cache()
@@ -368,7 +376,7 @@ class Tilemap:
                 self.tilemap[loc] = tile
                 self._cache_add_tile(tile, loc)
         if restored_offgrid:
-            self._offgrid_chunks.clear()
+            self._offgrid_chunks = {}
             self._offgrid_cache_len = -1
         self._extracted = []
 
@@ -498,7 +506,7 @@ class Tilemap:
             self._dress = None
             self._water_renderer = None
             self._extracted = []
-            self._offgrid_chunks.clear()
+            self._offgrid_chunks = {}
             self._offgrid_cache_len = -1
             self.loaded_path = path
             self._rebuild_spatial_cache()
@@ -597,7 +605,7 @@ class Tilemap:
             if tile["type"] in AUTOTILE_TILES and neighbors in AUTOTILE_MAP:
                 tile["variant"] = AUTOTILE_MAP[neighbors]
         self._dress = None
-        self._render_chunks.clear()
+        self._render_chunks = OrderedDict()
 
     @staticmethod
     def _load_detail_strip(rel: str) -> list:
@@ -640,7 +648,11 @@ class Tilemap:
 
     def _ensure_offgrid_chunks(self, chunk_px: int) -> dict:
         offgrid = self.offgrid_tiles
-        if self._offgrid_cache_id != id(offgrid) or self._offgrid_cache_len != len(offgrid):
+        if (
+            self._offgrid_cache_id != id(offgrid)
+            or self._offgrid_cache_len != len(offgrid)
+            or self._offgrid_chunk_px != chunk_px
+        ):
             buckets: dict[tuple[int, int], list[tuple[int, dict]]] = {}
             for idx, tile in enumerate(offgrid):
                 pos = tile["pos"]
@@ -653,6 +665,7 @@ class Tilemap:
             self._offgrid_chunks = buckets
             self._offgrid_cache_id = id(offgrid)
             self._offgrid_cache_len = len(offgrid)
+            self._offgrid_chunk_px = chunk_px
         return self._offgrid_chunks
 
     def _build_render_chunk(self, cx: int, cy: int, dress) -> tuple:
@@ -673,48 +686,56 @@ class Tilemap:
         top_sprite = dressing.top_sprite
         under_sprite = dressing.under_sprite
 
-        for x in range(x0, x1):
-            for y in range(y0 - 1, y1 + 1):
+        for x in range(x0 - 2, x1):
+            in_x = x >= x0
+            for y in range(y0 - 2, y1 + 1):
                 tile = tile_grid.get((x, y))
                 if tile is None:
                     continue
                 ttype = tile["type"]
                 variant = tile["variant"]
-                if ttype in ("crumble", "checkpoint"):
-                    watch.append((tile, variant))
                 asset = assets_get(ttype)
                 if asset is None:
-                    log.warn(f"Missing asset for tile type {ttype}")
+                    if in_x and y >= y0 - 1:
+                        log.warn(f"Missing asset for tile type {ttype}")
                     continue
                 if type(asset) is list:
                     if 0 <= variant < len(asset):
                         image = asset[variant]
                     else:
-                        log.warn(f"Variant index {variant} out of bounds for tile type {ttype}")
+                        if in_x and y >= y0 - 1:
+                            log.warn(f"Variant index {variant} out of bounds for tile type {ttype}")
                         continue
                 elif isinstance(asset, pygame.Surface):
                     image = asset
                 elif isinstance(asset, Animation):
-                    has_anim = True
                     frame = asset.get_current_frame()
                     if isinstance(frame, pygame.Surface):
                         image = frame
                     else:
-                        log.warn(f"Animation frame not Surface for tile type {ttype}")
+                        if in_x and y >= y0 - 1:
+                            log.warn(f"Animation frame not Surface for tile type {ttype}")
                         continue
                 else:
-                    log.warn(f"Unexpected asset type for tile type {ttype}: {type(asset)}")
+                    if in_x and y >= y0 - 1:
+                        log.warn(f"Unexpected asset type for tile type {ttype}: {type(asset)}")
                     continue
 
                 px = (tile["pos"][0] - x0) * ts
                 py = (tile["pos"][1] - y0) * ts
                 iw, ih = image.get_size()
+                base_vis = px + iw > 0 and px < chunk_px and py + ih > 0 and py < chunk_px
+                if not in_x and not base_vis:
+                    continue
                 d = dress_get(x, y)
-                base_vis = py + ih > 0 and py < chunk_px
-                top_vis = d is not None and d[1] >= 0 and y >= y0
-                under_vis = d is not None and d[2] >= 0 and y < y1
+                top_vis = in_x and d is not None and d[1] >= 0 and y >= y0
+                under_vis = in_x and d is not None and d[2] >= 0 and y0 - 1 <= y < y1
                 if not (base_vis or top_vis or under_vis):
                     continue
+                if ttype in ("crumble", "checkpoint"):
+                    watch.append((tile, variant))
+                if isinstance(asset, Animation):
+                    has_anim = True
                 if csurf is None:
                     csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
                 if base_vis:
@@ -743,9 +764,12 @@ class Tilemap:
 
         entry = (csurf, tuple(watch), has_anim)
         chunks = self._render_chunks
-        if len(chunks) >= 48:
-            chunks.pop(next(iter(chunks)))
-        chunks[(cx, cy)] = entry
+        key = (cx, cy)
+        if key in chunks:
+            chunks.move_to_end(key)
+        elif len(chunks) >= 48:
+            chunks.popitem(last=False)
+        chunks[key] = entry
         return entry
 
     def render(self, surf, offset=(0, 0)):
@@ -833,6 +857,7 @@ class Tilemap:
         cy0 = int(oy // chunk_px)
         cy1 = int((oy + sh - 1) // chunk_px)
         chunks = self._render_chunks
+        move_to_end = chunks.move_to_end
         build = self._build_render_chunk
         blit = surf.blit
         for cx in range(cx0, cx1 + 1):
@@ -846,6 +871,8 @@ class Tilemap:
                     watch = entry[1]
                     if entry[2] or (watch and any(t["variant"] != v for t, v in watch)):
                         entry = build(cx, cy, dress)
+                    else:
+                        move_to_end(key)
                 csurf = entry[0]
                 if csurf is not None:
                     blit(csurf, (dx, cy * chunk_px - oy))

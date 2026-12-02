@@ -450,11 +450,13 @@ class Enemy(PhysicsEntity):
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
     def render(self, surf, offset=(0, 0)):
-        sw, sh = surf.get_size()
-        sx = self.pos[0] - offset[0]
-        sy = self.pos[1] - offset[1]
-        if sx < -32 or sy < -32 or sx > sw + 32 or sy > sh + 32:
-            return
+        get_size = getattr(surf, "get_size", None)
+        if get_size is not None:
+            sw, sh = get_size()
+            sx = self.pos[0] - offset[0]
+            sy = self.pos[1] - offset[1]
+            if sx < -32 or sy < -32 or sx > sw + 32 or sy > sh + 32:
+                return
         if self.hit_flash > 0:
             img = self.animation.img()
             surf.blit(white_silhouette(img, self.flip), self.sprite_pos(img, offset))

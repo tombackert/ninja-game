@@ -140,19 +140,17 @@ def _enemy_ahead(entity: Any, tilemap: Any) -> bool:
     """Another grounded enemy right in front of this walker (Goomba-style spacing):
     turns away only when the reverse direction is safe, avoiding corner jitters."""
     enemies = getattr(entity.game, "enemies", None)
-    if type(enemies) is not list or len(enemies) < 2:
+    if not isinstance(enemies, list) or len(enemies) < 2:
         return False
     epos = entity.pos
     ex, ey = epos[0], epos[1]
-    ey_lo = ey - 10
-    ey_hi = ey + 10
     facing_left = entity.flip
     if facing_left:
-        x_lo = ex - ALLY_BUMP_DIST
+        neg_dist = -ALLY_BUMP_DIST
         for other in enemies:
             opos = other.pos
-            ox = opos[0]
-            if x_lo < ox < ex and ey_lo <= opos[1] <= ey_hi and other is not entity:
+            odx = opos[0] - ex
+            if neg_dist < odx < 0 and other is not entity and abs(opos[1] - ey) <= 10:
                 if (
                     _ground_ahead(entity, tilemap, flip=False)
                     and not _spikes_ahead(entity, tilemap, flip=False)
@@ -160,11 +158,10 @@ def _enemy_ahead(entity: Any, tilemap: Any) -> bool:
                 ):
                     return True
     else:
-        x_hi = ex + ALLY_BUMP_DIST
         for other in enemies:
             opos = other.pos
-            ox = opos[0]
-            if ex < ox < x_hi and ey_lo <= opos[1] <= ey_hi and other is not entity:
+            odx = opos[0] - ex
+            if 0 < odx < ALLY_BUMP_DIST and other is not entity and abs(opos[1] - ey) <= 10:
                 if (
                     _ground_ahead(entity, tilemap, flip=True)
                     and not _spikes_ahead(entity, tilemap, flip=True)

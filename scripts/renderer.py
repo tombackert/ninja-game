@@ -74,11 +74,12 @@ def _frame_buffer(size) -> pygame.Surface:
     return frame
 
 
-def _scaled_world_buffer(size, has_alpha: bool) -> pygame.Surface:
-    key = (size, has_alpha)
+def _scaled_world_buffer(size, src: pygame.Surface) -> pygame.Surface:
+    flags = src.get_flags() & pygame.SRCALPHA
+    key = (size, src.get_bitsize(), src.get_masks(), flags)
     buf = _SCALED_WORLDS.get(key)
     if buf is None:
-        buf = _SCALED_WORLDS[key] = pygame.Surface(size, pygame.SRCALPHA) if has_alpha else pygame.Surface(size)
+        buf = _SCALED_WORLDS[key] = pygame.Surface(size, flags, src)
     return buf
 
 
@@ -371,8 +372,7 @@ class Renderer:
         if (wsx, wsy) != (1, 1):
             w, h = world.get_size()
             scaled_size = (round(w * wsx), round(h * wsy))
-            has_alpha = bool(world.get_flags() & pygame.SRCALPHA)
-            dst = _scaled_world_buffer(scaled_size, has_alpha)
+            dst = _scaled_world_buffer(scaled_size, world)
             world = pygame.transform.scale(world, scaled_size, dst)
         frame.blit(world, (ox, oy))
         # Open worlds: emissive glows and vignette over background, layers and

@@ -168,16 +168,17 @@ class Dresser:
     def top_pick(self, x: int, y: int) -> int:
         """Top dressing pick for (x, y) without computing depth-shading corners."""
         c = (x, y)
-        cached = self._out.get(c)
-        if cached is not None:
-            return cached[1]
+        out_map = self._out
+        if c in out_map:
+            cached = out_map[c]
+            return -1 if cached is None else cached[1]
         grid = self._tile_grid
         if grid is not None:
             tile = grid.get(c)
             if tile is None:
                 return -1
             kind = tile["type"]
-            if kind in DECOR_TOP and (x, y - 1) not in grid:
+            if kind in self.solid_types and kind in DECOR_TOP and (x, y - 1) not in grid:
                 h = dress_hash(x, y, 1)
                 if h & 0xFF < TOP_SHARE:
                     return h >> 8
@@ -186,7 +187,7 @@ class Dresser:
         if tile is None:
             return -1
         kind = tile["type"]
-        if kind in DECOR_TOP and f"{x};{y - 1}" not in self.tilemap:
+        if kind in self.solid_types and kind in DECOR_TOP and f"{x};{y - 1}" not in self.tilemap:
             h = dress_hash(x, y, 1)
             if h & 0xFF < TOP_SHARE:
                 return h >> 8
