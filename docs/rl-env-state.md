@@ -72,7 +72,7 @@ Shipped trained models in `data/models/`: `shadow_duel_apprentice.npz`, `shadow_
 
 - **Rapid iteration on Shadow Duel AI**: Millions of ticks of multi-core PPO + curriculum + fictitious self-play against 5 scripted bots (`passive`, `rusher`, `zoner`, `acrobat`, `tactician`) in minutes on an Apple M1, exporting directly to playable `.npz` bots.
 - **Full-level platformer RL experiments**: 382-dim egocentric observations with local terrain/hazard/water grids, non-exploitable monotonic goal-progress shaping, directional dash/roll actions, and sub-millisecond resets across all 42 maps.
-- **Human-like difficulty evaluation**: `SegmentEnv` combines frame-exact route planners (`tools/worlds`) with realistic `reaction_delay=12` (200 ms) and `action_repeat=4` (15 Hz decisions) plus DAgger/PPO to measure combat difficulty on specific level stretches.
+- **Human-like difficulty evaluation**: `SegmentEnv` combines frame-exact route planners (`tools/worlds`) with realistic `reaction_delay=12` (200 ms) and `action_repeat=4` (15 Hz decisions) plus multi-stretch PPO and pure-NumPy `.npz` export (`data/models/route_combat_generalist.npz`) to measure combat difficulty directly in `tools.worlds.check --combat` (see [`docs/route-combat-rl.md`](route-combat-rl.md) for workflows and benchmarks).
 
 ---
 
