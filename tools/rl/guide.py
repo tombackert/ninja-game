@@ -45,6 +45,7 @@ import contextlib
 import json
 import multiprocessing as mp
 import os
+import pickle
 import random
 
 import numpy as np
@@ -67,7 +68,6 @@ SPEED = 8.0  # px per (px per frame) of speed difference, in that distance
 PERTURB = 3  # states off the route per decision of the route
 PERTURB_MOVES = 6  # random decisions (at most) that lead off it
 BUDGET = {"weight": 3.0, "max_expand": 3000, "field": True, "wait": True, "water_key": True}
-MISS_EXPAND = 1500  # node budget of a plan from a state the guide did not know (many lead nowhere)
 MOVES = [(0, False, False), (-1, False, False), (1, False, False), (0, True, False)]
 MOVES += [(-1, True, False), (1, True, False), (-1, False, True), (1, False, True)]
 
@@ -99,6 +99,34 @@ class Flames:
 
     def __init__(self, jets: list):
         self.jets = jets  # [(boxes [(x, y, w, h)], period, on, phase, nozzle x, nozzle y)]
+        self._build_index()
+
+    def _build_index(self) -> None:
+        cells: dict = {}
+        for boxes, period, on, phase, _cx, _cy in self.jets:
+            if not boxes:
+                continue
+            off_hi = period - on - MARGIN
+            exp_boxes = tuple((bx, by, bx + bw, by + bh) for bx, by, bw, bh in boxes)
+            entry = (period, on, off_hi, phase, exp_boxes)
+            # Every (int(x) >> 4, int(y) >> 4) cell whose 8x15 hitbox can overlap any box
+            seen_cells: set = set()
+            for bx, by, bx2, by2 in exp_boxes:
+                tx0 = (int(bx) - ph.PW) >> 4
+                tx1 = int(bx2) >> 4
+                ty0 = (int(by) - ph.PH) >> 4
+                ty1 = int(by2) >> 4
+                for tx in range(tx0, tx1 + 1):
+                    for ty in range(ty0, ty1 + 1):
+                        seen_cells.add((tx, ty))
+            for cell in seen_cells:
+                cells.setdefault(cell, []).append(entry)
+        self._lethal_cells = {c: tuple(v) for c, v in cells.items()}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "_lethal_cells" not in self.__dict__:
+            self._build_index()
 
     @classmethod
     def from_hazards(cls, hz) -> "Flames":
@@ -113,10 +141,12 @@ class Flames:
 
     def near(self, s: tuple) -> int | None:
         """The jet whose nozzle is nearest the player in `s`, if within NEAR."""
-        x, y = s[ph.X] + ph.PW / 2, s[ph.Y] + ph.PH / 2
+        x, y = s[0] + 4.0, s[1] + 7.5
         best, best_d = None, NEAR * NEAR
         for i, (_b, _p, _o, _ph, cx, cy) in enumerate(self.jets):
-            d = (cx - x) ** 2 + (cy - y) ** 2
+            dx = cx - x
+            dy = cy - y
+            d = dx * dx + dy * dy
             if d <= best_d:
                 best, best_d = i, d
         return best
@@ -150,14 +180,17 @@ class Flames:
         return False
 
     def lethal(self, s: tuple, tick: int) -> bool:
-        x0, y0 = int(s[ph.X]), int(s[ph.Y])
-        x1, y1 = x0 + ph.PW, y0 + ph.PH
-        for boxes, period, on, phase, _x, _y in self.jets:
+        x0, y0 = int(s[0]), int(s[1])
+        entries = self._lethal_cells.get((x0 >> 4, y0 >> 4))
+        if entries is None:
+            return False
+        x1, y1 = x0 + 8, y0 + 15
+        for period, on, off_hi, phase, exp_boxes in entries:
             t = (tick + phase) % period
-            if MARGIN <= t - on < period - on - MARGIN:
+            if MARGIN <= t - on < off_hi:
                 continue  # out, with the margin on both sides
-            for bx, by, bw, bh in boxes:
-                if bx < x1 and x0 < bx + bw and by < y1 and y0 < by + bh:
+            for bx, by, bx2, by2 in exp_boxes:
+                if bx < x1 and x0 < bx2 and by < y1 and y0 < by2:
                     return True
         return False
 
@@ -193,19 +226,43 @@ class _Reach(FieldGoal):
     an anchor is no anchor itself: chains of such plans would add up the
     guide's rounding into loops."""
 
-    def __init__(self, goal: FieldGoal, wp: int, anchors, flames=None):
+    def __init__(self, goal: FieldGoal, wp: int, anchors, flames=None, anchor_pos=None):
         self.wp = goal.wp
         self.field = goal.field
         self.index = wp
-        self.anchors = anchors
         self.flames = flames
+        self._wp_contains = goal.wp.contains
+        self._anchors = anchors
+        if anchor_pos is not None:
+            self._pos_sets = anchor_pos
+        else:
+            self._pos_sets = tuple({(k[0], k[1]) for k in a} for a in anchors)
+
+    @property
+    def anchors(self):
+        return self._anchors
+
+    @anchors.setter
+    def anchors(self, value):
+        self._anchors = value
+        self._pos_sets = tuple({(k[0], k[1]) for k in a} for a in value)
 
     def contains(self, s: tuple, down: bool) -> bool:
-        if self.wp.contains(s, down):
+        if self._wp_contains(s, down):
             return True
-        if not any(key(s, down, self.index) in a for a in self.anchors):
+        pos = (round(s[0]), round(s[1]))
+        found_pos = False
+        for ps in self._pos_sets:
+            if pos in ps:
+                found_pos = True
+                break
+        if not found_pos:
             return False
-        return self.flames is None or self.flames.near(s) is None
+        k = key(s, down, self.index)
+        for a in self._anchors:
+            if k in a:
+                return self.flames is None or self.flames.near(s) is None
+        return False
 
 
 STATS = {"plans": 0, "ok": 0, "nodes": 0}  # of the last plan_from call
@@ -224,6 +281,8 @@ def _plan(
     stats=None,
     stop: bool = True,
     max_expand: int | None = None,
+    field_goals: dict | None = None,
+    anchor_pos=None,
 ) -> None:
     """Plan from `s` to waypoint `wp` (or, if `stop`, an anchor) and label the
     way. The states of a plan that reached the waypoint join `anchors[-1]`."""
@@ -231,11 +290,24 @@ def _plan(
     budget = dict(BUDGET if flames is None else TIMED_BUDGET)
     if max_expand is not None:
         budget["max_expand"] = max_expand
-    goal = waypoints[wp]
-    if budget.pop("field", False) and anchors and stop and (flames is None or TIMED_STOP):
-        goal = _Reach(FieldGoal(goal, solids), wp, anchors, flames)
+    wp_goal = waypoints[wp]
+    use_field = budget.pop("field", False)
+    if field_goals is not None:
+        fg = field_goals.get(wp)
+        if fg is None:
+            fg = FieldGoal(wp_goal, solids)
+            field_goals[wp] = fg
     else:
-        budget["field"] = True
+        fg = FieldGoal(wp_goal, solids)
+    # Skip states outside the reachable distance field (e.g. trapped in an unreachable pit)
+    if use_field and fg.field.get((int((s[0] + 4.0) // 16), int((s[1] + 7.5) // 16))) is None:
+        if stats is not None:
+            stats["plans"] += 1
+        return
+    if use_field and anchors and stop and (flames is None or TIMED_STOP):
+        goal = _Reach(fg, wp, anchors, flames, anchor_pos=anchor_pos)
+    else:
+        goal = fg
     res = plan_segment(
         s,
         goal,
@@ -253,8 +325,10 @@ def _plan(
         stats["nodes"] += res.expanded
     if res.ok:
         end, end_down, keys = _label(table, s, down, wp, res.frames, solids, flames, tick)
-        if anchors and waypoints[wp].contains(end, end_down):
+        if anchors and wp_goal.contains(end, end_down):
             anchors[-1].update(keys)
+            if anchor_pos is not None:
+                anchor_pos[-1].update((k[0], k[1]) for k in keys)
 
 
 def _plans(job: tuple) -> tuple[dict, dict, set]:
@@ -271,10 +345,29 @@ def _plans(job: tuple) -> tuple[dict, dict, set]:
     table: dict = {}
     stats = {"plans": 0, "ok": 0, "nodes": 0}
     anchors = (known, set()) if known is not None else ()
+    anchor_pos = ({(k[0], k[1]) for k in known}, set()) if known is not None else None
+    field_goals: dict = {}
     known = known or frozenset()
     for s0, down0, wp0, tick0 in seeds:
         if not perturb:
-            _plan(table, s0, down0, wp0, solids, waypoints, flames, tick0, anchors, stats, stop, max_expand)
+            if flames is None and key(s0, down0, wp0) in table:
+                continue
+            _plan(
+                table,
+                s0,
+                down0,
+                wp0,
+                solids,
+                waypoints,
+                flames,
+                tick0,
+                anchors,
+                stats,
+                stop,
+                max_expand,
+                field_goals=field_goals,
+                anchor_pos=anchor_pos,
+            )
             continue
         for _ in range(perturb):
             s, down, wp, tick = s0, down0, wp0, tick0
@@ -290,7 +383,22 @@ def _plans(job: tuple) -> tuple[dict, dict, set]:
                 k = key(s, down, wp)
                 if wp >= len(waypoints) or (flames is None and (k in table or k in known)):
                     continue
-                _plan(table, s, down, wp, solids, waypoints, flames, tick, anchors, stats, stop, max_expand)
+                _plan(
+                    table,
+                    s,
+                    down,
+                    wp,
+                    solids,
+                    waypoints,
+                    flames,
+                    tick,
+                    anchors,
+                    stats,
+                    stop,
+                    max_expand,
+                    field_goals=field_goals,
+                    anchor_pos=anchor_pos,
+                )
     return table, stats, anchors[1] if anchors else set()
 
 
@@ -443,9 +551,39 @@ class Guide:
                 [m for _st, m, _b in items],
                 np.array([b[1] if b is not None else 0 for _st, _m, b in items], np.float32),
                 {c: np.array(ix, np.int64) for c, ix in cells.items()},
+                {},  # lazy cache: (cx, cy) -> (pts_f32, moves_tuple, beats_f32, small_rows_or_None)
             )
         self.rows = rows
         self.flames = flames
+
+    @staticmethod
+    def _near_cached(group: tuple, cx: int, cy: int):
+        """Pre-gathered, sorted (points, moves, beats, small_rows) for the 3x3 cells around (cx, cy)."""
+        cache = group[4]
+        hit = cache.get((cx, cy))
+        if hit is not None:
+            return hit
+        cells = group[3]
+        parts = [cells[c] for c in ((cx + i, cy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)) if c in cells]
+        if not parts:
+            cache[(cx, cy)] = False
+            return False
+        ix = np.sort(np.concatenate(parts)) if len(parts) > 1 else parts[0]
+        pts = np.ascontiguousarray(group[0][ix])
+        moves = group[1]
+        mvs = tuple(moves[i] for i in ix)
+        bts = np.ascontiguousarray(group[2][ix])
+        small = (
+            tuple(
+                (float(pts[k, 0]), float(pts[k, 1]), float(pts[k, 2]), float(pts[k, 3]), float(bts[k]), mvs[k])
+                for k in range(len(mvs))
+            )
+            if len(mvs) <= 24
+            else None
+        )
+        entry = (pts, mvs, bts, small)
+        cache[(cx, cy)] = entry
+        return entry
 
     @staticmethod
     def _near(group: tuple, q: np.ndarray):
@@ -479,32 +617,88 @@ class Guide:
     def move(self, s: tuple, down: bool, wp: int, beat=None) -> tuple | None:
         """The input of the nearest state the guide has seen: of a plan made
         with the beat, if `beat` is given (None if there is none near)."""
-        q = np.array(self._point(s), np.float32)
+        qx = float(s[0])
+        qy = float(s[1])
+        qvx = SPEED * s[2]
+        qvy = SPEED * s[3]
+        cx = int(qx // RADIUS)
+        cy = int(qy // RADIUS)
+        r2 = RADIUS * RADIUS
         if beat is None:
-            group = self.groups.get(self._group(s, down, wp, None))
-            ix = None if group is None else self._near(group, q)
-            if ix is None:
+            group = self.groups.get((wp, bool(down), bool(s[6]), s[5], s[7] != 0, None))
+            if group is None:
                 return None
-            d = ((group[0][ix] - q) ** 2).sum(1)
+            entry = self._near_cached(group, cx, cy)
+            if not entry:
+                return None
+            pts, mvs, _bts, small = entry
+            if small is not None:
+                best_d = r2
+                best_m = None
+                for px, py, pvx, pvy, _bt, mv in small:
+                    dx = px - qx
+                    dy = py - qy
+                    d = dx * dx + dy * dy
+                    if d <= best_d:
+                        dvx = pvx - qvx
+                        dvy = pvy - qvy
+                        d += dvx * dvx + dvy * dvy
+                        if d <= best_d:
+                            if best_m is None or d < best_d:
+                                best_d = d
+                                best_m = mv
+                return best_m
+            q = np.array((qx, qy, qvx, qvy), np.float32)
+            diff = pts - q
+            d = (diff * diff).sum(1)
             i = int(d.argmin())
-            return group[1][ix[i]] if d[i] <= RADIUS * RADIUS else None
+            return mvs[i] if d[i] <= r2 else None
         jet, t = beat
         period = self.flames.period(jet)
         windows = -(-period // BEAT)
-        best, best_d = None, RADIUS * RADIUS
+        best, best_d = None, r2
+        base_down, base_wall, base_jumps, base_dash = bool(down), bool(s[6]), s[5], s[7] != 0
+        q = None
         for w in {(t // BEAT + k) % windows for k in (-1, 0, 1)}:
-            group = self.groups.get(self._group(s, down, wp, (jet, w * BEAT)))
-            ix = None if group is None else self._near(group, q)
-            if ix is None:
+            group = self.groups.get((wp, base_down, base_wall, base_jumps, base_dash, (jet, w)))
+            if group is None:
                 continue
-            points, moves, beats, _cells = group
-            dt = np.abs(beats[ix] - t)
+            entry = self._near_cached(group, cx, cy)
+            if not entry:
+                continue
+            pts, mvs, bts, small = entry
+            if small is not None:
+                for px, py, pvx, pvy, bt, mv in small:
+                    dx = px - qx
+                    dy = py - qy
+                    d = dx * dx + dy * dy
+                    if d > best_d:
+                        continue
+                    dt = abs(bt - t)
+                    if period - dt < dt:
+                        dt = period - dt
+                    dvx = pvx - qvx
+                    dvy = pvy - qvy
+                    d += dvx * dvx + dvy * dvy + (TIME * dt) ** 2
+                    if d <= best_d:
+                        if best is None or d < best_d:
+                            best_d = d
+                            best = mv
+                continue
+            if q is None:
+                q = np.array((qx, qy, qvx, qvy), np.float32)
+            dt = np.abs(bts - t)
             dt = np.minimum(dt, period - dt)
-            d = ((points[ix] - q) ** 2).sum(1) + (TIME * dt) ** 2
+            diff = pts - q
+            d = (diff * diff).sum(1) + (TIME * dt) ** 2
             i = int(d.argmin())
             if d[i] <= best_d:
-                best, best_d = moves[ix[i]], d[i]
+                best, best_d = mvs[i], float(d[i])
         return best
+
+
+def _pkl_path(path: str) -> str:
+    return path + ".pkl"
 
 
 def save(path: str, cache_key: str, table: dict, flames: Flames | None = None) -> None:
@@ -516,9 +710,35 @@ def save(path: str, cache_key: str, table: dict, flames: Flames | None = None) -
     jets = [] if flames is None else flames.jets
     with open(path, "w") as f:
         json.dump({"key": cache_key, "version": VERSION, "rows": rows, "flames": jets}, f)
+    try:
+        st = os.stat(path)
+        sig = (cache_key, VERSION, st.st_mtime_ns, st.st_size)
+        parsed_rows = [
+            (tuple(s), bool(down), wp, (m, bool(j), bool(d)), None if b is None else tuple(b))
+            for s, down, wp, (m, j, d), b in table.values()
+        ]
+        tmp = _pkl_path(path) + f".{os.getpid()}.tmp"
+        with open(tmp, "wb") as pf:
+            pickle.dump((sig, parsed_rows, jets), pf, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, _pkl_path(path))
+    except OSError:
+        pass
 
 
 def load(path: str, cache_key: str) -> Guide | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    sig = (cache_key, VERSION, st.st_mtime_ns, st.st_size)
+    pkl = _pkl_path(path)
+    try:
+        with open(pkl, "rb") as pf:
+            psig, rows, jets = pickle.load(pf)
+        if psig == sig:
+            return Guide(rows, Flames(jets) if jets else None)
+    except Exception:
+        pass
     try:
         with open(path) as f:
             data = json.load(f)
@@ -527,8 +747,15 @@ def load(path: str, cache_key: str) -> Guide | None:
     if data.get("key") != cache_key or data.get("version") != VERSION:
         return None
     rows = [
-        (tuple(st), down, wp, (m, bool(j), bool(d)), None if b is None else tuple(b))
-        for st, down, wp, (m, j, d), b in data["rows"]
+        (tuple(s), down, wp, (m, bool(j), bool(d)), None if b is None else tuple(b))
+        for s, down, wp, (m, j, d), b in data["rows"]
     ]
     jets = [([tuple(b) for b in boxes], *rest) for boxes, *rest in data["flames"]]
+    try:
+        tmp = pkl + f".{os.getpid()}.tmp"
+        with open(tmp, "wb") as pf:
+            pickle.dump((sig, rows, jets), pf, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, pkl)
+    except OSError:
+        pass
     return Guide(rows, Flames(jets) if jets else None)

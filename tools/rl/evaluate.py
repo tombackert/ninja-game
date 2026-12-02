@@ -44,7 +44,9 @@ def evaluate(env_kwargs: dict, model_path: str | None, episodes: int = 200, per_
     from tools.rl.segment_env import SegmentEnv
 
     # The guide backs the route action; without one, it only teaches
-    env = SegmentEnv(**env_kwargs, use_guide=env_kwargs.get("route_action", False))
+    use_guide = env_kwargs.get("use_guide", env_kwargs.get("route_action", False))
+    ek = {k: v for k, v in env_kwargs.items() if k != "use_guide"}
+    env = SegmentEnv(**ek, use_guide=use_guide)
     report: dict = {"plan_frames": env.plan_frames, "enemies": None, "end": env.end}
     route = [env.run_plan(EVAL_SEED_BASE + i) for i in range(episodes)]
     report["enemies"] = len(env.game.enemies)
@@ -59,10 +61,9 @@ def evaluate(env_kwargs: dict, model_path: str | None, episodes: int = 200, per_
             results.append(info)
         report["route action"] = _summary(results)
     if model_path and os.path.exists(model_path):
+        torch.set_num_threads(1)
         data = torch.load(model_path, weights_only=True)
-        policy = Policy(env.obs_size, env.n_actions, hidden=data.get("hidden", 256))
-        policy.load_state_dict(data["state"])
-        policy.eval()
+        policy = Policy.from_checkpoint(data, env.obs_size, env.n_actions)
         results = []
         for i in range(episodes):
             obs = env.reset(EVAL_SEED_BASE + i)

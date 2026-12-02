@@ -82,6 +82,7 @@ from dataclasses import dataclass
 if os.environ.get("NINJA_RL_WINDOW") != "1":  # tools/rl/watch.py opens a real window
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    os.environ.setdefault("NINJA_LOG_LEVEL", "WARN")
 
 import numpy as np  # noqa: E402
 
@@ -145,8 +146,8 @@ N_ENEMIES = 5
 N_PROJECTILES = 5
 SELF_FEATURES = 10
 GOAL_FEATURES = 4
-ENEMY_FEATURES = 6
-PROJ_FEATURES = 5
+ENEMY_FEATURES = 11
+PROJ_FEATURES = 6
 ROUTE_FEATURES = 12
 ROUTE_AHEAD = (8, 16, 32)  # frames ahead of the nearest point whose position the agent sees
 FLAME_FEATURES = 6
@@ -389,7 +390,7 @@ def stretch_guide(level: int, start: int, span: int, env=None, log=print) -> gui
                 table.setdefault(k, v)
     guide.save(path, key, table, flames)
     log(f"[guide] {len(table):,} states")
-    return guide.load(path, key)
+    return guide.Guide(list(table.values()), flames)
 
 
 def _guide_misses(
@@ -707,6 +708,36 @@ class SegmentEnv:
             states.append(ph.apply_frame(states[-1], m, j, d, self.solids)[0])
         self.route_states = states
         self.route_trace = np.array([st[:4] for st in states], np.float32)
+        self._rx = np.ascontiguousarray(self.route_trace[:, 0])
+        self._ry = np.ascontiguousarray(self.route_trace[:, 1])
+        self._rvx = np.ascontiguousarray(self.route_trace[:, 2])
+        self._rvy = np.ascontiguousarray(self.route_trace[:, 3])
+        # Precompute route-ahead summary features for _observe() per frame index
+        n_states = len(states)
+        rf = self.route_frames
+        self._route_ahead_feat = []
+        for i in range(n_states):
+            ahead = rf[i : i + 8] or [(0, False, False)]
+            near = ahead[:4]
+            self._route_ahead_feat.append(
+                (
+                    float(self.route_trace[i, 0]),
+                    float(self.route_trace[i, 1]),
+                    sum(m for m, _j, _d in near) / len(near),
+                    1.0 if any(j for _m, j, _d in near) else 0.0,
+                    1.0 if any(d for _m, _j, d in near) else 0.0,
+                    sum(m for m, _j, _d in ahead) / len(ahead),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[0], n_states - 1), 0]),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[0], n_states - 1), 1]),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[1], n_states - 1), 0]),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[1], n_states - 1), 1]),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[2], n_states - 1), 0]),
+                    float(self.route_trace[min(i + ROUTE_AHEAD[2], n_states - 1), 1]),
+                )
+            )
+        self._frame_size = frame_size()
+        self._rest_size = self._frame_size - GRID_SIZE
+        self._wp_centers: list = []
         self._route_at: dict = {}  # state -> first frame of the route in it
         for i, st in enumerate(states[:-1]):
             self._route_at.setdefault(st, i)
@@ -739,7 +770,11 @@ class SegmentEnv:
         self._moves: deque = deque(maxlen=self.stack)  # the agent's own last actions
         _no_items()
         if os.environ.get("NINJA_RL_WINDOW") != "1":
+            import logging
+
             from scripts.network.headless_game import StubAudio
+
+            logging.getLogger("rng").setLevel(logging.WARNING)
 
             class _SilentReplay:
                 recording = None
@@ -751,6 +786,7 @@ class SegmentEnv:
         else:
             self.game = Game(fullscreen=False)
         self.on_frame = None  # called after every simulated frame (watch.py draws it)
+        self._visual = os.environ.get("NINJA_RL_WINDOW") == "1"
         self._loaded = False
         self._layers = None
         # (frame, observation) of the frames a later decision will see
@@ -773,6 +809,35 @@ class SegmentEnv:
         if use_guide:
             self.guide = stretch_guide(level, start, self.span, env=self)
 
+    def _sim_step(self) -> None:
+        """Advance simulation one tick, skipping cosmetic systems when headless."""
+        if self.on_frame is not None:
+            self.game.step()
+            return
+        g = self.game
+        g.tick += 1
+        g.screenshake = 0
+        hazards = getattr(g, "hazards", None)
+        if hazards is not None:
+            hazards.update(g.players, None)
+        g.projectiles.update(g.tilemap, g.players, g.enemies)
+        enemies = g.enemies
+        if enemies:
+            for enemy in enemies.copy():
+                if enemy.update(g.tilemap, (0, 0)):
+                    enemies.remove(enemy)
+            if hazards is not None and hazards.jets:
+                hazards.burn_enemies(enemies, None)
+        if not g.dead:
+            g.player.update(g.tilemap, (g.movement[1] - g.movement[0], 0))
+        if g.particles:
+            g.particles.clear()
+        if g.sparks:
+            g.sparks.clear()
+        popups = getattr(g, "popups", None)
+        if popups:
+            popups.clear()
+
     # --- episode -----------------------------------------------------------------
     def reset(self, seed: int | None = None, from_wp: int | None = None) -> np.ndarray:
         """A new episode. `from_wp` starts it where the route arrives at that
@@ -787,20 +852,33 @@ class SegmentEnv:
         if self._layers is None:
             self._build_layers()
             self._area = self._segment_area()
+            ts = g.tilemap.tile_size
+            self._wp_centers = [((w.x0 + w.x1 + 1) * 0.5 * ts, (w.y0 + w.y1 + 1) * 0.5 * ts) for w in self.waypoints]
+        if self.on_frame is None and not self._visual:
+            g.player.FEEDBACK = False
         # Enemies far from this stretch play no part in it: leave them out, the
         # simulation costs about 30 us per enemy and frame
         x0, y0, x1, y1 = self._area
         g.enemies[:] = [e for e in g.enemies if x0 <= e.pos[0] <= x1 and y0 <= e.pos[1] <= y1]
-        # ... and so are coins and ammo (each animates every frame)
-        for items in (g.cm.coin_list, getattr(g.cm, "ammo_pickups", [])):
-            items[:] = [c for c in items if x0 <= c.pos[0] <= x1 and y0 <= c.pos[1] <= y1]
+        # ... and coins/ammo/hearts play no part in headless segment training
+        if self.on_frame is None and not self._visual:
+            g.cm.coin_list.clear()
+            ammo = getattr(g.cm, "ammo_pickups", None)
+            if ammo is not None:
+                ammo.clear()
+            hearts = getattr(g.cm, "hearts", None)
+            if hearts is not None:
+                hearts.clear()
+        else:
+            for items in (g.cm.coin_list, getattr(g.cm, "ammo_pickups", [])):
+                items[:] = [c for c in items if x0 <= c.pos[0] <= x1 and y0 <= c.pos[1] <= y1]
         self.kills = 0  # enemies the player killed (a dash through one or a stomp)
         for e in g.enemies:
             self._count_kills(e)
         # Advance the world with the player standing in the safe start zone
         for _ in range(rng.randrange(self.warmup + 1)):
             g.apply_inputs([])
-            g.step()
+            self._sim_step()
         p = g.player
         # Where the episode starts: the stretch's start, or (training) the
         # route's arrival at one of its waypoints
@@ -876,7 +954,7 @@ class SegmentEnv:
                 if jump and dash_climb_press(phys_state(p), dash, self.solids):
                     jump = False  # no dash wall climb
             g.apply_inputs(_inputs(m, jump, dash))
-            g.step()
+            self._sim_step()
             self.frames += 1
             self._walkers.append(self._walker_snapshot())
             self._centers.append(p.rect().center)
@@ -928,7 +1006,7 @@ class SegmentEnv:
         outcome = "timeout"
         for m, jump, dash in self.route_frames:
             g.apply_inputs(_inputs(m, jump, dash))
-            g.step()
+            self._sim_step()
             self.frames += 1
             if self.on_frame is not None:
                 self.on_frame()
@@ -947,19 +1025,30 @@ class SegmentEnv:
         """The world as the agent sees it now: `reaction_delay` frames ago,
         with the decisions before (STACK)."""
         h = self._history
-        while len(h) > 1 and h[1][0] <= self.frames - self.reaction_delay:
+        cutoff = self.frames - self.reaction_delay
+        while len(h) > 1 and h[1][0] <= cutoff:
             h.popleft()
         now = h[0][1]
-        rest = np.concatenate([now[:GRID_AT], now[GRID_AT + GRID_SIZE :]])
+        rest_sz = self._rest_size
+        rest = np.empty(rest_sz, np.float32)
+        rest[:GRID_AT] = now[:GRID_AT]
+        rest[GRID_AT:] = now[GRID_AT + GRID_SIZE :]
         if not self._stacked:
             self._stacked.extend([rest] * self.stack)
         else:
             self._stacked.appendleft(rest)
-        moves = np.zeros((self.stack, self.n_actions), np.float32)
-        for i, a in enumerate(self._moves):
+        out = np.zeros(self.obs_size, np.float32)
+        out[:GRID_SIZE] = now[GRID_AT : GRID_AT + GRID_SIZE]
+        pos = GRID_SIZE
+        for s_rest in self._stacked:
+            out[pos : pos + rest_sz] = s_rest
+            pos += rest_sz
+        n_act = self.n_actions
+        for a in self._moves:
             if a >= 0:
-                moves[i, a] = 1.0
-        return np.concatenate([now[GRID_AT : GRID_AT + GRID_SIZE], *self._stacked, moves.ravel()])
+                out[pos + a] = 1.0
+            pos += n_act
+        return out
 
     def teacher(self) -> int:
         """The planner's move from where the player is now, as one of the
@@ -1049,15 +1138,23 @@ class SegmentEnv:
         `s`), searched a little behind and ahead of the last one (the route
         is followed forwards, a detour may cost a few frames)."""
         if s is None:
-            s = phys_state(self.game.player)
-        lo = max(0, self.route_idx - 30)
-        hi = min(len(self.route_frames), self.route_idx + 90)
-        tr = self.route_trace[lo : hi + 1]
-        d = (
-            (tr[:, 0] - s[ph.X]) ** 2
-            + (tr[:, 1] - s[ph.Y]) ** 2
-            + 64.0 * ((tr[:, 2] - s[ph.VX]) ** 2 + (tr[:, 3] - s[ph.VY]) ** 2)
-        )
+            p = self.game.player
+            px, py = p.pos[0], p.pos[1]
+            pvx, pvy = p.velocity[0], p.velocity[1]
+        else:
+            px, py, pvx, pvy = s[0], s[1], s[2], s[3]
+        lo = self.route_idx - 30
+        if lo < 0:
+            lo = 0
+        hi = self.route_idx + 91
+        n = len(self._rx)
+        if hi > n:
+            hi = n
+        dx = self._rx[lo:hi] - px
+        dy = self._ry[lo:hi] - py
+        dvx = self._rvx[lo:hi] - pvx
+        dvy = self._rvy[lo:hi] - pvy
+        d = dx * dx + dy * dy + 64.0 * (dvx * dvx + dvy * dvy)
         return lo + int(np.argmin(d))
 
     def strip_dangers(self) -> None:
@@ -1781,11 +1878,15 @@ class SegmentEnv:
         90 frames on from the furthest so far) within `near` px of the player."""
         p = self.game.player
         lo = self.best + 1
-        hi = min(len(self.route_trace), self.best + 91)
+        hi = self.best + 91
+        n = len(self._rx)
+        if hi > n:
+            hi = n
         if lo >= hi:
             return 0
-        tr = self.route_trace[lo:hi]
-        close = np.nonzero((tr[:, 0] - p.pos[0]) ** 2 + (tr[:, 1] - p.pos[1]) ** 2 <= near * near)[0]
+        dx = self._rx[lo:hi] - p.pos[0]
+        dy = self._ry[lo:hi] - p.pos[1]
+        close = np.nonzero(dx * dx + dy * dy <= near * near)[0]
         if not len(close):
             return 0
         gained = int(close[-1]) + 1
@@ -1872,81 +1973,146 @@ class SegmentEnv:
             float(elapsed),
         ]
 
+    def _write_grid(self, out_slice: np.ndarray, tx: int, ty: int) -> None:
+        x0 = tx - GRID_W // 2 - self._ox
+        y0 = ty - GRID_H // 2 - self._oy
+        _c, h, w = self._layers.shape
+        if x0 < 0:
+            x0 = 0
+        elif x0 > w - GRID_W:
+            x0 = w - GRID_W
+        if y0 < 0:
+            y0 = 0
+        elif y0 > h - GRID_H:
+            y0 = h - GRID_H
+        grid = out_slice.reshape((3, GRID_H, GRID_W))
+        grid[:] = self._layers[:, y0 : y0 + GRID_H, x0 : x0 + GRID_W]
+        hz = getattr(self.game, "hazards", None)
+        if hz is not None:
+            if self._jet_cells:
+                clock = hz.clock
+                y1 = y0 + GRID_H
+                x1 = x0 + GRID_W
+                for y, x, jet in self._jet_cells:
+                    if y0 <= y < y1 and x0 <= x < x1:
+                        level = FLAME_LEVEL[jet.state(clock)]
+                        if level > grid[2, y - y0, x - x0]:
+                            grid[2, y - y0, x - x0] = level
+            if hz.fallen:
+                ox, oy = self._ox, self._oy
+                for tile, _left in hz.fallen.values():
+                    x = tile["pos"][0] - ox - x0
+                    y = tile["pos"][1] - oy - y0
+                    if 0 <= y < GRID_H and 0 <= x < GRID_W:
+                        grid[0, y, x] = 0.0
+
     def _observe(self) -> np.ndarray:
         g, p = self.game, self.game.player
         tm = g.tilemap
         ts = tm.tile_size
-        cx, cy = self._center()
+        px, py = p.pos[0], p.pos[1]
+        cx, cy = px + 4.0, py + 7.5
+        inv_scale = 1.0 / SCALE
         head_wet = p.head_in_water(tm)
-        out = [
-            p.velocity[0] / 3.0,
-            p.velocity[1] / 5.0,
-            1.0 if p.flip else -1.0,
-            min(p.air_time, 120) / 120.0,
-            p.jumps / 2.0,
-            p.dashing / 60.0,
-            1.0 if p.wall_slide else 0.0,
-            1.0 if p.collisions["down"] else 0.0,
-            1.0 if head_wet else 0.0,
-            getattr(p, "breath", 0) / 600.0 if head_wet else 1.0,
-        ]
+        out = np.zeros(self._frame_size, np.float32)
+        out[0] = p.velocity[0] / 3.0
+        out[1] = p.velocity[1] / 5.0
+        out[2] = 1.0 if p.flip else -1.0
+        air = p.air_time
+        out[3] = (air if air < 120 else 120) / 120.0
+        out[4] = p.jumps * 0.5
+        out[5] = p.dashing / 60.0
+        out[6] = 1.0 if p.wall_slide else 0.0
+        out[7] = 1.0 if p.collisions["down"] else 0.0
+        out[8] = 1.0 if head_wet else 0.0
+        out[9] = getattr(p, "breath", 0) / 600.0 if head_wet else 1.0
+
         # Goal: the next waypoint's centre and the final one's
-        last = self.waypoints[-1]
-        wp = self.waypoints[min(self.next_wp, len(self.waypoints) - 1)]
-        for w in (wp, last):
-            gx = (w.x0 + w.x1 + 1) / 2 * ts
-            gy = (w.y0 + w.y1 + 1) / 2 * ts
-            out.append(float(np.clip((gx - cx) / SCALE, -2, 2)))
-            out.append(float(np.clip((gy - cy) / SCALE, -2, 2)))
+        n_wp = len(self._wp_centers)
+        widx = self.next_wp if self.next_wp < n_wp else n_wp - 1
+        gx, gy = self._wp_centers[widx]
+        v = (gx - cx) * inv_scale
+        out[10] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (gy - cy) * inv_scale
+        out[11] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        lx, ly = self._wp_centers[-1]
+        v = (lx - cx) * inv_scale
+        out[12] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ly - cy) * inv_scale
+        out[13] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+
         # The planned route: where it is and what it does next
         i = self._route_index()
-        ahead = self.route_frames[i : i + 8]
-        ahead = ahead or [(0, False, False)]
-        tr = self.route_trace[i]
-        near = ahead[:4]
-        out += [
-            float(np.clip((tr[0] - p.pos[0]) / SCALE, -2, 2)),
-            float(np.clip((tr[1] - p.pos[1]) / SCALE, -2, 2)),
-            sum(m for m, _j, _d in near) / len(near),
-            1.0 if any(j for _m, j, _d in near) else 0.0,
-            1.0 if any(d for _m, _j, d in near) else 0.0,
-            sum(m for m, _j, _d in ahead) / len(ahead),
-        ]
-        last = len(self.route_trace) - 1
-        for k in ROUTE_AHEAD:  # where the route goes: the way through a maze
-            tk = self.route_trace[min(i + k, last)]
-            out.append(float(np.clip((tk[0] - p.pos[0]) / SCALE, -2, 2)))
-            out.append(float(np.clip((tk[1] - p.pos[1]) / SCALE, -2, 2)))
-        out += self._flame(cx, cy)
-        # Local grid: solid, water, deadly (flames by their state, FLAME_LEVEL)
-        out.extend(self._grid(int(cx // ts), int(cy // ts)).ravel())
+        rx, ry, nm, nj, nd, am, ax0, ay0, ax1, ay1, ax2, ay2 = self._route_ahead_feat[i]
+        v = (rx - px) * inv_scale
+        out[14] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ry - py) * inv_scale
+        out[15] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        out[16] = nm
+        out[17] = nj
+        out[18] = nd
+        out[19] = am
+        v = (ax0 - px) * inv_scale
+        out[20] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ay0 - py) * inv_scale
+        out[21] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ax1 - px) * inv_scale
+        out[22] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ay1 - py) * inv_scale
+        out[23] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ax2 - px) * inv_scale
+        out[24] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+        v = (ay2 - py) * inv_scale
+        out[25] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+
+        # Flame jet
+        hz = getattr(g, "hazards", None)
+        jets = getattr(hz, "jets", None) if hz is not None else None
+        if jets:
+            fvals = self._flame(cx, cy)
+            out[26:32] = fvals
+
+        # Local grid directly into out buffer
+        self._write_grid(out[GRID_AT : GRID_AT + GRID_SIZE], int(cx // ts), int(cy // ts))
+
         # Enemies, nearest first
-        enemies = sorted(g.enemies, key=lambda e: (e.pos[0] - cx) ** 2 + (e.pos[1] - cy) ** 2)[:N_ENEMIES]
-        for e in enemies:
-            kind = getattr(e, "kind", None)
-            out.extend(
-                [
-                    float(np.clip((e.pos[0] + 4 - cx) / SCALE, -2, 2)),
-                    float(np.clip((e.pos[1] + 7 - cy) / SCALE, -2, 2)),
-                    e.velocity[0] / 2.0,
-                    e.velocity[1] / 3.0,
-                    1.0 if kind is not None and kind.armed else 0.0,
-                    1.0,
-                ]
-            )
-        out.extend([0.0] * ENEMY_FEATURES * (N_ENEMIES - len(enemies)))
+        pos = GRID_AT + GRID_SIZE
+        if g.enemies:
+            enemies = g.enemies
+            if len(enemies) > 1:
+                enemies = sorted(enemies, key=lambda e: (e.pos[0] - cx) ** 2 + (e.pos[1] - cy) ** 2)[:N_ENEMIES]
+            for e in enemies:
+                kind = getattr(e, "kind", None)
+                v = (e.pos[0] + 4.0 - cx) * inv_scale
+                out[pos] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+                v = (e.pos[1] + 7.0 - cy) * inv_scale
+                out[pos + 1] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+                out[pos + 2] = e.velocity[0] * 0.5
+                out[pos + 3] = e.velocity[1] / 3.0
+                if kind is not None:
+                    out[pos + 4] = 1.0 if kind.armed else 0.0
+                    out[pos + 5] = 1.0 if kind.contact is True else 0.0
+                    out[pos + 9] = 1.0 if kind.projectile == "star" else 0.0
+                out[pos + 6] = 1.0 if e.flip else -1.0
+                out[pos + 7] = 1.0 if getattr(e, "awake", False) else 0.0
+                cd = getattr(e, "cooldown", 0)
+                out[pos + 8] = (cd if cd < 120 else 120) / 120.0
+                out[pos + 10] = 1.0
+                pos += ENEMY_FEATURES
         # Hostile projectiles, nearest first
-        shots = [pr for pr in g.projectiles if pr.get("owner") != "player"]
-        shots.sort(key=lambda pr: (pr["pos"][0] - cx) ** 2 + (pr["pos"][1] - cy) ** 2)
-        for pr in shots[:N_PROJECTILES]:
-            out.extend(
-                [
-                    float(np.clip((pr["pos"][0] - cx) / SCALE, -2, 2)),
-                    float(np.clip((pr["pos"][1] - cy) / SCALE, -2, 2)),
-                    pr["vel"][0] / 3.0,
-                    pr["vel"][1] / 3.0,
-                    1.0,
-                ]
-            )
-        out.extend([0.0] * PROJ_FEATURES * (N_PROJECTILES - min(len(shots), N_PROJECTILES)))
-        return np.asarray(out, dtype=np.float32)
+        pos = GRID_AT + GRID_SIZE + N_ENEMIES * ENEMY_FEATURES
+        if g.projectiles:
+            shots = [pr for pr in g.projectiles if pr.get("owner") != "player"]
+            if len(shots) > 1:
+                shots.sort(key=lambda pr: (pr["pos"][0] - cx) ** 2 + (pr["pos"][1] - cy) ** 2)
+            for pr in shots[:N_PROJECTILES]:
+                v = (pr["pos"][0] - cx) * inv_scale
+                out[pos] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+                v = (pr["pos"][1] - cy) * inv_scale
+                out[pos + 1] = -2.0 if v < -2.0 else (2.0 if v > 2.0 else v)
+                out[pos + 2] = pr["vel"][0] / 3.0
+                out[pos + 3] = pr["vel"][1] / 3.0
+                out[pos + 4] = pr.get("gravity", 0.0) * 10.0
+                out[pos + 5] = 1.0
+                pos += PROJ_FEATURES
+        return out

@@ -105,21 +105,31 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
     tiles = getattr(tilemap, "tilemap", None)
     if not isinstance(tiles, dict):
         return False
-    ts = tilemap.tile_size
     hazards = getattr(entity.game, "hazards", None)
-    zones = hazards.zones if isinstance(hazards, HazardSystem) else {}
-    facing_left = entity.flip if flip is None else flip
-    x = int(entity.rect().centerx + (-ahead if facing_left else ahead)) // ts
-    ensure = getattr(tilemap, "_ensure_spatial_cache", None)
+    zones = hazards.zones if isinstance(hazards, HazardSystem) else None
     grid = None
-    if ensure is not None:
-        ensure()
+    has_spikes = True
+    if getattr(tilemap, "_spatial_valid", False) and tilemap._spatial_len == len(tiles):
         grid = tilemap._tile_grid
-    for y in (entity.pos[1] + 8, entity.pos[1] + 14):
-        ty = int(y) // ts
-        tile = grid.get((x, ty)) if grid is not None else tiles.get(f"{x};{ty}")
-        if tile is not None and tile["type"] == SPIKES:
-            return True
+        has_spikes = bool(tilemap._by_type.get(SPIKES))
+    elif hasattr(tilemap, "_ensure_spatial_cache"):
+        tilemap._ensure_spatial_cache()
+        grid = tilemap._tile_grid
+        has_spikes = bool(tilemap._by_type.get(SPIKES))
+    if not has_spikes and not zones:
+        return False
+    ts = tilemap.tile_size
+    facing_left = entity.flip if flip is None else flip
+    cx = int(entity.pos[0]) + (entity.size[0] >> 1)
+    x = int(cx + (-ahead if facing_left else ahead)) // ts
+    ey = entity.pos[1]
+    ty0 = int(ey + 8) // ts
+    ty1 = int(ey + 14) // ts
+    for ty in (ty0,) if ty0 == ty1 else (ty0, ty1):
+        if has_spikes:
+            tile = grid.get((x, ty)) if grid is not None else tiles.get(f"{x};{ty}")
+            if tile is not None and tile["type"] == SPIKES:
+                return True
         if zones:
             for _r, cause, _j in zones.get((x, ty), ()):
                 if cause == "flame":

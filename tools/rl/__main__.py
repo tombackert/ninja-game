@@ -25,7 +25,7 @@ def _model_path(level: int, start: int, span: int) -> str:
 
 
 def _env_kwargs(args) -> dict:
-    return {
+    kw = {
         "level": args.level,
         "start": args.start,
         "span": args.span,
@@ -33,6 +33,9 @@ def _env_kwargs(args) -> dict:
         "reaction_delay": args.delay,
         "route_action": not args.no_route_action,
     }
+    if getattr(args, "no_guide", False):
+        kw["use_guide"] = False
+    return kw
 
 
 def cmd_threats(args) -> int:
@@ -61,7 +64,7 @@ def cmd_train(args) -> int:
     policy = train(dict(_env_kwargs(args), spread=args.spread), cfg)
     os.makedirs(MODELS, exist_ok=True)
     path = _model_path(args.level, args.start, args.span)
-    torch.save({"state": policy.state_dict(), "env": _env_kwargs(args), "hidden": cfg.hidden}, path)
+    torch.save({"state": policy.state_dict(), "env": _env_kwargs(args), "hidden": cfg.hidden, "arch": cfg.arch}, path)
     print(f"[train] saved {path} after {time.time() - t0:.0f}s")
     return 0
 
@@ -101,6 +104,7 @@ def main(argv=None) -> int:
         p.add_argument("--repeat", type=int, default=4, help="frames per decision")
         p.add_argument("--delay", type=int, default=12, help="reaction delay in frames")
         p.add_argument("--no-route-action", action="store_true", help="only the agent's own moves, no route action")
+        p.add_argument("--no-guide", action="store_true", help="skip building/loading the search guide (fast pure RL)")
         if name == "train":
             p.add_argument("--steps", type=int, default=600_000)
             p.add_argument("--envs", type=int, default=os.cpu_count() or 2)

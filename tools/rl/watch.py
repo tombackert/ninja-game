@@ -52,9 +52,8 @@ def main(argv=None) -> int:
         return 1
     data = torch.load(path, weights_only=True)
     env = SegmentEnv(**data["env"], use_guide=data["env"].get("route_action", False))
-    policy = Policy(env.obs_size, env.n_actions, hidden=data.get("hidden", 256))
-    policy.load_state_dict(data["state"])
-    policy.eval()
+    env._visual = True
+    policy = Policy.from_checkpoint(data, env.obs_size, env.n_actions)
     torch.manual_seed(args.seed)  # the policy samples: the same video every time
 
     g = env.game
