@@ -34,6 +34,12 @@ def main():
     parser.add_argument("--port", type=int, default=7777, help="Server port for multiplayer")
     parser.add_argument("--name", default="Player", help="Player name for multiplayer")
     parser.add_argument("--map", default=None, help="Start a named map outside the campaign (data/maps/<name>.json)")
+    parser.add_argument("--duel", action="store_true", help="Launch directly into Shadow Duel (1v1 RL Ninja Arena)")
+    parser.add_argument(
+        "--duel-showcase",
+        action="store_true",
+        help="Launch Shadow Duel live AI showcase (RL vs Scripted Boss)",
+    )
     args = parser.parse_args()
 
     os.environ.setdefault("NINJA_GAME_TESTING", "0")
@@ -57,6 +63,14 @@ def main():
         from scripts.multiplayer_state import MultiplayerGameState
 
         sm.set(MultiplayerGameState(args.host, args.port, args.name))
+    elif args.duel_showcase:
+        from scripts.duel.duel_state import DuelGameState
+
+        sm.set(DuelGameState(showcase=True))
+    elif args.duel:
+        from scripts.duel.duel_state import DuelSetupState
+
+        sm.set(DuelSetupState())
     elif args.map:
         sm.set(GameState(level=args.map))
     else:
@@ -147,6 +161,31 @@ def main():
                     from scripts.multiplayer_menu import MultiplayerMenuState
 
                     sm.set(MultiplayerMenuState())
+                elif nxt == "Duel":
+                    from scripts.duel.duel_state import DuelSetupState
+
+                    sm.set(DuelSetupState())
+                cur = sm.current
+        # Shadow Duel state transitions (setup -> live arena -> setup/menu)
+        if hasattr(cur, "name") and cur.name == "DuelSetupState":
+            if getattr(cur, "start_request", None):
+                profile, arena_id, showcase = cur.start_request
+                cur.start_request = None
+                from scripts.duel.duel_state import DuelGameState
+
+                sm.set(DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase))
+                cur = sm.current
+            elif getattr(cur, "request_back", False):
+                sm.set(MenuState())
+                cur = sm.current
+        if hasattr(cur, "name") and cur.name == "DuelGameState":
+            if getattr(cur, "request_setup", False):
+                from scripts.duel.duel_state import DuelSetupState
+
+                sm.set(DuelSetupState(initial_arena=getattr(cur, "arena_id", 0)))
+                cur = sm.current
+            elif getattr(cur, "request_menu", False):
+                sm.set(MenuState())
                 cur = sm.current
         # Multiplayer menu transitions (host/join/back)
         if hasattr(cur, "name") and cur.name == "MultiplayerMenuState":

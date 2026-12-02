@@ -257,13 +257,14 @@ class MenuState(State):
             "menu.play",
             "menu.multiplayer",
             "menu.levels",
+            "menu.duel",
             "menu.armory",
             "menu.options",
             "menu.quit",
         ]
         self.options = [self.loc.translate(k) for k in self.options_keys]
 
-        self.list_widget = ScrollableListWidget(self.options, visible_rows=6, spacing=48, font_size=26)
+        self.list_widget = ScrollableListWidget(self.options, visible_rows=7, spacing=42, font_size=24)
         self.selected = 0  # legacy compatibility
         self.enter = False
         self.quit_requested = False
@@ -294,6 +295,8 @@ class MenuState(State):
 
             if key == "menu.play":
                 self.start_game = True
+            elif key == "menu.duel":
+                self.next_state = "Duel"
             elif key == "menu.quit":
                 self.quit_requested = True
             elif key == "menu.multiplayer":
