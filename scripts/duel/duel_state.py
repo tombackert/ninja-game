@@ -42,6 +42,7 @@ from scripts.duel.actions import (
     ACT_STAR_RIGHT,
 )
 from scripts.duel.arena import ARENAS, ARENA_H_PX, ARENA_W_PX, TILE_SIZE, build_tilemap_dict, get_arena
+from scripts.duel.arena_art import ArenaStage, get_arena_thumbnail
 from scripts.duel.bots import DuelBot, make_bot
 from scripts.duel.policy import (
     DEFAULT_MODEL_PATH,
@@ -283,19 +284,30 @@ class DuelSetupState(State):
         surface.blit(sub, (card.x + 28, card.y + 62))
         draw_divider(surface, card.x + 24, card.right - 24, card.y + 88)
 
-        # Skin showcase preview on right side
-        preview_w = 220
-        preview_rect = pygame.Rect(card.right - preview_w - 28, card.y + 106, preview_w, 228)
+        # Skin showcase preview on right side (top) + Live Arena thumbnail (bottom)
+        preview_w = 228
+        preview_x = card.right - preview_w - 28
+        preview_rect = pygame.Rect(preview_x, card.y + 106, preview_w, 194)
         draw_card(surface, preview_rect, bg=PANEL_BG, rim=(*prof.accent_rgb, 140), shadow_offset=4)
         frame = self._skin_frame(prof.skin_index)
         if frame is not None:
-            scaled = pygame.transform.scale_by(frame, 5)
+            scaled = pygame.transform.scale_by(frame, 4)
             surface.blit(scaled, scaled.get_rect(center=(preview_rect.centerx, preview_rect.centery - 22)))
         pname = _render_text(prof.label, 14, prof.accent_rgb)
-        surface.blit(pname, pname.get_rect(centerx=preview_rect.centerx, y=preview_rect.bottom - 54))
+        surface.blit(pname, pname.get_rect(centerx=preview_rect.centerx, y=preview_rect.bottom - 50))
         pkind = "NEURAL POLICY" if prof.model_file else "SCRIPTED BOT"
         pk_surf = _render_text(pkind, 10, TEXT_MUTED)
-        surface.blit(pk_surf, pk_surf.get_rect(centerx=preview_rect.centerx, y=preview_rect.bottom - 28))
+        surface.blit(pk_surf, pk_surf.get_rect(centerx=preview_rect.centerx, y=preview_rect.bottom - 26))
+
+        arena_card = pygame.Rect(preview_x, preview_rect.bottom + 14, preview_w, 134)
+        draw_card(surface, arena_card, bg=PANEL_BG, rim=(*ACCENT_RIM[:3], 150), shadow_offset=4)
+        thumb_w = preview_w - 16
+        thumb_h = 96
+        thumb = get_arena_thumbnail(self.arena_idx, self._am, (thumb_w, thumb_h))
+        surface.blit(thumb, (arena_card.x + 8, arena_card.y + 8))
+        pygame.draw.rect(surface, (*ACCENT_RIM[:3], 120), (arena_card.x + 8, arena_card.y + 8, thumb_w, thumb_h), 1)
+        aname = _render_text(arena.name.upper(), 10, READY_CYAN)
+        surface.blit(aname, aname.get_rect(centerx=arena_card.centerx, y=arena_card.bottom - 22))
 
         # Interactive selector rows on the left
         left_x = card.x + 28
@@ -390,7 +402,7 @@ class DuelGameState(State):
         self.am = AssetManager.get()
         self.audio = AudioService.get()
 
-        # Build visual Tilemap using real Ninja Game tile assets
+        # Build visual Tilemap using real Ninja Game tile assets + bespoke ArenaStage aesthetics
         self.arena = get_arena(self.arena_id)
         self._tile_game = type("_TMHost", (), {"assets": self._load_tile_assets()})()
         self.tilemap = Tilemap(self._tile_game, tile_size=TILE_SIZE)
@@ -398,15 +410,23 @@ class DuelGameState(State):
         self.tilemap.autotile()
         self.tilemap.invalidate_spatial_cache()
 
-        try:
-            self.bg_img = self.am.get_image(self.arena.background)
-        except Exception:
-            self.bg_img = None
+        self.stage = ArenaStage(self.arena_id, self.am)
+        self._tile_layer = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
+        ox0 = (ARENA_W_PX - VIEW_W) // 2
+        oy0 = (ARENA_H_PX - VIEW_H) // 2
+        self.tilemap.render(self._tile_layer, offset=(ox0, oy0))
+        self.stage.grade_tiles(self._tile_layer)
 
         try:
             self.star_img = self.am.get_image("star.png")
         except Exception:
             self.star_img = None
+
+        try:
+            self._slash_imgs: List[pygame.Surface] = list(self.am.get_image_frames("weapons/slash"))
+        except Exception:
+            self._slash_imgs = []
+        self._outline_cache: Dict[Tuple[int, bool], pygame.Surface] = {}
 
         # Fighter skin animations
         self.p0_skin = 5 if showcase else settings.selected_skin
@@ -450,7 +470,7 @@ class DuelGameState(State):
         # FX pools
         self.sparks: List[_SparkFX] = []
         self.popups: List[_PopupFX] = []
-        self._world_surf = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
+        self._world_surf = pygame.Surface((VIEW_W, VIEW_H))
         self._rng = random.Random(1337)
 
         # Cumulative match stats for end-of-match card
@@ -631,9 +651,11 @@ class DuelGameState(State):
                 self.hit_flash[d["victim"]] = 8
                 self._play("hit")
                 self._spawn_burst(d["x"], d["y"], (255, 110, 96), count=22, speed=4.0)
+                self.stage.add_impact_glow(d["x"], d["y"], (255, 128, 96), radius=46, life=11, strength=0.85)
                 cause = d.get("cause", "")
                 if d.get("counter"):
                     self._add_popup("COUNTER!", d["x"], d["y"] - 12, COIN_GOLD, 48)
+                    self.stage.add_impact_glow(d["x"], d["y"], COIN_GOLD, radius=58, life=14, strength=0.95)
                 elif cause == "stomp":
                     self._add_popup("STOMP!", d["x"], d["y"] - 12, READY_CYAN, 44)
                 elif cause == "parry_star":
@@ -643,6 +665,7 @@ class DuelGameState(State):
                 self.screenshake = max(self.screenshake, 8)
                 self._play("checkpoint")
                 self._spawn_burst(d["x"], d["y"], COIN_GOLD, count=24, speed=4.5)
+                self.stage.add_impact_glow(d["x"], d["y"], (255, 224, 112), radius=56, life=14, strength=1.0)
                 lbl = f"PARRY x{d['parry_count']}!" if d["parry_count"] > 1 else "PARRY!"
                 self._add_popup(lbl, d["x"], d["y"] - 12, COIN_GOLD, 50)
             elif ev == "clash":
@@ -650,6 +673,7 @@ class DuelGameState(State):
                 self.screenshake = max(self.screenshake, 12)
                 self._play("wall_jump")
                 self._spawn_burst(d["x"], d["y"], (255, 245, 180), count=28, speed=4.8)
+                self.stage.add_impact_glow(d["x"], d["y"], (255, 246, 176), radius=64, life=16, strength=1.0)
                 self._add_popup("CLASH!", d["x"], d["y"] - 12, (255, 244, 156), 48)
             elif ev == "dash":
                 self._play("dash")
@@ -682,6 +706,7 @@ class DuelGameState(State):
 
     def update(self, dt: float) -> None:
         self.fx_tick += 1
+        self.stage.update()
         self.screenshake = max(0, self.screenshake - 1)
         for i in (0, 1):
             if self.hit_flash[i] > 0:
@@ -842,6 +867,18 @@ class DuelGameState(State):
         draw_x = round(f.x - ox - 3 - (img.get_width() - 14) // 2)
         draw_y = round(f.y - oy - 3 - (img.get_height() - 18))
 
+        # Crisp 1px silhouette outline for clear figure-ground readability against any backdrop
+        okey = (id(img), bool(f.flip))
+        outline = self._outline_cache.get(okey)
+        if outline is None:
+            m = pygame.mask.from_surface(flipped)
+            outline = m.to_surface(setcolor=(8, 10, 18, 220), unsetcolor=(0, 0, 0, 0))
+            if len(self._outline_cache) > 256:
+                self._outline_cache.clear()
+            self._outline_cache[okey] = outline
+        for odx, ody in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            surf.blit(outline, (draw_x + odx, draw_y + ody))
+
         if self.hit_flash[idx] > 0:
             mask = pygame.mask.from_surface(flipped)
             white = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
@@ -849,7 +886,7 @@ class DuelGameState(State):
         else:
             surf.blit(flipped, (draw_x, draw_y))
 
-        # Katana slash arc VFX
+        # Katana slash arc VFX (layered pixel-art slash sprite + luminous crescent)
         if f.slash_vfx > 0:
             sx, sy, sw, sh = f.slash_box()
             alpha = max(0, min(255, int(220 * (f.slash_vfx / 7.0))))
@@ -867,6 +904,10 @@ class DuelGameState(State):
                     arc_surf, (255, 255, 255, alpha), arc_rect.inflate(-3, -3), -math.pi * 0.4, math.pi * 0.4, 2
                 )
             surf.blit(arc_surf, (round(sx - ox), round(sy - oy)))
+            if self._slash_imgs:
+                s_idx = min(len(self._slash_imgs) - 1, max(0, (7 - f.slash_vfx) * len(self._slash_imgs) // 7))
+                s_img = pygame.transform.flip(self._slash_imgs[s_idx], f.flip, False)
+                surf.blit(s_img, s_img.get_rect(center=(round(sx + sw * 0.5 - ox), round(sy + sh * 0.5 - oy))))
 
         # Crisp tiny indicator triangle above player 0 ("YOU")
         tri_x = round(f.cx - ox)
@@ -877,21 +918,16 @@ class DuelGameState(State):
     def render(self, surface: pygame.Surface) -> None:
         w, h = surface.get_size()
 
-        # 1. Background sky
-        if self.bg_img is not None:
-            surface.blit(pygame.transform.scale(self.bg_img, (w, h)), (0, 0))
-        else:
-            surface.fill((14, 18, 32))
-
-        # 2. World layer centered on arena (with screenshake)
+        # 1. Bespoke pixel-art stage backdrop, architecture, animated props & background atmosphere
         ws = self._world_surf
-        ws.fill((0, 0, 0, 0))
         ox = (ARENA_W_PX - VIEW_W) // 2
         oy = (ARENA_H_PX - VIEW_H) // 2
+        self.stage.render_background(ws)
 
-        self.tilemap.render(ws, offset=(ox, oy))
+        # 2. Color-graded arena tilemap
+        ws.blit(self._tile_layer, (0, 0))
 
-        # Projectiles (spinning ninja stars; parried stars glow bright gold!)
+        # 3. Projectiles (spinning ninja stars; parried stars glow bright gold!)
         for proj in self.sim.projectiles:
             px, py = round(proj.x - ox), round(proj.y - oy)
             if proj.parried:
@@ -904,22 +940,30 @@ class DuelGameState(State):
                 col = READY_CYAN if proj.owner == 0 else self.profile.accent_rgb
                 pygame.draw.circle(ws, col, (px, py), 3)
 
-        # Fighters
+        # 4. Fighters & Sparks
         self._draw_fighter(ws, 0, ox, oy)
         self._draw_fighter(ws, 1, ox, oy)
 
-        # Sparks
         for sp in self.sparks:
             sx, sy = round(sp.x - ox), round(sp.y - oy)
             rad = max(1, int(2.5 * sp.life / sp.max_life))
             pygame.draw.circle(ws, sp.color, (sx, sy), rad)
 
-        # Floating world popups (PARRY!, CLASH!, COUNTER!, STOMP!)
+        # 5. Dynamic stage lighting (lanterns, braziers, crystals, combat auras), fg particles & vignette
+        self.stage.render_foreground_fx(
+            ws,
+            self.sim.fighters,
+            self.sim.projectiles,
+            (self.p0_skin, self.p1_skin),
+        )
+
+        # 6. Floating world popups (PARRY!, CLASH!, COUNTER!, STOMP!) crisp over lighting
         for pop in self.popups:
             ptxt = _render_text(pop.text, 8, pop.color)
             ws.blit(ptxt, ptxt.get_rect(center=(round(pop.x - ox), round(pop.y - oy))))
 
-        # Upscale crisp pixel art to window
+        # 7. Upscale crisp pixel art to window with screenshake
+        surface.fill((8, 10, 18))
         scaled = pygame.transform.scale(ws, (w, h))
         shake_x = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
         shake_y = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0

@@ -161,8 +161,11 @@ def build_tilemap_dict(arena: ArenaDef) -> Dict[str, dict]:
     tm: Dict[str, dict] = {}
     for tx, ty in arena.solids:
         t_type = arena.tile_type
-        # Add grassy tops on Moonlit Dojo interior platforms for visual flair
+        # Add grassy tops on Moonlit Dojo floor; use weathered stone masonry for Sky Pagoda
+        # (avoids desert cacti from the sand tileset's auto-dresser on Japanese temple eaves).
         if arena.id == 0 and ty > 0 and (tx, ty - 1) not in arena.solids and 1 <= tx <= ARENA_W_TILES - 2:
             t_type = "grass" if ty == ARENA_H_TILES - 1 else "stone"
+        elif arena.id == 2:
+            t_type = "stone"
         tm[f"{tx};{ty}"] = {"type": t_type, "variant": 0, "pos": [tx, ty]}
     return tm
