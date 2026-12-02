@@ -562,7 +562,7 @@ class Player(PhysicsEntity):
     FEEDBACK = True
 
     def feedback(self) -> bool:
-        return self.FEEDBACK and getattr(self.game, "predicting", False) is not True
+        return self.FEEDBACK and getattr(self.game, "replaying", False) is not True
 
     def _sfx(self, name: str, volume: float = 1.0) -> None:
         if not self.feedback():
@@ -738,7 +738,17 @@ class Player(PhysicsEntity):
         return result
 
     # --- Gear helpers (passive store items) ---
+    def _gear_inventory(self):
+        """Per-player loadout in multiplayer, else the game's CollectableManager."""
+        loadout = getattr(self, "loadout", None)
+        if loadout is not None:
+            return loadout
+        return getattr(self.game, "cm", None)
+
     def gear_name(self) -> str:
+        loadout = getattr(self, "loadout", None)
+        if loadout is not None:
+            return getattr(loadout, "gear", "None")
         from scripts.collectableManager import CollectableManager as cm
 
         try:
@@ -748,10 +758,10 @@ class Player(PhysicsEntity):
 
     def absorb_hit(self) -> bool:
         """Consume an armed shield charge instead of a life. Returns True if absorbed."""
-        game_cm = getattr(self.game, "cm", None)
-        if not self.shield_ready or game_cm is None or game_cm.shield <= 0:
+        inv = self._gear_inventory()
+        if not self.shield_ready or inv is None or getattr(inv, "shield", 0) <= 0:
             return False
-        game_cm.shield -= 1
+        inv.shield -= 1
         self.shield_ready = False
         self.shield_rearm = SHIELD_REARM_FRAMES
         self.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
@@ -901,8 +911,8 @@ class Player(PhysicsEntity):
             self.spin -= 1
 
         # Shield gear: arm a charge after the re-arm delay
-        game_cm = getattr(self.game, "cm", None)
-        if self.gear_name() == "Shield" and game_cm is not None and game_cm.shield > 0:
+        gear_inv = self._gear_inventory()
+        if self.gear_name() == "Shield" and gear_inv is not None and getattr(gear_inv, "shield", 0) > 0:
             if not self.shield_ready:
                 if self.shield_rearm > 0:
                     self.shield_rearm -= 1
@@ -1088,8 +1098,8 @@ class Player(PhysicsEntity):
         """The equipped gear if the player owns it, else "None"."""
         name = self.gear_name()
         idef = cm._ITEM_DEFS.get(name)
-        game_cm = getattr(self.game, "cm", None)
-        if idef is None or game_cm is None or getattr(game_cm, idef.attr, 0) <= 0:
+        inv = self._gear_inventory()
+        if idef is None or inv is None or getattr(inv, idef.attr, 0) <= 0:
             return "None"
         return name
 
@@ -1130,9 +1140,14 @@ class Player(PhysicsEntity):
             self._render_held_weapon(surf, rect, tick, ox, oy)
 
         if gear == "Shield":
-            game_cm = getattr(self.game, "cm", None)
+            gear_inv = self._gear_inventory()
             rearm = 0.0
-            if not self.shield_ready and game_cm is not None and game_cm.shield > 0 and self.shield_rearm > 0:
+            if (
+                not self.shield_ready
+                and gear_inv is not None
+                and getattr(gear_inv, "shield", 0) > 0
+                and self.shield_rearm > 0
+            ):
                 rearm = 1 - self.shield_rearm / SHIELD_REARM_FRAMES
             broke = self._fx_since(self.shield_break_fx, item_fx.SHIELD_BREAK_FRAMES)
             item_fx.shield(surf, rect.center, tick, self.shield_ready, rearm, broke)
@@ -1255,8 +1270,8 @@ class Player(PhysicsEntity):
         elif (
             self.air_jumps > 0
             and self.gear_name() == "Moon Boots"
-            and getattr(self.game, "cm", None) is not None
-            and self.game.cm.moon_boots > 0
+            and self._gear_inventory() is not None
+            and getattr(self._gear_inventory(), "moon_boots", 0) > 0
         ):
             self.velocity[1] = AIR_JUMP_VELOCITY
             self.air_jumps -= 1

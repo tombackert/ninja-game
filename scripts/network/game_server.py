@@ -235,6 +235,8 @@ class GameServer:
             client.skin = (
                 raw_skin if isinstance(raw_skin, int) and not isinstance(raw_skin, bool) and raw_skin >= 0 else 0
             )
+            gear = payload.get("gear", "None")
+            client.gear = gear if isinstance(gear, str) and gear else "None"
             token = payload.get("host_token", "")
             if self._host_token:
                 if isinstance(token, str) and token == self._host_token:

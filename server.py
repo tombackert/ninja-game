@@ -217,8 +217,9 @@ def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) 
     client = server.clients.get_client_by_id(player_id)
     weapon = client.weapon if client is not None else "Default"
     skin = client.skin if client is not None else 0
-    player = game.add_player(player_id, weapon=weapon, name=name, skin=skin)
-    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon} (skin {skin})", flush=True)
+    gear = client.gear if client is not None else "None"
+    player = game.add_player(player_id, weapon=weapon, name=name, skin=skin, gear=gear)
+    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon} / {gear} (skin {skin})", flush=True)
 
 
 def _on_leave(game: HeadlessGame, player_id: int, reason: str) -> None:

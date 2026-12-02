@@ -9,7 +9,13 @@ from scripts.rng_service import RNGService
 def _int_attr(obj: Any, name: str, default: int = 0) -> int:
     """Read an optional int attribute; non-int values (mocks) become `default`."""
     value = getattr(obj, name, default)
-    return value if isinstance(value, int) else default
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _bool_attr(obj: Any, name: str, default: bool = False) -> bool:
+    """Read an optional bool attribute; non-bool values (mocks) become `default`."""
+    value = getattr(obj, name, default)
+    return value if isinstance(value, bool) else default
 
 
 def _weapon_of(player: Any) -> str:
@@ -17,6 +23,13 @@ def _weapon_of(player: Any) -> str:
     loadout = getattr(player, "loadout", None)
     weapon = getattr(loadout, "weapon", "")
     return weapon if isinstance(weapon, str) and weapon != "Default" else ""
+
+
+def _gear_of(player: Any) -> str:
+    """The multiplayer passive gear a player wears ("None" if unset)."""
+    loadout = getattr(player, "loadout", None)
+    gear = getattr(loadout, "gear", "None")
+    return gear if isinstance(gear, str) and gear else "None"
 
 
 def _grapple_of(player: Any) -> List[float] | None:
@@ -51,6 +64,11 @@ class EntitySnapshot:
     grapple_frames: int = 0  # Player specific: frames spent in the current pull
     name: str = ""  # Player specific (multiplayer): display name
     skin: int = 0  # Player specific (multiplayer): equipped skin index
+    gear: str = "None"  # Player specific (multiplayer): equipped passive gear
+    air_jumps: int = 0  # Player specific: Moon Boots mid-air jumps remaining
+    shield_ready: bool = False  # Player specific: Shield bubble currently armed
+    shield_rearm: int = 0  # Player specific: frames until Shield re-arms
+    shield_charges: int = 0  # Player specific (multiplayer): remaining shield charges
 
 
 @dataclass
@@ -143,6 +161,11 @@ class SnapshotService:
                 grapple_frames=_int_attr(p, "grapple_frames"),
                 name=str(getattr(p, "mp_name", "") or ""),
                 skin=_int_attr(p, "skin"),
+                gear=_gear_of(p),
+                air_jumps=_int_attr(p, "air_jumps"),
+                shield_ready=_bool_attr(p, "shield_ready"),
+                shield_rearm=_int_attr(p, "shield_rearm"),
+                shield_charges=_int_attr(p, "mp_shield"),
             )
             players.append(player_snap)
 
@@ -286,6 +309,9 @@ class SnapshotService:
                 p.invulnerable = p_snap.invulnerable
                 p.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 p.grapple_frames = p_snap.grapple_frames
+                p.air_jumps = p_snap.air_jumps
+                p.shield_ready = p_snap.shield_ready
+                p.shield_rearm = p_snap.shield_rearm
 
         # Restore Enemies
         for i, e_snap in enumerate(snapshot.enemies):
@@ -349,6 +375,11 @@ class SnapshotService:
                     "grapple_frames": e.grapple_frames,
                     "name": e.name,
                     "skin": e.skin,
+                    "gear": e.gear,
+                    "air_jumps": e.air_jumps,
+                    "shield_ready": e.shield_ready,
+                    "shield_rearm": e.shield_rearm,
+                    "shield_charges": e.shield_charges,
                 }
                 for e in snapshot.players
             ],
@@ -379,6 +410,11 @@ class SnapshotService:
                     "grapple_frames": e.grapple_frames,
                     "name": e.name,
                     "skin": e.skin,
+                    "gear": e.gear,
+                    "air_jumps": e.air_jumps,
+                    "shield_ready": e.shield_ready,
+                    "shield_rearm": e.shield_rearm,
+                    "shield_charges": e.shield_charges,
                 }
                 for e in snapshot.enemies
             ],

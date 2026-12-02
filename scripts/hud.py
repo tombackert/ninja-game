@@ -582,7 +582,11 @@ class GameHUD:
             g_ic_w = g_icon.get_width() if g_icon is not None else 9
 
             if owned_gear == "Shield":
-                charges = int(getattr(cm, "shield", 0)) if cm is not None else 0
+                loadout = getattr(player, "loadout", None)
+                if loadout is not None:
+                    charges = int(getattr(loadout, "shield", 0))
+                else:
+                    charges = int(getattr(cm, "shield", 0)) if cm is not None else 0
                 ready = bool(getattr(player, "shield_ready", False))
                 rearm = int(getattr(player, "shield_rearm", 0))
                 c_str = str(charges)

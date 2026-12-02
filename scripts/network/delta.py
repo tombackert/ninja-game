@@ -310,6 +310,11 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         grapple_frames=e.grapple_frames,
         name=e.name,
         skin=e.skin,
+        gear=e.gear,
+        air_jumps=e.air_jumps,
+        shield_ready=e.shield_ready,
+        shield_rearm=e.shield_rearm,
+        shield_charges=e.shield_charges,
     )
 
 
@@ -375,6 +380,16 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["name"] = b.name
     if a.skin != b.skin:
         d["skin"] = b.skin
+    if a.gear != b.gear:
+        d["gear"] = b.gear
+    if a.air_jumps != b.air_jumps:
+        d["air_jumps"] = b.air_jumps
+    if a.shield_ready != b.shield_ready:
+        d["shield_ready"] = b.shield_ready
+    if a.shield_rearm != b.shield_rearm:
+        d["shield_rearm"] = b.shield_rearm
+    if a.shield_charges != b.shield_charges:
+        d["shield_charges"] = b.shield_charges
     return d
 
 

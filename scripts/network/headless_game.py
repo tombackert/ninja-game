@@ -37,7 +37,13 @@ import pygame
 
 from scripts.checkpoints import find_checkpoints
 from scripts.checkpoints import touch as touch_checkpoint
-from scripts.constants import AIR_TIME_FATAL, BREATH_FRAMES, DASH_MIN_ACTIVE_ABS
+from scripts.constants import (
+    AIR_TIME_FATAL,
+    BREATH_FRAMES,
+    DASH_MIN_ACTIVE_ABS,
+    MAGNET_PULL_SPEED,
+    MAGNET_RADIUS,
+)
 from scripts.enemy_kinds import SPAWNER_IDS, kind_for_variant
 from scripts.entities import Enemy, Player
 from scripts.entity_id import EntityIDGenerator
@@ -60,10 +66,12 @@ DEFAULT_FINISH_TICKS = 240  # 4.0 s
 
 
 class StubAnimation:
-    """Minimal animation stub that satisfies PhysicsEntity.set_action()."""
+    """Minimal animation stub that satisfies PhysicsEntity.set_action() and Player.update()."""
 
     done = False
     frame = 0
+    images = (None,)
+    img_duration = 1
 
     def copy(self) -> StubAnimation:
         return StubAnimation()
@@ -121,6 +129,7 @@ class HeadlessGame:
 
     MP_START_LIVES = 3
     MP_START_AMMO = 15
+    MP_START_SHIELD = 3
     AMMO_PICKUP_AMOUNT = 5
 
     def __init__(
@@ -259,6 +268,23 @@ class HeadlessGame:
         except ValueError:
             return levels[0]
 
+    def _start_lives_for(self, player: Player) -> int:
+        """Starting lives for a player (Lucky Charm grants +1 life, matching single player)."""
+        bonus = 1 if player.gear_name() == "Lucky Charm" else 0
+        return self.MP_START_LIVES + bonus
+
+    def _reset_gear_state(self, player: Player) -> None:
+        """Reset per-round/respawn gear state (Shield charges, Moon Boots air jump)."""
+        player.air_jumps = 1
+        if player.gear_name() == "Shield":
+            player.mp_shield = self.MP_START_SHIELD
+            player.shield_ready = True
+            player.shield_rearm = 0
+        else:
+            player.mp_shield = 0
+            player.shield_ready = False
+            player.shield_rearm = 0
+
     def _reset_players_to_spawn(self) -> None:
         """Place all connected players cleanly on spawn points for a fresh round start."""
         self._spawn_index = 0
@@ -271,7 +297,7 @@ class HeadlessGame:
             player.pos = list(pos)
             player.respawn_pos = list(pos)
             player.velocity = [0, 0]
-            player.lives = self.MP_START_LIVES
+            player.lives = self._start_lives_for(player)
             player.air_time = 0
             player.dashing = 0
             player.jumps = 1
@@ -281,8 +307,11 @@ class HeadlessGame:
             player.shoot_cooldown = 0
             player.grapple_point = None
             player.grapple_frames = 0
+            player.rolling = False
+            player.roll_angle = 0.0
             player.mp_coins = 0
             player.mp_ammo = self.MP_START_AMMO
+            self._reset_gear_state(player)
 
     def start_round(self) -> bool:
         """Host starts the round from lobby -> countdown (or directly playing if 0s)."""
@@ -330,12 +359,13 @@ class HeadlessGame:
                 getattr(getattr(p, "loadout", None), "weapon", "Default"),
                 getattr(p, "mp_name", f"P{p.id}"),
                 getattr(p, "skin", 0),
+                getattr(getattr(p, "loadout", None), "gear", "None"),
             )
             for p in self.players
         ]
         self._load_level(target)
-        for pid, weapon, pname, skin in roster:
-            self.add_player(pid, weapon=weapon, name=pname, skin=skin)
+        for pid, weapon, pname, skin, gear in roster:
+            self.add_player(pid, weapon=weapon, name=pname, skin=skin, gear=gear)
         self._pending_steps.clear()
         self._pending_inputs.clear()
         if increment_round:
@@ -377,9 +407,16 @@ class HeadlessGame:
         self.friendly_fire = mode == MODE_RACE
         return True
 
-    def add_player(self, player_id: int, weapon: str = "Default", name: str = "", skin: int = 0) -> Player:
+    def add_player(
+        self,
+        player_id: int,
+        weapon: str = "Default",
+        name: str = "",
+        skin: int = 0,
+        gear: str = "None",
+    ) -> Player:
         """Create a new player at the next available spawn point, holding
-        `weapon` (a CollectableManager.WEAPONS name; "Default" = none)."""
+        `weapon`, `gear` and `skin` from their single-player Armory."""
         if self._spawn_points:
             pos = list(self._spawn_points[self._spawn_index % len(self._spawn_points)])
             self._spawn_index += 1
@@ -399,7 +436,9 @@ class HeadlessGame:
         player.mp_coins = 0
         player.mp_ammo = self.MP_START_AMMO
         player.mp_name = name or f"P{player_id}"
-        player.loadout = Loadout(player, weapon)
+        player.loadout = Loadout(player, weapon, gear=gear)
+        player.lives = self._start_lives_for(player)
+        self._reset_gear_state(player)
         self.players.append(player)
         self._input_buffers[player_id] = InputBuffer()
         self.session_wins.setdefault(player_id, 0)
@@ -469,12 +508,16 @@ class HeadlessGame:
         if lose_life:
             player.lives -= 1
         if player.lives < 1:
-            player.lives = self.MP_START_LIVES  # arena style: always back in
+            player.lives = self._start_lives_for(player)  # arena style: always back in
+            self._reset_gear_state(player)
         player.pos = list(player.respawn_pos)
         player.velocity = [0, 0]
         player.air_time = 0
         player.dashing = 0
         player.jumps = 1
+        player.air_jumps = 1
+        player.rolling = False
+        player.roll_angle = 0.0
         player.breath = BREATH_FRAMES
         player.swim_cooldown = 0
         player.invulnerable = 0
@@ -633,10 +676,30 @@ class HeadlessGame:
             if player.lives < 1:
                 self._respawn(player, lose_life=False)
 
-        # --- Collectable pickups (first player to touch wins) ---
+        # --- Collectable pickups (Coin Magnet pull + first player to touch wins) ---
+        magnet_players = [p for p in self.players if p.gear_name() == "Coin Magnet"]
         for cid, item in list(self.collectables.items()):
+            rect = item["rect"]
+            if item["kind"] == "coin" and magnet_players:
+                cx, cy = rect.centerx, rect.centery
+                best_p = None
+                best_dist = float("inf")
+                for mp in magnet_players:
+                    pr = mp.rect()
+                    dist = ((pr.centerx - cx) ** 2 + (pr.centery - cy) ** 2) ** 0.5
+                    if 0 < dist <= MAGNET_RADIUS and dist < best_dist:
+                        best_dist = dist
+                        best_p = mp
+                if best_p is not None:
+                    pr = best_p.rect()
+                    dx, dy = pr.centerx - cx, pr.centery - cy
+                    step = min(MAGNET_PULL_SPEED, best_dist)
+                    fx = item.setdefault("fx", float(rect.x)) + dx / best_dist * step
+                    fy = item.setdefault("fy", float(rect.y)) + dy / best_dist * step
+                    item["fx"], item["fy"] = fx, fy
+                    rect.x, rect.y = round(fx), round(fy)
             for p in self.players:
-                if item["rect"].colliderect(p.rect()):
+                if rect.colliderect(p.rect()):
                     if item["kind"] == "coin":
                         p.mp_coins += 1
                     else:

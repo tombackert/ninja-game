@@ -125,6 +125,7 @@ class ClientState:
     snapshot_ack: Optional[int] = None
     weapon: str = "Default"
     skin: int = 0
+    gear: str = "None"
     last_host_cmd_seq: int = 0
     # Adaptive 0..2-tick input jitter cushion: keeps 1-2 queued inputs on jittery
     # links so bursts do not immediately drain to 0 and starve the next tick.

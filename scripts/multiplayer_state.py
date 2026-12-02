@@ -28,7 +28,15 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts.constants import DASH_MIN_ACTIVE_ABS
+from scripts.constants import (
+    MAGNET_PULL_SPEED,
+    MAGNET_RADIUS,
+    RIFLE_COOLDOWN_FRAMES,
+    SAVE_DEFAULT_LIVES,
+    STAR_COOLDOWN_FRAMES,
+    SWORD_COOLDOWN_FRAMES,
+    SWORD_SLASH_VFX_FRAMES,
+)
 from scripts.enemy_kinds import KINDS
 from scripts.entities import Enemy, Player
 from scripts.input_buffer import InputBuffer
@@ -39,7 +47,7 @@ from scripts.perf_hud import HITCH_MS
 from scripts.snapshot import EntitySnapshot, SimulationSnapshot
 from scripts.state_manager import State
 from scripts.weapons import WEAPON_KEYS, equipped_weapon, get_weapon
-from scripts.weapons.loadout import Loadout, brought_weapon
+from scripts.weapons.loadout import Loadout, brought_gear, brought_skin, brought_weapon
 
 # Tuning constants
 INTERP_DELAY = 3  # Minimum ticks the remote-entity clock trails the newest snapshot (~50ms at 60Hz)
@@ -63,24 +71,17 @@ PLAYER_COLORS: Tuple[Tuple[int, int, int], ...] = (
 )
 
 
+# Predicted client-side cooldowns (ticks) so holding LMB matches SP fire rate
+_PREDICT_WEAPON_COOLDOWNS: Dict[str, int] = {
+    "Gun": 10,
+    "Rifle": RIFLE_COOLDOWN_FRAMES,
+    "Ninja Stars": STAR_COOLDOWN_FRAMES,
+    "Sword": SWORD_COOLDOWN_FRAMES,
+}
+
+
 def _player_color(player_id: int) -> Tuple[int, int, int]:
     return PLAYER_COLORS[(max(1, player_id) - 1) % len(PLAYER_COLORS)]
-
-
-def _brought_skin(cm: Any) -> int:
-    """Return the player's equipped single-player skin index if owned, else 0."""
-    from scripts.collectableManager import CollectableManager
-    from scripts.settings import settings
-
-    idx = getattr(settings, "selected_skin", 0)
-    if not isinstance(idx, int) or idx <= 0 or idx >= len(CollectableManager.SKIN_PATHS):
-        return 0
-    try:
-        if cm is not None and hasattr(cm, "is_skin_owned") and cm.is_skin_owned(idx):
-            return idx
-    except Exception:
-        pass
-    return 0
 
 
 # Netcode health metrics
@@ -122,12 +123,16 @@ class MPPlayer(Player):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.loadout = Loadout(self, "Default")
+        self.mp_shield = 0
+        self.loadout = Loadout(self, "Default", "None")
         self._seen_cooldown = 0  # shoot cooldown in the last snapshot (remote fire animation)
         self.visual_offset: List[float] = [0.0, 0.0]  # visual-only reconciliation smoothing
 
     def set_weapon(self, weapon: str) -> None:
         self.loadout.weapon = weapon if weapon else "Default"
+
+    def set_gear(self, gear: str) -> None:
+        self.loadout.gear = gear if gear else "None"
 
     def set_skin(self, skin: int) -> None:
         from scripts.collectableManager import CollectableManager
@@ -153,22 +158,15 @@ class MPPlayer(Player):
     def advance_fx(self) -> None:
         """Remote player (not simulated here): run the looks' timers one frame."""
         self.fx_tick += 1
-        if self.fire_fx > 0:
-            self.fire_fx -= 1
+        for timer in ("fire_fx", "shield_break_fx", "moon_fx", "squash", "spin"):
+            val = getattr(self, timer, 0)
+            if val > 0:
+                setattr(self, timer, val - 1)
 
     def render(self, surf, offset=(0, 0)):
-        if self.blink_hidden():
-            return
         vo = self.visual_offset
         eff_offset = (offset[0] - vo[0], offset[1] - vo[1]) if (vo[0] or vo[1]) else offset
-        if abs(self.dashing) <= DASH_MIN_ACTIVE_ABS:
-            # Skip Player.render (it checks local settings); use base sprite.
-            from scripts.entities import PhysicsEntity
-
-            PhysicsEntity.render(self, surf, offset=eff_offset)
-        ox, oy = int(eff_offset[0]), int(eff_offset[1])
-        rect = self.rect().move(-ox, -oy)
-        self._render_held_weapon(surf, rect, self.fx_tick, ox, oy)
+        super().render(surf, offset=eff_offset)
 
 
 class _SilentAudio:
@@ -223,6 +221,8 @@ class MultiplayerGameState(State):
         self._disconnected = False
         self._disconnect_reason = ""
         self.request_pause = False
+        self.perf_enabled = False
+        self.debug_overlay = False
 
         # Remote entity interpolation buffers (keyed by entity id)
         self._remote_player_buffers: Dict[int, SnapshotBuffer] = {}
@@ -315,6 +315,11 @@ class MultiplayerGameState(State):
         self._game.enemies = []
         # The server kills enemies: a stomp here only bounces (Player.stomp)
         self._game.predicting = True
+        self._game.replaying = False
+        try:
+            setattr(self._game, "state_ref", self)
+        except Exception:
+            pass
         self._drop_ghost()
 
         # Create network client
@@ -325,7 +330,8 @@ class MultiplayerGameState(State):
             transport=self._transport,
             weapon=brought_weapon(self._game.cm),
             host_token=self._host_token,
-            skin=_brought_skin(self._game.cm),
+            skin=brought_skin(self._game.cm),
+            gear=brought_gear(self._game.cm),
         )
 
         self._client.on_connected(self._on_connected)
@@ -441,23 +447,16 @@ class MultiplayerGameState(State):
     # ------------------------------------------------------------------
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        """Track movement key presses/releases and clickable host buttons."""
+        """Handle mouse clicks (UI buttons + SP-parity LMB shoot / RMB dash)
+        and host lobby/results Enter shortcuts. Keyboard bindings flow through
+        InputRouter -> handle_actions() so they match settings.key_bindings."""
         for e in events:
             if e.type == pygame.KEYDOWN:
-                if e.key in (pygame.K_LEFT, pygame.K_a):
-                    self._movement[0] = True
-                elif e.key in (pygame.K_RIGHT, pygame.K_d):
-                    self._movement[1] = True
-                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self._connected and self.is_host:
+                if e.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self._connected and self.is_host:
                     if self._phase == "lobby":
                         self._on_button_click("start_round", {})
                     elif self._phase == "finished":
                         self._on_button_click("next_level", {})
-            elif e.type == pygame.KEYUP:
-                if e.key in (pygame.K_LEFT, pygame.K_a):
-                    self._movement[0] = False
-                elif e.key in (pygame.K_RIGHT, pygame.K_d):
-                    self._movement[1] = False
             elif e.type == pygame.MOUSEMOTION:
                 hit = self._button_at(e.pos)
                 self._hovered_btn = hit[0] if hit is not None else None
@@ -466,6 +465,30 @@ class MultiplayerGameState(State):
                 hit = self._button_at(e.pos)
                 if hit is not None:
                     self._on_button_click(hit[0], hit[1])
+                elif self._connected and self._phase == "playing" and "shoot" not in self._action_buffer:
+                    self._action_buffer.append("shoot")
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
+                if self._connected and self._phase == "playing" and "dash" not in self._action_buffer:
+                    self._action_buffer.append("dash")
+
+    def _poll_mouse_actions(self, local: Any) -> None:
+        """Poll held mouse buttons (LMB = shoot, RMB = dash) to match
+        single-player KeyboardManager.handle_mouse_input()."""
+        try:
+            mouse_buttons = pygame.mouse.get_pressed()
+            mouse_pos = pygame.mouse.get_pos()
+        except Exception:
+            return
+        if mouse_buttons[0]:  # Left mouse button: shoot (unless hovering a UI button)
+            if (
+                self._button_at(mouse_pos) is None
+                and getattr(local, "shoot_cooldown", 0) <= 0
+                and "shoot" not in self._action_buffer
+            ):
+                self._action_buffer.append("shoot")
+        if mouse_buttons[2]:  # Right mouse button: dash
+            if "dash" not in self._action_buffer:
+                self._action_buffer.append("dash")
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         """Capture actions from InputRouter."""
@@ -473,6 +496,9 @@ class MultiplayerGameState(State):
         for act in actions:
             if act == "pause_toggle":
                 self.request_pause = True
+            elif act == "debug_toggle":
+                self.perf_enabled = not self.perf_enabled
+                self.debug_overlay = self.perf_enabled
             elif act == "left":
                 self._movement[0] = True
             elif act == "stop_left":
@@ -586,17 +612,20 @@ class MultiplayerGameState(State):
             self._go_flash -= 1
 
         # 3. Gather and send this frame's input (neutral while countdown/results active)
-        actions = self._action_buffer
-        self._action_buffer = []
         if self._phase == "playing":
-            move = (self._movement[0], self._movement[1])
             local = self._find_local_player()
+            if not self._autopilot:
+                self._poll_mouse_actions(local)
+            actions = self._action_buffer
+            self._action_buffer = []
+            move = (self._movement[0], self._movement[1])
             if local is not None and not self._autopilot:
                 actions = self._resolve_buffered_actions(local, actions)
             self._client.send_input_state(move, actions)
             # 4. Predict local player for this frame
             self._predict_local(move, actions)
         else:
+            self._action_buffer = []
             self._input_buffer.reset()
             self._client.send_input_state((False, False), [])
 
@@ -629,9 +658,37 @@ class MultiplayerGameState(State):
             g.particle_system.update()
         g.spawn_leaves()
         g.screenshake = max(0, g.screenshake - 1)
+        g.hitstop = 0  # server never pauses for hitstop; keep popups/foliage/water running
         g.dead = 0  # global death fade is meaningless in multiplayer
+        if hasattr(g, "audio") and hasattr(g.audio, "update"):
+            g.audio.update()
         for _, _, obj in self._collectable_registry:
             obj.animation.update()
+        # Visual Coin Magnet pull (mirrors server's authoritative pull)
+        if self._phase == "playing" and getattr(g, "cm", None) and getattr(g.cm, "coin_list", None):
+            magnet_players = [p for p in g.players if hasattr(p, "gear_name") and p.gear_name() == "Coin Magnet"]
+            if magnet_players:
+                r2 = MAGNET_RADIUS * MAGNET_RADIUS
+                for coin in g.cm.coin_list:
+                    cx = coin.pos[0] + coin.size[0] * 0.5
+                    cy = coin.pos[1] + coin.size[1] * 0.5
+                    best_d2 = r2
+                    best_dx = 0.0
+                    best_dy = 0.0
+                    for mp in magnet_players:
+                        pr = mp.rect()
+                        dx = pr.centerx - cx
+                        dy = pr.centery - cy
+                        d2 = dx * dx + dy * dy
+                        if 0.0 < d2 < best_d2:
+                            best_d2 = d2
+                            best_dx = dx
+                            best_dy = dy
+                    if best_d2 < r2:
+                        dist = math.sqrt(best_d2)
+                        step = min(MAGNET_PULL_SPEED, dist)
+                        coin.pos[0] += best_dx / dist * step
+                        coin.pos[1] += best_dy / dist * step
 
         # Remote entity animations (local player animates in player.update)
         for player in g.players:
@@ -841,16 +898,26 @@ class MultiplayerGameState(State):
     # ------------------------------------------------------------------
 
     def _can_jump_now(self, player: Any) -> bool:
-        """True if a jump/wall-jump/swim action will fire on `player` this tick."""
+        """True if a jump/wall-jump/swim/air-jump/grapple-release action will fire this tick."""
         if getattr(player, "grapple_point", None) is not None:
-            return False
+            return True
         if getattr(player, "water", None) is not None:
             return getattr(player, "swim_cooldown", 0) <= 0
         if getattr(player, "wall_slide", False):
             return True
         if self._input_buffer._can_wall_grace(player):
             return True
-        return getattr(player, "jumps", 0) > 0
+        if getattr(player, "jumps", 0) > 0:
+            return True
+        air_jumps = getattr(player, "air_jumps", 0)
+        if (
+            isinstance(air_jumps, int)
+            and air_jumps > 0
+            and hasattr(player, "gear_name")
+            and player.gear_name() == "Moon Boots"
+        ):
+            return True
+        return False
 
     def _can_dash_now(self, player: Any) -> bool:
         """True if a dash action will fire on `player` this tick."""
@@ -902,7 +969,8 @@ class MultiplayerGameState(State):
         for action in actions:
             if action == "jump":
                 if use_grace:
-                    self._input_buffer._try_jump(player)
+                    if self._input_buffer._try_jump(player) and hasattr(g, "audio"):
+                        g.audio.play(getattr(player, "jump_kind", "jump"))
                 else:
                     player.jump()
             elif action == "dash":
@@ -940,6 +1008,10 @@ class MultiplayerGameState(State):
         if weapon is None or not weapon.can_fire(player):
             return
         self._game.audio.play("dash" if name == "Sword" else "shoot")
+        cd = _PREDICT_WEAPON_COOLDOWNS.get(name, 10)
+        player.shoot_cooldown = cd
+        if name == "Sword":
+            player.slash_timer = SWORD_SLASH_VFX_FRAMES
         if name in item_fx.FIRE_FRAMES:
             player.fire_fx_kind = name
             player.fire_fx = item_fx.FIRE_FRAMES[name]
@@ -1072,6 +1144,7 @@ class MultiplayerGameState(State):
                 player.mp_name = p_snap.name
             if isinstance(player, MPPlayer):
                 player.set_weapon(p_snap.weapon)
+                player.set_gear(getattr(p_snap, "gear", "None"))
                 player.set_skin(getattr(p_snap, "skin", 0))
             prev_coins = getattr(player, "mp_coins", 0)
             prev_ammo = getattr(player, "mp_ammo", 0)
@@ -1091,10 +1164,20 @@ class MultiplayerGameState(State):
                             f"+{p_snap.ammo - prev_ammo} AMMO", (player.rect().centerx, player.rect().top - 4), CYAN
                         )
             else:
+                was_shield_ready = getattr(player, "shield_ready", False) is True
                 self._buffer_remote_player(p_snap, server_tick)
                 player.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 player.grapple_frames = p_snap.grapple_frames
                 player.dashing = p_snap.dashing
+                player.invulnerable = p_snap.invulnerable
+                player.air_jumps = getattr(p_snap, "air_jumps", 0)
+                player.shield_ready = getattr(p_snap, "shield_ready", False)
+                player.shield_rearm = getattr(p_snap, "shield_rearm", 0)
+                player.mp_shield = getattr(p_snap, "shield_charges", 0)
+                if was_shield_ready and not player.shield_ready and player.shield_rearm > 0:
+                    from scripts import item_fx
+
+                    player.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
                 if isinstance(player, MPPlayer):
                     player.note_cooldown(p_snap.shoot_cooldown)
             player.mp_coins = p_snap.coins
@@ -1106,6 +1189,9 @@ class MultiplayerGameState(State):
         local = self._find_local_player()
         if local is not None:
             g.player = local
+            g.start_lives = SAVE_DEFAULT_LIVES + (
+                1 if hasattr(local, "gear_name") and local.gear_name() == "Lucky Charm" else 0
+            )
             if level_changed or not had_snapshot:
                 g.snap_camera()
             # Mirror own score into the HUD (display only, never saved)
@@ -1145,11 +1231,22 @@ class MultiplayerGameState(State):
             real_audio = g.audio
             real_particles = g.particles
             real_sparks = g.sparks
+            real_popups = getattr(g, "popups", None)
+            real_screenshake = getattr(g, "screenshake", 0)
+            real_hitstop = getattr(g, "hitstop", 0)
             g.audio = _SilentAudio()
             g.particles = []
             g.sparks = []
-            # Replayed throws must not restart the hand's animation
-            looks = (player.fire_fx, player.fire_fx_kind, player.grapple_whiff)
+            g.popups = None
+            g.replaying = True
+            # Replayed throws / jumps / hits must not restart cosmetic timers
+            looks = (
+                player.fire_fx,
+                player.fire_fx_kind,
+                player.grapple_whiff,
+                getattr(player, "shield_break_fx", 0),
+                getattr(player, "moon_fx", 0),
+            )
             grapple = equipped_weapon(player) == "Grapple Hook"
             try:
                 for tick in sorted(unacked.keys()):
@@ -1167,10 +1264,20 @@ class MultiplayerGameState(State):
                     player.update(g.tilemap, movement)
                     self._stats["replayed_ticks"] += 1
             finally:
+                g.replaying = False
                 g.audio = real_audio
                 g.particles = real_particles
                 g.sparks = real_sparks
-                player.fire_fx, player.fire_fx_kind, player.grapple_whiff = looks
+                g.popups = real_popups
+                g.screenshake = real_screenshake
+                g.hitstop = real_hitstop
+                (
+                    player.fire_fx,
+                    player.fire_fx_kind,
+                    player.grapple_whiff,
+                    player.shield_break_fx,
+                    player.moon_fx,
+                ) = looks
 
         # Diagnostics: how far prediction was off
         err = max(abs(player.pos[0] - predicted[0]), abs(player.pos[1] - predicted[1]))
@@ -1184,6 +1291,8 @@ class MultiplayerGameState(State):
             # purpose, not a prediction error
             self._visual_offset = [0.0, 0.0]
             self._input_buffer.reset()
+            player.rolling = False
+            player.roll_angle = 0.0
             if hasattr(g, "popups") and g.popups is not None:
                 from scripts.world_feedback import HEART_RED
 
@@ -1214,6 +1323,7 @@ class MultiplayerGameState(State):
                 self._netstats.event("correction", tick=self._last_applied_tick, px=round(err, 1))
 
     def _snap_player_to_state(self, player: Any, p_snap: EntitySnapshot) -> None:
+        was_shield_ready = getattr(player, "shield_ready", False) is True
         player.pos = list(p_snap.pos)
         player.velocity = list(p_snap.velocity)
         player.flip = p_snap.flip
@@ -1228,6 +1338,19 @@ class MultiplayerGameState(State):
         player.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
         player.grapple_frames = p_snap.grapple_frames
         player.lives = p_snap.lives
+        player.air_jumps = getattr(p_snap, "air_jumps", 0)
+        player.shield_ready = getattr(p_snap, "shield_ready", False)
+        player.shield_rearm = getattr(p_snap, "shield_rearm", 0)
+        player.mp_shield = getattr(p_snap, "shield_charges", 0)
+        if was_shield_ready and not player.shield_ready and player.shield_rearm > 0:
+            from scripts import item_fx
+            from scripts.world_feedback import BIG_LIFE, CYAN
+
+            if not getattr(player, "shield_break_fx", 0):
+                player.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
+                popups = getattr(self._game, "popups", None)
+                if popups is not None:
+                    popups.spawn("BLOCKED", (player.rect().centerx, player.rect().top - 4), CYAN, life=BIG_LIFE)
         if player.action != p_snap.action:
             player.set_action(p_snap.action)
 
@@ -1921,6 +2044,16 @@ class MultiplayerGameState(State):
                 draw_pill(surface, wpr, bg=PILL_BG, border=(92, 118, 148, 160), radius=3, outer_border=False)
                 UI.draw_text_with_outline(
                     surface, tag_f, weapon, wpr.centerx, wpr.centery, TEXT_MUTED, center=True, scale=1
+                )
+                rx = wpr.left - 8
+
+            gear = getattr(getattr(p, "loadout", None), "gear", "None")
+            if gear and gear != "None":
+                gw = tag_f.size(gear)[0] + 14
+                gr = pygame.Rect(rx - gw, row_r.centery - 10, gw, 20)
+                draw_pill(surface, gr, bg=PILL_BG, border=(92, 148, 168, 160), radius=3, outer_border=False)
+                UI.draw_text_with_outline(
+                    surface, tag_f, gear, gr.centerx, gr.centery, READY_CYAN, center=True, scale=1
                 )
 
             y += row_h
