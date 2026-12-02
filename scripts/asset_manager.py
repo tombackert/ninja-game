@@ -248,6 +248,14 @@ def _preload_audio_variant(name: str, idx: int) -> None:
     AudioService.get().preload_variant(name, idx)
 
 
+def _preload_menu_music() -> None:
+    from scripts.audio_service import MENU_MUSIC, AudioService
+
+    audio = AudioService.get()
+    if audio._music_track is None:
+        audio.play_music(MENU_MUSIC, loops=-1, fade_ms=900)
+
+
 def schedule_menu_preload(
     level: int | str | None = None,
     skin_index: int | None = None,
@@ -278,6 +286,7 @@ def schedule_menu_preload(
         from scripts.audio_service import PITCH_VARIANTS, SFX_NAMES, VARIED, AudioService
 
         am.enqueue_preload("audio:init", AudioService.get)
+        am.enqueue_preload("audio:menu_music", _preload_menu_music)
         for sfx_name in SFX_NAMES:
             am.enqueue_preload(f"audio:sfx:{sfx_name}", partial(_preload_audio_sfx, sfx_name))
 

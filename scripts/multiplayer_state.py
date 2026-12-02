@@ -175,7 +175,19 @@ class _SilentAudio:
     def play(self, *args: Any, **kwargs: Any) -> None:
         pass
 
+    def play_combo(self, *args: Any, **kwargs: Any) -> int:
+        return 0
+
+    def reset_combo(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
     def trigger_ducking(self, **kwargs: Any) -> None:
+        pass
+
+    def set_underwater(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def set_wall_slide(self, *args: Any, **kwargs: Any) -> None:
         pass
 
 
@@ -344,6 +356,15 @@ class MultiplayerGameState(State):
 
     def on_exit(self, next_state: State | None) -> None:
         self._set_hand_cursor(False)
+        try:
+            audio = getattr(self._game, "audio", None)
+            if audio is not None:
+                if hasattr(audio, "set_wall_slide"):
+                    audio.set_wall_slide(False)
+                if hasattr(audio, "set_underwater"):
+                    audio.set_underwater(False)
+        except Exception:
+            pass
         if self._client:
             if self._client.is_connected:
                 self._client.disconnect()
@@ -553,6 +574,22 @@ class MultiplayerGameState(State):
             cid += 1
         self._removed_collectables = set()
         self._input_buffer.reset()
+        # Start world music & stereo ambient soundscape for multiplayer level
+        if os.environ.get("NINJA_GAME_TESTING") != "1" and hasattr(g, "audio"):
+            try:
+                from scripts.audio_service import ambience_for, music_for
+
+                meta = getattr(g.tilemap, "meta_data", {}) or {}
+                track = music_for(meta, level=g.level)
+                amb = ambience_for(meta)
+                has_water = bool(getattr(g.tilemap, "water", None))
+                g.audio.play_music(track, loops=-1, fade_ms=900, with_underwater=has_water)
+                g.audio.play_world_ambience(amb, fade_frames=30)
+                g.audio.set_underwater(False, immediate=True)
+                g.audio.set_wall_slide(False)
+                g.audio.reset_combo()
+            except Exception:
+                pass
         self._visual_offset = [0.0, 0.0]
         # Track spawn & finish-flag X coordinates for the live race/co-op progress bar
         self._spawn_x = float(g.player.pos[0]) if getattr(g, "player", None) else 0.0
@@ -661,6 +698,20 @@ class MultiplayerGameState(State):
         g.hitstop = 0  # server never pauses for hitstop; keep popups/foliage/water running
         g.dead = 0  # global death fade is meaningless in multiplayer
         if hasattr(g, "audio") and hasattr(g.audio, "update"):
+            local_p = self._find_local_player()
+            if local_p is not None and hasattr(g, "tilemap"):
+                set_uw = getattr(g.audio, "set_underwater", None)
+                if callable(set_uw):
+                    set_uw(bool(getattr(local_p, "alive", True) and local_p.head_in_water(g.tilemap)))
+                set_ws = getattr(g.audio, "set_wall_slide", None)
+                if callable(set_ws):
+                    sliding = bool(
+                        getattr(local_p, "alive", True)
+                        and local_p.wall_slide
+                        and local_p.water is None
+                        and local_p.velocity[1] > 0.15
+                    )
+                    set_ws(sliding, 0.8 if sliding else 0.0)
             g.audio.update()
         for _, _, obj in self._collectable_registry:
             obj.animation.update()

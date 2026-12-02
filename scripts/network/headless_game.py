@@ -98,10 +98,31 @@ class StubAudio:
     def play(self, *args: Any, **kwargs: Any) -> None:
         pass
 
+    def play_combo(self, *args: Any, **kwargs: Any) -> int:
+        return 0
+
+    def reset_combo(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
     def trigger_ducking(self, **kwargs: Any) -> None:
         pass
 
     def play_music(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def stop_music(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def play_world_ambience(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def stop_ambience(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def set_underwater(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def set_wall_slide(self, *args: Any, **kwargs: Any) -> None:
         pass
 
     def update(self) -> None:

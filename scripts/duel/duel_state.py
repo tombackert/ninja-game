@@ -704,7 +704,30 @@ class DuelGameState(State):
         except Exception:
             pass
 
+    def on_enter(self, previous: "State | None") -> None:
+        if os.environ.get("NINJA_GAME_TESTING") != "1":
+            try:
+                from scripts.audio_service import FINALE_MUSIC
+
+                self.audio.play_music(FINALE_MUSIC, loops=-1, fade_ms=900)
+                self.audio.play_world_ambience("ambience_sky", fade_frames=30)
+                self.audio.set_underwater(False, immediate=True)
+                self.audio.set_wall_slide(False)
+            except Exception:
+                pass
+
+    def on_exit(self, next_state: "State | None") -> None:
+        try:
+            self.audio.set_wall_slide(False)
+            self.audio.set_underwater(False)
+        except Exception:
+            pass
+
     def update(self, dt: float) -> None:
+        try:
+            self.audio.update()
+        except Exception:
+            pass
         self.fx_tick += 1
         self.stage.update()
         self.screenshake = max(0, self.screenshake - 1)

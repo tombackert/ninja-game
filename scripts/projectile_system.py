@@ -159,7 +159,11 @@ class ProjectileSystem:
                             self._projectiles.remove(proj)
                             removed += 1
                         self.game.screenshake = max(16, self.game.screenshake)
-                        self.game.audio.play("hit")
+                        play_combo = getattr(self.game.audio, "play_combo", None)
+                        if callable(play_combo):
+                            play_combo("hit", group="kill")
+                        else:
+                            self.game.audio.play("hit")
                         # Multiplayer servers credit the shooter; single player
                         # falls back to the global coin counter.
                         award = getattr(self.game, "award_coin", None)

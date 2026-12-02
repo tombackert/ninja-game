@@ -59,6 +59,13 @@ class ServiceContainer:
     def play(self, name: str, loops: int = 0) -> None:  # pragma: no cover - simple
         self.audio.play(name, loops=loops)
 
+    def play_combo(self, name: str, group: str | None = None, volume: float = 1.0) -> None:  # pragma: no cover - simple
+        fn = getattr(self.audio, "play_combo", None)
+        if callable(fn):
+            fn(name, group=group, volume=volume)
+        else:
+            self.audio.play(name, volume=volume)
+
     def spawn_projectile(self, x: float, y: float, vx: float, owner: str):  # pragma: no cover
         self.projectiles.spawn(x, y, vx, owner)
 

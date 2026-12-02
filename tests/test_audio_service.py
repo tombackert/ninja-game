@@ -124,3 +124,147 @@ def test_incremental_sfx_and_variant_preloading():
     finally:
         asset_manager.AssetManager._instance = None
         AudioService._instance = None
+
+
+def test_stereo_ogg_music_and_ambience_assets_exist():
+    import os
+
+    from scripts.audio_service import (
+        FINALE_MUSIC,
+        MENU_MUSIC,
+        UNDERWATER_AMBIENCE,
+        WORLD_AMBIENCE,
+        WORLD_MUSIC,
+        underwater_track_for,
+    )
+
+    assert os.path.exists(MENU_MUSIC)
+    assert os.path.exists(FINALE_MUSIC)
+    assert underwater_track_for(FINALE_MUSIC) is not None
+    for track in set(WORLD_MUSIC.values()):
+        assert track.endswith(".ogg") and os.path.exists(track)
+        uw = underwater_track_for(track)
+        assert uw is not None and os.path.exists(uw)
+    for amb in set(WORLD_AMBIENCE.values()) | {UNDERWATER_AMBIENCE}:
+        assert os.path.exists(os.path.join("data", "sfx", f"{amb}.ogg"))
+
+
+def test_underwater_crossfade_and_wall_slide_envelopes(patch_sounds):
+    svc, _ = patch_sounds
+    settings.music_volume = 0.8
+    settings.sound_volume = 0.8
+
+    assert svc._underwater_mix == 0.0
+    svc.set_underwater(True)
+    for _ in range(30):
+        svc.update()
+    assert svc._underwater_mix == pytest.approx(1.0)
+
+    svc.set_underwater(False)
+    for _ in range(25):
+        svc.update()
+    assert svc._underwater_mix == pytest.approx(0.0)
+
+    assert svc._wall_slide_level == 0.0
+    svc.set_wall_slide(True, speed=0.8)
+    for _ in range(10):
+        svc.update()
+    assert svc._wall_slide_level == pytest.approx(0.8)
+
+    svc.set_wall_slide(False)
+    for _ in range(10):
+        svc.update()
+    assert svc._wall_slide_level == pytest.approx(0.0)
+
+
+def test_combo_pitch_escalation_and_expiry(patch_sounds, monkeypatch):
+    import scripts.audio_service as audio_mod
+
+    svc, dummy = patch_sounds
+    clock = {"t": 100.0}
+    monkeypatch.setattr(audio_mod.time, "monotonic", lambda: clock["t"])
+
+    steps = []
+    for _ in range(4):
+        steps.append(svc.play_combo("coin", group="coin"))
+        clock["t"] += 0.25
+    assert steps == [0, 1, 2, 3]
+
+    # Kill combo is independent of coin combo
+    assert svc.play_combo("hit", group="kill") == 0
+    clock["t"] += 0.3
+    assert svc.play_combo("hit", group="kill") == 1
+
+    # After window expires, coin combo resets to 0
+    clock["t"] += 3.0
+    assert svc.play_combo("coin", group="coin") == 0
+
+    # Manual reset works immediately
+    assert svc.play_combo("coin", group="coin") == 1
+    svc.reset_combo("coin")
+    assert svc.play_combo("coin", group="coin") == 0
+
+
+def test_surface_step_mapping():
+    from scripts.audio_service import surface_step_sfx
+
+    assert surface_step_sfx("grass") == "step_grass"
+    assert surface_step_sfx("sand") == "step_sand"
+    assert surface_step_sfx("stone") == "step_stone"
+    assert surface_step_sfx("mars") == "step_stone"
+    assert surface_step_sfx("reef") == "step_stone"
+    assert surface_step_sfx(None) == "step_stone"
+
+
+def test_footsteps_and_enemy_telegraph_hooks():
+    from scripts.ai.behaviors import GUNNER_AIM_FRAMES
+    from scripts.entities import Enemy
+    from scripts.state_manager import GameState
+
+    state = GameState(level=1)
+    g = state.game
+
+    heard: list[str] = []
+
+    class RecordingAudio:
+        def play(self, name, loops=0, volume=1.0):
+            heard.append(name)
+
+        def play_combo(self, name, group=None, volume=1.0):
+            heard.append(f"combo:{group or name}:{name}")
+            return 0
+
+        def reset_combo(self, group=None):
+            pass
+
+        def trigger_ducking(self, **kw):
+            pass
+
+        def set_underwater(self, *a, **kw):
+            pass
+
+        def set_wall_slide(self, *a, **kw):
+            pass
+
+        def update(self):
+            pass
+
+    g.audio = RecordingAudio()
+    # Settle player on ground, then run to trigger surface-specific footsteps
+    for _ in range(40):
+        g.player.update(g.tilemap, (0, 0))
+    heard.clear()
+    for _ in range(40):
+        g.player.update(g.tilemap, (1, 0))
+    assert any(s in ("step_grass", "step_stone", "step_sand") for s in heard)
+
+    # Enemy pre-shot telegraph fires before gunner shoots
+    heard.clear()
+    gunner = Enemy(g, (g.player.pos[0] + 64, g.player.pos[1]), (8, 15), 999, kind="gunner")
+    gunner.aim_timer = GUNNER_AIM_FRAMES
+    gunner.awake = True
+    # Ensure enemy has a straight sightline (not in safe zone)
+    g.safe_zones = []
+    for _ in range(GUNNER_AIM_FRAMES):
+        gunner.update(g.tilemap, (0, 0))
+    assert "enemy_telegraph" in heard

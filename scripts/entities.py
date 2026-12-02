@@ -343,8 +343,31 @@ class Enemy(PhysicsEntity):
     def update(self, tilemap, movement=(0, 0)):
         if self.hit_flash > 0:
             self.hit_flash -= 1
+        prev_aim = self.aim_timer
+        prev_cd = self.cooldown
+        prev_awake = self.awake
         # Delegate behavior to policy
         decision = self.policy.decide(self, self.game)
+
+        # Acoustic pre-shot glint/charge telegraph (cosmetic only; never touches RNG or AI)
+        if self.kind.armed and getattr(self.game, "replaying", False) is not True:
+            telegraph = False
+            if self.kind.name == "gunner":
+                telegraph = self.aim_timer == 18 and prev_aim != 18
+            elif self.kind.name == "turret":
+                telegraph = self.awake and self.cooldown == 18 and (prev_cd != 18 or not prev_awake)
+            elif self.kind.name == "thrower":
+                telegraph = self.awake and self.cooldown == 14 and prev_cd > 14
+            if telegraph:
+                player = getattr(self.game, "player", None)
+                if player is not None:
+                    dx = player.pos[0] - self.pos[0]
+                    dy = player.pos[1] - self.pos[1]
+                    if abs(dx) <= 320 and abs(dy) <= 200:
+                        if self.services:
+                            self.services.play("enemy_telegraph")
+                        elif getattr(self.game, "audio", None) is not None:
+                            self.game.audio.play("enemy_telegraph")
 
         # Apply movement intent
         intent_movement = decision.get("movement", (0, 0))
@@ -420,9 +443,13 @@ class Enemy(PhysicsEntity):
         self.game.screenshake = max(16, self.game.screenshake)
         self.game.hitstop = max(HITSTOP_KILL_FRAMES, getattr(self.game, "hitstop", 0))
         if self.services:
-            self.services.play(sound)
+            self.services.play_combo(sound, group="kill")
         else:
-            self.game.audio.play(sound)
+            play_combo = getattr(self.game.audio, "play_combo", None)
+            if callable(play_combo):
+                play_combo(sound, group="kill")
+            else:
+                self.game.audio.play(sound)
         # Multiplayer servers credit the killing player; single player
         # falls back to the global coin counter.
         award = getattr(self.game, "award_coin", None)
@@ -576,6 +603,8 @@ class Player(PhysicsEntity):
         # through, sampled while drawing (render only, see _sample_trail)
         self._trail: list[tuple[int, float, float, pygame.Surface, bool]] = []
         self._trail_tick: int | None = None
+        # Surface-specific footstep cadence (cosmetic only; never serialized)
+        self._step_timer: int = 5
 
     # Sounds and dust are for the ninja on screen: not for the replay ghost
     # (GhostPlayer), nor while a multiplayer client predicts (it re-runs ticks)
@@ -866,6 +895,9 @@ class Player(PhysicsEntity):
         audio = self.services.audio if self.services else getattr(self.game, "audio", None)
         if audio is not None:
             audio.play("hit")
+            reset_combo = getattr(audio, "reset_combo", None)
+            if callable(reset_combo):
+                reset_combo("kill")
         self.game.screenshake = max(16, getattr(self.game, "screenshake", 0))
         self.game.hitstop = max(HITSTOP_HIT_FRAMES, getattr(self.game, "hitstop", 0))
         return True
@@ -1021,6 +1053,29 @@ class Player(PhysicsEntity):
                 self.set_action("run")
             else:
                 self.set_action("idle")
+
+        # Surface-specific footsteps while running on dry ground (cosmetic only)
+        if (
+            self.action == "run"
+            and self.collisions["down"]
+            and self.water is None
+            and not self.rolling
+            and not self.dash_active()
+            and not self.wall_slide
+        ):
+            self._step_timer -= 1
+            if self._step_timer <= 0:
+                self._step_timer = 15
+                if self.feedback():
+                    from scripts.audio_service import surface_step_sfx
+
+                    r = self.rect()
+                    tile = tilemap.solid_check((r.centerx, r.bottom + 2))
+                    tile_type = tile.get("type") if isinstance(tile, dict) else None
+                    self._sfx(surface_step_sfx(tile_type))
+        else:
+            if self._step_timer > 5:
+                self._step_timer = 5
 
         # The dash used to throw a burst of particles at its start and end
         # and one every tick between. It shows its path with afterimages

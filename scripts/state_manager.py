@@ -200,12 +200,29 @@ class StateManager:
 
                 menu_demo.tick()
                 if self._menu_rendered:
+                    import os
+
                     from scripts.asset_manager import AssetManager, schedule_menu_preload
 
                     if not self._preload_scheduled:
                         schedule_menu_preload()
                         self._preload_scheduled = True
-                    AssetManager.get().preload_step(budget_ms=3.5)
+                    ran = AssetManager.get().preload_step(budget_ms=3.5)
+                    if os.environ.get("NINJA_GAME_TESTING") != "1":
+                        try:
+                            from scripts.audio_service import MENU_MUSIC, AudioService
+
+                            audio = AudioService._instance
+                            if audio is not None:
+                                if ran == 0 and audio._music_track != MENU_MUSIC:
+                                    audio.play_music(MENU_MUSIC, loops=-1, fade_ms=900)
+                                    if audio._ambience_name is not None:
+                                        audio.stop_ambience(fade_frames=20)
+                                    audio.set_wall_slide(False)
+                                    audio.set_underwater(False)
+                                audio.update()
+                        except Exception:
+                            pass
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
@@ -596,23 +613,37 @@ class GameState(State):
 
         if os.environ.get("NINJA_GAME_TESTING") != "1" and not self._initialized_audio:
             try:  # Best-effort; audio is ancillary.
-                # Each world has its own music (AudioService.music_for)
-                from scripts.audio_service import DEFAULT_MUSIC, music_for
+                # Each world + finale has its own 44.1 kHz stereo OGG track & ambient loop
+                from scripts.audio_service import DEFAULT_AMBIENCE, DEFAULT_MUSIC, ambience_for, music_for
 
-                track = DEFAULT_MUSIC
-                if hasattr(self._game, "tilemap") and hasattr(self._game.tilemap, "meta_data"):
-                    track = music_for(self._game.tilemap.meta_data)
+                meta = getattr(getattr(self._game, "tilemap", None), "meta_data", {}) or {}
+                track = music_for(meta, level=getattr(self._game, "level", None)) if meta else DEFAULT_MUSIC
+                amb = ambience_for(meta) if meta else DEFAULT_AMBIENCE
+                has_water = bool(getattr(getattr(self._game, "tilemap", None), "water", None))
 
                 # A new world's track fades in; the same one goes on and
                 # comes back up from the level-complete screen's dim
-                self._game.audio.play_music(track, loops=-1, fade_ms=1500)
-                self._game.audio.dim_music(1.0, 60)
-                self._game.audio.play_loop("ambience")
+                self._game.audio.play_music(track, loops=-1, fade_ms=1200, with_underwater=has_water)
+                self._game.audio.dim_music(1.0, 45)
+                self._game.audio.play_world_ambience(amb, fade_frames=40)
+                self._game.audio.set_underwater(False, immediate=True)
+                self._game.audio.set_wall_slide(False)
+                self._game.audio.reset_combo()
                 self._initialized_audio = True
             except Exception:  # pragma: no cover - audio optional in CI
                 pass
 
     def on_exit(self, next_state: "State | None") -> None:  # pragma: no cover - simple persistence
+        # Stop continuous gameplay sound loops cleanly when leaving the level
+        try:
+            audio = getattr(self._game, "audio", None)
+            if audio is not None:
+                if hasattr(audio, "set_wall_slide"):
+                    audio.set_wall_slide(False)
+                if hasattr(audio, "set_underwater"):
+                    audio.set_underwater(False)
+        except Exception:
+            pass
         # Persist collectables & best times when leaving game state entirely (not just pausing).
         try:
             from scripts import death_log
@@ -889,6 +920,35 @@ class GameState(State):
         if g.endpoint and getattr(g, "outro", None) is None:
             self._begin_clear(g)
         self._event_sounds(g)
+        self._reactive_audio(g)
+
+    @staticmethod
+    def _reactive_audio(g) -> None:
+        """Drive underwater LPF crossfade and continuous wall-slide scrape from player state."""
+        player = getattr(g, "player", None)
+        audio = getattr(g, "audio", None)
+        if player is None or audio is None:
+            return
+        set_uw = getattr(audio, "set_underwater", None)
+        if callable(set_uw):
+            submerged = bool(not g.dead and player.head_in_water(g.tilemap))
+            set_uw(submerged)
+        set_ws = getattr(audio, "set_wall_slide", None)
+        if callable(set_ws):
+            sliding = bool(
+                not g.dead
+                and not g.endpoint
+                and player.wall_slide
+                and player.water is None
+                and player.velocity[1] > 0.15
+            )
+            if sliding:
+                from scripts.constants import WALL_SLIDE_MAX_SPEED
+
+                speed = min(1.0, max(0.25, player.velocity[1] / WALL_SLIDE_MAX_SPEED))
+                set_ws(True, speed)
+            else:
+                set_ws(False, 0.0)
 
     def _begin_clear(self, g) -> None:
         """The flag is reached: the picture holds with a flash, sparks burst
@@ -957,6 +1017,12 @@ class GameState(State):
         """A death sound when the ninja dies, a fanfare when the flag is reached."""
         if g.dead and not self._death_heard:
             g.audio.play("death")
+            reset_combo = getattr(g.audio, "reset_combo", None)
+            if callable(reset_combo):
+                reset_combo()
+            set_ws = getattr(g.audio, "set_wall_slide", None)
+            if callable(set_ws):
+                set_ws(False)
         self._death_heard = bool(g.dead)
         if g.endpoint and not self._clear_heard:
             g.audio.play("level_clear")
@@ -1024,18 +1090,38 @@ class PauseState(State):
         return self._underlying is None or isinstance(self._underlying, GameState)
 
     def on_enter(self, previous: "State | None") -> None:  # capture underlying
+        import os
+
         self._underlying = previous
         self.pause_start_ticks = pygame.time.get_ticks()
         self._bar_y = None
         if not self.can_restart:
             self._set_options([k for k in self.options_keys if k != "menu.restart"])
+        if os.environ.get("NINJA_GAME_TESTING") != "1":
+            try:
+                from scripts.audio_service import AudioService
+
+                audio = AudioService.get()
+                audio.set_wall_slide(False)
+                audio.dim_music(0.45, 12)
+            except Exception:
+                pass
 
     def on_exit(self, next_state: "State | None") -> None:
+        import os
+
         # Calculate pause duration and offset the game timer so elapsed time remains correct
         if hasattr(self, "pause_start_ticks") and self._underlying and hasattr(self._underlying, "game"):
             duration = pygame.time.get_ticks() - self.pause_start_ticks
             if hasattr(self._underlying.game, "timer"):
                 self._underlying.game.timer.adjust_for_pause(duration)
+        if os.environ.get("NINJA_GAME_TESTING") != "1":
+            try:
+                from scripts.audio_service import AudioService
+
+                AudioService.get().dim_music(1.0, 12)
+            except Exception:
+                pass
 
     def pointer_widgets(self):
         return (self.widget,)
@@ -1068,7 +1154,16 @@ class PauseState(State):
                     self.closed = True
 
     def update(self, dt: float) -> None:
+        import os
+
         self._ticks += 1
+        if os.environ.get("NINJA_GAME_TESTING") != "1":
+            try:
+                from scripts.audio_service import AudioService
+
+                AudioService.get().update()
+            except Exception:
+                pass
         # Keep network connections alive while paused (multiplayer): the
         # underlying state is frozen, but heartbeats/snapshots must continue
         # or the server drops the client after its timeout.
@@ -3063,6 +3158,12 @@ class ResultScreen(State):
         audio = self._audio()
         if audio is not None:
             audio.play(name, volume=volume)
+
+    def on_enter(self, previous: "State | None") -> None:
+        audio = self._audio()
+        if audio is not None:
+            audio.set_wall_slide(False)
+            audio.set_underwater(False)
 
     # Update -----------------------------------------------------------
     def update(self, dt: float) -> None:

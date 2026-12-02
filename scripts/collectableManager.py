@@ -253,7 +253,11 @@ class CollectableManager:
             if coin.update(player_rect):
                 self.coin_list.remove(coin)
                 self.coins += 1
-                self.game.audio.play("coin")
+                play_combo = getattr(self.game.audio, "play_combo", None)
+                if callable(play_combo):
+                    play_combo("coin", group="coin")
+                else:
+                    self.game.audio.play("coin")
                 emit_popup(self.game, "+1", (coin.pos[0] + 8, coin.pos[1] + 2), GOLD)
 
         for ammo in self.ammo_pickups[:]:

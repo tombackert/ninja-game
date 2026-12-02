@@ -54,9 +54,13 @@ class SwordWeapon(Weapon):
                 game.screenshake = max(16, game.screenshake)
                 game.hitstop = max(HITSTOP_KILL_FRAMES, getattr(game, "hitstop", 0))
                 if player.services:
-                    player.services.play("hit")
+                    player.services.play_combo("hit", group="kill")
                 else:
-                    game.audio.play("hit")
+                    play_combo = getattr(game.audio, "play_combo", None)
+                    if callable(play_combo):
+                        play_combo("hit", group="kill")
+                    else:
+                        game.audio.play("hit")
                 award = getattr(game, "award_coin", None)
                 if award:
                     award(getattr(player, "id", None))
