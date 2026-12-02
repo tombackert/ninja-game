@@ -644,3 +644,60 @@ def test_the_route_action_knows_how_a_chaser_runs_at_the_player():
         errors.append(abs(runner.pos[0] - x))
         before = (x, px, py)
     assert sum(errors) / len(errors) < 1.0
+
+
+def test_shared_game_segment_envs_match_standalone():
+    standalone = SegmentEnv(11, 9, span=3, use_guide=False, route_action=True)
+    env_a = SegmentEnv(12, 22, span=3, use_guide=False, route_action=True)
+    env_b = SegmentEnv(11, 9, span=3, use_guide=False, route_action=True, game=env_a.game)
+    env_a.reset(seed=7)
+    obs_shared = env_b.reset(seed=3)
+    obs_alone = standalone.reset(seed=3)
+    assert (obs_shared == obs_alone).all()
+
+
+def test_parse_stretch():
+    from tools.rl.__main__ import parse_stretch
+
+    assert parse_stretch("11/9") == (11, 9, 3)
+    assert parse_stretch("11/22/10") == (11, 22, 10)
+    assert parse_stretch("17:10:3") == (17, 10, 3)
+
+
+def test_ppo_train_multi_and_init_model_smoke(tmp_path):
+    import torch
+
+    from tools.rl.ppo import Config, train
+
+    specs = [
+        {"level": 11, "start": 9, "span": 3, "use_guide": False, "route_action": True},
+        {"level": 12, "start": 22, "span": 3, "use_guide": False, "route_action": True},
+    ]
+    cfg = Config(
+        total_steps=64,
+        n_envs=2,
+        n_steps=16,
+        epochs=1,
+        minibatch=32,
+        hidden=32,
+        bc_rounds=0,
+        critic_warmup=1,
+        route_anchor=0.02,
+    )
+    pol = train(specs, cfg, log=lambda *_a, **_k: None)
+    ckpt = tmp_path / "gen.pt"
+    torch.save({"state": pol.state_dict(), "hidden": pol.hidden, "arch": pol.arch}, ckpt)
+
+    # Warm-start fine-tuning from the multi-stretch checkpoint
+    cfg_ft = Config(
+        total_steps=32,
+        n_envs=2,
+        n_steps=16,
+        epochs=1,
+        minibatch=32,
+        hidden=32,
+        bc_rounds=0,
+        init_model=str(ckpt),
+    )
+    pol_ft = train(specs[0], cfg_ft, log=lambda *_a, **_k: None)
+    assert pol_ft.hidden == 32 and pol_ft.arch == "decoupled"

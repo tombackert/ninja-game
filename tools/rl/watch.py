@@ -32,6 +32,9 @@ def main(argv=None) -> int:
     ap.add_argument("--video", default=None, help="write an mp4 instead of opening a window")
     ap.add_argument("--seed", type=int, default=0, help="seed of the policy's sampling")
     ap.add_argument("--scale", type=int, default=2, help="window / video pixels per game pixel")
+    ap.add_argument("--model", default=None, help="explicit checkpoint path (e.g. generalist policy)")
+    ap.add_argument("--greedy", action="store_true", help="play deterministically (argmax logits)")
+    ap.add_argument("--no-guide", action="store_true", help="evaluate without search guide")
     args = ap.parse_args(argv)
 
     if args.video is None:
@@ -46,12 +49,16 @@ def main(argv=None) -> int:
     from tools.rl.ppo import EVAL_SEED_BASE, Policy
     from tools.rl.segment_env import SegmentEnv
 
-    path = _model_path(args.level, args.start, args.span)
+    path = args.model or _model_path(args.level, args.start, args.span)
     if not os.path.exists(path):
         print(f"no model at {path}: train it first (python -m tools.rl train {args.level} {args.start})")
         return 1
     data = torch.load(path, weights_only=True)
-    env = SegmentEnv(**data["env"], use_guide=data["env"].get("route_action", False))
+    ek = dict(data["env"])
+    ek.update(level=args.level, start=args.start, span=args.span)
+    use_guide = False if args.no_guide else ek.get("use_guide", ek.get("route_action", False))
+    ek.pop("use_guide", None)
+    env = SegmentEnv(**ek, use_guide=use_guide)
     env._visual = True
     policy = Policy.from_checkpoint(data, env.obs_size, env.n_actions)
     torch.manual_seed(args.seed)  # the policy samples: the same video every time
@@ -124,7 +131,7 @@ def main(argv=None) -> int:
                     env.on_frame = draw
                     done = False
                     while not done:
-                        obs, _r, done, info = env.step(policy.act(obs))
+                        obs, _r, done, info = env.step(policy.act(obs, greedy=args.greedy))
                 state["outcome"] = info["outcome"]
                 results.append((who, i, info["outcome"], info["frames"]))
                 print(f"[watch] seed {i} {who:<6} {info['outcome']:<7} {info['frames']} frames")

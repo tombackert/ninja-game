@@ -689,6 +689,7 @@ class SegmentEnv:
         use_guide: bool = True,
         route_action: bool = False,
         stack: int = STACK,
+        game=None,
     ):
         self.level = level
         self.plan, self.starts = route_starts(level)
@@ -769,7 +770,9 @@ class SegmentEnv:
         self._stacked: deque = deque(maxlen=self.stack)
         self._moves: deque = deque(maxlen=self.stack)  # the agent's own last actions
         _no_items()
-        if os.environ.get("NINJA_RL_WINDOW") != "1":
+        if game is not None:
+            self.game = game
+        elif os.environ.get("NINJA_RL_WINDOW") != "1":
             import logging
 
             from scripts.network.headless_game import StubAudio
@@ -847,7 +850,9 @@ class SegmentEnv:
         RNGService.get().seed(rng.randrange(2**31))
         _no_items()
         g = self.game
-        g.load_level(self.level, respawn=self._loaded)
+        same_level = getattr(g, "_rl_loaded_level", None) == self.level
+        g.load_level(self.level, respawn=self._loaded and same_level)
+        g._rl_loaded_level = self.level
         self._loaded = True
         if self._layers is None:
             self._build_layers()

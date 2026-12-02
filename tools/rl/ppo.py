@@ -20,6 +20,7 @@ from __future__ import annotations
 import multiprocessing as mp
 import os
 import time
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -170,23 +171,43 @@ def _np_forward(w: dict, obs: np.ndarray) -> tuple[np.ndarray, float]:
     return logits, val
 
 
-def _worker(conn, env_kwargs: dict, seed_base: int, n_steps: int):
+def _worker(conn, env_specs: list[dict], seed_base: int, n_steps: int):
     """Plays rollouts of `n_steps` decisions with a pure-NumPy copy of the
     policy: no torch import, no lockstep IPC, and teacher() is only computed
-    when imitation is active (`need_teacher`)."""
+    when imitation is active (`need_teacher`). Supports one or many stretches
+    sharing a single headless Game instance to keep memory low."""
     from tools.rl.segment_env import SegmentEnv
 
-    env = SegmentEnv(**env_kwargs)
+    envs: list[SegmentEnv] = []
+    shared_game = None
+    for spec in env_specs:
+        kw = dict(spec)
+        if shared_game is not None:
+            kw["game"] = shared_game
+        e = SegmentEnv(**kw)
+        if shared_game is None:
+            shared_game = e.game
+        envs.append(e)
+    n_stretches = len(envs)
     rng = np.random.default_rng(seed_base)
-    n_actions = env.n_actions
+    n_actions = envs[0].n_actions
+    obs_size = envs[0].obs_size
+    cur_idx = (seed_base // 10**5) % n_stretches
+    env = envs[cur_idx]
     episode = 0
     obs = env.reset(seed=seed_base)
     while True:
         cmd, payload = conn.recv()
         if cmd == "close":
             break
-        weights, beta, need_teacher = payload
-        obs_b = np.zeros((n_steps, env.obs_size), np.float32)
+        weights, beta, need_teacher, stretch_weights = payload
+        probs_s = None
+        if n_stretches > 1 and stretch_weights is not None:
+            w_arr = np.asarray(stretch_weights, dtype=np.float64)
+            s_w = float(w_arr.sum())
+            if s_w > 0.0:
+                probs_s = w_arr / s_w
+        obs_b = np.zeros((n_steps, obs_size), np.float32)
         act_b = np.zeros(n_steps, np.int64)
         teach_b = np.full(n_steps, -1, np.int64)
         logp_b = np.zeros(n_steps, np.float32)
@@ -217,15 +238,22 @@ def _worker(conn, env_kwargs: dict, seed_base: int, n_steps: int):
             rew_b[t] = reward
             done_b[t] = float(done)
             if done:
-                outcomes.append(info["outcome"])
+                outcomes.append((cur_idx, info["outcome"]))
                 episode += 1
+                if n_stretches > 1:
+                    if probs_s is not None:
+                        cur_idx = int(rng.choice(n_stretches, p=probs_s))
+                    else:
+                        cur_idx = int(rng.integers(n_stretches))
+                    env = envs[cur_idx]
                 obs = env.reset(seed=seed_base + episode)
         _, last_v = _np_forward(weights, obs)
         conn.send((obs_b, act_b, logp_b, val_b, rew_b, done_b, teach_b, last_v, outcomes))
 
 
 class Workers:
-    def __init__(self, env_kwargs: dict, n: int, seed: int, n_steps: int):
+    def __init__(self, env_kwargs: dict | list[dict], n: int, seed: int, n_steps: int):
+        env_specs = [env_kwargs] if isinstance(env_kwargs, dict) else list(env_kwargs)
         # Prevent BLAS thread oversubscription (8 workers x 8 BLAS threads) in spawned workers
         prev_env = {}
         for var in ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -236,7 +264,7 @@ class Workers:
         try:
             for i in range(n):
                 a, b = ctx.Pipe()
-                args = (b, env_kwargs, seed * 10**6 + i * 10**5, n_steps)
+                args = (b, env_specs, seed * 10**6 + i * 10**5, n_steps)
                 proc = ctx.Process(target=_worker, args=args, daemon=True)
                 proc.start()
                 self.conns.append(a)
@@ -248,8 +276,14 @@ class Workers:
                 else:
                     os.environ[var] = val
 
-    def rollout(self, weights: dict, beta: float = 0.0, need_teacher: bool = False) -> list:
-        payload = (weights, beta, need_teacher)
+    def rollout(
+        self,
+        weights: dict,
+        beta: float = 0.0,
+        need_teacher: bool = False,
+        stretch_weights: list[float] | None = None,
+    ) -> list:
+        payload = (weights, beta, need_teacher, stretch_weights)
         for c in self.conns:
             c.send(("rollout", payload))
         return [c.recv() for c in self.conns]
@@ -281,6 +315,10 @@ class Config:
     hidden: int = 256  # units per hidden layer
     arch: str = "decoupled"
     route_bias: float = 3.0  # initial logit of the route action, if the env has one (see Policy)
+    route_anchor: float = 0.0  # gentle NLL anchor toward ROUTE action to prevent OOD spurious overrides
+    critic_warmup: int = 0  # initial updates training only the critic (stabilizes multi-stretch PPO)
+    weight_decay: float = 0.0  # L2 regularization on weights (helps generalization across stretches)
+    init_model: str | None = None  # optional checkpoint path to warm-start policy weights
     # Imitation first (DAgger): rounds of play, the teacher's share of the moves
     # falling from 1 to 0, each followed by fitting the policy to all the
     # teacher's moves so far; then PPO keeps an imitation loss, falling too
@@ -321,7 +359,7 @@ def _imitate(policy: Policy, workers: Workers, cfg: Config, log, t0: float) -> N
                 keep = teach_b >= 0
                 data_obs.append(obs_b[keep].astype(np.float16))
                 data_act.append(teach_b[keep])
-                outcomes.extend(p[8])
+                outcomes.extend(o for _, o in p[8])
         obs_all = np.concatenate(data_obs)[-cfg.bc_rows :]
         act_all = np.concatenate(data_act)[-cfg.bc_rows :]
         data_obs, data_act = [obs_all], [act_all]
@@ -346,32 +384,54 @@ def _imitate(policy: Policy, workers: Workers, cfg: Config, log, t0: float) -> N
         _log_outcomes(log, "imitate", outcomes, t0)
 
 
-def train(env_kwargs: dict, cfg: Config, log=print) -> Policy:
+def train(env_kwargs: dict | list[dict], cfg: Config, log=print) -> Policy:
     from tools.rl.segment_env import SegmentEnv
 
     torch.manual_seed(cfg.seed)
     torch.set_num_threads(min(4, os.cpu_count() or 1))  # workers wait during updates and never use torch
-    env = SegmentEnv(**env_kwargs)  # plans the stretch's route and guide once (cached) before the workers read them
-    route = env.actions[-1] is None
-    policy = Policy(
-        env.obs_size,
-        env.n_actions,
-        hidden=cfg.hidden,
-        route_bias=cfg.route_bias if route else None,
-        arch=cfg.arch,
-    )
-    workers = Workers(env_kwargs, cfg.n_envs, cfg.seed, cfg.n_steps)
+    env_specs = [env_kwargs] if isinstance(env_kwargs, dict) else list(env_kwargs)
+    if not env_specs:
+        raise ValueError("train() requires at least one env spec")
+    # Plan/cache every stretch's route and guide once before workers read them, sharing one Game instance
+    shared_game = None
+    first_env = None
+    for spec in env_specs:
+        kw = dict(spec)
+        if shared_game is not None:
+            kw["game"] = shared_game
+        e = SegmentEnv(**kw)
+        if shared_game is None:
+            shared_game = e.game
+            first_env = e
+    assert first_env is not None
+    route = first_env.actions[-1] is None
+    if cfg.init_model:
+        ckpt = torch.load(cfg.init_model, weights_only=True)
+        policy = Policy.from_checkpoint(ckpt, first_env.obs_size, first_env.n_actions)
+        policy.train()
+    else:
+        policy = Policy(
+            first_env.obs_size,
+            first_env.n_actions,
+            hidden=cfg.hidden,
+            route_bias=cfg.route_bias if route else None,
+            arch=cfg.arch,
+        )
+    workers = Workers(env_specs, cfg.n_envs, cfg.seed, cfg.n_steps)
     n, t_len = cfg.n_envs, cfg.n_steps
+    n_stretches = len(env_specs)
     need_teacher = cfg.bc_rounds > 0
     t0 = time.time()
     best_score = (-1.0, -1.0)  # (goal_rate, -death_rate)
     best_state: dict | None = None
+    per_stretch: list[deque] = [deque(maxlen=60) for _ in range(n_stretches)]
     try:
         if cfg.bc_rounds > 0:
             _imitate(policy, workers, cfg, log, t0)
-        opt = torch.optim.Adam(policy.parameters(), lr=cfg.lr, eps=1e-5)
+        opt = torch.optim.AdamW(policy.parameters(), lr=cfg.lr, eps=1e-5, weight_decay=cfg.weight_decay)
         updates = max(1, cfg.total_steps // (n * t_len))
         outcomes: list = []
+        route_act_idx = first_env.n_actions - 1 if route else -1
         for update in range(1, updates + 1):
             frac = (update - 1) / max(1, updates - 1)
             lr_now = cfg.lr * (1.0 - (1.0 - cfg.lr_end_frac) * frac)
@@ -379,14 +439,27 @@ def train(env_kwargs: dict, cfg: Config, log=print) -> Policy:
                 pg["lr"] = lr_now
             ent_coef = cfg.ent_coef + (cfg.ent_coef_end - cfg.ent_coef) * frac
             bc_coef = cfg.bc_coef + (cfg.bc_coef_end - cfg.bc_coef) * frac if need_teacher else 0.0
+            critic_only = update <= cfg.critic_warmup
+
+            stretch_weights = None
+            if n_stretches > 1:
+                stretch_weights = []
+                for buf in per_stretch:
+                    if len(buf) < 8:
+                        stretch_weights.append(1.0)
+                    else:
+                        gr = sum(o == "goal" for o in buf) / len(buf)
+                        stretch_weights.append(max(0.6, 1.2 - 0.6 * gr))
 
             weights = policy.export_numpy()
-            parts = workers.rollout(weights, 0.0, need_teacher=need_teacher)
+            parts = workers.rollout(weights, 0.0, need_teacher=need_teacher, stretch_weights=stretch_weights)
             # (time, worker) arrays, as one batched environment would give them
             obs_b, act_b, logp_b, val_b, rew_b, done_b, teach_b = (np.stack([p[k] for p in parts], 1) for k in range(7))
             last_v = np.array([p[7] for p in parts], np.float32)
             for p in parts:
-                outcomes.extend(p[8])
+                for s_idx, out_k in p[8]:
+                    outcomes.append(out_k)
+                    per_stretch[s_idx].append(out_k)
             adv = np.zeros_like(rew_b)
             gae = np.zeros(n, np.float32)
             next_v = last_v
@@ -423,16 +496,22 @@ def train(env_kwargs: dict, cfg: Config, log=print) -> Policy:
                     if cfg.target_kl > 0 and approx_kl > cfg.target_kl:
                         stop_kl = True
                         break
-                    a = b_adv[mb]
-                    a = (a - a.mean()) / (a.std() + 1e-8)
-                    pg_loss = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
                     v_clipped = b_val[mb] + (value - b_val[mb]).clamp(-cfg.clip, cfg.clip)
                     vf = 0.5 * torch.max((value - b_ret[mb]) ** 2, (v_clipped - b_ret[mb]) ** 2).mean()
-                    loss = pg_loss + cfg.vf_coef * vf - ent_coef * dist.entropy().mean()
-                    if bc_coef > 0:
-                        taught = b_teach[mb] >= 0
-                        if bool(taught.any()):
-                            loss = loss + bc_coef * nn.functional.cross_entropy(logits[taught], b_teach[mb][taught])
+                    if critic_only:
+                        loss = cfg.vf_coef * vf
+                    else:
+                        a = b_adv[mb]
+                        a = (a - a.mean()) / (a.std() + 1e-8)
+                        pg_loss = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
+                        loss = pg_loss + cfg.vf_coef * vf - ent_coef * dist.entropy().mean()
+                        if cfg.route_anchor > 0 and route_act_idx >= 0:
+                            logp_route = torch.log_softmax(logits, dim=-1)[:, route_act_idx]
+                            loss = loss - cfg.route_anchor * logp_route.mean()
+                        if bc_coef > 0:
+                            taught = b_teach[mb] >= 0
+                            if bool(taught.any()):
+                                loss = loss + bc_coef * nn.functional.cross_entropy(logits[taught], b_teach[mb][taught])
                     opt.zero_grad()
                     loss.backward()
                     nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
@@ -440,6 +519,15 @@ def train(env_kwargs: dict, cfg: Config, log=print) -> Policy:
 
             if update % 10 == 0 or update == updates:
                 g_rate, d_rate = _log_outcomes(log, f"ppo {update * n * t_len:>8,}", outcomes, t0)
+                if n_stretches > 1 and all(len(buf) > 0 for buf in per_stretch):
+                    rates = [sum(o == "goal" for o in buf) / len(buf) for buf in per_stretch]
+                    deaths = [sum(o == "death" for o in buf) / len(buf) for buf in per_stretch]
+                    g_rate = sum(rates) / len(rates)
+                    d_rate = sum(deaths) / len(deaths)
+                    log(
+                        f"  [stretches {n_stretches}] mean goal {g_rate:.0%}  "
+                        f"min {min(rates):.0%}  max {max(rates):.0%}"
+                    )
                 if update >= updates // 3 and len(outcomes) >= 100:
                     sc = (g_rate, -d_rate)
                     if sc >= best_score:
@@ -447,8 +535,11 @@ def train(env_kwargs: dict, cfg: Config, log=print) -> Policy:
                         best_state = {k: v.detach().cpu().clone() for k, v in policy.state_dict().items()}
         # Keep the best rolling checkpoint if final update dipped meaningfully
         if best_state is not None and len(outcomes) >= 100:
-            recent = outcomes[-200:]
-            final_g = recent.count("goal") / len(recent)
+            if n_stretches > 1 and all(len(buf) > 0 for buf in per_stretch):
+                final_g = sum(sum(o == "goal" for o in buf) / len(buf) for buf in per_stretch) / n_stretches
+            else:
+                recent = outcomes[-200:]
+                final_g = recent.count("goal") / len(recent)
             if best_score[0] > final_g + 0.02:
                 policy.load_state_dict(best_state)
     finally:
