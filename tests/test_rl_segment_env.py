@@ -400,7 +400,7 @@ def test_a_player_expects_the_shot_of_a_gunner_whose_walk_ends():
 
 
 def test_the_route_action_knows_where_a_jumper_hops():
-    env = SegmentEnv(11, 9, span=3)
+    env = SegmentEnv(20, 23, span=3)
     env.reset(seed=4)
     g = env.game
     jumper = next(e for e in g.enemies if e.kind.name == "jumper")
@@ -532,7 +532,7 @@ def test_the_guide_build_plans_from_where_the_route_action_stalls():
 
 
 def _thrower(env):
-    """Level 19 stretch 24 with only its thrower left, awake."""
+    """Level 18 stretch 13 (north gallery) with only its thrower left, awake."""
     env.reset(seed=0)
     g = env.game
     thrower = next(e for e in g.enemies if e.kind.name == "thrower")
@@ -542,7 +542,7 @@ def _thrower(env):
 
 
 def test_the_route_action_knows_where_a_thrower_paces():
-    env = SegmentEnv(19, 24, span=3)
+    env = SegmentEnv(18, 13, span=3)
     thrower = _thrower(env)
     g = env.game
     thrower.awake = False
@@ -564,7 +564,7 @@ def test_the_route_action_knows_where_a_thrower_paces():
 
 
 def test_a_star_comes_down_where_the_player_is_when_it_is_thrown():
-    env = SegmentEnv(19, 24, span=3)
+    env = SegmentEnv(18, 13, span=3)
     thrower = _thrower(env)
     p = env.game.player
     thrower.cooldown = 0  # it would throw, but the player is out of its reach
@@ -622,7 +622,7 @@ def test_the_guide_build_learns_where_the_route_action_gets_lost():
 
 
 def test_the_route_action_knows_how_a_chaser_runs_at_the_player():
-    env = SegmentEnv(11, 36, span=3)
+    env = SegmentEnv(18, 13, span=3)
     env.reset(seed=0)
     g = env.game
     chaser = next(e for e in g.enemies if e.kind.name == "chaser")

@@ -39,7 +39,7 @@ def build() -> Level:
     lv.carve(33, 118, 36, 119)  # hole in floor 1
     lv.wp(33, 129, 36, 131, ground=True, label="s1 chimney base")
     lv.wp(33, 115, 36, 117, label="s1 hole")
-    for x in (20, 26, 42, 48, 54):
+    for x in (22, 43, 53):
         lv.enemy(x, 140)
     lv.coins(40, 138, 58, 2)
 
@@ -53,7 +53,7 @@ def build() -> Level:
     lv.crumble(5, 105)  # the rest ledge is a loose crate
     lv.wp(1, 113, 4, 117, ground=True, label="s2 chimney base")
     lv.wp(1, 93, 4, 95, label="s2 hole", guide=True)
-    for x in (8, 26, 44, 50, 56):  # clear of the hole at x 33..36
+    for x in (8, 26, 44, 54):  # clear of the hole at x 33..36
         lv.enemy(x, 117)
     lv.coins(13, 114, 19)
     lv.coins(2, 108, 3)
@@ -74,10 +74,9 @@ def build() -> Level:
     lv.carve(56, 74, 60, 75)  # hole in floor 3
     lv.wp(56, 91, 60, 95, ground=True, label="s3 chimney base")
     lv.wp(56, 71, 60, 73, label="s3 hole", guide=True)
-    for x in (47, 50, 53):
+    for x in (48, 55):
         lv.enemy(x, 95)
-    for x in (10, 12):  # clear of the hole at x 1..4
-        lv.enemy(x, 95)
+    lv.enemy(7, 95)  # on the solid ledge clear of the hole at x 1..4 and x 9..45
     lv.coins(46, 93, 53)
     lv.coins(57, 86, 59)
     lv.coins(57, 80, 59)
@@ -133,7 +132,7 @@ def build() -> Level:
     lv.rect(12, 10, 12, 17)  # roof chimney, inner x 13..16
     lv.rect(17, 10, 17, 17)
     lv.carve(13, 8, 16, 9)  # roof hole
-    for x in (46, 40, 33, 26):
+    for x in (46, 36, 26):
         lv.enemy(x, 29)
     lv.coins(24, 28, 48, 2)
     lv.wp(13, 5, 16, 7, label="roof")

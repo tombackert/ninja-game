@@ -23,7 +23,7 @@ def build() -> Level:
     lv.big_decor(10, GROUND - 1, 5)
     lv.decor(20, GROUND - 1, 7)
     lv.decor(33, GROUND - 1, 6)
-    for x in (12, 16, 22, 26, 32, 36, 42, 46):
+    for x in (14, 26, 38, 48):
         lv.enemy(x, GROUND - 1)
     lv.coins(6, GROUND - 3, 50, 4)
     lv.flamejet(29, GROUND, "up", on=40)  # a fumarole in the crater floor
@@ -41,7 +41,7 @@ def build() -> Level:
             lv.crumble(bx, by)
     lv.rect(LEFT + 1, 104, 19, 104)  # L2
     lv.wp(15, 103, 19, 103, ground=True, label="L2")
-    for x in (5, 14, 17):
+    for x in (6, 15):
         lv.enemy(x, 103)
 
     # --- Wall-bounce ladder against the crater wall --------------------------------
@@ -62,7 +62,7 @@ def build() -> Level:
     for i in range(4):
         lv.coin(18 + (2 if i % 2 else 0), 80 - 6 * i)
     lv.wp(20, 59, 23, 59, ground=True, label="outcrop top")
-    for x in (27, 32, 38, 43, 48):
+    for x in (28, 38, 48):
         lv.enemy(x, 59)
     lv.coins(26, 57, 50, 3)
 
@@ -89,7 +89,7 @@ def build() -> Level:
     # --- Caldera rim and a chain of dashes to the flag ------------------------------
     lv.rect(53, 24, RIGHT - 1, 25)  # east rim, two tiles off the chimney
     lv.wp(53, 23, 55, 23, ground=True, label="east rim")
-    for x in (61, 64, 67):  # not where the summit chimney ends
+    for x in (60, 67):  # not where the summit chimney ends
         lv.enemy(x, 23)
     lv.coins(56, 21, 66, 2)
     crate_chain(lv, [(46, 23, 1), (38, 23, 1), (30, 22, 1), (22, 23, 1)], label="caldera rock")

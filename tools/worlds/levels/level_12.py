@@ -25,7 +25,7 @@ def build() -> Level:
     lv.big_decor(12, 9, 2)
     lv.big_decor(20, 9, 0)
     lv.coins(6, 7, 12, 2)
-    for x in (14, 19, 24, 28):
+    for x in (15, 25):
         lv.enemy(x, 9)
     lv.coins(26, 7, 30)
 

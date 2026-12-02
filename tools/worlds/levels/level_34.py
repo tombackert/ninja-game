@@ -137,4 +137,7 @@ def build() -> Level:
     lv.coins(10, t - 4, 56, 4)
     lv.flag(64, t - 1)
     lv.wp(64, t - 1, label="flag")
+    # Polar storey guards
+    for ex, ey in ((-8, 99), (5, 90), (31, 81), (3, 72), (6, 63), (8, 45)):
+        lv.enemy(ex, ey)
     return lv

@@ -101,9 +101,11 @@ def build() -> Level:
     lv.wp(119, -7, 121, -5, label="over the tower")
     lv.wp(112, -5, 117, -5, ground=True, label="tower top")
     lv.enemy(113, -5)
-    lv.enemy(110, -5)
     lv.coins(109, -7, 116, 2)
     lv.coins(103, 8, 106, 1)  # on the castle roof below
     lv.flag(108, -5)
     lv.wp(108, -5, label="flag")
+    # Dry deck, cabin ledge & stern-tower sentries
+    for ex, ey in ((27, 14), (104, 9), (123, -9)):
+        lv.enemy(ex, ey)
     return lv

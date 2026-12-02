@@ -128,4 +128,7 @@ def build() -> Level:
     lv.coins(68, SURFACE - 3, 84, 2)
     lv.flag(88, SURFACE - 1)
     lv.wp(88, SURFACE - 1, label="flag")
+    # Crystal cavern floor, shard & dome guards
+    for ex, ey in ((30, 87), (51, 87), (90, 87), (95, 55), (34, 51), (53, 29), (63, 28), (70, 9)):
+        lv.enemy(ex, ey)
     return lv

@@ -101,4 +101,7 @@ def build() -> Level:
     lv.coins(163, SEA - 25, 165, 2)
     lv.flag(165, SEA - 23)
     lv.wp(165, SEA - 23, label="flag")
+    # Sea-stack guards & trench sentry
+    for ex, ey in ((42, 11), (60, 55), (124, 12), (154, 12)):
+        lv.enemy(ex, ey)
     return lv

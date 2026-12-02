@@ -206,4 +206,19 @@ def build() -> Level:
     lv.decor(EAST + 13, RIM - 1, 6)
     lv.flag(EAST + 11, RIM - 1)
     lv.wp(EAST + 11, RIM - 1, label="flag")
+    # Bridge span & under-bridge pier guards
+    guards = (
+        (13, 27),
+        (31, 38),
+        (44, 27),
+        (79, 27),
+        (93, 27),
+        (125, 38),
+        (138, 27),
+        (158, 27),
+        (180, 38),
+        (209, 27),
+    )
+    for ex, ey in guards:
+        lv.enemy(ex, ey)
     return lv

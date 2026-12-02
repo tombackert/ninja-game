@@ -267,4 +267,7 @@ def build() -> Level:
     lv.wp(w0 + 40, top - 1, label="flag")
     dress(lv, range(gx + 2, g1, 3), gy, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=37)
     shift(lv, 46)
+    # Cliff, hull-deck, mast, bell & upper-ledge guards
+    for ex, ey in ((15, 21), (58, 21), (89, 17), (161, 18), (204, 37), (266, 59), (315, 37), (324, 19), (363, 19)):
+        lv.enemy(ex, ey)
     return lv

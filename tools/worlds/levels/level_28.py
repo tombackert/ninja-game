@@ -145,4 +145,7 @@ def build() -> Level:
     lv.coins(sx + 4, top - 3, sx + 20, 3)
     lv.flag(sx + 25, top - 1)
     lv.wp(sx + 25, top - 1, label="flag")
+    # Sinkhole lip, staggered throat ledges & swallows' cave guards
+    for ex, ey in ((17, 19), (32, 30), (20, 48), (32, 66), (20, 84), (32, 102), (15, 121)):
+        lv.enemy(ex, ey)
     return lv

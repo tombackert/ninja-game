@@ -129,4 +129,7 @@ def build() -> Level:
     lv.big_decor(64, 37, 2)
     lv.flag(60, 37)
     lv.wp(60, 37, label="flag")
+    # Approach, lower chamber, waist, upper step & crown guards
+    for ex, ey in ((-7, 119), (33, 115), (40, 99), (34, 74), (46, 74), (34, 50), (45, 37)):
+        lv.enemy(ex, ey)
     return lv

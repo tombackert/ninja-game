@@ -303,11 +303,16 @@ class Enemy(PhysicsEntity):
         self.kind = get_kind(kind)  # before set_action picks the kind's animation
         super().__init__(game, "enemy", pos, size, id, services=services)
         self.walking = 0  # gunner: frames left of the current walk
-        self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop
-        self.awake = False  # chaser: hunting the player; turret: the player is in sight
+        self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop; gunner: post-shot delay
+        self.awake = False  # chaser: hunting the player; turret/gunner: locked on
         self.since_shot = CLUSTER_HOLD  # frames since this enemy last fired
-        self.home = self.pos[0]  # thrower: paces around where it spawned
+        self.home = self.pos[0]  # thrower/chaser: spawn anchor to pace/return around
         self.pause = 0  # thrower: frames it stands after a throw
+        self.aim_timer = 0  # gunner: telegraph frames before firing
+        self.idle_wait = 0  # gunner: bounded pause between patrol walks
+        self.edge_wait = 0  # chaser: frames stuck at an edge before retreating home
+        self.returning = False  # chaser: walking calmly back toward home
+        self.turn_lock = 0  # prevents rapid flipping when boxed onto a 1-tile ledge
         self.hit_flash: int = 0  # cosmetic hit-flash frames (never serialized)
         self.policy = PolicyService.get(policy or self.kind.policy)
 
@@ -350,8 +355,8 @@ class Enemy(PhysicsEntity):
             else:
                 self.game.audio.play("shoot")
             self.since_shot = 0
-            # Spawn clear of the enemy's own body (ProjectileSystem checks the owner too)
-            spawn_x = self.rect().centerx + (15 if shoot_dir > 0 else -15)
+            # Spawn just past the gun barrel, clear of the enemy's own hitbox
+            spawn_x = self.rect().centerx + (8 if shoot_dir > 0 else -8)
             (self.services.projectiles.spawn if self.services else self.game.projectiles.spawn)(
                 spawn_x,
                 self.rect().centery,

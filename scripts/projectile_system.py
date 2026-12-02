@@ -126,9 +126,12 @@ class ProjectileSystem:
         hits_enemy = 0
         for proj in self._projectiles.copy():
             # Movement (vy/gravity used by arcing projectiles like ninja stars)
-            proj["vel"][1] += proj.get("gravity", 0.0)
-            proj["pos"][0] += proj["vel"][0]
-            proj["pos"][1] += proj["vel"][1]
+            water = getattr(tilemap, "water", None)
+            in_water = bool(water) and isinstance(water, dict) and tilemap.water_at(proj["pos"]) is not None
+            speed_scale = 0.65 if in_water else 1.0
+            proj["vel"][1] += proj.get("gravity", 0.0) * (0.5 if in_water else 1.0)
+            proj["pos"][0] += proj["vel"][0] * speed_scale
+            proj["pos"][1] += proj["vel"][1] * speed_scale
             proj["age"] += 1
 
             # Tile collision

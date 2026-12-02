@@ -256,6 +256,10 @@ class Level:
                     break
                 if self.objects.get(c, ("",))[0] == "spawners" and self.objects[c][1] != 0:
                     bad.append(f"enemy at {c} spawns in the flame of the jet at {(x, y)}")
+        for (x, y), (kind, variant) in self.objects.items():
+            if kind == "spawners" and variant != 0:
+                if not self.is_solid(x, y + 1):
+                    bad.append(f"enemy at {(x, y)} has no solid floor beneath it")
         if bad:
             raise ValueError(f"level {self.map_id}: " + "; ".join(bad))
 
@@ -276,9 +280,10 @@ class Level:
                 continue
             nb = {o for o in ((1, 0), (-1, 0), (0, -1), (0, 1)) if self.solid.get((x + o[0], y + o[1])) == t}
             tilemap[f"{x};{y}"] = {"type": t, "variant": autotile_variant(nb), "pos": [x, y]}
+        in_water = (lambda x, y: (x, y) in self.water_tiles) if self.water_tiles else None
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant == CAST:
-                variant = get_kind(roster.cast(self.map_id, self.is_solid, x, y)).variant
+                variant = get_kind(roster.cast(self.map_id, self.is_solid, x, y, in_water=in_water)).variant
             tilemap[f"{x};{y}"] = {"type": kind, "variant": variant, "pos": [x, y]}
         meta = {
             "map": self.map_id,

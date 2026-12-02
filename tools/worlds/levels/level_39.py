@@ -163,4 +163,7 @@ def build() -> Level:
     lv.wp(t1 + 3, 1, label="flag")
 
     dress(lv, range(12, 120, 3), CEIL + 2, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=39)
+    # Quay, great-hall & sunken-street turret sentries
+    for ex, ey in ((-22, 29), (3, 40), (13, 47), (26, 65), (46, 65), (71, 49), (101, 45)):
+        lv.enemy(ex, ey)
     return lv

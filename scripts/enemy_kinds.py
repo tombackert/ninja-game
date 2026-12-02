@@ -50,15 +50,14 @@ class EnemyKind:
         return self.bullet_speed > 0
 
 
-# Half the view (640 px) plus a little: an enemy fires only once it is about
-# to come into the picture, not from far outside it (backlog: "range should
-# go just past the frame edge").
-SIGHT_X = 336
+# Half the default close view (480 px -> 240 px) plus a small margin: an enemy
+# engages right as it enters the screen, never sniping from far off-screen.
+SIGHT_X = 264
 
-GUNNER = EnemyKind("gunner", 1, "gunner", speed=0.6, bullet_speed=1.8, sight_x=SIGHT_X, sight_y=15)
-PATROL = EnemyKind("patrol", 2, "patrol", speed=0.5, contact=True)
-TURRET = EnemyKind("turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=24, fire_period=96)
-CHASER = EnemyKind("chaser", 4, "chaser", speed=0.9, sight_x=160, sight_y=48, contact=True)
+GUNNER = EnemyKind("gunner", 1, "gunner", speed=0.6, bullet_speed=1.9, sight_x=SIGHT_X, sight_y=20)
+PATROL = EnemyKind("patrol", 2, "patrol", speed=0.6, contact=True)
+TURRET = EnemyKind("turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=28, fire_period=96)
+CHASER = EnemyKind("chaser", 4, "chaser", speed=1.0, sight_x=144, sight_y=36, contact=True)
 JUMPER = EnemyKind("jumper", 5, "jumper", speed=0.7, contact=True, hop_period=50, hop_velocity=-2.6)
 # A turret on its feet: paces 5 tiles (2.5 to either side) and lobs stars over
 # cover, so a ledge above or below it is no shelter. bullet_speed caps how
@@ -89,8 +88,8 @@ SPAWNER_IDS = [("spawners", 0)] + [("spawners", v) for v in ENEMY_VARIANTS]
 
 # Shot spacing within a cluster (backlog): an armed enemy holds its fire
 # while another one this close fired within the last CLUSTER_HOLD frames.
-CLUSTER_RADIUS = 48
-CLUSTER_HOLD = 45
+CLUSTER_RADIUS = 80
+CLUSTER_HOLD = 40
 
 
 def kind_for_variant(variant: int) -> EnemyKind:

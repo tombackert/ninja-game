@@ -49,7 +49,7 @@ def build() -> Level:
 
     island(lv, 65, 100, 84, depth=5)
     lv.wp(65, 83, 67, 83, ground=True, label="dash chasm landing")
-    for x in (69, 72, 76, 79, 83, 88, 93):
+    for x in (71, 80, 90):
         lv.enemy(x, 83)
     lv.coins(67, 81, 85, 2)
     lv.decor(72, 83, 1)
@@ -74,8 +74,7 @@ def build() -> Level:
 
     # --- Bridge and floating box stairs (rise 2 / gap 3 over the void) ---
     lv.rect(98, 56, 106, 56)
-    lv.enemy(101, 55)
-    lv.enemy(104, 55)
+    lv.enemy(102, 55)
     lv.wp(104, 55, 106, 55, ground=True, label="bridge end")
     # mostly single crates: 3-tile gaps, rising up to 2 per jump. The two level
     # ones are loose clay: they fall half a second after a landing, so the
@@ -122,7 +121,7 @@ def build() -> Level:
     cx0 = ex + 11  # island C, lower, reached with a falling dash
     island(lv, cx0, cx0 + 20, ey + 12, depth=4)
     lv.wp(cx0, ey + 11, cx0 + 3, ey + 11, ground=True, label="island C landing")
-    for x in (cx0 + 5, cx0 + 8, cx0 + 11, cx0 + 17):
+    for x in (cx0 + 6, cx0 + 15):
         lv.enemy(x, ey + 11)
     lv.coins(cx0 + 4, ey + 9, cx0 + 12, 2)
     lv.big_decor(cx0 + 2, ey + 11, 1)
@@ -148,7 +147,7 @@ def build() -> Level:
     lv.rect(fx + 26, fy - 4, fx + 26, fy - 1)
     lv.spikes(fx + 8, fy - 2, fx + 13, facing="down")  # the fortress's ceiling spikes: no jumping here
     lv.carve(fx + 26, fy - 2, fx + 26, fy - 1)  # exit
-    for x in (fx + 7, fx + 11, fx + 15, fx + 19, fx + 23):
+    for x in (fx + 8, fx + 16, fx + 23):
         lv.enemy(x, fy - 1)
     lv.coins(fx + 5, fy - 1, fx + 24, 4)
     lv.wp(fx + 22, fy - 2, fx + 25, fy - 1, ground=True, label="gauntlet end")
@@ -164,7 +163,7 @@ def build() -> Level:
     gx = fx + 55
     island(lv, gx, gx + 14, fy + 4, depth=4)
     lv.wp(gx, fy + 3, gx + 2, fy + 3, ground=True, label="flag island")
-    for x in (gx + 4, gx + 7, gx + 10):
+    for x in (gx + 4, gx + 10):
         lv.enemy(x, fy + 3)
     lv.coins(gx + 1, fy + 1, gx + 13, 2)
     lv.big_decor(gx + 6, fy + 3, 2)

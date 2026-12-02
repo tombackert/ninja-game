@@ -44,7 +44,7 @@ def build() -> Level:
     lv.big_decor(14, tops[14] - 1, 3)
     lv.big_decor(27, tops[27] - 1, 4)
     lv.big_decor(36, tops[36] - 1, 3)
-    for x in (8, 13, 23, 26, 36, 39, 48):
+    for x in (11, 24, 37, 48):
         lv.enemy(x, tops[x] - 1)
     lv.coins(5, tops[5] - 3, 9, 2)
 
@@ -86,8 +86,7 @@ def build() -> Level:
     lv.coins(83, 34, 87, 2)
     for x in (92, 94):
         lv.decor(x, plateau - 1, 5 if x == 92 else 4)
-    lv.enemy(91, plateau - 1)
-    lv.enemy(94, plateau - 1)
+    lv.enemy(92, plateau - 1)
 
     px0, steps, sw, sh = 96, 8, 5, 4
     for k in range(steps):
@@ -154,7 +153,7 @@ def build() -> Level:
         lv.decor(x, otops[x] - 1, v)
     for x in (210, 231):
         lv.big_decor(x, otops[x] - 1, 2)
-    for x in (206, 208, 211, 228, 230, 231):
+    for x in (207, 212, 229):
         lv.enemy(x, otops[x] - 1)
     lv.coins(206, otops[206] - 3, 212, 2)
     lv.coins(227, otops[227] - 3, 231, 2)
@@ -179,8 +178,7 @@ def build() -> Level:
     lv.coins(249, 23, 250)
     lv.rect(255, mesa, 266, BOTTOM)  # flag mesa, two tiles off the right obelisk
     lv.wp(255, mesa - 1, 257, mesa - 1, ground=True, label="flag mesa")
-    for x in (261, 263):  # not where the obelisk jump lands
-        lv.enemy(x, mesa - 1)
+    lv.enemy(262, mesa - 1)  # not where the obelisk jump lands
     lv.decor(256, mesa - 1, 4)
     lv.big_decor(260, mesa - 1, 3)
     lv.coins(256, mesa - 4, 262, 2)
