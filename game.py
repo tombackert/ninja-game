@@ -26,6 +26,7 @@ from scripts.entities import Enemy, Player
 from scripts.enemy_kinds import KINDS, SPAWNER_IDS, kind_for_variant
 from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
+from scripts.item_blocks import ItemBlockSystem
 from scripts.keyboardManager import KeyboardManager
 from scripts.particle import Particle
 from scripts.particle_system import ParticleSystem
@@ -61,6 +62,7 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
         "spikes": partial(am.get_image_frames, "tiles/spikes"),
         "crumble": partial(am.get_image_frames, "tiles/crumble"),
         "flamejet": partial(am.get_image_frames, "tiles/flamejet"),
+        "item_block": partial(am.get_image_frames, "tiles/item_block"),
         "water/surface": partial(am.get_image_frames, "water/surface"),
         "player": partial(am.get_image, "entities/player.png"),
         "background": partial(am.get_image, "background-big.png"),
@@ -222,6 +224,8 @@ class Game:
             # file again (up to ~45 ms)
             if getattr(self, "hazards", None) is not None:
                 self.hazards.restore()
+            if getattr(self, "item_blocks", None) is not None:
+                self.item_blocks.restore()
             self.tilemap.restore_extracted()
         else:
             self.tilemap.load(path)
@@ -243,6 +247,8 @@ class Game:
 
         # Spikes, crumbling blocks and flame jets
         self.hazards = HazardSystem(self.tilemap)
+        # Mario-style Item Blocks (run powerups)
+        self.item_blocks = ItemBlockSystem(self.tilemap)
 
         # Checkpoints (their banners stay hoisted through a respawn: the tiles are kept)
         self.checkpoints = find_checkpoints(self.tilemap)
@@ -278,6 +284,8 @@ class Game:
                 player.velocity = [0, 0]  # Reset velocity too for safety
                 player.breath = BREATH_FRAMES
                 player.swim_cooldown = 0
+                if hasattr(player, "clear_run_powerups"):
+                    player.clear_run_powerups()
             for spawner in self.tilemap.extract(SPAWNER_IDS):
                 if spawner["variant"] != 0:
                     self.enemies.append(self._spawn_enemy(spawner, id_gen.next_id()))
@@ -321,6 +329,11 @@ class Game:
             # Set the current player if there are any players
             if self.players:
                 self.player = self.players[self.playerID]
+                # Lucky Charm passive companion on fresh start
+                if gear_name == "Lucky Charm" and self.cm.lucky_charm > 0:
+                    self.player.grant_run_gear("Lucky Charm")
+                # Optional Start Pass: bring Armory-focused weapon/gear for this attempt (still lost on hit!)
+                self._apply_start_pass(map_id)
             # The start is safe from enemies (scripts/safe_start.py)
             self.safe_zones = start_zones(self.tilemap, [p.respawn_pos for p in self.players])
         # END LOAD LEVEL
@@ -361,6 +374,36 @@ class Game:
                 self.replay.on_level_load(self.level, player_ref)
             except Exception:
                 pass
+
+    def _apply_start_pass(self, map_id) -> None:
+        """Consume 1 Start Pass (if owned) on a fresh non-tutorial level start to
+        equip the player's Armory-focused Weapon & Gear (subject to lose-on-hit)."""
+        if map_id == 0 or getattr(self.cm, "start_token", 0) <= 0:
+            return
+        try:
+            wname = CollectableManager.WEAPONS[settings.selected_weapon]
+        except (IndexError, TypeError):
+            wname = "Default"
+        try:
+            gname = CollectableManager.GEAR[settings.selected_gear]
+        except (IndexError, TypeError):
+            gname = "None"
+        has_w = wname != "Default" and self.cm.get_amount(wname) > 0
+        has_g = gname not in ("None", "Lucky Charm") and self.cm.get_amount(gname) > 0
+        if not has_w and not has_g:
+            return
+        self.cm.start_token -= 1
+        self.cm.save_collectables()
+        if has_w:
+            self.player.grant_run_weapon(wname)
+        if has_g:
+            if gname == "Super Star":
+                self.player.grant_super_star()
+            else:
+                self.player.grant_run_gear(gname)
+        from scripts.world_feedback import BIG_LIFE, GOLD, emit_popup
+
+        emit_popup(self, "START PASS!", (self.player.rect().centerx, self.player.rect().top - 6), GOLD, life=BIG_LIFE)
 
     def _spawn_enemy(self, spawner, entity_id):
         """The enemy of a spawner tile; its variant names the kind (scripts/enemy_kinds.py)."""
@@ -421,6 +464,10 @@ class Game:
                     reached = touch_checkpoint(self.checkpoints, player)
                     if reached is not None and player is self.player:
                         celebrate_checkpoint(self, reached)
+
+        item_blocks = getattr(self, "item_blocks", None)
+        if item_blocks is not None and not self.dead:
+            item_blocks.update(self.players, self)
 
         self.particle_system.update()
         self.spawn_leaves()

@@ -345,7 +345,85 @@ def _save(name: str, img: Image.Image) -> None:
     print(f"sprite '{name}' ({img.width}x{img.height}) generated")
 
 
+# Item block (16x16 tile): 0 mystery (gold ?), 1 spent (empty dark crate)
+ITEM_BLOCKS = {
+    "tiles/item_block/0.png": [
+        "OOOOOOOOOOOOOOOO",
+        "OMMMMMMMMMMMMMYO",
+        "OMOYMMMMMMMMYOYO",
+        "OMYYYWMMMMWYYYyo",
+        "OMYYWWYYYYWWYYyo",
+        "OMYYWYYYYYWWYYyo",
+        "OMYYYYYYYWWYYYyo",
+        "OMYYYYYYWWYYYYyo",
+        "OMYYYYYWWYYYYYyo",
+        "OMYYYYYWWYYYYYyo",
+        "OMYYYYYYYYYYYYyo",
+        "OMYYYYYWWYYYYYyo",
+        "OMYYYYYWWYYYYYyo",
+        "OmyyyyyyyyyyyyyO",
+        "OYOyyyyyyyyyyOyO",
+        "OOOOOOOOOOOOOOOO",
+    ],
+    "tiles/item_block/1.png": [
+        "OOOOOOOOOOOOOOOO",
+        "OGGGGGGGGGGGGGKO",
+        "OGOKKKKKKKKKKOKO",
+        "OGKbbbbbbbbbbBKO",
+        "OGKbBBBBBBBBbBKO",
+        "OGKbBbbbbbbBbBKO",
+        "OGKbBbBBBBbBbBKO",
+        "OGKbBbBBBBbBbBKO",
+        "OGKbBbBBBBbBbBKO",
+        "OGKbBbBBBBbBbBKO",
+        "OGKbBbbbbbbBbBKO",
+        "OGKbBBBBBBBBbBKO",
+        "OGKBBBBBBBBBBBKO",
+        "OKKKKKKKKKKKKKKO",
+        "OKOKKKKKKKKKKOKO",
+        "OOOOOOOOOOOOOOOO",
+    ],
+}
+
+# Super Star & Start Pass icons (gear/)
+NEW_GEAR_SPRITES = {
+    "gear/super_star.png": [
+        ".....OO.....",
+        "....OMMO....",
+        "....OMWO....",
+        ".OOOMMWMOOO.",
+        "OMMMWWWWMMYO",
+        ".OYYWWWWYYO.",
+        "..OYYWWYYO..",
+        "..OYYYYYYO..",
+        ".OYYYO.OYYO.",
+        ".OYYO...OYYO",
+        "..OO.....OO.",
+    ],
+    "gear/start_token.png": [
+        "..OOOOOOOO..",
+        ".OMYYYYYYMO.",
+        "OMORRRRRROMO",
+        "OORRWMMWRROO",
+        ".ORRWMMWRRO.",
+        ".ORRWWWWWRRO",
+        ".ORRRRRRRRO.",
+        "OMORRRRRROMO",
+        ".OMYYYYYYMO.",
+        "..OOOOOOOO..",
+    ],
+}
+
+
 def generate_sprites(only=None) -> None:
+    if only == "item_block":
+        # Allow lowercase 'm'/'o' aliases for clean shading inside ITEM_BLOCKS
+        colors = dict(ITEM_COLORS)
+        colors["m"] = ITEM_COLORS["Y"]
+        colors["o"] = ITEM_COLORS["y"]
+        for name, grid in {**ITEM_BLOCKS, **NEW_GEAR_SPRITES}.items():
+            _save(name, _grid_image(grid, colors))
+        return
     for name, grid in SPRITES.items():
         if only is None or name in only:
             _save(name, _grid_image(grid, SPRITE_COLORS))
@@ -353,6 +431,11 @@ def generate_sprites(only=None) -> None:
         return
     for name, grid in ITEM_SPRITES.items():
         _save(name, _grid_image(grid, ITEM_COLORS))
+    colors = dict(ITEM_COLORS)
+    colors["m"] = ITEM_COLORS["Y"]
+    colors["o"] = ITEM_COLORS["y"]
+    for name, grid in {**ITEM_BLOCKS, **NEW_GEAR_SPRITES}.items():
+        _save(name, _grid_image(grid, colors))
     for name, mask in GLYPHS.items():
         _save(name, _grid_image(_outlined(mask), ITEM_COLORS))
     for i, img in enumerate(_slash_frames()):
@@ -382,10 +465,12 @@ def make_preview(path: str, scale: int = 8) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", default=None, help="optional montage output path")
-    ap.add_argument("--only", choices=["checkpoint"], default=None, help="write only these sprites")
+    ap.add_argument("--only", choices=["checkpoint", "item_block"], default=None, help="write only these sprites")
     args = ap.parse_args()
     if args.only == "checkpoint":
         generate_sprites(only=CHECKPOINT)
+    elif args.only == "item_block":
+        generate_sprites(only="item_block")
     else:
         generate_sprites()
     if args.preview:

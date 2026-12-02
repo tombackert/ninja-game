@@ -128,6 +128,7 @@ def preload_hud_assets(weapon_idx: Optional[int] = None, gear_idx: Optional[int]
     for variant in ("normal", "gold", "empty", "flash"):
         _load_icon("gear/heart.png", 9, 8, variant)
     _load_icon("collectables/coin/0.png", 9, 9, "normal")
+    _load_icon("gear/super_star.png", 10, 10, "normal")
     if isinstance(weapon_idx, int) and 0 <= weapon_idx < len(CollectableManager.WEAPONS):
         wname = CollectableManager.WEAPONS[weapon_idx]
         if wname in ITEM_ICONS:
@@ -504,14 +505,44 @@ class GameHUD:
         dirty = _union(dirty, dash_pill)
         y += pill_h + gap_y
 
+        # --- 3b. Super Star timer pill (when active) ---
+        star_timer = int(getattr(player, "star_timer", 0))
+        if star_timer > 0:
+            star_max = max(1, int(getattr(player, "star_max", 540)))
+            s_icon = _load_icon("gear/super_star.png", 10, 10, "normal")
+            s_ic_w = s_icon.get_width() if s_icon is not None else 9
+            secs_str = f"{star_timer / 60.0:.1f}s"
+            tw, th = measure_glyph_text(secs_str, 8)
+            bar_w = 18
+            s_pill = pygame.Rect(x, y, pad_x * 2 + s_ic_w + 3 + bar_w + 4 + tw, pill_h)
+            s_rim = (255, 224, 92, 240) if star_timer > 120 or (star_timer // 6) % 2 == 0 else (255, 114, 108, 220)
+            _draw_card(surface, s_pill, inner_border=s_rim)
+            if s_icon is not None:
+                surface.blit(s_icon, (s_pill.x + pad_x, s_pill.y + (pill_h - s_icon.get_height()) // 2))
+            _draw_mini_bar(
+                surface,
+                pygame.Rect(s_pill.x + pad_x + s_ic_w + 3, s_pill.centery - 2, bar_w, 4),
+                star_timer / star_max,
+                COIN_GOLD if star_timer > 120 else WARN_RED,
+            )
+            draw_glyph_text(
+                surface,
+                secs_str,
+                s_pill.x + pad_x + s_ic_w + 3 + bar_w + 4,
+                s_pill.y + (pill_h - th) // 2,
+                COIN_GOLD if star_timer > 120 else WARN_RED,
+                8,
+            )
+            dirty = _union(dirty, s_pill)
+            y += pill_h + gap_y
+
         # --- 4. Active Weapon pill ---
-        cm = getattr(game, "cm", None)
         inv = inventory(player)
         wname = equipped_weapon(player)
         owned_map = getattr(player, "_HELD_WEAPON_ATTRS", {})
         w_attr = owned_map.get(wname)
         owns_weapon = bool(w_attr and inv is not None and getattr(inv, w_attr, 0) > 0)
-        ammo_total = int(getattr(inv, "ammo", 0)) if inv is not None else int(getattr(cm, "ammo", 0) if cm else 0)
+        ammo_total = int(getattr(inv, "ammo", 0)) if inv is not None else 0
 
         if owns_weapon and wname in ITEM_ICONS:
             w_icon = _load_icon(ITEM_ICONS[wname], 13, 9, "normal")
@@ -562,7 +593,7 @@ class GameHUD:
                 )
             dirty = _union(dirty, w_pill)
             y += pill_h + gap_y
-        elif ammo_total > 0:
+        elif ammo_total > 0 and getattr(player, "loadout", None) is not None:
             a_icon = _load_icon("weapons/ammo.png", 11, 9, "normal")
             a_ic_w = a_icon.get_width() if a_icon is not None else 10
             a_str = str(ammo_total)
@@ -586,7 +617,7 @@ class GameHUD:
                 if loadout is not None:
                     charges = int(getattr(loadout, "shield", 0))
                 else:
-                    charges = int(getattr(cm, "shield", 0)) if cm is not None else 0
+                    charges = int(getattr(player, "run_shield", 0))
                 ready = bool(getattr(player, "shield_ready", False))
                 rearm = int(getattr(player, "shield_rearm", 0))
                 c_str = str(charges)
@@ -616,6 +647,7 @@ class GameHUD:
                     )
             elif owned_gear == "Moon Boots":
                 charged = int(getattr(player, "air_jumps", 0)) > 0
+                max_aj = player._max_air_jumps() if hasattr(player, "_max_air_jumps") else 1
                 bar_w = 18
                 g_pill = pygame.Rect(x, y, pad_x * 2 + g_ic_w + 4 + bar_w, pill_h)
                 _draw_card(surface, g_pill, inner_border=(128, 232, 255, 220) if charged else PANEL_INNER)
@@ -624,7 +656,7 @@ class GameHUD:
                 _draw_mini_bar(
                     surface,
                     pygame.Rect(g_pill.x + pad_x + g_ic_w + 4, g_pill.centery - 2, bar_w, 4),
-                    1.0 if charged else 0.0,
+                    min(1.0, int(getattr(player, "air_jumps", 0)) / max(1, max_aj)),
                     READY_CYAN,
                 )
             else:
@@ -638,6 +670,27 @@ class GameHUD:
                     lbl_surf, (g_pill.x + pad_x + g_ic_w + 3, g_pill.y + (pill_h - lbl_surf.get_height()) // 2)
                 )
             dirty = _union(dirty, g_pill)
+            y += pill_h + gap_y
+
+        # Extra Shield indicator when Shield coexists with another run gear (e.g. Moon Boots + Shield)
+        if getattr(player, "loadout", None) is None and owned_gear != "Shield" and getattr(player, "run_shield", 0) > 0:
+            s_icon = _load_icon(ITEM_ICONS["Shield"], 10, 10, "normal")
+            s_ic_w = s_icon.get_width() if s_icon is not None else 9
+            c_str = str(int(player.run_shield))
+            tw, th = measure_glyph_text(c_str, 8)
+            sh_pill = pygame.Rect(x, y, pad_x * 2 + s_ic_w + 3 + tw, pill_h)
+            _draw_card(surface, sh_pill, inner_border=(128, 232, 255, 220) if player.shield_ready else PANEL_INNER)
+            if s_icon is not None:
+                surface.blit(s_icon, (sh_pill.x + pad_x, sh_pill.y + (pill_h - s_icon.get_height()) // 2))
+            draw_glyph_text(
+                surface,
+                c_str,
+                sh_pill.x + pad_x + s_ic_w + 3,
+                sh_pill.y + (pill_h - th) // 2,
+                READY_CYAN if player.shield_ready else TEXT_MUTED,
+                8,
+            )
+            dirty = _union(dirty, sh_pill)
 
         return dirty
 

@@ -27,6 +27,7 @@ from scripts.constants import (
     GRAPPLE_MAX_FRAMES,
     GRAPPLE_PULL_SPEED,
     GRAVITY_ACCEL,
+    GUN_PICKUP_AMMO,
     HITSTOP_HIT_FRAMES,
     HITSTOP_KILL_FRAMES,
     HORIZONTAL_FRICTION,
@@ -36,8 +37,15 @@ from scripts.constants import (
     LAND_SQUASH_MAX,
     LAND_SQUASH_MIN,
     MAX_FALL_SPEED,
+    POWERUP_LOST_FX_FRAMES,
+    RIFLE_PICKUP_AMMO,
     SQUASH_FRAMES,
     SHIELD_REARM_FRAMES,
+    STAR_PICKUP_COUNT,
+    SUPER_STAR_DURATION_FRAMES,
+    SUPER_STAR_SPEED_MULT,
+    SUPER_STAR_UPGRADE_BONUS_FRAMES,
+    SUPER_STAR_WARN_FRAMES,
     ROLL_AIR_FRAMES,
     ROLL_END_SQUASH,
     ROLL_TURN_PX,
@@ -69,7 +77,6 @@ from scripts.policy_service import PolicyService
 from scripts.rng_service import RNGService
 from scripts.safe_start import player_safe
 from scripts.services import ServiceContainer
-from scripts.settings import settings
 from scripts.spark import Spark
 
 
@@ -567,8 +574,16 @@ class Player(PhysicsEntity):
         self.respawn_pos = respawn_pos
         self.shoot_cooldown = 10
         # Multiplayer: this player's own weapon and ammo (scripts/weapons/loadout.py);
-        # None in single player, where the store's selection and the save count
+        # None in single player, where Item Blocks / Start Pass grant temporary run powerups.
         self.loadout = None
+        # Single-player temporary run powerups (Mario rule: lost on hit)
+        self.run_weapon: str = "Default"
+        self.run_ammo: int = 0
+        self.run_gear: str = "None"
+        self.run_shield: int = 0
+        self.star_timer: int = 0
+        self.star_max: int = SUPER_STAR_DURATION_FRAMES
+        self.powerup_lost_fx: int = 0
         # Store item state (new game elements)
         self.air_jumps = 0  # extra air jumps left (moon boots)
         self.slash_timer = 0  # frames the sword slash VFX stays visible
@@ -786,24 +801,93 @@ class Player(PhysicsEntity):
             self.grapple_whiff = name == "Grapple Hook" and not result.spawned
         return result
 
-    # --- Gear helpers (passive store items) ---
+    # --- Run powerup & gear helpers ------------------------------------------
+    def _upgrade_level(self, name: str) -> int:
+        if getattr(self, "loadout", None) is not None:
+            return 1
+        cm_obj = getattr(self.game, "cm", None)
+        get_lv = getattr(cm_obj, "get_level", None)
+        if callable(get_lv):
+            return max(1, int(get_lv(name) or 1))
+        return 1
+
+    def grant_run_weapon(self, name: str, charges: int | None = None) -> int:
+        """Equip a temporary in-level weapon (from an Item Block or Start Pass)."""
+        if name not in cm.WEAPONS or name == "Default":
+            self.run_weapon = "Default"
+            self.run_ammo = 0
+            return 0
+        lv = self._upgrade_level(name)
+        if charges is None:
+            if name == "Gun":
+                charges = GUN_PICKUP_AMMO + 2 * (lv - 1)
+            elif name == "Rifle":
+                charges = RIFLE_PICKUP_AMMO + (lv - 1)
+            elif name == "Ninja Stars":
+                charges = STAR_PICKUP_COUNT + (3 if lv == 2 else (7 if lv >= 3 else 0))
+            else:
+                charges = 0
+        if self.run_weapon == name and charges > 0:
+            self.run_ammo += charges
+        else:
+            self.run_weapon = name
+            self.run_ammo = charges
+            self.grapple_point = None
+        return self.run_ammo
+
+    def grant_run_gear(self, name: str) -> None:
+        """Equip temporary run gear (Shield, Moon Boots, Coin Magnet) for this run."""
+        if name == "Shield":
+            lv = self._upgrade_level("Shield")
+            add = 2 if lv >= 3 else 1
+            self.run_shield = min(3, self.run_shield + add)
+            self.shield_ready = True
+            self.shield_rearm = 0
+            if self.run_gear == "None":
+                self.run_gear = "Shield"
+        elif name in ("Moon Boots", "Coin Magnet", "Lucky Charm"):
+            self.run_gear = name
+            if name == "Moon Boots":
+                self.air_jumps = self._max_air_jumps()
+
+    def grant_super_star(self) -> int:
+        """Activate timed Super Star invulnerability + speed + contact kills."""
+        lv = self._upgrade_level("Super Star")
+        dur = SUPER_STAR_DURATION_FRAMES + SUPER_STAR_UPGRADE_BONUS_FRAMES * (lv - 1)
+        self.star_timer = dur
+        self.star_max = dur
+        return dur
+
+    def clear_run_powerups(self) -> None:
+        """Reset all temporary run powerups back to base ninja."""
+        self.run_weapon = "Default"
+        self.run_ammo = 0
+        self.run_gear = "None"
+        self.run_shield = 0
+        self.shield_ready = False
+        self.shield_rearm = 0
+        self.star_timer = 0
+        self.grapple_point = None
+
+    def _max_air_jumps(self) -> int:
+        return 2 if self._upgrade_level("Moon Boots") >= 3 else 1
+
     def _gear_inventory(self):
-        """Per-player loadout in multiplayer, else the game's CollectableManager."""
+        """Per-player loadout in multiplayer, else the single-player run powerup adapter."""
         loadout = getattr(self, "loadout", None)
         if loadout is not None:
             return loadout
-        return getattr(self.game, "cm", None)
+        from scripts.weapons.base import RunInventory
+
+        return RunInventory(self)
 
     def gear_name(self) -> str:
         loadout = getattr(self, "loadout", None)
         if loadout is not None:
             return getattr(loadout, "gear", "None")
-        from scripts.collectableManager import CollectableManager as cm
-
-        try:
-            return cm.GEAR[settings.selected_gear]
-        except Exception:  # pragma: no cover - defensive
-            return "None"
+        if self.run_shield > 0 and self.run_gear == "None":
+            return "Shield"
+        return self.run_gear
 
     def absorb_hit(self) -> bool:
         """Consume an armed shield charge instead of a life. Returns True if absorbed."""
@@ -812,13 +896,53 @@ class Player(PhysicsEntity):
             return False
         inv.shield -= 1
         self.shield_ready = False
-        self.shield_rearm = SHIELD_REARM_FRAMES
+        lv = self._upgrade_level("Shield")
+        rearm_frames = 360 if lv >= 2 else SHIELD_REARM_FRAMES
+        self.shield_rearm = rearm_frames
+        if getattr(self, "loadout", None) is None and self.run_shield <= 0 and self.run_gear == "Shield":
+            self.run_gear = "None"
         self.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
         spawn_hit_sparks(self.game, self.rect().center)
         from scripts.world_feedback import BIG_LIFE, CYAN, emit_popup
 
         emit_popup(self.game, "BLOCKED", (self.rect().centerx, self.rect().top - 4), CYAN, life=BIG_LIFE)
         return True
+
+    def _lose_run_powerup(self) -> str | None:
+        """Mario lose-on-hit rule: taking damage strips an active run weapon
+        (or utility gear) instead of costing a life. Returns what was lost, or None."""
+        if getattr(self, "loadout", None) is not None:
+            return None
+        from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
+
+        if self.run_weapon != "Default":
+            lost = self.run_weapon
+            self.run_weapon = "Default"
+            self.run_ammo = 0
+            self.grapple_point = None
+            self.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+            emit_popup(
+                self.game,
+                f"{lost.upper()} LOST!",
+                (self.rect().centerx, self.rect().top - 4),
+                AMBER,
+                life=BIG_LIFE,
+            )
+            return lost
+        if self.run_gear in ("Moon Boots", "Coin Magnet"):
+            lost = self.run_gear
+            self.run_gear = "None"
+            self.air_jumps = 0
+            self.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+            emit_popup(
+                self.game,
+                f"{lost.upper()} LOST!",
+                (self.rect().centerx, self.rect().top - 4),
+                AMBER,
+                life=BIG_LIFE,
+            )
+            return lost
+        return None
 
     def touch_damage(self) -> "tuple[str, float] | None":
         """What hurts the player where they stand this frame and where it is:
@@ -873,16 +997,18 @@ class Player(PhysicsEntity):
         return True
 
     def take_hit(self, cause: str, source_x: float | None = None) -> bool:
-        """A hit costs a life (an armed shield takes it instead), then the
-        player blinks HIT_INVULNERABLE_FRAMES long and nothing hits them. A
-        touch (source_x given) also throws them away from what hit them and
-        up. Returns False if they are still blinking from the last hit."""
-        if self.invulnerable > 0:
+        """A hit costs a life — unless Super Star is active (immune), an armed
+        shield blocks it, or in single player an active run powerup absorbs the
+        hit and breaks (Mario lose-on-hit rule). Then the player blinks
+        HIT_INVULNERABLE_FRAMES long and nothing hits them."""
+        if self.invulnerable > 0 or self.star_timer > 0:
             return False
         absorbed = self.absorb_hit()
-        if not absorbed:
+        lost_powerup = None if absorbed else self._lose_run_powerup()
+        protected = absorbed or (lost_powerup is not None)
+        if not protected:
             self.lives -= 1
-        record_hit(self.game, self, absorbed, cause)
+        record_hit(self.game, self, protected, cause)
         self.invulnerable = HIT_INVULNERABLE_FRAMES
         if source_x is not None:
             away = 1 if self.rect().centerx >= source_x else -1
@@ -930,7 +1056,9 @@ class Player(PhysicsEntity):
         fall_speed = self.velocity[1]
         airborne = self.air_time > 4  # as the jump animation reads it
         prev_x = self.pos[0]
-        super().update(tilemap, movement=movement)
+        # Super Star speed boost on horizontal input
+        eff_movement = (movement[0] * SUPER_STAR_SPEED_MULT, movement[1]) if self.star_timer > 0 else movement
+        super().update(tilemap, movement=eff_movement)
         if self.water is None and self.velocity[1] > 1 and self.water_flow(tilemap) is not None:
             self._splash()
 
@@ -952,7 +1080,7 @@ class Player(PhysicsEntity):
         if self.slash_timer > 0:
             self.slash_timer -= 1
         self.fx_tick += 1
-        for timer in ("fire_fx", "shield_break_fx", "moon_fx"):
+        for timer in ("fire_fx", "shield_break_fx", "moon_fx", "powerup_lost_fx"):
             if getattr(self, timer) > 0:
                 setattr(self, timer, getattr(self, timer) - 1)
         if self.swim_cooldown > 0:
@@ -962,9 +1090,37 @@ class Player(PhysicsEntity):
         if self.spin > 0:
             self.spin -= 1
 
+        # Super Star timed powerup: contact-kills any enemy touched
+        if self.star_timer > 0:
+            self.star_timer -= 1
+            enemies = getattr(self.game, "enemies", None)
+            if isinstance(enemies, list):
+                prect = self.rect()
+                predicting = getattr(self.game, "predicting", False) is True
+                bonus_coin = self._upgrade_level("Super Star") >= 3
+                for enemy in enemies.copy():
+                    if enemy.rect().colliderect(prect):
+                        if predicting:
+                            enemy.stomped = True
+                        else:
+                            enemy.die(self, sound="hit")
+                            if bonus_coin and getattr(self, "loadout", None) is None:
+                                cm_obj = getattr(self.game, "cm", None)
+                                if cm_obj is not None:
+                                    cm_obj.coins += 1
+                            try:
+                                enemies.remove(enemy)
+                            except ValueError:
+                                pass
+
         # Shield gear: arm a charge after the re-arm delay
         gear_inv = self._gear_inventory()
-        if self.gear_name() == "Shield" and gear_inv is not None and getattr(gear_inv, "shield", 0) > 0:
+        has_shield = (
+            gear_inv is not None
+            and getattr(gear_inv, "shield", 0) > 0
+            and (getattr(self, "loadout", None) is None or self.gear_name() == "Shield")
+        )
+        if has_shield:
             if not self.shield_ready:
                 if self.shield_rearm > 0:
                     self.shield_rearm -= 1
@@ -980,7 +1136,7 @@ class Player(PhysicsEntity):
             self.air_time = 0
             if head_wet:
                 self.jumps = 1
-                self.air_jumps = 1
+                self.air_jumps = self._max_air_jumps()
         if head_wet:
             self.breath -= 1
             if self.breath > 0 and self.breath % BREATH_BUBBLE_FRAMES == 0:
@@ -991,11 +1147,11 @@ class Player(PhysicsEntity):
             self.breath = BREATH_FRAMES
 
         # Landing on an enemy kills it; spikes, a flame or an enemy that
-        # hurts on touch cost a life
+        # hurts on touch cost a life (skipped while Super Star is active)
         self.stomp(prev_bottom)
         if self.invulnerable > 0:
             self.invulnerable -= 1
-        else:
+        elif self.star_timer <= 0:
             touch = self.touch_damage()
             if touch:
                 self.take_hit(*touch)
@@ -1020,7 +1176,7 @@ class Player(PhysicsEntity):
                 self._land(fall_speed)
             self.air_time = 0
             self.jumps = 1
-            self.air_jumps = 1  # moon boots double jump recharges on landing
+            self.air_jumps = self._max_air_jumps()  # moon boots double jump recharges on landing
             self.spin = 0
 
         self.wall_slide = False
@@ -1214,21 +1370,29 @@ class Player(PhysicsEntity):
         if not self.sprite_angle() and not self.rolling:  # it would hang beside a turning body
             self._render_held_weapon(surf, rect, tick, ox, oy)
 
-        if gear == "Shield":
+        if gear == "Shield" or (getattr(self, "loadout", None) is None and self.run_shield > 0):
             gear_inv = self._gear_inventory()
             rearm = 0.0
+            lv = self._upgrade_level("Shield")
+            rearm_total = 360 if lv >= 2 else SHIELD_REARM_FRAMES
             if (
                 not self.shield_ready
                 and gear_inv is not None
                 and getattr(gear_inv, "shield", 0) > 0
                 and self.shield_rearm > 0
             ):
-                rearm = 1 - self.shield_rearm / SHIELD_REARM_FRAMES
+                rearm = 1 - self.shield_rearm / rearm_total
             broke = self._fx_since(self.shield_break_fx, item_fx.SHIELD_BREAK_FRAMES)
             item_fx.shield(surf, rect.center, tick, self.shield_ready, rearm, broke)
         elif self.shield_break_fx:
             broke = self._fx_since(self.shield_break_fx, item_fx.SHIELD_BREAK_FRAMES)
             item_fx.shield(surf, rect.center, tick, False, 0.0, broke)
+        if self.star_timer > 0:
+            item_fx.super_star_aura(surf, rect, tick, self.star_timer, SUPER_STAR_WARN_FRAMES)
+        if self.powerup_lost_fx > 0:
+            since = self._fx_since(self.powerup_lost_fx, POWERUP_LOST_FX_FRAMES)
+            if since is not None:
+                item_fx.powerup_burst(surf, rect.center, since, POWERUP_LOST_FX_FRAMES)
         if self.moon_fx:
             since = self._fx_since(self.moon_fx, item_fx.MOON_JUMP_FRAMES)
             item_fx.moon_jump(surf, (self.moon_fx_pos[0] - ox, self.moon_fx_pos[1] - oy), since)
@@ -1266,17 +1430,19 @@ class Player(PhysicsEntity):
     def _render_magnet(self, surf, rect, spot, ox, oy, tick):
         from scripts.constants import MAGNET_RADIUS
 
-        coins = getattr(getattr(self.game, "cm", None), "coin_list", None) or []
+        cm_obj = getattr(self.game, "cm", None)
+        radius = cm_obj._magnet_stats()[0] if hasattr(cm_obj, "_magnet_stats") else MAGNET_RADIUS
+        coins = getattr(cm_obj, "coin_list", None) or []
         center = rect.center
         pulling = False
         for coin in coins:
             cx = coin.pos[0] + coin.size[0] / 2 - ox
             cy = coin.pos[1] + coin.size[1] / 2 - oy
-            if (cx - center[0]) ** 2 + (cy - center[1]) ** 2 <= MAGNET_RADIUS**2:
+            if (cx - center[0]) ** 2 + (cy - center[1]) ** 2 <= radius**2:
                 pulling = True
                 item_fx.pulled_coin(surf, (cx, cy), center, tick)
         if pulling:
-            item_fx.magnet_field(surf, center, tick, MAGNET_RADIUS)
+            item_fx.magnet_field(surf, center, tick, radius)
         item_fx.magnet(surf, spot, tick, pulling)
 
     def _render_held_weapon(self, surf, rect, tick, ox, oy):
@@ -1341,14 +1507,14 @@ class Player(PhysicsEntity):
                 dust.takeoff(self.game, self.rect().midbottom)
             return True
 
-        # Moon boots gear: one extra (weaker) air jump
+        # Moon boots gear: extra air jump(s), stronger lift at Lv 2+
         elif (
             self.air_jumps > 0
             and self.gear_name() == "Moon Boots"
             and self._gear_inventory() is not None
             and getattr(self._gear_inventory(), "moon_boots", 0) > 0
         ):
-            self.velocity[1] = AIR_JUMP_VELOCITY
+            self.velocity[1] = -2.95 if self._upgrade_level("Moon Boots") >= 2 else AIR_JUMP_VELOCITY
             self.air_jumps -= 1
             self.air_time = 5
             self.jump_kind = "double_jump"

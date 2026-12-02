@@ -282,18 +282,42 @@ def test_armory_equips_owned_and_tops_up_stackables(monkeypatch):
         armory.update(0.0)
         assert armory.settings.selected_skin == armory.cm.SKINS.index("Shogun")
 
-        # Stackable gear (Shield): buy+equip when 0, then Enter again buys +1 more charge
+        # Upgradeable gear (Shield): unlock+focus on first Enter; a second Enter
+        # MUST NOT accidentally buy an upgrade — only explicit U / Upgrade CTA does!
         armory.cm.shield = 0
+        armory.cm.upgrades.pop("Shield", None)
         armory.open_category("gear")
         armory.item_widget.select(armory.items.index("Shield"))
         armory.handle_actions(["menu_select"])
         armory.update(0.0)
         assert armory.cm.shield == 1
+        assert armory.cm.get_level("Shield") == 1
         assert armory.settings.selected_gear == armory.cm.GEAR.index("Shield")
 
+        # Second Enter does NOT accidentally upgrade
         armory.handle_actions(["menu_select"])
         armory.update(0.0)
-        assert armory.cm.shield == 2
+        assert armory.cm.get_level("Shield") == 1
+
+        # Left-list click/activate does NOT buy or upgrade either
+        armory.pointer_activate(armory.item_widget, 1)
+        armory.update(0.0)
+        assert armory.cm.get_level("Shield") == 1
+
+        # Explicit U key upgrades cleanly to Lv 2
+        armory.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_u)])
+        armory.update(0.0)
+        assert armory.cm.get_level("Shield") == 2
+
+        # Stackable consumable (Start Pass): each Enter buys +1 pass
+        armory.cm.start_token = 0
+        armory.item_widget.select(armory.items.index("Start Pass"))
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.start_token == 1
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.start_token == 2
     finally:
         armory.settings.selected_skin = orig_skin
         armory.settings.selected_gear = orig_gear

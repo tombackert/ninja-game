@@ -324,6 +324,10 @@ class UI:
         hazards = getattr(game, "hazards", None)
         if hazards is not None and getattr(hazards, "jets", None):
             hazards.render(game.display, render_scroll)
+        # Item blocks bounce overlay & emerging powerup pickups
+        item_blocks = getattr(game, "item_blocks", None)
+        if item_blocks is not None and not item_blocks.empty:
+            item_blocks.render(game.display, render_scroll)
 
         # Enemies
         for enemy in game.enemies:

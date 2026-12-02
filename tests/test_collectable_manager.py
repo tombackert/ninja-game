@@ -35,6 +35,7 @@ def test_buy_collectable_success(tmp_path, monkeypatch):
 def test_buy_collectable_insufficient_funds():
     g = Game()
     cm = g.cm
+    cm.gun = 0
     cm.coins = 10
     initial_gun = cm.gun
     price = cm.ITEMS["Gun"]

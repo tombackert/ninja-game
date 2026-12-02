@@ -28,6 +28,7 @@ GEAR_ATTRS = {
     "Moon Boots": "moon_boots",
     "Coin Magnet": "coin_magnet",
     "Lucky Charm": "lucky_charm",
+    "Super Star": "super_star",
 }
 
 

@@ -41,7 +41,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Homura (Flame Ninja)",
         "His hair is on fire. Sparks rise and the ends of his headband glow.",
         "red_ninja",
-        1000,
+        300,
     ),
     SkinDef(
         "Shogun",
@@ -50,7 +50,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Lacquered helmet with a golden crest, lamellar armor and a banner on his back. "
         "A shine sweeps over the gold.",
         "gold_ninja",
-        2000,
+        550,
     ),
     SkinDef(
         "Chrome",
@@ -58,7 +58,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Chrome (Cyber Ninja)",
         "Polished steel with a scanning visor, a blinking antenna and energy ribbons. " "Thrusters fire when he jumps.",
         "platinum_ninja",
-        3000,
+        850,
     ),
     SkinDef(
         "Crystal",
@@ -66,7 +66,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Crystal (Diamond Ninja)",
         "Cut from diamond: a crystal crown, a shard on the shoulder and a sparkle that wanders over the body.",
         "diamond_ninja",
-        5000,
+        1300,
     ),
     SkinDef(
         "Shadow",
@@ -74,7 +74,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Shadow (Assassin)",
         "Under the hood only a red eye glows. The tattered cloak flies behind him when he runs.",
         "assassin",
-        7000,
+        1900,
     ),
     SkinDef(
         "Oni",
@@ -82,7 +82,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Oni (Demon)",
         "Red demon mask with horns and fangs, a wild white mane and a tiger-skin loincloth.",
         "berserker",
-        10000,
+        2600,
     ),
     SkinDef(
         "Kitsune",
@@ -90,27 +90,44 @@ SKIN_DEFS: List[SkinDef] = [
         "Kitsune (Fox Spirit)",
         "White fox mask, pointed ears and two fluffy tails that stream behind her when she runs.",
         "kitsune",
-        12000,
+        3500,
     ),
 ]
 
-# What each weapon and gear item does (store and accessories cards)
+# What each weapon and gear item does (Armory & item-block pool descriptions)
 ITEM_DESCRIPTIONS = {
-    "Default": "Your dash. Dash into enemies to defeat them.",
-    "Gun": "Shoots straight ahead. Each shot uses one bullet.",
-    "Ammo": "25 bullets for the gun and the rifle.",
-    "Rifle": "Fast, far-reaching shots. Uses 2 bullets per shot and reloads slowly.",
-    "Ninja Stars": "20 throwing stars. They fly in an arc and pierce every enemy in their path.",
-    "Sword": "Close-range slash that defeats enemies and cuts their bullets out of the air.",
-    "Grapple Hook": "Hooks onto walls and ceilings and pulls you there. Deals no damage.",
-    "None": "No gear equipped.",
-    "Shield": "One charge blocks one hit. Re-arms after 10 seconds while charges are left.",
-    "Moon Boots": "One extra jump in the air.",
-    "Coin Magnet": "Pulls nearby coins to you.",
-    "Lucky Charm": "One extra life at the start of each level.",
+    "Default": "Your dash. Dash into enemies to defeat them. Every level starts as pure ninja.",
+    "Gun": "Unlocks Pistol in Item Blocks (short-range shots, lost on hit). Focus for 3x drop rate.",
+    "Ammo": "25 reserve bullets for multiplayer or custom loadouts.",
+    "Rifle": "Unlocks Rifle in Item Blocks (fast sniper shots, limited ammo, lost on hit). Focus for 3x drop rate.",
+    "Ninja Stars": "Focus & upgrade throwing stars in Item Blocks (arcing, piercing, lost on hit).",
+    "Sword": "Unlocks Katana in Item Blocks (melee slash & bullet parry, lost on hit). Focus for 3x drop rate.",
+    "Grapple Hook": "Unlocks Grapple Hook in Item Blocks (wall pull mobility, lost on hit). Focus for 3x drop rate.",
+    "None": "No gear focus selected.",
+    "Shield": "Focus & upgrade Shield in Item Blocks (blocks a hit without losing your weapon or life).",
+    "Moon Boots": "Unlocks Moon Boots in Item Blocks (extra air jump, lost on hit). Focus for 3x drop rate.",
+    "Coin Magnet": "Unlocks Coin Magnet in Item Blocks (pulls nearby coins, lost on hit). Focus for 3x drop rate.",
+    "Lucky Charm": "Passive charm: +1 life on fresh level start (plus bonus clear coins when upgraded).",
+    "Super Star": "Unlocks Super Star in Item Blocks (timed invulnerability, speed boost & contact kills!).",
+    "Start Pass": "Consumable: start your next level with your focused Weapon & Gear equipped (still lost on hit).",
 }
 
-# Sprite beside an item's name in the store and accessories lists
+# Upgrade tier descriptions (Lv 1, Lv 2, Lv 3) shown in the Armory detail panel
+MAX_UPGRADE_LEVEL = 3
+UPGRADE_PERKS: Dict[str, tuple[str, str, str]] = {
+    "Gun": ("8 shots, 130px range", "10 shots, faster fire (8f)", "12 shots, 155px range"),
+    "Rifle": ("4 shots, 195px range", "5 shots, faster fire (20f)", "6 shots, piercing rounds"),
+    "Ninja Stars": ("8 stars, piercing arc", "11 stars, faster throw", "15 stars, swift piercing arc"),
+    "Sword": ("Melee slash + bullet parry", "Parry REFLECTS bullets back!", "Reflect + wider reach (26px)"),
+    "Grapple Hook": ("140px reach, 45f cd", "155px reach, 36f cd", "170px reach, 28f cd"),
+    "Shield": ("1 shield charge per block", "Faster shield re-arm (6s)", "2 shield charges per block"),
+    "Moon Boots": ("1 extra air jump", "Stronger air jump lift", "2 extra air jumps!"),
+    "Coin Magnet": ("48px pull radius", "68px radius, faster pull", "92px radius, turbo pull"),
+    "Lucky Charm": ("+1 life at level start", "+1 life & +15% clear coins", "+1 life & +30% clear coins"),
+    "Super Star": ("9s invulnerability + speed", "10.5s star duration", "12s duration & +2 coins/kill"),
+}
+
+# Sprite beside an item's name in the Armory lists and Item-Block pickups
 # (path under data/images, tools/gen_pixel_art.py)
 ITEM_ICONS = {
     "Gun": "weapons/pistol.png",
@@ -123,6 +140,8 @@ ITEM_ICONS = {
     "Moon Boots": "gear/moon_boots.png",
     "Coin Magnet": "gear/magnet.png",
     "Lucky Charm": "gear/omamori.png",
+    "Super Star": "gear/super_star.png",
+    "Start Pass": "gear/start_token.png",
 }
 
 # Folder names of the skins replaced by the ones above (old replays name them)
@@ -162,30 +181,37 @@ class CollectableManager:
         "Grapple Hook",
     ]
 
-    # Passive gear (single equip slot, index = settings.selected_gear)
+    # Passive gear / powerups (single focus slot, index = settings.selected_gear)
     GEAR = [
         "None",
         "Shield",
         "Moon Boots",
         "Coin Magnet",
         "Lucky Charm",
+        "Super Star",
     ]
 
-    # Centralized item registry (Issue 6 refinement)
+    # Stackable consumables (may be bought repeatedly)
+    STACKABLE_ITEMS = {"Ammo", "Start Pass"}
+
+    # Centralized item registry (rebalanced economy: unlocks for Item-Block pool + Focus + Upgrades)
     _ITEM_DEFS: Dict[str, ItemDef] = {
-        # Weapons
-        "Gun": ItemDef("Gun", "gun", 500, "weapon", True, 1),
-        "Ammo": ItemDef("Ammo", "ammo", 50, "weapon", True, 25),
-        "Rifle": ItemDef("Rifle", "rifle", 2000, "weapon", True, 1),
-        "Ninja Stars": ItemDef("Ninja Stars", "ninja_stars", 300, "weapon", True, 20),
-        "Sword": ItemDef("Sword", "sword", 1000, "weapon", True, 1),
-        "Grapple Hook": ItemDef("Grapple Hook", "grapple_hook", 5000, "weapon", True, 1),
-        # Gear (passive)
+        # Weapons (unlock into Item-Block pool + focus + Lv 1-3 upgrades)
+        "Gun": ItemDef("Gun", "gun", 150, "weapon", True, 1),
+        "Ammo": ItemDef("Ammo", "ammo", 30, "weapon", True, 25),
+        "Rifle": ItemDef("Rifle", "rifle", 450, "weapon", True, 1),
+        "Ninja Stars": ItemDef("Ninja Stars", "ninja_stars", 120, "weapon", True, 1),
+        "Sword": ItemDef("Sword", "sword", 220, "weapon", True, 1),
+        "Grapple Hook": ItemDef("Grapple Hook", "grapple_hook", 700, "weapon", True, 1),
+        # Gear / Powerups (unlock into Item-Block pool + focus + Lv 1-3 upgrades)
         "Shield": ItemDef("Shield", "shield", 100, "gear", True, 1),
-        "Moon Boots": ItemDef("Moon Boots", "moon_boots", 2500, "gear", True, 1),
-        "Coin Magnet": ItemDef("Coin Magnet", "coin_magnet", 1500, "gear", True, 1),
-        "Lucky Charm": ItemDef("Lucky Charm", "lucky_charm", 3000, "gear", True, 1),
-        # Skins
+        "Moon Boots": ItemDef("Moon Boots", "moon_boots", 400, "gear", True, 1),
+        "Coin Magnet": ItemDef("Coin Magnet", "coin_magnet", 250, "gear", True, 1),
+        "Lucky Charm": ItemDef("Lucky Charm", "lucky_charm", 500, "gear", True, 1),
+        "Super Star": ItemDef("Super Star", "super_star", 600, "gear", True, 1),
+        # Consumable run pass (starts next level with focused Weapon + Gear, lost on hit)
+        "Start Pass": ItemDef("Start Pass", "start_token", 80, "utility", True, 1),
+        # Skins (prestige cosmetics)
         **{d.name: ItemDef(d.name, d.attr, d.price, "skin", True, 1) for d in SKIN_DEFS if d.attr},
     }
 
@@ -209,6 +235,8 @@ class CollectableManager:
         self.moon_boots = 0
         self.coin_magnet = 0
         self.lucky_charm = 0
+        self.super_star = 0
+        self.start_token = 0
         self.ninja_stars = 0
         self.sword = 0
         self.grapple_hook = 0
@@ -219,6 +247,8 @@ class CollectableManager:
         self.assassin = 0
         self.berserker = 0
         self.kitsune = 0
+        # Per-item upgrade levels (1..MAX_UPGRADE_LEVEL) for owned weapons & gear
+        self.upgrades: Dict[str, int] = {}
         # Load persisted values
         self.load_collectables()
 
@@ -291,25 +321,33 @@ class CollectableManager:
         death_log.record_heart(game, player, life)
         game.audio.play("heart")
 
-    def _apply_coin_magnet(self, player_rect):
-        """Pull nearby coins toward the player when Coin Magnet gear is equipped."""
+    def _magnet_stats(self) -> tuple[int, float]:
+        """(radius_px, pull_speed) for Coin Magnet scaled by upgrade level."""
         from scripts.constants import MAGNET_PULL_SPEED, MAGNET_RADIUS
-        from scripts.settings import settings  # lazy import (no circular at module load)
 
-        try:
-            gear_name = self.GEAR[settings.selected_gear]
-        except (IndexError, AttributeError):
+        lv = self.get_level("Coin Magnet")
+        if lv >= 3:
+            return (92, 2.7)
+        if lv == 2:
+            return (68, 2.2)
+        return (MAGNET_RADIUS, MAGNET_PULL_SPEED)
+
+    def _apply_coin_magnet(self, player_rect):
+        """Pull nearby coins toward the player when Coin Magnet is active for this run."""
+        player = getattr(self.game, "player", None) if self.game is not None else None
+        if player is None:
             return
-        if gear_name != "Coin Magnet" or self.coin_magnet <= 0:
+        if getattr(player, "_owned_gear", lambda: "None")() != "Coin Magnet":
             return
+        radius, speed = self._magnet_stats()
         px, py = player_rect.centerx, player_rect.centery
         for coin in self.coin_list:
             cx = coin.pos[0] + coin.size[0] / 2
             cy = coin.pos[1] + coin.size[1] / 2
             dx, dy = px - cx, py - cy
             dist = (dx * dx + dy * dy) ** 0.5
-            if 0 < dist <= MAGNET_RADIUS:
-                step = min(MAGNET_PULL_SPEED, dist)
+            if 0 < dist <= radius:
+                step = min(speed, dist)
                 coin.pos[0] += dx / dist * step
                 coin.pos[1] += dy / dist * step
                 coin.rect.topleft = (coin.pos[0], coin.pos[1])
@@ -351,6 +389,8 @@ class CollectableManager:
                 self.moon_boots = data.get("moon_boots", 0)
                 self.coin_magnet = data.get("coin_magnet", 0)
                 self.lucky_charm = data.get("lucky_charm", 0)
+                self.super_star = data.get("super_star", 0)
+                self.start_token = data.get("start_token", 0)
                 self.ninja_stars = data.get("ninja_stars", 0)
                 self.sword = data.get("sword", 0)
                 self.grapple_hook = data.get("grapple_hook", 0)
@@ -362,6 +402,13 @@ class CollectableManager:
                 # Accept both spellings for migration
                 self.berserker = data.get("berserker", data.get("berzerker", 0))
                 self.kitsune = data.get("kitsune", 0)
+                raw_up = data.get("upgrades", {})
+                if isinstance(raw_up, dict):
+                    self.upgrades = {
+                        str(k): max(1, min(MAX_UPGRADE_LEVEL, int(v)))
+                        for k, v in raw_up.items()
+                        if k in UPGRADE_PERKS and isinstance(v, (int, float))
+                    }
             except (json.JSONDecodeError, IOError):
                 # Ignore load errors; start with defaults
                 pass
@@ -376,6 +423,8 @@ class CollectableManager:
             "moon_boots": self.moon_boots,
             "coin_magnet": self.coin_magnet,
             "lucky_charm": self.lucky_charm,
+            "super_star": self.super_star,
+            "start_token": self.start_token,
             "ninja_stars": self.ninja_stars,
             "sword": self.sword,
             "grapple_hook": self.grapple_hook,
@@ -386,6 +435,7 @@ class CollectableManager:
             "assassin": self.assassin,
             "berserker": self.berserker,
             "kitsune": self.kitsune,
+            "upgrades": dict(self.upgrades),
         }
         try:
             os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
@@ -404,18 +454,61 @@ class CollectableManager:
     def get_item_def(self, item: str) -> Optional[ItemDef]:
         return self._ITEM_DEFS.get(item)
 
+    def is_stackable(self, item: str) -> bool:
+        return item in self.STACKABLE_ITEMS
+
+    def get_level(self, item: str) -> int:
+        """Current upgrade level (1..MAX_UPGRADE_LEVEL) for an owned upgradeable item, or 0 if unowned."""
+        if item not in UPGRADE_PERKS:
+            return 0
+        if self.get_amount(item) <= 0:
+            return 0
+        return max(1, min(MAX_UPGRADE_LEVEL, int(self.upgrades.get(item, 1))))
+
+    def upgrade_price(self, item: str) -> Optional[int]:
+        """Cost to upgrade `item` to the next tier, or None if not eligible / already max."""
+        if item not in UPGRADE_PERKS:
+            return None
+        lv = self.get_level(item)
+        if lv <= 0 or lv >= MAX_UPGRADE_LEVEL:
+            return None
+        base = self.ITEMS.get(item, 0)
+        mult = 0.8 if lv == 1 else 1.4
+        return max(25, round(base * mult / 5) * 5)
+
+    def upgrade_item(self, item: str) -> str:
+        """Upgrade an owned weapon or gear item by one tier (up to MAX_UPGRADE_LEVEL)."""
+        if item not in self._ITEM_DEFS:
+            return "unknown item"
+        if item not in UPGRADE_PERKS:
+            return "not upgradeable"
+        lv = self.get_level(item)
+        if lv <= 0:
+            return "not owned"
+        if lv >= MAX_UPGRADE_LEVEL:
+            return "max level"
+        cost = self.upgrade_price(item)
+        if cost is None or self.coins < cost:
+            return "not enough coins"
+        self.coins -= cost
+        self.upgrades[item] = lv + 1
+        self.save_collectables()
+        return "success"
+
     def buy_collectable(self, item: str) -> str:
         idef = self.get_item_def(item)
         if not idef:
             return "unknown item"
         if not idef.purchaseable:
             return "not purchaseable"
-        if idef.category == "skin" and getattr(self, idef.attr, 0) > 0:
+        if not self.is_stackable(item) and getattr(self, idef.attr, 0) > 0:
             return "already owned"
         if self.coins < idef.price:
             return "not enough coins"
         current_val = getattr(self, idef.attr, 0)
         setattr(self, idef.attr, current_val + idef.increment)
+        if item in UPGRADE_PERKS and item not in self.upgrades:
+            self.upgrades[item] = 1
         self.coins -= idef.price
         self.save_collectables()
         return "success"
@@ -462,3 +555,47 @@ class CollectableManager:
             if g in self._ITEM_DEFS and self.get_amount(g) > 0:
                 owned.append(g)
         return owned
+
+
+def level_clear_bonus(
+    level_id,
+    *,
+    no_death: bool = False,
+    new_best: bool = False,
+    cm: Optional[CollectableManager] = None,
+) -> Dict[str, int]:
+    """Compute coin bonus awarded on clearing a level.
+
+    Scales by chapter so players earn meaningful shop progress every 1-2 levels,
+    with skill bonuses for no-death clears, new best times, and upgraded Lucky Charm.
+    """
+    from scripts.constants import (
+        LEVEL_CLEAR_BASE_COINS,
+        LEVEL_CLEAR_CHAPTER_BONUS,
+        LEVEL_CLEAR_NEW_BEST_BONUS,
+        LEVEL_CLEAR_NO_DEATH_BONUS,
+    )
+    from scripts.level_info import chapter_of
+
+    try:
+        ch = max(1, int(chapter_of(level_id) or 1))
+    except Exception:
+        ch = 1
+    base = LEVEL_CLEAR_BASE_COINS + ch * LEVEL_CLEAR_CHAPTER_BONUS
+    nd = LEVEL_CLEAR_NO_DEATH_BONUS if no_death else 0
+    nb = LEVEL_CLEAR_NEW_BEST_BONUS if new_best else 0
+    subtotal = base + nd + nb
+    charm_bonus = 0
+    if cm is not None:
+        lv = cm.get_level("Lucky Charm")
+        if lv == 2:
+            charm_bonus = round(subtotal * 0.15)
+        elif lv >= 3:
+            charm_bonus = round(subtotal * 0.30)
+    return {
+        "base": base,
+        "no_death": nd,
+        "new_best": nb,
+        "charm_bonus": charm_bonus,
+        "total": subtotal + charm_bonus,
+    }

@@ -73,21 +73,24 @@ def _drawn(game):
 
 @pytest.mark.parametrize("gear", CollectableManager.GEAR[1:])
 def test_equipped_gear_shows_on_the_ninja(game, gear):
-    settings.selected_weapon = 0
-    settings.selected_gear = 0
-    game.player.fx_tick = 500  # past the lucky charm's level-start heart
+    p = game.player
+    p.clear_run_powerups()
+    p.fx_tick = 500  # past the lucky charm's level-start heart
     bare = _drawn(game)
-    settings.selected_gear = CollectableManager.GEAR.index(gear)
+    if gear == "Super Star":
+        p.grant_super_star()
+    else:
+        p.grant_run_gear(gear)
     game.step()  # arms the shield
-    game.player.fx_tick = 500
+    p.fx_tick = 500
     assert _drawn(game) != bare, gear
 
 
 @pytest.mark.parametrize("weapon", [w for w in CollectableManager.WEAPONS if w != "Default"])
 def test_firing_plays_the_weapon_animation(game, weapon):
-    settings.selected_weapon = CollectableManager.WEAPONS.index(weapon)
-    settings.selected_gear = 0
     p = game.player
+    p.clear_run_powerups()
+    p.grant_run_weapon(weapon, charges=10)
     p.shoot_cooldown = 0
     rest = _drawn(game)
     assert p.shoot() is not None
@@ -100,9 +103,9 @@ def test_firing_plays_the_weapon_animation(game, weapon):
 
 
 def test_rendering_leaves_the_simulation_alone(game):
-    settings.selected_weapon = CollectableManager.WEAPONS.index("Sword")
-    settings.selected_gear = CollectableManager.GEAR.index("Coin Magnet")
     p = game.player
+    p.grant_run_weapon("Sword")
+    p.grant_run_gear("Coin Magnet")
     before = (list(p.pos), list(p.velocity), p.fx_tick, [list(c.pos) for c in game.cm.coin_list])
     for _ in range(5):
         _drawn(game)
@@ -112,8 +115,8 @@ def test_rendering_leaves_the_simulation_alone(game):
 def test_moon_jump_burst_keeps_the_rng_draws_of_the_old_particles(game):
     from scripts.rng_service import RNGService
 
-    settings.selected_gear = CollectableManager.GEAR.index("Moon Boots")
     p = game.player
+    p.grant_run_gear("Moon Boots")
     p.jumps = 0
     p.air_jumps = 1
     p.wall_slide = False

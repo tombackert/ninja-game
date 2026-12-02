@@ -54,6 +54,7 @@ GROUP_NAMES = {
     "flamejet": "Flame jet",
     "coin": "Coin",
     "heart": "Heart",
+    "item_block": "Item block",
     "checkpoint": "Checkpoint",
     "flag": "Flag",
     "decor": "Decor",
@@ -65,6 +66,7 @@ VARIANT_NAMES = {
     "spawners": ["Player"] + [BY_VARIANT[v].name.capitalize() for v in sorted(BY_VARIANT)],
     "spikes": [f"facing {f}" for f in FACING],
     "flamejet": [f"facing {f}" for f in FACING],
+    "item_block": ["mystery block"],
     "water": ["still", "current →", "current ←", "current ↑", "current ↓"],
 }
 # The palette, top to bottom: (section title, tile groups)
@@ -72,7 +74,7 @@ SECTIONS = [
     ("Player & enemies", ["spawners"]),
     ("Terrain", ["grass", "stone", "sand", "mars", "reef", "wreck"]),
     ("Hazards", ["spikes", "crumble", "flamejet"]),
-    ("Pickups & goal", ["coin", "heart", "checkpoint", "flag"]),
+    ("Pickups & goal", ["coin", "heart", "item_block", "checkpoint", "flag"]),
     ("Water", ["water"]),
     ("Decor", ["decor"]),
     ("Large decor", ["large_decor"]),
@@ -197,6 +199,7 @@ class Editor:
             "spikes": load_images("tiles/spikes"),
             "crumble": load_images("tiles/crumble")[:1],
             "flamejet": load_images("tiles/flamejet"),
+            "item_block": load_images("tiles/item_block")[:1],
             # Water layer brush: the variant is the flow (0 still, 1-4 a current)
             "water": load_images("tiles/water"),
             # Checkpoint banner, drawn from its tile down: place it one tile over

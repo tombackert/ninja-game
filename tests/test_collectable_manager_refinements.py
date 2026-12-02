@@ -20,6 +20,7 @@ def test_owned_lists():
     g = Game()
     cm: CollectableManager = g.cm
     cm.coins = 5000
+    cm.gun = 0
     cm.red_ninja = 0  # the test save is a copy of the player's own
     assert "Homura" not in cm.list_owned_skins()
     assert cm.buy_collectable("Gun") == "success"

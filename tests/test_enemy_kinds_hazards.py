@@ -290,10 +290,10 @@ def test_touching_a_patrol_costs_a_life_not_a_respawn(game):
 
 def test_a_shield_takes_a_touch_hit(game):
     p = game.player
-    game.cm.shield = 1
-    p.shield_ready = True
+    p.grant_run_gear("Shield")
+    assert p.shield_ready is True
     assert p.take_hit("enemy", p.rect().centerx + 4)
-    assert game.cm.shield == 0 and p.invulnerable > 0
+    assert p.run_shield == 0 and p.invulnerable > 0
     assert not p.take_hit("enemy", p.rect().centerx + 4)  # still blinking
 
 

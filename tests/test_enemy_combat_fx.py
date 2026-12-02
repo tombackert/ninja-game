@@ -23,7 +23,6 @@ from scripts.enemy_kinds import KINDS  # noqa: E402
 from scripts.entities import Enemy  # noqa: E402
 from scripts.hazards import HazardSystem  # noqa: E402
 from scripts.rng_service import RNGService  # noqa: E402
-from scripts.settings import settings  # noqa: E402
 from scripts.weapons.sword import SwordWeapon  # noqa: E402
 
 FLOOR = 20
@@ -282,13 +281,8 @@ def test_sword_slash_kill_emits_combat_fx(game):
     game.player.pos = [enemy.pos[0] - 12, enemy.pos[1]]
     game.player.flip = False
     game.player.shoot_cooldown = 0
-    game.cm.sword = 1
-    old_weapon = settings.selected_weapon
-    try:
-        settings.selected_weapon = cm_module.CollectableManager.WEAPONS.index("Sword")
-        result = SwordWeapon().fire(game.player)
-    finally:
-        settings.selected_weapon = old_weapon
+    game.player.grant_run_weapon("Sword")
+    result = SwordWeapon().fire(game.player)
 
     assert result is not None and result.spawned is True
     fxs = _combat_fx_particles(game)
