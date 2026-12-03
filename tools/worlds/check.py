@@ -51,7 +51,12 @@ TARGETS = {n: (15.0, 20.0, 1.5, 15) if n in FINALES else (4.0, 6.0, 0.8, 8) for 
 
 
 def level_title(map_id: int) -> str:
-    mod = importlib.import_module(f"tools.worlds.levels.level_{map_id}")
+    try:
+        mod = importlib.import_module(f"tools.worlds.levels.level_{map_id}")
+    except ModuleNotFoundError:  # a hand-drawn editor map: its name from the campaign
+        from scripts.level_info import level_name
+
+        return f"Level {map_id} {level_name(map_id)}"
     first = (mod.__doc__ or "").strip().splitlines()[0] if mod.__doc__ else f"Level {map_id}"
     return first.rstrip(".").replace(" - ", " ", 1)
 

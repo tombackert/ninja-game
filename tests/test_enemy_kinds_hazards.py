@@ -846,6 +846,8 @@ def test_campaign_maps_have_clean_enemy_placements():
                 assert is_solid(x, y + 1), f"level {level}: {kind} at ({x},{y}) has no floor"
                 if (x, y) in water:
                     assert kind == "turret", f"level {level}: non-turret {kind} at ({x},{y}) underwater"
+                if level == 0:
+                    continue  # the tutorial's gallery: each kind on show in a sealed chamber, 5 wide, 3 high
                 if kind == "thrower":
                     assert roster.headroom(is_solid, x, y) >= 4, f"level {level}: thrower at ({x},{y}) low ceiling"
                 if kind == "chaser":

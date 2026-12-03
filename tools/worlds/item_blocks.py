@@ -26,7 +26,7 @@ from tools.worlds.physics import PH, PW, TS, X, Y, spawn_state, terrain_from_map
 from tools.worlds.planner import simulate
 from tools.worlds.route import load_plan
 
-SKIP_LEVELS = {0}  # Tutorial level stays pure movement
+SKIP_LEVELS = {0}  # the hand-drawn tutorial places its own elements
 
 
 def _route_forbidden_cells(level_id: int, data: dict) -> set[tuple[int, int]]:

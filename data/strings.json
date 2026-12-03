@@ -182,6 +182,21 @@
   "hint.flag": "Touch the flag\nThat finishes the level",
   "hint.enemy": "Defeat enemies\nLand on them or [dash] dash into them. A touch from the side hurts",
   "hint.gunner": "Gunners shoot!\nJump over the bullets or [dash] dash right through them",
-  "hint.climb": "Too high to jump?\nWall-jump up the side, or jump and [dash] dash"
+  "hint.climb": "Too high to jump?\nWall-jump up the side, or jump and [dash] dash",
+  "hint.checkpoint": "Checkpoint\nTouch the banner: from now on you start again here",
+  "hint.platform": "Moving platform\nJump on and ride across. Missed it? Wait, it comes back",
+  "hint.lift": "Lift\nStand on it and ride up to the ledge",
+  "hint.spikes": "Spikes!\nThey cost a life. Jump over them",
+  "hint.saw": "Sawblade\nIt runs up and down its rail: wait until it rises, then run under it",
+  "hint.flamejet": "Flame jet\nIt flickers before it fires: cross while it is out",
+  "hint.crumble": "Crumbling blocks\nThey fall soon after you step on them: keep running!",
+  "hint.platform_wait": "Wait for the platform\nIt comes up to you: hop on and ride it down",
+  "hint.gallery": "Enemy gallery\nLand on them or [dash] dash into them. A touch from the side hurts",
+  "hint.enemy_gunner": "Gunner\nShoots along its line of sight. Jump the bullets or [dash] dash through",
+  "hint.enemy_patrol": "Patrol\nWalks its ledge from edge to edge. Its touch hurts: land on it",
+  "hint.enemy_turret": "Turret\nStands still, turns to you and fires on a fixed beat",
+  "hint.enemy_chaser": "Chaser\nWakes up when you come near and runs at you. Strike first",
+  "hint.enemy_jumper": "Jumper\nHops along its ledge: don't jump over it, [dash] dash into it",
+  "hint.enemy_thrower": "Thrower\nThrows ninja stars in an arc at you, on a beat. Keep moving"
  }
 }
