@@ -157,18 +157,34 @@ class PhysicsEntity:
                     self.pos[0] = entity_rect.x
 
     def apply_vertical_movement(self, tilemap, frame_movement):
-        self.pos[1] += frame_movement[1]
+        dy = frame_movement[1]
+        prev_y = self.pos[1]
+        self.pos[1] = prev_y + dy
         entity_rect = self.rect()
-        if frame_movement[1] != 0:
+        if dy != 0:
             for rect in tilemap.physics_rects_around(self.pos):
                 if entity_rect.colliderect(rect):
-                    if frame_movement[1] > 0:
+                    if dy > 0:
                         entity_rect.bottom = rect.top
                         self.collisions["down"] = True
-                    else:  # frame_movement[1] < 0
+                    else:  # dy < 0
                         entity_rect.top = rect.bottom
                         self.collisions["up"] = True
                     self.pos[1] = entity_rect.y
+        if dy >= 0:
+            hazards = getattr(self.game, "hazards", None)
+            if type(hazards) is HazardSystem and hazards.platforms and getattr(self, "grapple_point", None) is None:
+                plat_top = hazards.landing_platform_top(entity_rect, int(prev_y) + self.size[1])
+                if plat_top is not None:
+                    cand_y = plat_top - self.size[1]
+                    if cand_y < self.pos[1]:
+                        cand_rect = pygame.Rect(entity_rect.x, cand_y, self.size[0], self.size[1])
+                        if any(cand_rect.colliderect(r) for r in tilemap.physics_rects_around((entity_rect.x, cand_y))):
+                            plat_top = None
+                    if plat_top is not None:
+                        entity_rect.bottom = plat_top
+                        self.collisions["down"] = True
+                        self.pos[1] = entity_rect.y
 
     def update_orientation(self, movement):
         if movement[0] > 0:
@@ -426,6 +442,20 @@ class Enemy(PhysicsEntity):
             )
 
         super().update(tilemap, movement=combined_movement)
+
+        # Decay horizontal knockback/spring velocity on enemies and stop on walls
+        vx = self.velocity[0]
+        if vx != 0:
+            if self.collisions["left"] or self.collisions["right"]:
+                self.velocity[0] = 0
+            elif vx > 0:
+                self.velocity[0] = max(vx - HORIZONTAL_FRICTION, 0)
+            else:
+                self.velocity[0] = min(vx + HORIZONTAL_FRICTION, 0)
+
+        hazards = getattr(self.game, "hazards", None)
+        if type(hazards) is HazardSystem and hazards._spring_near:
+            hazards.check_springs(self, self.game)
 
         if combined_movement[0] != 0:
             self.set_action("run")
@@ -1171,6 +1201,11 @@ class Player(PhysicsEntity):
                     self.game.audio.trigger_ducking(intensity=0.2)
             self.game.dead += 1
 
+        if not self.game.dead and self.lives > 0:
+            hazards = getattr(self.game, "hazards", None)
+            if type(hazards) is HazardSystem and hazards._spring_near:
+                hazards.check_springs(self, self.game)
+
         if self.collisions["down"]:
             if airborne and self.water is None and fall_speed >= LAND_FX_MIN_SPEED:
                 self._land(fall_speed)
@@ -1514,7 +1549,11 @@ class Player(PhysicsEntity):
             and self._gear_inventory() is not None
             and getattr(self._gear_inventory(), "moon_boots", 0) > 0
         ):
-            self.velocity[1] = -2.95 if self._upgrade_level("Moon Boots") >= 2 else AIR_JUMP_VELOCITY
+            air_vy = -2.95 if self._upgrade_level("Moon Boots") >= 2 else AIR_JUMP_VELOCITY
+            # Never let a buffered air jump downgrade a faster upward launch (e.g. spring pad)
+            if self.velocity[1] <= air_vy:
+                return False
+            self.velocity[1] = air_vy
             self.air_jumps -= 1
             self.air_time = 5
             self.jump_kind = "double_jump"

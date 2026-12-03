@@ -1032,13 +1032,11 @@ class MultiplayerGameState(State):
                 self._predict_shoot(player)
 
         movement = (int(move[1]) - int(move[0]), 0)
-        # Hazards: crumbling blocks follow every player in view, as on the
-        # server; the flames keep the server's beat (its clock is its tick,
-        # as it loads the level when it starts)
+        # Hazards & moving platforms advance 1 tick per predicted frame for the local
+        # player only (re-synced to snapshot.round_elapsed on every authoritative snapshot)
         hazards = getattr(g, "hazards", None)
         if hazards is not None:
-            hazards.update(g.players, g)
-            hazards.clock = int(getattr(g, "tick", hazards.clock))
+            hazards.update([player], g)
         was_wall_slide = bool(getattr(player, "wall_slide", False))
         player.update(g.tilemap, movement)
         if use_grace:
@@ -1173,6 +1171,10 @@ class MultiplayerGameState(State):
         elif prev_phase != "finished" and self._phase == "finished":
             g.audio.play("level_clear")
 
+        hazards_sync = getattr(g, "hazards", None)
+        if hazards_sync is not None and hasattr(hazards_sync, "sync_clock"):
+            hazards_sync.sync_clock(snapshot.round_elapsed)
+
         # --- Players ---
         existing: Dict[int, Any] = {p.id: p for p in g.players}
         new_players: List[Any] = []
@@ -1299,6 +1301,7 @@ class MultiplayerGameState(State):
                 getattr(player, "moon_fx", 0),
             )
             grapple = equipped_weapon(player) == "Grapple Hook"
+            hazards = getattr(g, "hazards", None)
             try:
                 for tick in sorted(unacked.keys()):
                     move, actions = unacked[tick]
@@ -1311,6 +1314,14 @@ class MultiplayerGameState(State):
                             player.roll()
                         elif act == "shoot" and grapple:
                             player.shoot()
+                    if hazards is not None:
+                        prev_c = hazards.clock
+                        hazards.clock = prev_c + 1
+                        if getattr(hazards, "platforms", None):
+                            hazards.step_platforms([player], prev_c, hazards.clock)
+                        if getattr(hazards, "saws", None):
+                            for saw in hazards.saws:
+                                saw.sync(hazards.clock)
                     movement = (int(move[1]) - int(move[0]), 0)
                     player.update(g.tilemap, movement)
                     self._stats["replayed_ticks"] += 1

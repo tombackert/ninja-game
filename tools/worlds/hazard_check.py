@@ -23,11 +23,14 @@ from scripts.hazards import (
     CRUMBLE_DELAY,
     CRUMBLE_RETURN,
     FLAMEJET,
+    SAWBLADE,
     FlameJet,
+    Sawblade,
     flame_box,
     flame_cells,
 )
 from tools.worlds import physics as ph
+import pygame
 
 
 def _jets(tiles: dict) -> list:
@@ -45,8 +48,9 @@ def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int 
     """Problems of the route `frames` ((move, jump, dash) per frame) from
     `spawn_px` on the map tiles `tiles` ({"x;y": tile}), as text lines."""
     jets = _jets(tiles)
+    saws = [Sawblade(t, ph.TS) for t in tiles.values() if t["type"] == SAWBLADE]
     crumble = {tuple(t["pos"]) for t in tiles.values() if t["type"] == CRUMBLE}
-    if not jets and not crumble:
+    if not jets and not crumble and not saws:
         return []
     problems: list[str] = []
     first_stand: dict = {}
@@ -60,6 +64,12 @@ def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int 
             ):
                 problems.append(f"flame: frame {k} at ({rx}, {ry}) in the jet at {jet.pos}")
                 break
+        if saws:
+            prect = pygame.Rect(rx, ry, ph.PW, ph.PH)
+            for saw in saws:
+                if saw.hits_rect(prect, k):
+                    problems.append(f"saw: frame {k} at ({rx}, {ry}) hit sawblade at {saw.tile_pos}")
+                    break
         if down:
             feet = {(rx // ph.TS, (ry + ph.PH) // ph.TS), ((rx + ph.PW - 1) // ph.TS, (ry + ph.PH) // ph.TS)}
             for tile in feet & crumble:

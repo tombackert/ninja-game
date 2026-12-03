@@ -134,3 +134,80 @@ def test_route_mode_edits_waypoints_with_undo_and_saves(ed, tmp_path):
     _key(ed, pygame.K_o)
     saved = json.loads((tmp_path / "3.json").read_text())
     assert len(saved["map_data"].get("route", [])) == n and not ed.unsaved
+
+
+def _hover(e, pos):
+    e.handle_event(_ev(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(0, 0, 0)))
+
+
+def test_moving_elements_are_in_the_palette_and_place_one_per_click(ed):
+    tips = set()
+    for scroll in range(0, 3000, 200):  # the palette scrolls: collect its cells all the way down
+        ed.palette_scroll = scroll
+        ed.draw()
+        tips.update(tip for _r, _a, tip in ed.buttons)
+    ed.palette_scroll = 0
+    ed.draw()
+    for tip in ("Moving platform · horizontal", "Sawblade · vertical", "Spring · facing up"):
+        assert tip in tips
+    ed.select("moving_platform", 0)
+    (tx, ty), pos = _empty_tile(ed)
+    ed.handle_event(_ev(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(1, 0, 0)))
+    ed.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=pos, button=1))
+    far = (pos[0] + 3 * 16 * ed.zoom, pos[1])
+    ed.handle_event(_ev(pygame.MOUSEMOTION, pos=far, rel=(0, 0), buttons=(1, 0, 0)))
+    ed.update(0)
+    ed.handle_event(_ev(pygame.MOUSEBUTTONUP, pos=far, button=1))
+    placed = [t for t in ed.tilemap.tilemap.values() if t["type"] == "moving_platform" and t["pos"][1] == ty]
+    assert [t["pos"] for t in placed if abs(t["pos"][0] - tx) <= 3] == [[tx, ty]]  # a drag leaves one platform
+    ed.draw()  # drawn with its rail and end ghost
+
+
+def test_a_hovered_platform_gets_its_path_width_and_speed_edited_with_undo(ed, tmp_path):
+    ed.select("moving_platform", 0)
+    (tx, ty), pos = _empty_tile(ed)
+    _click(ed, pos)
+    key = f"{tx};{ty}"
+    body = _screen_of_tile(ed, (tx + 2, ty))  # the platform's third tile counts as the platform
+    _hover(ed, body)
+    assert ed.hovered_mover() is ed.tilemap.tilemap[key]
+
+    _key(ed, pygame.K_RIGHT, pygame.KMOD_SHIFT)
+    _key(ed, pygame.K_UP, pygame.KMOD_SHIFT)
+    assert (ed.tilemap.tilemap[key]["dx"], ed.tilemap.tilemap[key]["dy"]) == (5, -1)  # from the default 4,0
+    _key(ed, pygame.K_PERIOD)
+    assert ed.tilemap.tilemap[key]["width"] == 4
+    pygame.key.set_mods(pygame.KMOD_ALT)
+    try:
+        ed.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=-1, precise_x=0.0, precise_y=-1.0, flipped=False))
+    finally:
+        pygame.key.set_mods(0)
+    assert ed.tilemap.tilemap[key]["period"] == 380  # slower: one step on the default 360
+    assert ed.zoom == ui.DEFAULT_ZOOM  # Option (Alt) Wheel over a platform does not zoom
+    _key(ed, pygame.K_p)
+    ed.draw()
+    assert "4 wide" in ed.mover_text(ed.tilemap.tilemap[key])
+
+    _key(ed, pygame.K_z, pygame.KMOD_META)
+    assert ed.tilemap.tilemap[key]["width"] == 4 and "period" not in ed.tilemap.tilemap[key]
+    _key(ed, pygame.K_o)
+    saved = json.loads((tmp_path / "3.json").read_text())["map_data"]["tilemap"][key]
+    assert (saved["dx"], saved["dy"], saved["width"]) == (5, -1, 4)
+
+    _click(ed, body, button=3)  # a right click on its body erases the platform
+    assert key not in ed.tilemap.tilemap
+
+
+def test_sawblades_have_no_width_and_springs_paint_like_tiles(ed):
+    ed.select("sawblade", 1)
+    (tx, ty), pos = _empty_tile(ed)
+    _click(ed, pos)
+    _key(ed, pygame.K_PERIOD)
+    assert "width" not in ed.tilemap.tilemap[f"{tx};{ty}"]
+    assert ed.mover_path(ed.tilemap.tilemap[f"{tx};{ty}"]) == (0, -4)
+    ed.select("spring", 0)
+    _key(ed, pygame.K_g)  # free placement still lands on the grid: the game reads springs from it
+    (sx, sy), spos = _empty_tile(ed)
+    _click(ed, spos)
+    assert ed.tilemap.tilemap[f"{sx};{sy}"]["type"] == "spring"
+    ed.draw()

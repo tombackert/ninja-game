@@ -245,10 +245,10 @@ class HeadlessGame:
         # The start is safe from enemies (scripts/safe_start.py)
         self.safe_zones = start_zones(self.tilemap, self._spawn_points)
 
-        # Spikes, crumbling blocks and flame jets (deaths by touch in Player.update).
-        # Their clock runs on the server tick, which clients see in every snapshot.
+        # Spikes, crumbling blocks, flame jets and moving elements.
+        # Clock is locked to round_elapsed so server & clients stay in exact lockstep.
         self.hazards = HazardSystem(self.tilemap)
-        self.hazards.clock = getattr(self, "tick", 0)
+        self.hazards.clock = 0
 
         # Collectables with stable IDs (extraction order: coins, then ammo —
         # must mirror CollectableManager.load_collectables_from_tilemap)
@@ -342,6 +342,9 @@ class HeadlessGame:
         self._pending_steps.clear()
         self._pending_inputs.clear()
         self.round_elapsed = 0
+        if getattr(self, "hazards", None) is not None:
+            self.hazards.restore()
+            self.hazards.sync_clock(0)
         self.winner_id = None
         self.finished_players = []
         self.finish_times = {}
@@ -392,6 +395,9 @@ class HeadlessGame:
         if increment_round:
             self.round_number += 1
         self.round_elapsed = 0
+        if getattr(self, "hazards", None) is not None:
+            self.hazards.restore()
+            self.hazards.sync_clock(0)
         self.winner_id = None
         self.finished_players = []
         self.finish_times = {}
@@ -633,21 +639,33 @@ class HeadlessGame:
 
         self.round_elapsed += 1
 
-        # Hazards' clock and crumbling blocks first, as Game.step does
-        self.hazards.update(self.players)
-
-        # --- Players: one physics step per input + fatal fall / drowning ---
+        # Resolve per-player step lists and apply first-step actions (jump/dash/grapple)
+        # BEFORE hazards.update, matching single-player & client prediction order so
+        # jumping or grappling off a moving platform has zero misprediction.
+        player_steps: dict[int, list] = {}
         for player in self.players:
-            # In Co-op, players who already reached the flag wait safely without taking hits
             if self.mode == MODE_COOP and player.id in self.finished_players:
                 player.invulnerable = 2
             steps = self._pending_steps.get(player.id)
             if steps is None:
                 steps = [(self._pending_inputs.get(player.id, (0, 0)), [])]
-            ib = self._input_buffers.get(player.id)
-            for movement, actions in steps:
-                for action in actions:
+            player_steps[player.id] = steps
+            if steps:
+                for action in steps[0][1]:
                     self._apply_action(player, action)
+
+        # Hazards' clock (locked to round_elapsed), moving platforms, and crumbling blocks
+        self.hazards.clock = self.round_elapsed - 1
+        self.hazards.update(self.players, enemies=self.enemies)
+
+        # --- Players: one physics step per input + fatal fall / drowning ---
+        for player in self.players:
+            steps = player_steps[player.id]
+            ib = self._input_buffers.get(player.id)
+            for idx, (movement, actions) in enumerate(steps):
+                if idx > 0:
+                    for action in actions:
+                        self._apply_action(player, action)
                 was_wall_slide = player.wall_slide
                 player.update(self.tilemap, movement)
                 if ib is not None:

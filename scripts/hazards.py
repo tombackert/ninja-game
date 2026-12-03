@@ -1,51 +1,76 @@
-"""Level hazards: spikes, crumbling blocks and flame jets.
+"""Level hazards and deterministic moving elements.
 
-All three are ordinary tiles of the map, placed in the editor (tile groups
-`spikes`, `crumble`, `flamejet`) or by the level builder
-(tools/worlds/builder.py). Each has a number to turn, so a level can be
-made a little harder instead of only much harder:
+All elements are ordinary tiles of the map, placed in the editor or by the
+level builder (tools/worlds/builder.py). Every moving element's position is a
+pure function of `HazardSystem.clock` (simulation ticks since the level was
+loaded), so single-player replays, ghosts, multiplayer server/client prediction,
+and headless RL stay bit-for-bit deterministic without extra snapshot state:
 
 - **Spikes** (`spikes`, variant = facing: 0 up, 1 down, 2 left, 3 right):
-  not solid; touching their points costs a life. The dial is where they sit:
-  a spike on a landing shortens it, one under a ceiling lowers it.
+  not solid; touching their points costs a life.
 - **Crumbling blocks** (`crumble`, variant 0): solid, but CRUMBLE_DELAY
   frames after a player first stands on one it falls away, and comes back
-  CRUMBLE_RETURN frames later (once nobody is inside it). The dial is how
-  long a player may stand: a run of them must be crossed without a stop.
+  CRUMBLE_RETURN frames later (once nobody is inside it).
 - **Flame jets** (`flamejet`, variant = facing as for spikes): a solid
-  nozzle block that fires a flame FLAME_REACH tiles long (shorter where a
-  solid tile stops it) on a beat. Optional tile fields: `period` (frames per
-  cycle, default 120), `on` (frames it burns, default 48) and `phase`
-  (frames it runs ahead, default 0). It flickers for FLAME_WARN frames before
-  it fires. The dial is the beat: a long `on` in a short `period` leaves a
-  narrow gap, jets in a row with shifted phases make a wave.
-
-Enemies walk around spikes but burn in flames (`burn_enemies`): a player
-can lure a chaser into a jet. Spikes and flames hurt like a bullet: a life
-lost (Player.take_hit), the player thrown back and blinking for a moment,
-no respawn. The beat runs on the system's own `clock`: simulation ticks since
-the level was (re)loaded, so every attempt starts on the same beat, on every
-machine and in every replay, and a planned route (its frames counted from
-the spawn) can be checked against it (tools/worlds/hazard_check.py).
+  nozzle block that fires a flame FLAME_REACH tiles long on a beat
+  (`period`, `on`, `phase`).
+- **Moving platforms** (`moving_platform`, variant: 0 horizontal, 1 vertical,
+  2 diagonal): deterministic one-way top-solid lift moving along `(dx, dy)`
+  tiles with `width` tiles, `period`, `phase`, and `motion` ("sine" or
+  "linear"). Carries standing players and enemies by exact per-tick delta
+  while resolving against static solid tiles (no wall clipping or crushing).
+- **Patrolling sawblades** (`sawblade`, variant: 0 horizontal, 1 vertical,
+  2 stationary, 3 diagonal): deterministic spinning circular blade patrolling
+  `(dx, dy)` tiles with `period`, `phase`, `motion`. Hurts players on touch
+  (fair inset circular hitbox) and shreds enemies.
+- **Spring pads** (`spring`, variant = facing: 0 up, 1 down, 2 left, 3 right):
+  non-solid kinetic launch pad that boosts players (and enemies) along its
+  facing with coil bounce animation, SFX, and burst sparks.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Iterable
 
 import pygame
 
+from scripts.constants import (
+    DASH_MIN_ACTIVE_ABS,
+    JUMP_STRETCH,
+    PLATFORM_DEFAULT_WIDTH,
+    PLATFORM_HEIGHT,
+    PLATFORM_PERIOD,
+    SAW_HIT_RADIUS,
+    SAW_PERIOD,
+    SPRING_ANIM_FRAMES,
+    SPRING_DOWN_VY,
+    SPRING_SIDE_VX,
+    SPRING_SIDE_VY,
+    SPRING_VELOCITY,
+)
+
 SPIKES = "spikes"
 CRUMBLE = "crumble"
 FLAMEJET = "flamejet"
-HAZARD_TILES = (SPIKES, CRUMBLE, FLAMEJET)
+MOVING_PLATFORM = "moving_platform"
+SAWBLADE = "sawblade"
+SPRING = "spring"
+HAZARD_TILES = (SPIKES, CRUMBLE, FLAMEJET, MOVING_PLATFORM, SAWBLADE, SPRING)
+DYNAMIC_HAZARD_TILES = frozenset((MOVING_PLATFORM, SAWBLADE, SPRING))
 
 UP, DOWN, LEFT, RIGHT = range(4)
 FACING = {UP: (0, -1), DOWN: (0, 1), LEFT: (-1, 0), RIGHT: (1, 0)}
 
+# Default patrol displacement (dx_tiles, dy_tiles) by tile variant when not specified in tile data
+PLATFORM_VARIANT_DELTA = {0: (4, 0), 1: (0, -4), 2: (3, -3)}
+SAW_VARIANT_DELTA = {0: (4, 0), 1: (0, -4), 2: (0, 0), 3: (3, -3)}
+
 # The deadly part of a spike tile (x, y, w, h inside the tile) by facing: the
 # points' half, a pixel in from the sides
 SPIKE_BOXES = {UP: (1, 9, 14, 7), DOWN: (1, 0, 14, 7), LEFT: (9, 1, 7, 14), RIGHT: (0, 1, 7, 14)}
+# Active bounce pad box inside a 16x16 spring tile by facing
+SPRING_BOXES = {UP: (1, 7, 14, 9), DOWN: (1, 0, 14, 9), LEFT: (7, 1, 9, 14), RIGHT: (0, 1, 9, 14)}
 
 CRUMBLE_DELAY = 30  # frames from the first step on a block until it falls
 CRUMBLE_RETURN = 180  # frames until a fallen block is back
@@ -61,10 +86,45 @@ FLAME_INNER = (252, 206, 84)
 FLAME_CORE = (255, 246, 214)
 SMOKE = (70, 64, 80)
 
+# Track & fallback rendering colors (matching stone/steel hazard palette)
+TRACK_LINE = (32, 30, 48)
+TRACK_HILITE = (78, 84, 110)
+TRACK_BOLT = (140, 150, 174)
+PLAT_TOP = (212, 170, 96)
+PLAT_BODY = (82, 90, 118)
+PLAT_DARK = (34, 34, 52)
+PLAT_GLOW = (94, 216, 238)
+SAW_HUB = (232, 86, 54)
+SPRING_PAD_COL = (242, 198, 68)
+SPRING_COIL_COL = (188, 198, 216)
+SPRING_BASE_COL = (57, 58, 86)
+
+# Cached pre-assembled moving platform surfaces keyed by (width_tiles, parts_id)
+_PLATFORM_SURF_CACHE: dict[tuple[int, int], pygame.Surface] = {}
+
+
+def oscillation(tick: int, period: int, phase: int = 0, motion: str = "sine") -> float:
+    """Deterministic position factor in [0.0, 1.0] at `tick`.
+
+    - "sine": smooth cosine ease-in-out ``0.5 * (1 - cos(2*pi*u))`` (slows at endpoints).
+    - "linear": constant-speed triangular ping-pong.
+    """
+    p = period if period >= 2 else 2
+    u = ((tick + phase) % p) / p
+    if motion == "linear":
+        return 2.0 * u if u < 0.5 else 2.0 * (1.0 - u)
+    return 0.5 * (1.0 - math.cos(math.tau * u))
+
 
 def spike_box(tx: int, ty: int, facing: int, ts: int = 16) -> tuple:
     """Deadly box (x, y, w, h) in px of a spike tile at tile (tx, ty)."""
     x, y, w, h = SPIKE_BOXES.get(facing, SPIKE_BOXES[UP])
+    return (tx * ts + x, ty * ts + y, w, h)
+
+
+def spring_box(tx: int, ty: int, facing: int, ts: int = 16) -> tuple:
+    """Trigger box (x, y, w, h) in px of a spring tile at tile (tx, ty)."""
+    x, y, w, h = SPRING_BOXES.get(facing, SPRING_BOXES[UP])
     return (tx * ts + x, ty * ts + y, w, h)
 
 
@@ -117,28 +177,373 @@ class FlameJet:
         return self.state(tick) == "burn"
 
 
+class MovingPlatform:
+    """Deterministic one-way top-solid platform driven purely by `hazards.clock`."""
+
+    __slots__ = (
+        "tile_pos",
+        "variant",
+        "width_tiles",
+        "period",
+        "phase",
+        "motion",
+        "ts",
+        "x0",
+        "y0",
+        "dx_px",
+        "dy_px",
+        "w_px",
+        "h_px",
+        "min_x",
+        "max_x",
+        "min_y",
+        "max_y",
+        "ix",
+        "iy",
+        "rect",
+        "last_dx",
+        "last_dy",
+        "_tick",
+    )
+
+    def __init__(self, tile: dict, ts: int = 16):
+        tx, ty = tile["pos"]
+        self.tile_pos = (int(tx), int(ty))
+        self.variant = int(tile.get("variant", 0))
+        def_dx, def_dy = PLATFORM_VARIANT_DELTA.get(self.variant, (4, 0))
+        dx_tiles = float(tile["dx"]) if "dx" in tile else float(def_dx)
+        dy_tiles = float(tile["dy"]) if "dy" in tile else float(def_dy)
+        self.width_tiles = max(1, int(tile.get("width", PLATFORM_DEFAULT_WIDTH)))
+        self.period = max(2, int(tile.get("period", PLATFORM_PERIOD)))
+        self.phase = int(tile.get("phase", 0))
+        self.motion = str(tile.get("motion", "sine"))
+        self.ts = ts
+
+        self.x0 = int(tx) * ts
+        self.y0 = int(ty) * ts
+        self.dx_px = dx_tiles * ts
+        self.dy_px = dy_tiles * ts
+        self.w_px = self.width_tiles * ts
+        self.h_px = PLATFORM_HEIGHT
+
+        x_end = self.x0 + self.dx_px
+        y_end = self.y0 + self.dy_px
+        self.min_x = int(math.floor(min(self.x0, x_end)))
+        self.max_x = int(math.ceil(max(self.x0, x_end))) + self.w_px
+        self.min_y = int(math.floor(min(self.y0, y_end)))
+        self.max_y = int(math.ceil(max(self.y0, y_end))) + self.h_px
+
+        ix, iy = self.pos_at(0)
+        self.ix = ix
+        self.iy = iy
+        self.rect = pygame.Rect(ix, iy, self.w_px, self.h_px)
+        self.last_dx = 0
+        self.last_dy = 0
+        self._tick = 0
+
+    def pos_at(self, tick: int) -> tuple[int, int]:
+        """Exact integer world pixel top-left at `tick`."""
+        if self.dx_px == 0.0 and self.dy_px == 0.0:
+            return self.x0, self.y0
+        f = oscillation(tick, self.period, self.phase, self.motion)
+        return round(self.x0 + self.dx_px * f), round(self.y0 + self.dy_px * f)
+
+    def rect_at(self, tick: int) -> pygame.Rect:
+        """Solid top-surface rect at `tick` (returns cached rect when synced)."""
+        if tick == self._tick:
+            return self.rect
+        ix, iy = self.pos_at(tick)
+        return pygame.Rect(ix, iy, self.w_px, self.h_px)
+
+    def sync(self, tick: int, prev_tick: int | None = None) -> tuple[int, int, int, int]:
+        """Update cached position to `tick`; returns `(prev_x, prev_y, dx, dy)`."""
+        if prev_tick is None:
+            prev_tick = tick - 1
+        # Reuse cached (ix, iy) on normal sequential ticks (halves oscillation trig calls)
+        if prev_tick == self._tick:
+            px0, py0 = self.ix, self.iy
+        else:
+            px0, py0 = self.pos_at(prev_tick)
+        px1, py1 = self.pos_at(tick)
+        dx = px1 - px0
+        dy = py1 - py0
+        self.ix = px1
+        self.iy = py1
+        self.rect.x = px1
+        self.rect.y = py1
+        self.last_dx = dx
+        self.last_dy = dy
+        self._tick = tick
+        return px0, py0, dx, dy
+
+
+class Sawblade:
+    """Deterministic patrolling/spinning sawblade hazard driven by `hazards.clock`."""
+
+    __slots__ = (
+        "tile_pos",
+        "variant",
+        "period",
+        "phase",
+        "motion",
+        "ts",
+        "cx0",
+        "cy0",
+        "dx_px",
+        "dy_px",
+        "radius",
+        "r_sq",
+        "min_x",
+        "max_x",
+        "min_y",
+        "max_y",
+        "cx",
+        "cy",
+        "_tick",
+    )
+
+    def __init__(self, tile: dict, ts: int = 16):
+        tx, ty = tile["pos"]
+        self.tile_pos = (int(tx), int(ty))
+        self.variant = int(tile.get("variant", 0))
+        def_dx, def_dy = SAW_VARIANT_DELTA.get(self.variant, (4, 0))
+        dx_tiles = float(tile["dx"]) if "dx" in tile else float(def_dx)
+        dy_tiles = float(tile["dy"]) if "dy" in tile else float(def_dy)
+        self.period = max(2, int(tile.get("period", SAW_PERIOD)))
+        self.phase = int(tile.get("phase", 0))
+        self.motion = str(tile.get("motion", "sine"))
+        self.ts = ts
+
+        self.cx0 = int(tx) * ts + ts * 0.5
+        self.cy0 = int(ty) * ts + ts * 0.5
+        self.dx_px = dx_tiles * ts
+        self.dy_px = dy_tiles * ts
+        self.radius = SAW_HIT_RADIUS
+        self.r_sq = SAW_HIT_RADIUS * SAW_HIT_RADIUS
+
+        cx_end = self.cx0 + self.dx_px
+        cy_end = self.cy0 + self.dy_px
+        pad = self.radius + 4
+        self.min_x = min(self.cx0, cx_end) - pad
+        self.max_x = max(self.cx0, cx_end) + pad
+        self.min_y = min(self.cy0, cy_end) - pad
+        self.max_y = max(self.cy0, cy_end) + pad
+
+        self._tick = -1
+        self.cx, self.cy = self.center_at(0)
+        self._tick = 0
+
+    def center_at(self, tick: int) -> tuple[float, float]:
+        """World pixel center `(cx, cy)` at `tick`."""
+        if self.dx_px == 0.0 and self.dy_px == 0.0:
+            return self.cx0, self.cy0
+        if tick == self._tick:
+            return self.cx, self.cy
+        f = oscillation(tick, self.period, self.phase, self.motion)
+        return self.cx0 + self.dx_px * f, self.cy0 + self.dy_px * f
+
+    def sync(self, tick: int) -> None:
+        if tick == self._tick:
+            return
+        if self.dx_px == 0.0 and self.dy_px == 0.0:
+            self.cx, self.cy = self.cx0, self.cy0
+        else:
+            f = oscillation(tick, self.period, self.phase, self.motion)
+            self.cx = self.cx0 + self.dx_px * f
+            self.cy = self.cy0 + self.dy_px * f
+        self._tick = tick
+
+    def hits_box(self, x0: float, y0: float, x1: float, y1: float, tick: int) -> bool:
+        """Zero-allocation circle-vs-AABB test against box `[x0, x1] x [y0, y1]` at `tick`."""
+        if x1 <= self.min_x or x0 >= self.max_x or y1 <= self.min_y or y0 >= self.max_y:
+            return False
+        if tick == self._tick:
+            cx, cy = self.cx, self.cy
+        else:
+            cx, cy = self.center_at(tick)
+        r = self.radius
+        if x1 <= cx - r or x0 >= cx + r or y1 <= cy - r or y0 >= cy + r:
+            return False
+        nx = x0 if cx < x0 else (x1 if cx > x1 else cx)
+        ny = y0 if cy < y0 else (y1 if cy > y1 else cy)
+        dx = cx - nx
+        dy = cy - ny
+        return dx * dx + dy * dy < self.r_sq
+
+    def hits_rect(self, rect: pygame.Rect, tick: int) -> bool:
+        """True if `rect` intersects this saw's inset circular hitbox at `tick`."""
+        return self.hits_box(rect.left, rect.top, rect.right, rect.bottom, tick)
+
+    def hitbox_at(self, tick: int) -> pygame.Rect:
+        cx, cy = self.center_at(tick)
+        r = self.radius
+        return pygame.Rect(int(cx - r), int(cy - r), r * 2, r * 2)
+
+
+class SpringPad:
+    """Kinetic launch pad (stateless physics trigger, cosmetic coil animation)."""
+
+    __slots__ = ("tile_pos", "facing", "power", "has_custom_power", "ts", "rect", "triggered_at")
+
+    def __init__(self, tile: dict, ts: int = 16):
+        tx, ty = tile["pos"]
+        self.tile_pos = (int(tx), int(ty))
+        self.facing = int(tile.get("variant", UP))
+        self.has_custom_power = "power" in tile
+        self.power = abs(float(tile["power"])) if self.has_custom_power else abs(SPRING_VELOCITY)
+        self.ts = ts
+        self.rect = pygame.Rect(spring_box(self.tile_pos[0], self.tile_pos[1], self.facing, ts))
+        self.triggered_at = -1000
+
+    def trigger(self, entity, tick: int, game=None) -> bool:
+        """Apply spring launch to `entity` if eligible. Returns True when triggered."""
+        vel = entity.velocity
+        facing = self.facing
+        if facing == UP:
+            # Gate lets a normal jump (-3.0) upgrade to full spring bounce when power > 3.5,
+            # while scaling down for custom low-power springs so they never multi-trigger.
+            gate = -min(3.5, self.power * 0.85)
+            if vel[1] <= gate:
+                return False
+            vel[1] = -self.power
+            # If cancelling an active high-speed dash into a vertical spring, apply normal
+            # dash deceleration so clearing `dashing` does not cause an infinite horizontal fling.
+            if abs(getattr(entity, "dashing", 0)) > DASH_MIN_ACTIVE_ABS:
+                vel[0] *= 0.1
+        elif facing == DOWN:
+            down_v = self.power if self.has_custom_power else abs(SPRING_DOWN_VY)
+            if vel[1] >= min(1.5, down_v * 0.5):
+                return False
+            vel[1] = down_v
+            if abs(getattr(entity, "dashing", 0)) > DASH_MIN_ACTIVE_ABS:
+                vel[0] *= 0.1
+        elif facing == LEFT:
+            side_vx = self.power if self.has_custom_power else SPRING_SIDE_VX
+            if vel[0] <= -side_vx * 0.5:
+                return False
+            vel[0] = -side_vx
+            vel[1] = min(vel[1], SPRING_SIDE_VY)
+        elif facing == RIGHT:
+            side_vx = self.power if self.has_custom_power else SPRING_SIDE_VX
+            if vel[0] >= side_vx * 0.5:
+                return False
+            vel[0] = side_vx
+            vel[1] = min(vel[1], SPRING_SIDE_VY)
+        else:
+            return False
+
+        # Clear contact flags so wall-adjacent springs never clamp launch via wall_slide
+        col = entity.collisions
+        col["down"] = False
+        col["up"] = False
+        col["left"] = False
+        col["right"] = False
+        if hasattr(entity, "wall_slide"):
+            entity.wall_slide = False
+        if hasattr(entity, "rolling"):
+            entity.rolling = False
+        if hasattr(entity, "spin"):
+            entity.spin = 0
+        if hasattr(entity, "air_time"):
+            entity.air_time = 5
+        if hasattr(entity, "jumps"):
+            entity.jumps = 0
+        if hasattr(entity, "_max_air_jumps"):
+            entity.air_jumps = entity._max_air_jumps()
+        if hasattr(entity, "dashing"):
+            entity.dashing = 0
+        if hasattr(entity, "grapple_point"):
+            entity.grapple_point = None
+        if hasattr(entity, "_squash"):
+            entity._squash(-JUMP_STRETCH * 1.4)
+
+        feedback_fn = getattr(entity, "feedback", None)
+        allow_fx = getattr(game, "replaying", False) is not True and (feedback_fn is None or bool(feedback_fn()))
+        if allow_fx:
+            self.triggered_at = tick
+        if game is not None and allow_fx:
+            audio = getattr(game, "audio", None)
+            if audio is not None:
+                audio.play("spring")
+            sparks = getattr(game, "sparks", None)
+            if isinstance(sparks, list):
+                from scripts.spark import Spark
+
+                dx, dy = FACING.get(facing, FACING[UP])
+                base = math.atan2(dy, dx)
+                cx, cy = self.rect.center
+                # Deterministic burst angles (never consumes simulation RNG)
+                for idx in range(5):
+                    spread = (idx - 2) * 0.34
+                    sparks.append(Spark((cx, cy), base + spread, 2.2 + (idx % 2) * 0.6))
+        return True
+
+
+def _assemble_platform_surface(width_tiles: int, parts: list | None, ts: int = 16) -> pygame.Surface:
+    """Build and cache a single blit-ready surface for a `width_tiles`-wide moving platform."""
+    key = (width_tiles, id(parts) if parts else 0)
+    cached = _PLATFORM_SURF_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    w = width_tiles * ts
+    h = PLATFORM_HEIGHT
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    if parts and len(parts) >= 3:
+        left_img, mid_img, right_img = parts[0], parts[1], parts[2]
+        if width_tiles == 1:
+            surf.blit(mid_img, (0, 0))
+        else:
+            surf.blit(left_img, (0, 0))
+            for i in range(1, width_tiles - 1):
+                surf.blit(mid_img, (i * ts, 0))
+            surf.blit(right_img, ((width_tiles - 1) * ts, 0))
+    else:
+        surf.fill(PLAT_DARK, (0, 0, w, h))
+        surf.fill(PLAT_BODY, (1, 1, w - 2, h - 2))
+        surf.fill(PLAT_TOP, (1, 1, w - 2, 2))
+        surf.fill(PLAT_GLOW, (3, h - 2, max(2, w - 6), 1))
+    if pygame.display.get_surface() is not None:
+        surf = surf.convert_alpha()
+    if len(_PLATFORM_SURF_CACHE) > 64:
+        _PLATFORM_SURF_CACHE.clear()
+    _PLATFORM_SURF_CACHE[key] = surf
+    return surf
+
+
 class HazardSystem:
-    """The hazards of the loaded level: deadly zones by tile and the state of
-    the crumbling blocks. Built by every level load (Game.load_level,
-    HeadlessGame._load_level); `restore()` puts fallen blocks back before a
-    respawn."""
+    """The hazards and moving elements of the loaded level.
+
+    Built by every level load (Game.load_level, HeadlessGame._load_level);
+    `restore()` puts fallen crumbling blocks back before a respawn.
+    """
 
     def __init__(self, tilemap):
         self.tilemap = tilemap
         ts = self.ts = tilemap.tile_size
         self.jets: list[FlameJet] = []
-        # tile -> [(rect, cause, jet or None)]: zones overlapping that tile
+        self.platforms: list[MovingPlatform] = []
+        self.saws: list[Sawblade] = []
+        self.springs: list[SpringPad] = []
+        self._spring_cells: dict[tuple[int, int], list[SpringPad]] = {}
+        self._spring_near: set[tuple[int, int]] = set()
+        # tile -> [(rect, cause, jet or None)]: static/flame deadly zones overlapping that tile
         self.zones: dict[tuple, list] = {}
         self.crumbling: dict[str, int] = {}  # tile key -> frames until it falls
         self.fallen: dict[str, list] = {}  # tile key -> [tile, frames until it is back]
         self.crumble_count = 0
         self.clock = 0  # ticks since the level was loaded (update() counts them)
+        # Cached asset frames for zero LazyAssetMap lookup per render frame
+        self._cached_assets_id: int = -1
+        self._cached_plat_parts = None
+        self._cached_saw_frames = None
+        self._cached_spring_frames = None
 
         def solid(x, y):
             return bool(tilemap.solid_check((x * ts, y * ts)))
 
         tiles_iter = (
-            tilemap.tiles_of_type(SPIKES, FLAMEJET, CRUMBLE)
+            tilemap.tiles_of_type(SPIKES, FLAMEJET, CRUMBLE, MOVING_PLATFORM, SAWBLADE, SPRING)
             if hasattr(tilemap, "tiles_of_type")
             else tilemap.tilemap.values()
         )
@@ -154,70 +559,376 @@ class HazardSystem:
                     self._zone(cell, pygame.Rect(flame_box(cell, jet.facing, ts)), "flame", jet)
             elif kind == CRUMBLE:
                 self.crumble_count += 1
+            elif kind == MOVING_PLATFORM:
+                self.platforms.append(MovingPlatform(tile, ts))
+            elif kind == SAWBLADE:
+                self.saws.append(Sawblade(tile, ts))
+            elif kind == SPRING:
+                pad = SpringPad(tile, ts)
+                self.springs.append(pad)
+                ix, iy = int(tx), int(ty)
+                self._spring_cells.setdefault((ix, iy), []).append(pad)
+                # Pre-expand 1-tile neighborhood for O(1) zero-alloc rejection in check_springs
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        self._spring_near.add((ix + dx, iy + dy))
+
+        # Precompute aggregate sweep bounding boxes for O(1) hot-path culling
+        if self.platforms:
+            self._p_min_x = min(p.min_x for p in self.platforms)
+            self._p_max_x = max(p.max_x for p in self.platforms)
+            self._p_min_y = min(p.min_y for p in self.platforms)
+            self._p_max_y = max(p.max_y for p in self.platforms)
+        else:
+            self._p_min_x = self._p_max_x = self._p_min_y = self._p_max_y = 0
+
+        if self.saws:
+            self._s_min_x = min(s.min_x for s in self.saws)
+            self._s_max_x = max(s.max_x for s in self.saws)
+            self._s_min_y = min(s.min_y for s in self.saws)
+            self._s_max_y = max(s.max_y for s in self.saws)
+        else:
+            self._s_min_x = self._s_max_x = self._s_min_y = self._s_max_y = 0.0
+
+        self.has_renderables: bool = bool(self.jets or self.platforms or self.saws or self.springs)
+        self._has_update_work: bool = bool(self.platforms or self.saws or self.crumble_count)
 
     def _zone(self, cell, rect, cause, jet):
         self.zones.setdefault(cell, []).append((rect, cause, jet))
 
     @property
     def empty(self) -> bool:
-        return not self.zones and not self.crumble_count
+        return not self.zones and not self.crumble_count and not self.platforms and not self.saws and not self.springs
 
-    # --- deadly zones ---------------------------------------------------------------
+    def sync_clock(self, tick: int) -> None:
+        """Jump `clock` to `tick` and sync cached platform/saw coordinates (e.g. snapshot restore)."""
+        self.clock = int(tick)
+        prev = max(0, self.clock - 1)
+        for plat in self.platforms:
+            plat.sync(self.clock, prev)
+        for saw in self.saws:
+            saw.sync(self.clock)
+
+    # --- moving platforms -----------------------------------------------------------
+    def _carry_entity(self, entity, dx: int, dy: int) -> None:
+        """Translate a riding entity by `(dx, dy)` while blocking against static solid tiles."""
+        tm = self.tilemap
+        if dx != 0:
+            entity.pos[0] += dx
+            er = entity.rect()
+            for rect in tm.physics_rects_around(entity.pos):
+                if er.colliderect(rect):
+                    if dx > 0:
+                        er.right = rect.left
+                    else:
+                        er.left = rect.right
+                    entity.pos[0] = float(er.x)
+        if dy != 0:
+            entity.pos[1] += dy
+            er = entity.rect()
+            for rect in tm.physics_rects_around(entity.pos):
+                if er.colliderect(rect):
+                    if dy > 0:
+                        er.bottom = rect.top
+                    else:
+                        er.top = rect.bottom
+                    entity.pos[1] = float(er.y)
+
+    def _carry_rider_list(
+        self, riders: list, plat: MovingPlatform, px0: int, py0: int, dx: int, dy: int, carried: set
+    ) -> None:
+        prev_left = px0
+        prev_right = px0 + plat.w_px
+        prev_top = py0
+        top_lo = prev_top - 1
+        top_hi = prev_top + 2
+        for ent in riders:
+            eid = id(ent)
+            if eid in carried:
+                continue
+            pos = ent.pos
+            sz = ent.size
+            ex = int(pos[0])
+            if ex + sz[0] <= prev_left or ex >= prev_right:
+                continue
+            eb = int(pos[1]) + sz[1]
+            if eb < top_lo or eb > top_hi:
+                continue
+            # Only carry genuinely standing entities (not fast-falling entities grazing past)
+            if not ent.collisions.get("down") and (eb > prev_top + 1 or eb < prev_top or ent.velocity[1] > 0.5):
+                continue
+            self._carry_entity(ent, dx, dy)
+            carried.add(eid)
+
+    def step_platforms(self, entities: Iterable, prev_clock: int, curr_clock: int) -> None:
+        """Advance moving platforms from `prev_clock` to `curr_clock` and carry standing entities."""
+        if not self.platforms:
+            return
+        p_min_x = self._p_min_x
+        p_max_x = self._p_max_x
+        p_min_y = self._p_min_y - 4
+        p_max_y = self._p_max_y + 4
+        # Filter down to entities actually inside the aggregate platform region
+        riders = []
+        for e in entities:
+            if not e.alive or e.velocity[1] < 0:
+                continue
+            if getattr(e, "lives", 1) <= 0 or getattr(e, "grapple_point", None) is not None:
+                continue
+            pos = e.pos
+            sz = e.size
+            ex = pos[0]
+            ey = pos[1]
+            if ex + sz[0] <= p_min_x or ex >= p_max_x or ey + sz[1] < p_min_y or ey > p_max_y:
+                continue
+            riders.append(e)
+
+        carried: set[int] | None = None
+        for plat in self.platforms:
+            px0, py0, dx, dy = plat.sync(curr_clock, prev_clock)
+            if (dx == 0 and dy == 0) or not riders:
+                continue
+            if carried is None:
+                carried = set()
+            self._carry_rider_list(riders, plat, px0, py0, dx, dy, carried)
+
+    def carry_ghost(self, entity) -> None:
+        """Carry a replay ghost entity by the current tick's platform delta without advancing clock."""
+        if not self.platforms or entity.velocity[1] < 0 or getattr(entity, "grapple_point", None) is not None:
+            return
+        pos = entity.pos
+        sz = entity.size
+        ex = int(pos[0])
+        eb = int(pos[1]) + sz[1]
+        for plat in self.platforms:
+            dx = plat.last_dx
+            dy = plat.last_dy
+            if dx == 0 and dy == 0:
+                continue
+            prev_left = plat.ix - dx
+            prev_top = plat.iy - dy
+            if ex + sz[0] <= prev_left or ex >= prev_left + plat.w_px:
+                continue
+            if prev_top - 1 <= eb <= prev_top + 2:
+                if entity.collisions.get("down") or (prev_top <= eb <= prev_top + 1 and entity.velocity[1] <= 0.5):
+                    self._carry_entity(entity, dx, dy)
+                    return
+
+    def landing_platform_top(self, entity_rect: pygame.Rect, prev_bottom: int) -> int | None:
+        """Top Y of the highest moving platform `entity_rect` lands on or stands on, else None."""
+        if not self.platforms:
+            return None
+        el = entity_rect.left
+        er = entity_rect.right
+        eb = entity_rect.bottom
+        if er <= self._p_min_x or el >= self._p_max_x or eb < self._p_min_y or prev_bottom > self._p_max_y + 4:
+            return None
+        tick = self.clock
+        best_top: int | None = None
+        for plat in self.platforms:
+            if er <= plat.min_x or el >= plat.max_x or eb < plat.min_y or prev_bottom > plat.max_y + 4:
+                continue
+            pr = plat.rect_at(tick)
+            if er <= pr.left or el >= pr.right:
+                continue
+            top = pr.top
+            prev_plat_top = top - plat.last_dy
+            allow_top = (top if top >= prev_plat_top else prev_plat_top) + 2
+            if prev_bottom <= allow_top and eb >= top:
+                if best_top is None or top < best_top:
+                    best_top = top
+        return best_top
+
+    def has_platform_at(self, pos: tuple[float, float], tick: int | None = None) -> bool:
+        """True if point `(x, y)` lies inside a moving platform's support top band (for enemy edge AI)."""
+        if not self.platforms:
+            return False
+        px, py = pos[0], pos[1]
+        if px < self._p_min_x or px >= self._p_max_x or py < self._p_min_y or py >= self._p_max_y + 4:
+            return False
+        if tick is None:
+            tick = self.clock
+        for plat in self.platforms:
+            if px < plat.min_x or px >= plat.max_x or py < plat.min_y or py >= plat.max_y + 4:
+                continue
+            pr = plat.rect_at(tick)
+            if pr.left <= px < pr.right and pr.top <= py < pr.bottom + 4:
+                return True
+        return False
+
+    # --- spring pads ----------------------------------------------------------------
+    def check_springs(self, entity, game=None) -> bool:
+        """Trigger any spring pad overlapping `entity`. Returns True if launched."""
+        near = self._spring_near
+        if not near:
+            return False
+        ts = self.ts
+        pos = entity.pos
+        tx0 = int(pos[0]) // ts
+        ty0 = int(pos[1]) // ts
+        # O(1) zero-allocation reject for 99.9% of ticks
+        if (tx0, ty0) not in near:
+            return False
+        rect = entity.rect()
+        tick = self.clock
+        x0 = rect.left // ts
+        x1 = (rect.right - 1) // ts
+        y0 = rect.top // ts
+        y1 = (rect.bottom - 1) // ts
+        cells = self._spring_cells
+        for tx in range(x0, x1 + 1):
+            for ty in range(y0, y1 + 1):
+                pads = cells.get((tx, ty))
+                if not pads:
+                    continue
+                for pad in pads:
+                    if pad.rect.colliderect(rect) and pad.trigger(entity, tick, game):
+                        return True
+        return False
+
+    # --- deadly zones (spikes, flames, sawblades) -----------------------------------
     def lethal(self, rect: pygame.Rect, tick: int | None = None, only: str | None = None) -> str | None:
-        """Cause of a hit ("spikes", "flame") if `rect` touches a deadly zone at
+        """Cause of a hit ("spikes", "flame", "saw") if `rect` touches a deadly zone at
         `tick` (default: now, `clock`), else None. `only`: that cause alone."""
-        touch = self.touching(rect, tick, only)
-        return touch[0] if touch else None
+        if tick is None:
+            tick = self.clock
+        if self.zones and only != "saw":
+            ts = self.ts
+            for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
+                for ty in range(rect.top // ts, (rect.bottom - 1) // ts + 1):
+                    for zone, cause, jet in self.zones.get((tx, ty), ()):
+                        if only is not None and cause != only:
+                            continue
+                        if zone.colliderect(rect) and (jet is None or jet.burning(tick)):
+                            return cause
+        if self.saws and (only is None or only == "saw"):
+            rl, rt, rr, rb = rect.left, rect.top, rect.right, rect.bottom
+            if rr > self._s_min_x and rl < self._s_max_x and rb > self._s_min_y and rt < self._s_max_y:
+                for saw in self.saws:
+                    if saw.hits_box(rl, rt, rr, rb, tick):
+                        return "saw"
+        return None
 
     def touching(
         self, rect: pygame.Rect, tick: int | None = None, only: str | None = None
     ) -> "tuple[str, pygame.Rect] | None":
         """(cause, zone) of the deadly zone `rect` touches at `tick`, or None."""
-        if not self.zones:
-            return None
         if tick is None:
             tick = self.clock
-        ts = self.ts
-        for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
-            for ty in range(rect.top // ts, (rect.bottom - 1) // ts + 1):
-                for zone, cause, jet in self.zones.get((tx, ty), ()):
-                    if only is not None and cause != only:
-                        continue
-                    if zone.colliderect(rect) and (jet is None or jet.burning(tick)):
-                        return cause, zone
+        if self.zones and only != "saw":
+            ts = self.ts
+            for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
+                for ty in range(rect.top // ts, (rect.bottom - 1) // ts + 1):
+                    for zone, cause, jet in self.zones.get((tx, ty), ()):
+                        if only is not None and cause != only:
+                            continue
+                        if zone.colliderect(rect) and (jet is None or jet.burning(tick)):
+                            return cause, zone
+        if self.saws and (only is None or only == "saw"):
+            rl, rt, rr, rb = rect.left, rect.top, rect.right, rect.bottom
+            if rr > self._s_min_x and rl < self._s_max_x and rb > self._s_min_y and rt < self._s_max_y:
+                for saw in self.saws:
+                    if saw.hits_box(rl, rt, rr, rb, tick):
+                        return "saw", saw.hitbox_at(tick)
         return None
 
+    def saw_hits_box(self, x0: float, y0: float, x1: float, y1: float, tick: int | None = None) -> bool:
+        """Fast scalar check whether any sawblade intersects `[x0, x1] x [y0, y1]`."""
+        if not self.saws:
+            return False
+        if x1 <= self._s_min_x or x0 >= self._s_max_x or y1 <= self._s_min_y or y0 >= self._s_max_y:
+            return False
+        if tick is None:
+            tick = self.clock
+        for saw in self.saws:
+            if saw.hits_box(x0, y0, x1, y1, tick):
+                return True
+        return False
+
     def burn_enemies(self, enemies: list, game=None) -> int:
-        """Remove the enemies standing in a burning flame (spikes they walk
-        around, see scripts/ai/behaviors.py). Returns how many burned."""
-        if not self.jets:
+        """Remove enemies standing in a burning flame or hit by a sawblade. Returns how many died.
+
+        Cosmetic death sparks use deterministic angles (never consuming RNGService),
+        so headless and rendered runs stay bit-for-bit identical.
+        """
+        has_jets = bool(self.jets)
+        has_saws = bool(self.saws)
+        if not (has_jets or has_saws) or not enemies:
             return 0
-        burned = 0
-        for enemy in list(enemies):
-            if self.lethal(enemy.rect(), only="flame"):
-                enemies.remove(enemy)
-                enemy.alive = False
-                burned += 1
-                if game is not None:
-                    if hasattr(game, "sparks"):
-                        from scripts.effects_util import spawn_hit_sparks
+        tick = self.clock
+        s_min_x = self._s_min_x
+        s_max_x = self._s_max_x
+        s_min_y = self._s_min_y
+        s_max_y = self._s_max_y
+        dead_enemies = None
+        for enemy in enemies:
+            pos = enemy.pos
+            sz = enemy.size
+            x0 = pos[0]
+            y0 = pos[1]
+            x1 = x0 + sz[0]
+            y1 = y0 + sz[1]
+            hit = False
+            if has_saws and x1 > s_min_x and x0 < s_max_x and y1 > s_min_y and y0 < s_max_y:
+                for saw in self.saws:
+                    if saw.hits_box(x0, y0, x1, y1, tick):
+                        hit = True
+                        break
+            if not hit and has_jets:
+                er = enemy.rect()
+                if self.lethal(er, tick, only="flame"):
+                    hit = True
+            if hit:
+                if dead_enemies is None:
+                    dead_enemies = []
+                dead_enemies.append(enemy)
+        if not dead_enemies:
+            return 0
+        for enemy in dead_enemies:
+            enemies.remove(enemy)
+            enemy.alive = False
+            if game is not None:
+                er = enemy.rect()
+                sparks = getattr(game, "sparks", None)
+                if isinstance(sparks, list):
+                    from scripts.spark import Spark
 
-                        spawn_hit_sparks(game, enemy.rect().center, count=12)
-                    from scripts.combat_fx import emit_enemy_death_fx
+                    cx, cy = er.center
+                    for idx in range(10):
+                        ang = idx * (math.tau / 10.0) + (tick & 7) * 0.11
+                        sparks.append(Spark((cx, cy), ang, 2.0 + (idx % 3) * 0.9))
+                from scripts.combat_fx import emit_enemy_death_fx
 
-                    emit_enemy_death_fx(game, enemy, impact_vel=(0.0, -1.5))
-        return burned
+                emit_enemy_death_fx(game, enemy, impact_vel=(0.0, -1.5))
+        return len(dead_enemies)
 
-    # --- crumbling blocks -----------------------------------------------------------
-    def update(self, players: Iterable, game=None) -> None:
-        """Advance one tick: the clock, and the crumbling blocks (start the ones a
-        player stands on, drop the ripe ones, bring fallen ones back)."""
+    # --- tick update ----------------------------------------------------------------
+    def update(self, players: Iterable, game=None, enemies: Iterable = ()) -> None:
+        """Advance one tick: the clock, moving platforms (carrying riders), saw caches,
+        and crumbling blocks."""
+        prev_clock = self.clock
         self.clock += 1
+        curr_clock = self.clock
+
+        player_list = None
+        if self.platforms:
+            if enemies:
+                player_list = list(players)
+                self.step_platforms(player_list + list(enemies), prev_clock, curr_clock)
+            else:
+                self.step_platforms(players, prev_clock, curr_clock)
+
+        if self.saws:
+            for saw in self.saws:
+                saw.sync(curr_clock)
+
         if not self.crumble_count:
             return
+        if player_list is None:
+            player_list = list(players)
         tm = self.tilemap.tilemap
         ts = self.ts
-        for p in players:
+        for p in player_list:
             if not p.collisions.get("down"):
                 continue
             r = p.rect()
@@ -250,7 +961,6 @@ class HazardSystem:
         audio = getattr(game, "audio", None)
         if broke and audio is not None:
             audio.play("crumble")  # once, however many blocks give way together
-        players = list(players)
         for key in list(self.fallen):
             entry = self.fallen[key]
             entry[1] -= 1
@@ -258,7 +968,7 @@ class HazardSystem:
                 continue
             tile = entry[0]
             rect = pygame.Rect(tile["pos"][0] * ts, tile["pos"][1] * ts, ts, ts)
-            if any(rect.colliderect(p.rect()) for p in players):
+            if any(rect.colliderect(p.rect()) for p in player_list):
                 continue  # wait until nobody stands inside it
             tm[key] = tile
             if hasattr(self.tilemap, "_cache_add_tile"):
@@ -266,7 +976,7 @@ class HazardSystem:
             del self.fallen[key]
 
     def restore(self) -> None:
-        """Put every fallen or cracking block back whole (respawn)."""
+        """Put every fallen or cracking block back whole and reset cosmetic spring timers (respawn)."""
         tm = self.tilemap.tilemap
         for key, (tile, _left) in self.fallen.items():
             tile["variant"] = 0
@@ -278,29 +988,149 @@ class HazardSystem:
                 tm[key]["variant"] = 0
         self.fallen.clear()
         self.crumbling.clear()
+        for pad in self.springs:
+            pad.triggered_at = -1000
 
     # --- drawing --------------------------------------------------------------------
-    def render(self, surf: pygame.Surface, offset=(0, 0), tick: int | None = None) -> None:
-        """Draw the flames (the nozzles, spikes and blocks are tiles). Reads
-        nothing but the clock: no RNG, so drawing never changes the game."""
-        if not self.jets:
+    def _ensure_render_assets(self, assets: dict | None) -> None:
+        aid = id(assets) if assets is not None else 0
+        if aid == self._cached_assets_id:
+            return
+        self._cached_assets_id = aid
+        if assets is None:
+            self._cached_plat_parts = None
+            self._cached_saw_frames = None
+            self._cached_spring_frames = None
+            return
+        self._cached_plat_parts = assets.get("moving_platform_body") if self.platforms else None
+        self._cached_saw_frames = assets.get("sawblade_spin") if self.saws else None
+        self._cached_spring_frames = assets.get("spring_anim") if self.springs else None
+
+    def render(self, surf: pygame.Surface, offset=(0, 0), tick: int | None = None, assets: dict | None = None) -> None:
+        """Draw flames, moving platforms, patrolling sawblades, and animated springs.
+        Reads nothing but `tick` and `assets`: no RNG, so drawing never changes the game."""
+        if not self.has_renderables:
             return
         if tick is None:
             tick = self.clock
-        ts = self.ts
+        if assets is None:
+            game = getattr(self.tilemap, "game", None)
+            assets = getattr(game, "assets", None) if game is not None else None
+        self._ensure_render_assets(assets)
+        ox, oy = offset[0], offset[1]
         w, h = surf.get_size()
-        for jet in self.jets:
-            jx, jy = jet.pos[0] * ts - offset[0], jet.pos[1] * ts - offset[1]
+
+        if self.platforms:
+            self._render_platforms(surf, ox, oy, w, h, tick)
+        if self.springs:
+            self._render_springs(surf, ox, oy, w, h, tick)
+        if self.saws:
+            self._render_saws(surf, ox, oy, w, h, tick)
+        if self.jets:
+            ts = self.ts
             reach = (FLAME_REACH + 1) * ts
-            if jx < -reach or jy < -reach or jx > w + reach or jy > h + reach:
+            for jet in self.jets:
+                jx, jy = jet.pos[0] * ts - ox, jet.pos[1] * ts - oy
+                if jx < -reach or jy < -reach or jx > w + reach or jy > h + reach:
+                    continue
+                state = jet.state(tick)
+                if state == "off":
+                    continue
+                if state == "warn":
+                    self._draw_warn(surf, jet, offset, tick)
+                else:
+                    self._draw_flame(surf, jet, offset, tick)
+
+    def _draw_track(self, surf: pygame.Surface, x0: int, y0: int, x1: int, y1: int) -> None:
+        """Draw a crisp recessed guide rail with end-cap anchor bolts."""
+        pygame.draw.line(surf, TRACK_LINE, (x0, y0), (x1, y1), 3)
+        pygame.draw.line(surf, TRACK_HILITE, (x0, y0), (x1, y1), 1)
+        for bx, by in ((x0, y0), (x1, y1)):
+            surf.fill(TRACK_LINE, (bx - 2, by - 2, 5, 5))
+            surf.fill(TRACK_BOLT, (bx - 1, by - 1, 3, 3))
+
+    def _render_platforms(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
+        if self._p_max_x < ox - 8 or self._p_min_x > ox + w + 8 or self._p_max_y < oy - 8 or self._p_min_y > oy + h + 8:
+            return
+        parts = self._cached_plat_parts
+        for plat in self.platforms:
+            if plat.max_x < ox - 8 or plat.min_x > ox + w + 8 or plat.max_y < oy - 8 or plat.min_y > oy + h + 8:
                 continue
-            state = jet.state(tick)
-            if state == "off":
+            if plat.dx_px != 0.0 or plat.dy_px != 0.0:
+                hw = plat.w_px // 2
+                hh = plat.h_px // 2
+                tx0 = int(plat.x0 + hw - ox)
+                ty0 = int(plat.y0 + hh - oy)
+                tx1 = int(plat.x0 + plat.dx_px + hw - ox)
+                ty1 = int(plat.y0 + plat.dy_px + hh - oy)
+                self._draw_track(surf, tx0, ty0, tx1, ty1)
+            pr = plat.rect_at(tick)
+            px = int(pr.x - ox)
+            py = int(pr.y - oy)
+            body = _assemble_platform_surface(plat.width_tiles, parts, self.ts)
+            surf.blit(body, (px, py))
+
+    def _render_saws(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
+        if (
+            self._s_max_x < ox - 12
+            or self._s_min_x > ox + w + 12
+            or self._s_max_y < oy - 12
+            or self._s_min_y > oy + h + 12
+        ):
+            return
+        frames = self._cached_saw_frames
+        frame = frames[(tick // 3) % len(frames)] if frames else None
+        fw_half = frame.get_width() // 2 if frame is not None else 0
+        fh_half = frame.get_height() // 2 if frame is not None else 0
+        for saw in self.saws:
+            if saw.max_x < ox - 12 or saw.min_x > ox + w + 12 or saw.max_y < oy - 12 or saw.min_y > oy + h + 12:
                 continue
-            if state == "warn":
-                self._draw_warn(surf, jet, offset, tick)
+            if saw.dx_px != 0.0 or saw.dy_px != 0.0:
+                tx0 = int(saw.cx0 - ox)
+                ty0 = int(saw.cy0 - oy)
+                tx1 = int(saw.cx0 + saw.dx_px - ox)
+                ty1 = int(saw.cy0 + saw.dy_px - oy)
+                self._draw_track(surf, tx0, ty0, tx1, ty1)
+            cx, cy = saw.center_at(tick)
+            sx = int(round(cx - ox))
+            sy = int(round(cy - oy))
+            if frame is not None:
+                surf.blit(frame, (sx - fw_half, sy - fh_half))
             else:
-                self._draw_flame(surf, jet, offset, tick)
+                pygame.draw.circle(surf, TRACK_BOLT, (sx, sy), saw.radius + 2)
+                pygame.draw.circle(surf, TRACK_LINE, (sx, sy), saw.radius, 1)
+                pygame.draw.circle(surf, SAW_HUB, (sx, sy), 2)
+
+    def _render_springs(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
+        ts = self.ts
+        frames = self._cached_spring_frames
+        has_frames = frames is not None and len(frames) >= 12
+        for pad in self.springs:
+            px = pad.tile_pos[0] * ts - ox
+            py = pad.tile_pos[1] * ts - oy
+            if px < -ts or py < -ts or px > w + ts or py > h + ts:
+                continue
+            age = tick - pad.triggered_at
+            if 0 <= age < 3:
+                state_idx = 1
+            elif 3 <= age < 11:
+                state_idx = 2
+            elif 11 <= age < SPRING_ANIM_FRAMES:
+                state_idx = 1 if (age // 2) % 2 == 0 else 0
+            else:
+                state_idx = 0
+            if has_frames:
+                surf.blit(frames[pad.facing * 3 + state_idx], (int(px), int(py)))
+            else:
+                r = pad.rect
+                rx, ry = int(r.x - ox), int(r.y - oy)
+                stretch = 3 if state_idx == 2 else (-2 if state_idx == 1 else 0)
+                if pad.facing == UP:
+                    surf.fill(SPRING_BASE_COL, (rx, ry + r.h - 3, r.w, 3))
+                    surf.fill(SPRING_COIL_COL, (rx + 3, ry + 3 - stretch, r.w - 6, max(2, r.h - 6 + stretch)))
+                    surf.fill(SPRING_PAD_COL, (rx, ry - stretch, r.w, 3))
+                else:
+                    surf.fill(SPRING_PAD_COL, (rx, ry, r.w, r.h))
 
     def _mouth(self, jet: FlameJet, offset) -> tuple:
         """Screen px of the middle of the nozzle's open side."""

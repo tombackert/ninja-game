@@ -320,9 +320,9 @@ class UI:
         if atmosphere is not None:
             atmosphere.render_fixtures(game.display, game.tilemap, render_scroll)
             atmosphere.render_foliage(game.display, game.tilemap, render_scroll)
-        # Flames of the flame jets (the hazards' other parts are tiles)
+        # Dynamic hazards & moving elements (flames, moving platforms, sawblades, springs)
         hazards = getattr(game, "hazards", None)
-        if hazards is not None and getattr(hazards, "jets", None):
+        if hazards is not None and getattr(hazards, "has_renderables", bool(getattr(hazards, "jets", None))):
             hazards.render(game.display, render_scroll)
         # Item blocks bounce overlay & emerging powerup pickups
         item_blocks = getattr(game, "item_blocks", None)

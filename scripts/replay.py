@@ -275,7 +275,10 @@ class ReplayGhost:
         if roll:
             self.entity.roll()
 
-        # 3. Run Physics Update
+        # 3. Run Physics Update (carry ghost on moving platforms using live platform delta)
+        hazards = getattr(self.game, "hazards", None)
+        if hazards is not None and getattr(hazards, "platforms", None):
+            hazards.carry_ghost(self.entity)
         frame_movement = (movement[1] - movement[0], 0)
         self.entity.update(self.game.tilemap, frame_movement)
 

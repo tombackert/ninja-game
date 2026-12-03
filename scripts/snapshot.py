@@ -109,6 +109,7 @@ class SimulationSnapshot:
     next_level: int | None = None
     host_id: int | None = None  # authoritative player ID of the session host
     session_wins: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> wins/clears
+    hazard_clock: int = 0  # deterministic clock of HazardSystem (flames, moving platforms, saws)
 
 
 class SnapshotService:
@@ -249,6 +250,9 @@ class SnapshotService:
             {str(k): int(v) for k, v in raw_session_wins.items()} if isinstance(raw_session_wins, dict) else {}
         )
 
+        hazards_obj = getattr(game, "hazards", None)
+        hazard_clock_val = _int_attr(hazards_obj, "clock", 0) if hazards_obj is not None else 0
+
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
             rng_state=rng_state,
@@ -271,6 +275,7 @@ class SnapshotService:
             next_level=next_val,
             host_id=host_id_val,
             session_wins=session_wins_val,
+            hazard_clock=hazard_clock_val,
         )
 
     @staticmethod
@@ -279,9 +284,12 @@ class SnapshotService:
         if snapshot.rng_state:
             RNGService.get().set_state(snapshot.rng_state)
 
-        # Restore tick counter
+        # Restore tick counter and deterministic hazard clock
         if hasattr(game, "tick"):
             game.tick = snapshot.tick
+        hazards = getattr(game, "hazards", None)
+        if hazards is not None and hasattr(hazards, "sync_clock"):
+            hazards.sync_clock(snapshot.hazard_clock)
 
         # Restore Globals
         game.dead = snapshot.dead_count
@@ -448,6 +456,7 @@ class SnapshotService:
             "next_level": snapshot.next_level,
             "host_id": snapshot.host_id,
             "session_wins": dict(snapshot.session_wins),
+            "hazard_clock": snapshot.hazard_clock,
         }
 
     @staticmethod
@@ -493,4 +502,5 @@ class SnapshotService:
             next_level=data.get("next_level"),
             host_id=data.get("host_id"),
             session_wins={str(k): int(v) for k, v in data.get("session_wins", {}).items()},
+            hazard_clock=data.get("hazard_clock", data.get("round_elapsed", 0)),
         )

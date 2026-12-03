@@ -423,6 +423,26 @@ def swim_stroke(rng) -> np.ndarray:
     return buf
 
 
+def spring_bounce(rng) -> np.ndarray:
+    """Punchy metallic coil boing: crisp snap + upward FM pitch sweep + warm twang."""
+    R = SFX_RATE
+    dur = 0.28
+    n = samples(dur, R)
+    t = np.arange(n, dtype=float) / R
+    # Quick spring release sweep (190 Hz -> 620 Hz) with subtle coil vibrato
+    base_f = sweep(190.0, 620.0, dur, R, 0.45)
+    vib = 1.0 + 0.055 * np.sin(2 * np.pi * 28.0 * t) * np.exp(-t / 0.14)
+    f = base_f * vib
+    body = osc("triangle", f, dur, R) * decay(dur, R, 0.085, attack=0.002)
+    twang = osc("sine", f * 2.02, dur, R) * decay(dur, R, 0.055, attack=0.001)
+    snap = bandpass(rng.uniform(-1, 1, samples(0.02, R)), 2, 12) * decay(0.02, R, 0.004, attack=0.0002)
+    buf = np.zeros(n)
+    place(buf, 0.0, body, 0.85)
+    place(buf, 0.0, twang, 0.28)
+    place(buf, 0.0, snap, 0.45)
+    return lowpass(buf, 2)
+
+
 def crumble(rng) -> np.ndarray:
     R = SFX_RATE
     buf = np.zeros(samples(0.65, R))
@@ -747,6 +767,7 @@ def make_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     out["breath_low"] = lowpass(seq(beep, silence(0.06, R), beep), 3)
 
     out["crumble"] = crumble(np.random.default_rng(23))
+    out["spring"] = spring_bounce(np.random.default_rng(24))
     out["dash"] = dash_katana_wind(np.random.default_rng(101))
 
     # Micro-feedback SFX (own seeds so tuning never perturbs others)
@@ -1845,6 +1866,7 @@ TARGET_DB = {
     "splash": -2.0,
     "swim": -7.0,
     "crumble": -2.0,
+    "spring": -1.5,
     "breath_low": -3.0,
     "menu_move": -11.0,
     "menu_select": -7.0,

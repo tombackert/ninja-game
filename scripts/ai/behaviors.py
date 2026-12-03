@@ -79,7 +79,13 @@ def _entity_has_los(entity: Any, tilemap: Any) -> bool:
 def _ground_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | None = None) -> bool:
     facing_left = entity.flip if flip is None else flip
     x = entity.rect().centerx + (-ahead if facing_left else ahead)
-    return bool(tilemap.solid_check((x, entity.pos[1] + FEET)))
+    probe_y = entity.pos[1] + FEET
+    if tilemap.solid_check((x, probe_y)):
+        return True
+    hazards = getattr(entity.game, "hazards", None)
+    if isinstance(hazards, HazardSystem) and hazards.platforms:
+        return hazards.has_platform_at((x, probe_y - 6))
+    return False
 
 
 def _gap_between(entity: Any, tilemap: Any, dx: float) -> bool:
@@ -106,7 +112,9 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
     if not isinstance(tiles, dict):
         return False
     hazards = getattr(entity.game, "hazards", None)
-    zones = hazards.zones if isinstance(hazards, HazardSystem) else None
+    is_hz = type(hazards) is HazardSystem
+    zones = hazards.zones if is_hz else None
+    has_saws = bool(hazards.saws) if is_hz else False
     grid = None
     has_spikes = True
     if getattr(tilemap, "_spatial_valid", False) and tilemap._spatial_len == len(tiles):
@@ -116,12 +124,13 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
         tilemap._ensure_spatial_cache()
         grid = tilemap._tile_grid
         has_spikes = bool(tilemap._by_type.get(SPIKES))
-    if not has_spikes and not zones:
+    if not has_spikes and not zones and not has_saws:
         return False
     ts = tilemap.tile_size
     facing_left = entity.flip if flip is None else flip
     cx = int(entity.pos[0]) + (entity.size[0] >> 1)
-    x = int(cx + (-ahead if facing_left else ahead)) // ts
+    probe_x = int(cx + (-ahead if facing_left else ahead))
+    x = probe_x // ts
     ey = entity.pos[1]
     ty0 = int(ey + 8) // ts
     ty1 = int(ey + 14) // ts
@@ -134,6 +143,9 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
             for _r, cause, _j in zones.get((x, ty), ()):
                 if cause == "flame":
                     return True
+    if has_saws:
+        if hazards.saw_hits_box(probe_x - 3, ey + 2, probe_x + 3, ey + 14):
+            return True
     return False
 
 
@@ -188,7 +200,7 @@ def _walk(entity: Any, tilemap: Any, speed: float, avoid_allies: bool = True) ->
     if isinstance(turn_lock, int) and turn_lock > 0:
         entity.turn_lock = turn_lock - 1
     facing_wall = entity.collisions["left"] if entity.flip else entity.collisions["right"]
-    if tilemap.solid_check((entity.rect().centerx + (-PROBE if entity.flip else PROBE), entity.pos[1] + FEET)):
+    if _ground_ahead(entity, tilemap):
         if (
             facing_wall
             or _spikes_ahead(entity, tilemap)
@@ -209,10 +221,16 @@ def _walk(entity: Any, tilemap: Any, speed: float, avoid_allies: bool = True) ->
 
 
 def _grounded(entity: Any, tilemap: Any) -> bool:
-    """Standing on solid ground (not rising). Steadier than collisions["down"],
-    which is only set on the frames gravity pushes the entity into the floor."""
+    """Standing on solid ground or a moving platform (not rising)."""
+    if entity.velocity[1] < 0:
+        return False
     r = entity.rect()
-    return entity.velocity[1] >= 0 and bool(tilemap.solid_check((r.centerx, r.bottom + 1)))
+    if tilemap.solid_check((r.centerx, r.bottom + 1)):
+        return True
+    hazards = getattr(entity.game, "hazards", None)
+    if type(hazards) is HazardSystem and hazards.platforms:
+        return hazards.has_platform_at((r.centerx, r.bottom + 1))
+    return False
 
 
 def _cluster_clear(entity: Any) -> bool:

@@ -168,25 +168,31 @@ class TrainingEnv:
         g.tick += 1
         g.screenshake = 0
 
-        hazards = g.hazards
-        if hazards is not None:
-            hazards.update(g.players, None)
-
-        g.projectiles.update(g.tilemap, g.players, g.enemies)
-
         # Active-radius culling: enemies far beyond SIGHT_X (336 px) cannot see,
-        # shoot, or touch the player; skipping their per-tick physics gives 4-8x
-        # throughput on large levels (disable with enemy_active_radius=None).
+        # shoot, or touch the player; skipping their per-tick physics & platform
+        # carry gives 4-8x throughput on large levels (disable with enemy_active_radius=None).
         radius = self.enemy_active_radius
         if radius is not None and g.enemies:
             px, py = g.player.pos[0], g.player.pos[1]
-            active_enemies = []
-            for enemy in g.enemies.copy():
-                if abs(enemy.pos[0] - px) <= radius and abs(enemy.pos[1] - py) <= radius:
-                    active_enemies.append(enemy)
-                    if enemy.update(g.tilemap, (0, 0)):
-                        g.enemies.remove(enemy)
-            if hazards is not None and hazards.jets and active_enemies:
+            active_enemies = [e for e in g.enemies if abs(e.pos[0] - px) <= radius and abs(e.pos[1] - py) <= radius]
+        else:
+            active_enemies = None
+
+        hazards = g.hazards
+        if hazards is not None:
+            if hazards._has_update_work:
+                hazards.update(g.players, None, enemies=active_enemies if active_enemies is not None else g.enemies)
+            else:
+                hazards.clock += 1
+
+        g.projectiles.update(g.tilemap, g.players, g.enemies)
+
+        if active_enemies is not None:
+            for enemy in active_enemies.copy():
+                if enemy.update(g.tilemap, (0, 0)):
+                    g.enemies.remove(enemy)
+                    active_enemies.remove(enemy)
+            if hazards is not None and (hazards.jets or hazards.saws) and active_enemies:
                 hazards.burn_enemies(active_enemies, None)
                 # Sync any burned enemies out of g.enemies
                 g.enemies[:] = [e for e in g.enemies if e.alive]
@@ -194,7 +200,7 @@ class TrainingEnv:
             for enemy in g.enemies.copy():
                 if enemy.update(g.tilemap, (0, 0)):
                     g.enemies.remove(enemy)
-            if hazards is not None and hazards.jets:
+            if hazards is not None and (hazards.jets or hazards.saws):
                 hazards.burn_enemies(g.enemies, None)
 
         if not g.dead:

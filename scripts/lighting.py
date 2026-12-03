@@ -803,6 +803,26 @@ def collect_lights(
                         )
                     )
 
+    # 1b. Moving platforms (cyan hover glow) & sawblades (warm crimson hub glint)
+    # Emitted in atmospheric/dark worlds where local glow reads cleanly without
+    # adding extra lightmap blits on bright outdoor sky/desert/lagoon scenes.
+    if hazards is not None and world in ("cave", "mars", "deep"):
+        h_tick = getattr(hazards, "clock", 0)
+        platforms = getattr(hazards, "platforms", None)
+        if platforms:
+            for plat in platforms:
+                if plat.max_x < x0 or plat.min_x > x1 or plat.max_y < y0 or plat.min_y > y1:
+                    continue
+                pr = plat.rect_at(h_tick)
+                lights.append((pr.centerx, pr.bottom, 22, (94, 216, 238), 0.34, 0.16))
+        saws = getattr(hazards, "saws", None)
+        if saws:
+            for saw in saws:
+                if saw.max_x < x0 or saw.min_x > x1 or saw.max_y < y0 or saw.min_y > y1:
+                    continue
+                cx, cy = saw.center_at(h_tick)
+                lights.append((cx, cy, 20, (232, 92, 54), 0.38, 0.18))
+
     # 2. Projectiles (enemy shots, player bullets, rifle rounds, ninja stars)
     projectiles = getattr(game, "projectiles", None)
     if projectiles:

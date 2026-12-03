@@ -863,14 +863,14 @@ class SegmentEnv:
         g.screenshake = 0
         hazards = getattr(g, "hazards", None)
         if hazards is not None:
-            hazards.update(g.players, None)
+            hazards.update(g.players, None, enemies=g.enemies)
         g.projectiles.update(g.tilemap, g.players, g.enemies)
         enemies = g.enemies
         if enemies:
             for enemy in enemies.copy():
                 if enemy.update(g.tilemap, (0, 0)):
                     enemies.remove(enemy)
-            if hazards is not None and hazards.jets:
+            if hazards is not None and (hazards.jets or hazards.saws):
                 hazards.burn_enemies(enemies, None)
         if not g.dead:
             g.player.update(g.tilemap, (g.movement[1] - g.movement[0], 0))

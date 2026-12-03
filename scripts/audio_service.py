@@ -55,7 +55,7 @@ SFX_NAMES = [
     # tools/gen_audio.py
     "land", "wall_jump", "double_jump", "swim", "splash", "stomp", "coin", "heart",
     "checkpoint", "death", "level_clear", "menu_move", "menu_select", "menu_back", "breath_low",
-    "crumble",
+    "crumble", "spring",
     # micro-feedback SFX
     "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph",
 ]  # fmt: skip
@@ -81,6 +81,7 @@ BASE_VOLUME = {
     "splash": 0.252,
     "swim": 0.113,
     "crumble": 0.565,
+    "spring": 0.287,
     "breath_low": 0.056,
     "menu_move": 0.049,
     "menu_select": 0.041,
@@ -111,6 +112,7 @@ VARIED = {
     "hit",
     "dash",
     "crumble",
+    "spring",
     "step_grass",
     "step_stone",
     "step_sand",

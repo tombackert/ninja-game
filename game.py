@@ -62,6 +62,12 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
         "spikes": partial(am.get_image_frames, "tiles/spikes"),
         "crumble": partial(am.get_image_frames, "tiles/crumble"),
         "flamejet": partial(am.get_image_frames, "tiles/flamejet"),
+        "moving_platform": partial(am.get_image_frames, "tiles/moving_platform"),
+        "moving_platform_body": partial(am.get_image_frames, "tiles/moving_platform_body"),
+        "sawblade": partial(am.get_image_frames, "tiles/sawblade"),
+        "sawblade_spin": partial(am.get_image_frames, "tiles/sawblade_spin"),
+        "spring": partial(am.get_image_frames, "tiles/spring"),
+        "spring_anim": partial(am.get_image_frames, "tiles/spring_anim"),
         "item_block": partial(am.get_image_frames, "tiles/item_block"),
         "water/surface": partial(am.get_image_frames, "water/surface"),
         "player": partial(am.get_image, "entities/player.png"),
@@ -440,7 +446,7 @@ class Game:
         # Hazards first: their clock is this tick for everything below
         hazards = getattr(self, "hazards", None)
         if hazards is not None:
-            hazards.update(self.players, self)
+            hazards.update(self.players, self, enemies=self.enemies)
 
         self.projectiles.update(self.tilemap, self.players, self.enemies)
         self.clouds.update()

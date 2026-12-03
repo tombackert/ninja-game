@@ -157,6 +157,18 @@ JUMP_BUFFER_FRAMES = 6  # frames a jump press waits for landing or wall contact
 DASH_BUFFER_FRAMES = 5  # frames a dash press waits for the dash cooldown to finish
 WALL_JUMP_GRACE_FRAMES = 5  # frames after leaving a wall slide where a wall jump still fires
 
+# Moving elements (deterministic from hazards.clock; scripts/hazards.py)
+PLATFORM_HEIGHT = 10  # px thickness of a moving platform (one-way top-solid)
+PLATFORM_PERIOD = 360  # default round-trip frames (6.0 s at 60 FPS)
+PLATFORM_DEFAULT_WIDTH = 3  # default width in tiles (48 px)
+SAW_PERIOD = 260  # default patrol round-trip frames (4.3 s at 60 FPS)
+SAW_HIT_RADIUS = 7  # fair inset lethal circle radius in px (20 px visual blade)
+SPRING_VELOCITY = -4.65  # upward bounce velocity (vs JUMP_VELOCITY = -3.0; ~6.6 tiles high)
+SPRING_SIDE_VX = 4.6  # horizontal launch speed for wall-mounted springs
+SPRING_SIDE_VY = -2.8  # upward lift for wall-mounted springs
+SPRING_DOWN_VY = 3.5  # downward bounce for ceiling-mounted springs
+SPRING_ANIM_FRAMES = 18  # visual coil boing oscillation duration (cosmetic)
+
 # Camera
 CAMERA_EASE_FRAMES = 30  # each frame covers 1/N of the remaining distance ("classic")
 CALM_CAMERA_EASE_FRAMES = 15  # same for the "calm" style

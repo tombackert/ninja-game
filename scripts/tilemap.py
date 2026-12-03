@@ -42,6 +42,8 @@ NEIGHBOR_OFFSET = [
 # Solid tiles (crumble/flamejet: hazards.py, item_block: item_blocks.py)
 PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "crumble", "flamejet", "item_block"}
 AUTOTILE_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck"}
+# Drawn dynamically by HazardSystem.render rather than baked into static chunks
+DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"}
 
 # Share (of 256) of the autotiles' flat insides that get a detail overlay
 DETAIL_SHARE = 110
@@ -693,6 +695,8 @@ class Tilemap:
                 if tile is None:
                     continue
                 ttype = tile["type"]
+                if ttype in DYNAMIC_TILES:
+                    continue
                 variant = tile["variant"]
                 asset = assets_get(ttype)
                 if asset is None:

@@ -18,7 +18,21 @@ import random
 from collections import deque
 
 from scripts.enemy_kinds import get_kind
-from scripts.hazards import CRUMBLE, DOWN, FLAME_ON, FLAME_PERIOD, FLAMEJET, LEFT, RIGHT, SPIKES, UP
+from scripts.constants import PLATFORM_DEFAULT_WIDTH, PLATFORM_PERIOD, SAW_PERIOD, SPRING_VELOCITY
+from scripts.hazards import (
+    CRUMBLE,
+    DOWN,
+    FLAME_ON,
+    FLAME_PERIOD,
+    FLAMEJET,
+    LEFT,
+    MOVING_PLATFORM,
+    RIGHT,
+    SAWBLADE,
+    SPIKES,
+    SPRING,
+    UP,
+)
 from scripts.water import water_leaks, water_to_rows
 from tools.worlds import roster
 from tools.worlds.mapfile import route_to_json
@@ -99,6 +113,7 @@ class Level:
         self.spawn_tile: tuple[int, int] | None = None
         self.obstacles: list[dict] = []  # declared for the shortcut checker (tools/worlds/shortcuts.py)
         self.fixed: dict[tuple[int, int], dict] = {}  # solid tiles with their own variant (hazards), + fields
+        self.object_fields: dict[tuple[int, int], dict] = {}  # extra fields for dynamic non-solid tiles
         self.hints: list[dict] = []  # control hints (scripts/hints.py)
 
     # --- terrain ---------------------------------------------------------
@@ -170,6 +185,57 @@ class Level:
             raise ValueError(f"level {self.map_id}: flame jet at {(x, y)}: on {on} must lie in 1..period-1")
         self.solid[(x, y)] = FLAMEJET
         self.fixed[(x, y)] = {"variant": FACINGS[facing], "period": period, "on": on, "phase": phase}
+
+    def moving_platform(
+        self,
+        x: int,
+        y: int,
+        dx: float = 4,
+        dy: float = 0,
+        width: int = PLATFORM_DEFAULT_WIDTH,
+        period: int = PLATFORM_PERIOD,
+        phase: int = 0,
+        motion: str = "sine",
+    ):
+        """Deterministic moving platform starting at tile (x, y), oscillating by (dx, dy) tiles."""
+        variant = 0 if dy == 0 else (1 if dx == 0 else 2)
+        self._obj(x, y, MOVING_PLATFORM, variant)
+        self.object_fields[(x, y)] = {
+            "dx": dx,
+            "dy": dy,
+            "width": width,
+            "period": period,
+            "phase": phase,
+            "motion": motion,
+        }
+
+    def sawblade(
+        self,
+        x: int,
+        y: int,
+        dx: float = 4,
+        dy: float = 0,
+        period: int = SAW_PERIOD,
+        phase: int = 0,
+        motion: str = "sine",
+    ):
+        """Deterministic patrolling sawblade starting at tile (x, y), sweeping (dx, dy) tiles."""
+        if dx == 0 and dy == 0:
+            variant = 2
+        elif dy == 0:
+            variant = 0
+        elif dx == 0:
+            variant = 1
+        else:
+            variant = 3
+        self._obj(x, y, SAWBLADE, variant)
+        self.object_fields[(x, y)] = {"dx": dx, "dy": dy, "period": period, "phase": phase, "motion": motion}
+
+    def spring(self, x: int, y: int, facing: str = "up", power: float = abs(SPRING_VELOCITY)):
+        """Kinetic spring launch pad on air tile (x, y) facing 'up', 'down', 'left', or 'right'."""
+        self._obj(x, y, SPRING, FACINGS[facing])
+        if power != abs(SPRING_VELOCITY):
+            self.object_fields[(x, y)] = {"power": power}
 
     def coin(self, x, y):
         self._obj(x, y, "coin", 0)
@@ -284,7 +350,11 @@ class Level:
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant == CAST:
                 variant = get_kind(roster.cast(self.map_id, self.is_solid, x, y, in_water=in_water)).variant
-            tilemap[f"{x};{y}"] = {"type": kind, "variant": variant, "pos": [x, y]}
+            entry = {"type": kind, "variant": variant, "pos": [x, y]}
+            extra = self.object_fields.get((x, y))
+            if extra:
+                entry.update(extra)
+            tilemap[f"{x};{y}"] = entry
         meta = {
             "map": self.map_id,
             "timer": {"current_time": "00:00:00", "start_time": "00:00:00"},

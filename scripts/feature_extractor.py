@@ -249,6 +249,30 @@ class FeatureExtractor:
                 if water and xy in water:
                     buf[c2 + cell_i] = 1.0
                 cell_i += 1
+        if hazards is not None:
+            gw = self.grid_w
+            gh = self.grid_h
+            gx0 = cx - hw
+            gy0 = cy - hh
+            for plat in getattr(hazards, "platforms", ()):
+                pr = plat.rect_at(h_clock)
+                py = pr.top // ts - gy0
+                if 0 <= py < gh:
+                    px0 = max(0, pr.left // ts - gx0)
+                    px1 = min(gw - 1, (pr.right - 1) // ts - gx0)
+                    for px_i in range(px0, px1 + 1):
+                        buf[c0 + py * gw + px_i] = 1.0
+            for saw in getattr(hazards, "saws", ()):
+                scx, scy = saw.center_at(h_clock)
+                r = saw.radius
+                sx0 = max(0, int((scx - r) // ts) - gx0)
+                sx1 = min(gw - 1, int((scx + r) // ts) - gx0)
+                sy0 = max(0, int((scy - r) // ts) - gy0)
+                sy1 = min(gh - 1, int((scy + r) // ts) - gy0)
+                for sy_i in range(sy0, sy1 + 1):
+                    row = c1 + sy_i * gw
+                    for sx_i in range(sx0, sx1 + 1):
+                        buf[row + sx_i] = 1.0
         idx += 3 * self.grid_cells
 
         # 4. Nearest enemies (max_enemies * 7)
