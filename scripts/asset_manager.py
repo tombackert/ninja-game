@@ -387,7 +387,7 @@ def schedule_menu_preload(
         rel_dir = t if "/" in t else f"tiles/{t}"
         am.enqueue_preload(f"frames:{rel_dir}", partial(am.get_image_frames, rel_dir))
 
-    from scripts import dressing
+    from scripts import deep_detail, dressing
     from scripts.tilemap import AUTOTILE_TILES, Tilemap
 
     for t in ordered_tiles:
@@ -395,6 +395,8 @@ def schedule_menu_preload(
             am.enqueue_preload(f"tile_detail:{t}", partial(Tilemap.preload_tile_detail, t))
         if t in dressing.DECOR_TOP:
             am.enqueue_preload(f"dressing:{t}", partial(dressing.sprites_for, t))
+        if t in deep_detail.CATALOG:
+            am.enqueue_preload(f"deep_detail:{t}", partial(deep_detail.sprites_for, t))
 
     # 7. Additional enemy kinds (low priority)
     from scripts.enemy_kinds import KINDS

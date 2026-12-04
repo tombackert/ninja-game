@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import dressing
+from scripts import deep_detail, dressing
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -68,6 +68,7 @@ class Tilemap:
     _spatial_tilemap_id: int = -1
     _spatial_ts: int = -1
     _chunk_dress = None
+    _deep = None  # strata and multi-tile features in deep ground (scripts/deep_detail.py)
     _chunk_ts: int = -1
     _chunk_tilemap_id: int = -1
     _chunk_tile_len: int = -1
@@ -97,6 +98,7 @@ class Tilemap:
         self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
         self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
         self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
+        self._deep = None  # strata and multi-tile features in deep ground, planned with _dress
         # A fall ends here (px, see kill_line): None until a map is loaded
         self.kill_y = None
         self.enemies = []
@@ -685,6 +687,9 @@ class Tilemap:
         autotiles = AUTOTILE_TILES
         dress_get = dress.get
         shaded = dressing.shaded
+        deep = self._deep
+        deep_get = deep.get if deep is not None and deep.dresser is dress and deep.tile_grid is tile_grid else None
+        deep_lit = deep_detail.lit
         top_sprite = dressing.top_sprite
         under_sprite = dressing.under_sprite
 
@@ -748,7 +753,17 @@ class Tilemap:
                     else:
                         csurf.blit(image, (px, py))
                     if variant == 8 and ttype in autotiles:
-                        pair = self.tile_detail_for(ttype)
+                        corners = d[0] if d is not None else None
+                        deep_hit = deep_get(x, y, ttype) if deep_get is not None else None
+                        piece = None
+                        if deep_hit is not None:
+                            strata, piece = deep_hit
+                            strata = deep_lit(strata, corners, fade=True) if strata is not None else None
+                            if strata is not None:
+                                csurf.blit(strata, (px, py))
+                            if piece is not None:  # a feature replaces the tile's small detail
+                                csurf.blit(deep_lit(piece, corners), (px, py))
+                        pair = self.tile_detail_for(ttype) if piece is None else None
                         if pair is not None:
                             h = detail_hash(x, y)
                             if h & 0xFF < DETAIL_SHARE:
@@ -838,6 +853,9 @@ class Tilemap:
             )
             self._dress_n = len(self.tilemap)
         dress = self._dress
+        deep = self._deep
+        if deep is None or deep.dresser is not dress or deep.tile_grid is not self._tile_grid:
+            self._deep = deep_detail.DeepPlanner(dress, self._tile_grid)
 
         if (
             self._chunk_dress is not dress
