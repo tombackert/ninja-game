@@ -668,6 +668,25 @@ def enemy_telegraph(rng) -> np.ndarray:
     return buf
 
 
+def enemy_hop(rng) -> np.ndarray:
+    """A frog's hop (~130 ms): a soft rubbery 'bwup' rising as it leaves the
+    ground, a damp pat of its feet, and a little grit, quieter than the player."""
+    R = SFX_RATE
+    dur = 0.13
+    n = samples(dur, R)
+    t = np.arange(samples(0.09, R), dtype=float) / R
+    f = sweep(150.0, 330.0, 0.09, R, 0.7) * (1.0 + 0.04 * np.sin(2 * np.pi * 34.0 * t))
+    bwup = (osc("sine", f, 0.09, R) + 0.25 * osc("triangle", f * 2.0, 0.09, R)) * decay(0.09, R, 0.035, attack=0.006)
+    pat = osc("sine", sweep(120, 60, 0.05, R, 0.6), 0.05, R) * decay(0.05, R, 0.014, attack=0.002)
+    grit = bq_filter(rng.standard_normal(samples(0.04, R)), R, (900.0, 3200.0), btype="band", order=2)
+    grit *= decay(0.04, R, 0.009, attack=0.002)
+    buf = np.zeros(n)
+    place(buf, 0.0, pat, 0.5)
+    place(buf, 0.002, grit, 0.22)
+    place(buf, 0.012, bwup, 0.8)
+    return lowpass(buf, 2)
+
+
 def make_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     R = SFX_RATE
 
@@ -775,6 +794,7 @@ def make_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     out["step_stone"] = step_stone(np.random.default_rng(32))
     out["step_sand"] = step_sand(np.random.default_rng(33))
     out["enemy_telegraph"] = enemy_telegraph(np.random.default_rng(35))
+    out["enemy_hop"] = enemy_hop(np.random.default_rng(36))
 
     result = {name: fade_edges(normalize(x), R) for name, x in out.items()}
     # wall_slide is a seamless loop — do NOT fade its edges!
@@ -1877,6 +1897,7 @@ TARGET_DB = {
     "step_sand": -14.5,
     "wall_slide": -13.0,
     "enemy_telegraph": -4.0,
+    "enemy_hop": -12.0,
 }
 REFERENCE = "jump"
 REFERENCE_VOLUME = 0.7

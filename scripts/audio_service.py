@@ -57,7 +57,7 @@ SFX_NAMES = [
     "checkpoint", "death", "level_clear", "menu_move", "menu_select", "menu_back", "breath_low",
     "crumble", "spring",
     # micro-feedback SFX
-    "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph",
+    "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
 ]  # fmt: skip
 
 # Loudness of each effect relative to the sound volume setting. Measured via
@@ -92,6 +92,7 @@ BASE_VOLUME = {
     "step_sand": 0.068,
     "wall_slide": 0.072,
     "enemy_telegraph": 0.121,
+    "enemy_hop": 0.16,
 }
 
 # Ambient loop base levels relative to sound_volume
@@ -117,6 +118,7 @@ VARIED = {
     "step_stone",
     "step_sand",
     "enemy_telegraph",
+    "enemy_hop",
 }
 
 # Combo-pitch scales (semitones above base pitch) and expiry windows (seconds)
@@ -228,6 +230,40 @@ def surface_step_sfx(tile_type: Optional[str]) -> str:
     if tile_type == "sand":
         return "step_sand"
     return "step_stone"
+
+
+# How far (px, either way from the nearest player) a sound in the world carries:
+# a little past the edges of the screen (640 x 360) around the player
+EARSHOT_X = 400
+EARSHOT_Y = 240
+# Volume at the edge of earshot (full volume within half of it)
+EARSHOT_EDGE_VOLUME = 0.35
+
+
+def earshot_volume(game, pos) -> float:
+    """Volume (0..1) of a sound at world position `pos` (px) for the players of
+    `game`: full near the nearest player, fading towards the edge of earshot
+    (EARSHOT_X x EARSHOT_Y), 0 beyond it. Sounds the world makes on its own (an
+    enemy on a spring, a telegraph) go through it so only what is around the
+    player is heard; 1 where the game has no player to measure from."""
+    players = getattr(game, "players", None) or ()
+    if not players:
+        player = getattr(game, "player", None)
+        players = (player,) if player is not None else ()
+    best = None
+    for player in players:
+        ppos = getattr(player, "pos", None)
+        if ppos is None:
+            continue
+        d = max(abs(ppos[0] - pos[0]) / EARSHOT_X, abs(ppos[1] - pos[1]) / EARSHOT_Y)
+        best = d if best is None else min(best, d)
+    if best is None:
+        return 1.0
+    if best > 1.0:
+        return 0.0
+    if best <= 0.5:
+        return 1.0
+    return 1.0 - (1.0 - EARSHOT_EDGE_VOLUME) * (best - 0.5) / 0.5
 
 
 _NP_DTYPES = {-16: "<i2", 16: "<u2", 32: "<f4", -8: "<i1", 8: "<u1"}

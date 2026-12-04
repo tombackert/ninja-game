@@ -56,8 +56,8 @@ class ServiceContainer:
     collectables: CollectablePort
 
     # Convenience helpers (thin proxies) for readability inside entities
-    def play(self, name: str, loops: int = 0) -> None:  # pragma: no cover - simple
-        self.audio.play(name, loops=loops)
+    def play(self, name: str, loops: int = 0, volume: float = 1.0) -> None:  # pragma: no cover - simple
+        self.audio.play(name, loops=loops, volume=volume)
 
     def play_combo(self, name: str, group: str | None = None, volume: float = 1.0) -> None:  # pragma: no cover - simple
         fn = getattr(self.audio, "play_combo", None)

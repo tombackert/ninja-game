@@ -464,7 +464,12 @@ class SpringPad:
         if game is not None and allow_fx:
             audio = getattr(game, "audio", None)
             if audio is not None:
-                audio.play("spring")
+                from scripts.audio_service import earshot_volume
+
+                # an enemy bouncing far off is not heard (a frog on a pad would be, all level long)
+                volume = earshot_volume(game, self.rect.center)
+                if volume > 0.0:
+                    audio.play("spring", volume=volume)
             sparks = getattr(game, "sparks", None)
             if isinstance(sparks, list):
                 from scripts.spark import Spark

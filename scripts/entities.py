@@ -382,15 +382,14 @@ class Enemy(PhysicsEntity):
             elif self.kind.name == "thrower":
                 telegraph = self.awake and self.cooldown == 14 and prev_cd > 14
             if telegraph:
-                player = getattr(self.game, "player", None)
-                if player is not None:
-                    dx = player.pos[0] - self.pos[0]
-                    dy = player.pos[1] - self.pos[1]
-                    if abs(dx) <= 320 and abs(dy) <= 200:
-                        if self.services:
-                            self.services.play("enemy_telegraph")
-                        elif getattr(self.game, "audio", None) is not None:
-                            self.game.audio.play("enemy_telegraph")
+                from scripts.audio_service import earshot_volume
+
+                volume = earshot_volume(self.game, self.pos)
+                if volume > 0.0:
+                    if self.services:
+                        self.services.play("enemy_telegraph", volume=volume)
+                    elif getattr(self.game, "audio", None) is not None:
+                        self.game.audio.play("enemy_telegraph", volume=volume)
 
         # Apply movement intent
         intent_movement = decision.get("movement", (0, 0))
@@ -401,6 +400,8 @@ class Enemy(PhysicsEntity):
         # Apply jump intent
         if decision.get("jump") and (self.collisions["down"] or decision.get("jump_velocity")):
             self.velocity[1] = decision.get("jump_velocity", JUMP_VELOCITY)
+            if self.kind.hop_period and getattr(self.game, "replaying", False) is not True:
+                self._hop_sound()
 
         self.since_shot += 1
 
@@ -471,6 +472,17 @@ class Enemy(PhysicsEntity):
             if self.rect().colliderect(self.game.player.rect()):
                 self.die(self.game.player)
                 return True
+
+    def _hop_sound(self) -> None:
+        """A hopper's hop, heard only around the player (audio_service.earshot_volume)."""
+        from scripts.audio_service import earshot_volume
+
+        volume = earshot_volume(self.game, self.pos)
+        if volume > 0.0:
+            if self.services:
+                self.services.play("enemy_hop", volume=volume)
+            elif getattr(self.game, "audio", None) is not None:
+                self.game.audio.play("enemy_hop", volume=volume)
 
     def die(self, killer=None, sound: str = "hit") -> None:
         """Effects and the coin of a kill (a dash or a stomp); the caller
