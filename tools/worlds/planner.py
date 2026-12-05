@@ -34,20 +34,35 @@ class Waypoint:
     label: str = ""
     guide: bool = False  # only there so the planner gets through: not a stop of the level's design
 
+    def __post_init__(self) -> None:
+        self._px0 = self.x0 * TS
+        self._px1 = (self.x1 + 1) * TS
+        self._py0 = self.y0 * TS
+        self._py1 = (self.y1 + 1) * TS
+
     def contains(self, s: tuple, down: bool) -> bool:
-        cx = s[ph.X] + ph.PW / 2
-        cy = s[ph.Y] + ph.PH / 2
-        inside = self.x0 * TS <= cx <= (self.x1 + 1) * TS and self.y0 * TS <= cy <= (self.y1 + 1) * TS
-        return inside and (down or not self.ground)
+        if self.ground and not down:
+            return False
+        cx = s[0] + 4.0
+        cy = s[1] + 7.5
+        return self._px0 <= cx <= self._px1 and self._py0 <= cy <= self._py1
 
     def distance(self, s: tuple) -> float:
         """Rough frames to the box: run at 1 px/frame, rise ~1.5, fall ~3."""
-        cx = s[ph.X] + ph.PW / 2
-        cy = s[ph.Y] + ph.PH / 2
-        dx = max(self.x0 * TS - cx, 0, cx - (self.x1 + 1) * TS)
-        up = max(cy - (self.y1 + 1) * TS, 0)
-        down = max(self.y0 * TS - cy, 0)
-        return dx + up / 1.5 + down / 3.0
+        cx = s[0] + 4.0
+        cy = s[1] + 7.5
+        dx = self._px0 - cx
+        if dx < 0.0:
+            dx = cx - self._px1
+            if dx < 0.0:
+                dx = 0.0
+        up = cy - self._py1
+        if up > 0.0:
+            return dx + up / 1.5
+        down = self._py0 - cy
+        if down > 0.0:
+            return dx + down / 3.0
+        return dx
 
 
 @dataclass
@@ -59,22 +74,26 @@ class SegmentResult:
 
 
 def _key(s: tuple, down: bool) -> tuple:
-    d = s[ph.DASH]
-    ad = abs(d)
-    dash_bucket = 0 if d == 0 else (ad if ad > 48 else 100 + ad // 16)
+    d = s[7]
+    if d == 0:
+        dash_bucket = 0
+    else:
+        ad = d if d > 0 else -d
+        dash_bucket = ad if ad > 48 else 100 + (ad >> 4)
+    air = s[4]
     return (
-        round(s[ph.X]),
-        round(s[ph.Y]),
-        round(s[ph.VX] * 4),
-        round(s[ph.VY] * 4),
-        min(s[ph.AIR], 6),
-        s[ph.JUMPS],
-        s[ph.WALL],
+        round(s[0]),
+        round(s[1]),
+        round(s[2] * 4),
+        round(s[3] * 4),
+        air if air < 6 else 6,
+        s[5],
+        s[6],
         dash_bucket,
-        s[ph.FLIP],
-        s[ph.LASTM],
-        s[ph.BREATH] // 60,
-        s[ph.SWIM],
+        s[8],
+        s[9],
+        s[10] // 60,
+        s[11],
         down,
     )
 
@@ -355,76 +374,127 @@ class SegmentSearch:
             yield SegmentResult(True, [], start, 0)
             return
         durs = sorted(durations)
+        durs_max = durs[-1]
+        durs_len = len(durs)
         counter = itertools.count()
+        next_c = counter.__next__
         nodes = [(start, start_down, -1, None)]  # id -> (state, down, parent, action)
-        heap = [(weight * goal.distance(start), next(counter), 0, 0)]
+        heap = [(weight * goal.distance(start), next_c(), 0, 0)]
         seen = {key(start, start_down)}
         arrived: set = set()
         held: list = []  # arrivals that cannot land (F4): handed out only once the search is spent
         expanded = 0
+        heappop = heapq.heappop
+        heappush = heapq.heappush
+        can_jump_fn = ph.can_jump
+        step_fn = ph.step
+        press_jump_fn = ph.press_jump
+        press_dash_fn = ph.press_dash
+        gtype = type(goal)
+        if gtype is Waypoint or gtype is FieldGoal:
+            gwp = goal.wp if gtype is FieldGoal else goal
+            gx0, gx1 = gwp._px0 - 4.0, gwp._px1 - 4.0
+            gy0, gy1 = gwp._py0 - 7.5, gwp._py1 - 7.5
+            g_ground = gwp.ground
+            goal_contains = None
+        else:
+            gx0 = gx1 = gy0 = gy1 = 0.0
+            g_ground = False
+            goal_contains = goal.contains
+        goal_distance = goal.distance
+        dash_min_active = ph.DASH_MIN_ACTIVE_ABS
         while heap and expanded < max_expand:
-            _f, _t, g, nid = heapq.heappop(heap)
+            _f, _t, g, nid = heappop(heap)
             s, down, _parent, _act = nodes[nid]
             expanded += 1
             self.expanded = expanded
-            jumps = (False, True) if ph.can_jump(s, solids) else (False,)
-            dashes = (False, True) if (allow_dash and s[ph.DASH] == 0) else (False,)
-            ks = durs
-            if wait and 0 < abs(s[ph.DASH]) <= ph.DASH_MIN_ACTIVE_ABS and abs(s[ph.DASH]) not in durs:
-                ks = durs + [abs(s[ph.DASH])]  # F3: hold on until the dash is ready
+            jumps = (False, True) if can_jump_fn(s, solids) else (False,)
+            dashes = (False, True) if (allow_dash and s[7] == 0) else (False,)
+            wait_k = 0
+            sdash = s[7]
+            if wait and sdash != 0:
+                adash = sdash if sdash > 0 else -sdash
+                if adash <= dash_min_active and adash not in durs:
+                    wait_k = adash  # F3: hold on until the dash is ready
+            max_k = wait_k if wait_k > durs_max else durs_max
             for m in (1, -1, 0):
                 for jump in jumps:
                     for dash in dashes:
                         if no_dash_climb and jump and dash_climb_press(s, dash, solids):
                             continue
-                        for k in ks:
-                            cur = s
-                            cur_down = down
-                            frames = []
-                            dead = False
-                            reached = False
-                            for i in range(k):
-                                j = jump and i == 0
-                                d = dash and i == 0
-                                # Bullets move before the player within a step, but a dash
-                                # pressed this frame already grants its i-frames
-                                if hazard is not None and hazard(g + i, ph.press_dash(cur) if d else cur):
-                                    dead = True
+                        # Simulate once up to max_k frames, capturing only the
+                        # checkpoints in `durs` (plus optional `wait_k`) and any
+                        # goal hit to avoid per-frame list/tuple allocations.
+                        cur = s
+                        snaps: list = []  # (k, cur, cur_down)
+                        wait_snap = None
+                        ki = 0
+                        next_k = durs[0]
+                        reached_at = 0
+                        reached_s = None
+                        reached_down = False
+                        for i in range(max_k):
+                            if i == 0:
+                                if hazard is not None and hazard(g, press_dash_fn(cur) if dash else cur):
                                     break
-                                cur, cur_down, dead = ph.apply_frame(cur, m, j, d, solids)
-                                frames.append((m, j, d))
-                                if dead or (kill_y is not None and cur[ph.Y] > kill_y):
-                                    dead = True
-                                    break
-                                if blocked is not None and blocked(cur):
-                                    dead = True
-                                    break
-                                if goal.contains(cur, cur_down):
-                                    reached = True
-                                    break
-                            if dead:
-                                continue
-                            child = len(nodes)
-                            nodes.append((cur, cur_down, nid, tuple(frames)))
-                            if reached:
-                                ak = _arrival_key(cur)
-                                if ak in arrived:
-                                    continue
-                                arrived.add(ak)
-                                res = SegmentResult(True, _unwind(nodes, child), cur, expanded)
-                                if safe and not can_land(cur, solids, dash=True):
-                                    held.append(res)
-                                    continue
-                                yield res
-                                continue
-                            g2 = g + len(frames)
-                            kk = key(cur, cur_down)
+                                if jump:
+                                    cur = press_jump_fn(cur, solids)
+                                if dash:
+                                    cur = press_dash_fn(cur)
+                            elif hazard is not None and hazard(g + i, cur):
+                                break
+                            cur, cur_down, dead = step_fn(cur, m, solids)
+                            if dead or (kill_y is not None and cur[1] > kill_y):
+                                break
+                            if blocked is not None and blocked(cur):
+                                break
+                            step_n = i + 1
+                            if goal_contains is None:
+                                hit = (not g_ground or cur_down) and gx0 <= cur[0] <= gx1 and gy0 <= cur[1] <= gy1
+                            else:
+                                hit = goal_contains(cur, cur_down)
+                            if hit:
+                                reached_at = step_n
+                                reached_s = cur
+                                reached_down = cur_down
+                                break
+                            if step_n == next_k:
+                                snaps.append((step_n, cur, cur_down))
+                                ki += 1
+                                next_k = durs[ki] if ki < durs_len else 0
+                            if step_n == wait_k:
+                                wait_snap = (step_n, cur, cur_down)
+                        if wait_snap is not None:
+                            snaps.append(wait_snap)
+                        if not snaps and not reached_at:
+                            continue
+                        first_act = (m, jump, dash)
+                        rest_act = (m, False, False)
+                        for k, end_s, end_down in snaps:
+                            g2 = g + k
+                            kk = key(end_s, end_down)
                             if hazard is not None:
                                 kk = kk + (g2 // 3,)  # hazards move: same place, other time
                             if kk in seen:
                                 continue
                             seen.add(kk)
-                            heapq.heappush(heap, (g2 + weight * goal.distance(cur), next(counter), g2, child))
+                            child = len(nodes)
+                            act = (first_act,) + (rest_act,) * (k - 1)
+                            nodes.append((end_s, end_down, nid, act))
+                            heappush(heap, (g2 + weight * goal_distance(end_s), next_c(), g2, child))
+                        if reached_at:
+                            # Preserve exact original order: yields once for first k >= reached_at
+                            ak = _arrival_key(reached_s)
+                            if ak not in arrived:
+                                arrived.add(ak)
+                                child = len(nodes)
+                                act = (first_act,) + (rest_act,) * (reached_at - 1)
+                                nodes.append((reached_s, reached_down, nid, act))
+                                res = SegmentResult(True, _unwind(nodes, child), reached_s, expanded)
+                                if safe and not can_land(reached_s, solids, dash=True):
+                                    held.append(res)
+                                else:
+                                    yield res
         self.hit_limit = expanded >= max_expand
         self.exhausted = not heap  # every state was tried: within its moves there is no way
         for res in held:

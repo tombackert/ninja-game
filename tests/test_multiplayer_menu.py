@@ -12,6 +12,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 from scripts.multiplayer_menu import (
     DEFAULT_PORT,
     FriendsState,
+    HostSetupState,
     JoinGameState,
     MultiplayerMenuState,
     parse_address,
@@ -198,3 +199,47 @@ class TestFriendsState:
         state.identity.add_friend("K7HM-2XRA", "Max")
         state.status = {"K7HM-2XRA": {"hosting": True, "name": "Max", "level": 3}}
         state.render(pygame.Surface((1280, 720)))
+
+
+class TestHostSetupState:
+    def test_select_level_and_mode_and_start_hosting(self):
+        state = HostSetupState(initial_level=0, initial_mode="race")
+        assert state.selected_level == 0
+        assert state.selected_mode == "race"
+
+        # Navigate down to another level and switch mode to Co-op
+        state.handle_actions(["menu_down", "menu_down", "options_right"])
+        assert state.selected_level == state.levels[2]
+        assert state.selected_mode == "coop"
+
+        # Confirm starts hosting with (level, mode)
+        state.handle_actions(["menu_select"])
+        assert state.host_request == (state.levels[2], "coop")
+
+    def test_space_and_click_toggle_mode_and_escape_goes_back(self):
+        state = HostSetupState(initial_level=5, initial_mode="race")
+        assert state.selected_level == 5
+        surf = pygame.Surface((1280, 720))
+        state.render(surf)
+        assert state._mode_rect is not None
+
+        # Space toggles mode
+        state.handle([pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_SPACE, "unicode": " "})])
+        assert state.selected_mode == "coop"
+
+        # Clicking the mode box toggles back to race
+        click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": state._mode_rect.center})
+        state.handle([click])
+        assert state.selected_mode == "race"
+
+        state.handle_actions(["menu_quit"])
+        assert state.request_back
+
+    def test_input_router_routes_host_setup_keys(self):
+        from scripts.input_router import InputRouter
+
+        router = InputRouter()
+        assert "menu_down" in router.actions_for(pygame.K_DOWN, "HostSetupState")
+        assert "options_right" in router.actions_for(pygame.K_RIGHT, "HostSetupState")
+        assert "menu_select" in router.actions_for(pygame.K_RETURN, "HostSetupState")
+        assert "menu_quit" in router.actions_for(pygame.K_ESCAPE, "HostSetupState")

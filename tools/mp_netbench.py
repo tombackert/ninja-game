@@ -32,8 +32,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -49,15 +51,41 @@ PROFILES: Dict[str, tuple[str, Optional[List[str]]]] = {
     "loopback": ("both on this machine", None),
     "internet": (
         "wired lines within Germany",
-        ["--delay-ms", "12", "--jitter-ms", "4", "--loss", "0.005"],
+        ["--delay-ms", "12", "--jitter-ms", "4", "--loss", "0.005", "--mtu", "1200"],
     ),
     "wlan": (
         "friend on Wi-Fi at home",
-        ["--delay-ms", "15", "--jitter-ms", "10", "--loss", "0.01", "--doze-ms", "40", "--doze-period-ms", "500"],
+        [
+            "--delay-ms",
+            "15",
+            "--jitter-ms",
+            "10",
+            "--loss",
+            "0.01",
+            "--mtu",
+            "1200",
+            "--doze-ms",
+            "40",
+            "--doze-period-ms",
+            "500",
+        ],
     ),
     "bad_wlan": (
         "weak Wi-Fi, power-save bursts",
-        ["--delay-ms", "15", "--jitter-ms", "25", "--loss", "0.02", "--doze-ms", "80", "--doze-period-ms", "300"],
+        [
+            "--delay-ms",
+            "15",
+            "--jitter-ms",
+            "25",
+            "--loss",
+            "0.02",
+            "--mtu",
+            "1200",
+            "--doze-ms",
+            "80",
+            "--doze-period-ms",
+            "300",
+        ],
     ),
 }
 
@@ -88,8 +116,11 @@ ROWS: List[tuple[str, str, int]] = [
     ("friend.s2c_loss_pct", "loss server -> friend (%)", 2),
     ("server.friend_c2s_loss_pct", "loss friend -> server (%)", 2),
     ("server.friend_s2c_kbps", "bandwidth to friend (kbit/s)", 0),
+    ("server.friend_c2s_kbps", "bandwidth from friend (kbit/s)", 0),
+    ("server.delta_bytes_p95", "delta packet p95 (bytes)", 0),
     ("server.max_packet_bytes", "largest packet (bytes)", 0),
     ("server.tick_ms_p95", "server tick p95 (ms)", 2),
+    ("friend.reconcile_ms_p95", "friend: reconcile p95 (ms)", 2),
     ("friend.fps_p50", "friend: fps", 0),
 ]
 
@@ -104,25 +135,65 @@ def client_main(args: argparse.Namespace) -> int:
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     os.environ["NINJA_MP_AUTOPILOT"] = args.pattern
     os.environ["NINJA_MP_METRICS"] = args.log
+    os.environ["NINJA_DEATH_LOG"] = "0"
     os.chdir(REPO)
     sys.path.insert(0, REPO)
     import pygame
+
+    # Strip pygame.SCALED under SDL dummy driver to avoid software renderer
+    # fallback overhead (~0.75 ms/frame artifact not present on a real GPU).
+    orig_set_mode = pygame.display.set_mode
+
+    def _headless_set_mode(size=(0, 0), flags=0, depth=0, display=0, vsync=0):
+        return orig_set_mode(size, flags & ~getattr(pygame, "SCALED", 0), depth, display, 0)
+
+    pygame.display.set_mode = _headless_set_mode
 
     import app
 
     sys.argv = ["app.py", "--multiplayer", "--host", "127.0.0.1", "--port", str(args.port), "--name", args.name]
     deadline = time.time() + args.duration
+    stop_file = getattr(args, "stop_file", None)
     real_get = pygame.event.get
+    check_counter = 0
 
     def get_events(*a: Any, **kw: Any) -> list:
+        nonlocal check_counter
         events = real_get(*a, **kw)
-        if time.time() >= deadline:
+        should_stop = time.time() >= deadline
+        if not should_stop and stop_file:
+            check_counter += 1
+            if check_counter % 6 == 0 and os.path.exists(stop_file):
+                should_stop = True
+        if should_stop:
             events.append(pygame.event.Event(pygame.QUIT))  # like closing the window
         return events
 
     pygame.event.get = get_events
     app.main()
     return 0
+
+
+def _wait_for_marker(
+    path: str,
+    marker: str,
+    proc: subprocess.Popen,
+    timeout: float = 5.0,
+    poll_s: float = 0.03,
+) -> bool:
+    """Wait until ``path`` contains ``marker`` or ``proc`` exits."""
+    end = time.perf_counter() + timeout
+    while time.perf_counter() < end:
+        if proc.poll() is not None:
+            return False
+        try:
+            with open(path) as f:
+                if marker in f.read():
+                    return True
+        except OSError:
+            pass
+        time.sleep(poll_s)
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +207,9 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
     server_log = os.path.join(workdir, "server.jsonl")
     host_log = os.path.join(workdir, "host.jsonl")
     friend_log = os.path.join(workdir, "friend.jsonl")
-    out = open(os.path.join(workdir, "processes.log"), "w")
+    proc_log = os.path.join(workdir, "processes.log")
+    host_stop = os.path.join(workdir, "host.stop")
+    out = open(proc_log, "w")
     procs: List[subprocess.Popen] = []
 
     def spawn(cmd: List[str]) -> subprocess.Popen:
@@ -146,11 +219,24 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
 
     friend_port = port
     try:
-        spawn(["server.py", "--port", str(port), "--level", str(level), "--metrics-file", server_log])
-        time.sleep(1.5)
+        server = spawn(
+            [
+                "server.py",
+                "--port",
+                str(port),
+                "--level",
+                str(level),
+                "--countdown",
+                "0",
+                "--auto-start",
+                "--metrics-file",
+                server_log,
+            ]
+        )
+        _wait_for_marker(server_log, '"type": "session"', server, timeout=5.0)
         if netem_args is not None:
             friend_port = port + 1
-            spawn(
+            netem = spawn(
                 [
                     "tools/mp_netem.py",
                     "--listen-port",
@@ -162,12 +248,26 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
                     str(seed),
                 ]
             )
-            time.sleep(0.5)
+            _wait_for_marker(proc_log, "[netem]", netem, timeout=3.0)
         me = os.path.abspath(__file__)
         host = spawn(
-            [me, "--client", "--port", str(port), "--name", "Host", "--duration", str(duration + 2), "--log", host_log]
+            [
+                me,
+                "--client",
+                "--port",
+                str(port),
+                "--name",
+                "Host",
+                "--duration",
+                str(duration + 5),
+                "--log",
+                host_log,
+                "--stop-file",
+                host_stop,
+            ]
         )
-        time.sleep(1.0)  # the host is in the level first, as in a real session
+        # Wait until the host client has started and joined (as in a real session)
+        _wait_for_marker(server_log, '"event": "client_joined"', host, timeout=5.0)
         friend = spawn(
             [
                 me,
@@ -183,7 +283,13 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
             ]
         )
         friend.wait(timeout=duration + 60)
-        host.wait(timeout=duration + 60)
+        # Signal host to close its window cleanly right after friend finishes
+        try:
+            with open(host_stop, "w") as sf:
+                sf.write("stop\n")
+        except OSError:
+            pass
+        host.wait(timeout=15)
     finally:
         for p in procs:
             if p.poll() is None:
@@ -242,6 +348,7 @@ def _client_metrics(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
         "corrections_per_min": per_min("corrections"),
         "mispredictions_per_min": per_min("mispredictions"),
         "correction_max_px": top("reconcile_px_max"),
+        "reconcile_ms_p95": med("reconcile_ms_p95"),
         "view_age_p95_ms": med("view_age_ms_p95"),
         "freezes_per_min": per_min("freezes"),
         "freeze_max_ms": top("freeze_ms_max"),
@@ -253,7 +360,10 @@ def _client_metrics(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
 def _server_metrics(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not samples:
         return {}
-    out: Dict[str, Any] = {"tick_ms_p95": _median([s["tick_ms_p95"] for s in samples if "tick_ms_p95" in s])}
+    out: Dict[str, Any] = {
+        "tick_ms_p95": _median([s["tick_ms_p95"] for s in samples if "tick_ms_p95" in s]),
+        "delta_bytes_p95": _median([s["delta_bytes_p95"] for s in samples if "delta_bytes_p95" in s]),
+    }
     max_packet = 0
     for who in ("Host", "Friend"):
         peers = [p for s in samples for p in s.get("peers", {}).values() if p.get("name") == who]
@@ -270,6 +380,7 @@ def _server_metrics(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
             out[f"{prefix}_{key}_pct"] = 100.0 * sum(p["ticks"].get(key, 0) for p in peers) / ticks if ticks else 0.0
         out[f"{prefix}_c2s_loss_pct"] = 100.0 * lost / expected if expected else 0.0
         out[f"{prefix}_s2c_kbps"] = sum(x["tx_bytes"] for x in link) * 8 / 1000.0 / len(peers)
+        out[f"{prefix}_c2s_kbps"] = sum(x.get("rx_bytes", 0) for x in link) * 8 / 1000.0 / len(peers)
         max_packet = max(max_packet, max(x["tx_max_bytes"] for x in link))
     out["max_packet_bytes"] = max_packet
     return out
@@ -362,6 +473,7 @@ def bench_main(args: argparse.Namespace) -> int:
 
     files_before = _player_file_times()
     tmp = tempfile.mkdtemp(prefix="mp_netbench_")
+    t_bench_start = time.perf_counter()
     results: Dict[str, Any] = {
         "commit": _git_commit(),
         "date": time.strftime("%Y-%m-%d %H:%M"),
@@ -369,30 +481,48 @@ def bench_main(args: argparse.Namespace) -> int:
         "level": args.level,
         "profiles": {},
     }
-    print(f"[netbench] {len(profiles)} profiles x {runs} runs x {duration:.0f} s, logs in {tmp}")
+    jobs: List[tuple[str, int, int, int, str]] = []
     port = args.port
     for name in profiles:
-        description, netem_args = PROFILES[name]
-        print(f"[netbench] {name}: {description}" + (f" ({' '.join(netem_args)})" if netem_args else ""))
-        run_results = []
         for i in range(runs):
             workdir = os.path.join(tmp, f"{name}-{i}")
             os.makedirs(workdir)
-            result = run_once(name, args.seed + i, duration, port, args.level, workdir)
+            jobs.append((name, i, args.seed + i, port, workdir))
             port += 10
-            run_results.append(result)
-            if "error" in result:
-                print(f"[netbench]   run {i + 1}: FAILED ({result['error']}), see {workdir}")
-            else:
-                print(
-                    f"[netbench]   run {i + 1}: {result.get('friend.corrections_per_min', 0):.1f} snaps/min, "
-                    f"RTT p50 {_fmt(result.get('friend.rtt_p50_ms'), 1)} ms, "
-                    f"starved {_fmt(result.get('server.friend_starved_pct'), 1)} %"
-                )
+
+    default_workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+    workers = max(1, min(len(jobs), args.workers if args.workers is not None else default_workers))
+    print(
+        f"[netbench] {len(profiles)} profiles x {runs} runs x {duration:.0f} s "
+        f"(level {args.level}, workers={workers}), logs in {tmp}"
+    )
+
+    by_profile: Dict[str, List[Optional[Dict[str, Any]]]] = {name: [None] * runs for name in profiles}
+
+    def _run_job(job: tuple[str, int, int, int, str]) -> tuple[str, int, str, Dict[str, Any]]:
+        name, idx, seed, job_port, workdir = job
+        return name, idx, workdir, run_once(name, seed, duration, job_port, args.level, workdir)
+
+    if workers == 1:
+        for job in jobs:
+            name, idx, workdir, result = _run_job(job)
+            by_profile[name][idx] = result
+            _log_run_result(name, idx, workdir, result)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_run_job, job) for job in jobs]
+            for fut in as_completed(futs):
+                name, idx, workdir, result = fut.result()
+                by_profile[name][idx] = result
+                _log_run_result(name, idx, workdir, result)
+
+    for name in profiles:
+        run_results = [r for r in by_profile[name] if r is not None]
         good = [r for r in run_results if "error" not in r]
         results["profiles"][name] = {"median": median_of_runs(good), "runs": run_results}
 
     print_table(results, baseline)
+    print(f"[netbench] wall time: {time.perf_counter() - t_bench_start:.1f} s (workers={workers})")
     for path in [args.out] + ([BASELINE] if args.save else []):
         if path:
             with open(path, "w") as f:
@@ -405,7 +535,24 @@ def bench_main(args: argparse.Namespace) -> int:
         print(f"[netbench] WARNING: player data changed during the benchmark: {', '.join(changed)}")
         return 1
     failed = sum("error" in r for p in results["profiles"].values() for r in p["runs"])
+    if not failed and not args.keep_logs:
+        shutil.rmtree(tmp, ignore_errors=True)
     return 1 if failed else 0
+
+
+def _log_run_result(name: str, idx: int, workdir: str, result: Dict[str, Any]) -> None:
+    if "error" in result:
+        print(f"[netbench]   {name} run {idx + 1}: FAILED ({result['error']}), see {workdir}", flush=True)
+    else:
+        print(
+            f"[netbench]   {name} run {idx + 1}: {result.get('friend.corrections_per_min', 0):.1f} snaps/min, "
+            f"view {_fmt(result.get('friend.view_age_p95_ms'), 0)} ms, "
+            f"RTT p50 {_fmt(result.get('friend.rtt_p50_ms'), 1)} ms, "
+            f"no_step {_fmt(result.get('server.friend_no_step_pct'), 1)} %, "
+            f"bw {_fmt(result.get('server.friend_s2c_kbps'), 0)}"
+            f"/{_fmt(result.get('server.friend_c2s_kbps'), 0)} kbit/s",
+            flush=True,
+        )
 
 
 def main() -> int:
@@ -417,6 +564,8 @@ def main() -> int:
     parser.add_argument("--level", type=int, default=0)
     parser.add_argument("--seed", type=int, default=7, help="netem seed of the first run")
     parser.add_argument("--port", type=int, default=25700, help="first server port")
+    parser.add_argument("--workers", type=int, default=None, help="parallel benchmark runs (default auto up to 4)")
+    parser.add_argument("--keep-logs", action="store_true", help="keep temporary session logs after a passing run")
     parser.add_argument("--save", action="store_true", help="record the results as the new reference point")
     parser.add_argument("--out", help="also write the results to this JSON file")
     parser.add_argument("--compare", help="compare with this results file instead of the reference point")
@@ -425,6 +574,7 @@ def main() -> int:
     parser.add_argument("--name", default="Player", help=argparse.SUPPRESS)
     parser.add_argument("--pattern", default="runner", help=argparse.SUPPRESS)
     parser.add_argument("--log", help=argparse.SUPPRESS)
+    parser.add_argument("--stop-file", default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.client:
         args.duration = args.duration or 20.0

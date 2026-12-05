@@ -372,3 +372,41 @@ def test_a_level_can_leave_out_the_clouds(g, tmp_path, monkeypatch):
     monkeypatch.setattr(g.tilemap, "load", lambda _p, **k: real_load(path, **k))
     g.load_level(22)
     assert g.show_clouds is False
+
+
+def test_water_stops_at_solid_tiles_and_draws_no_crest_on_them(g):
+    from scripts.lighting import WaterGodrays
+
+    pool(g)
+    tm = g.tilemap
+    # Solid tiles left inside the water layer: a surface platform and a deep rock
+    for x in range(8, 12):
+        tm.tilemap[f"{x};{SURFACE}"] = _solid(x, SURFACE)
+    tm.tilemap["10;15"] = _solid(10, 15)
+    # A solid cliff wall beside the pool that also has water entries over it
+    for y in range(SURFACE, SURFACE + 5):
+        tm.water[(0, y)] = 0
+    tm._water_renderer = None
+
+    front = blank()
+    tm.render_water(front, (0, 0), tick=0)
+    # No front tint or wave crest on any solid tile
+    for tx, ty in ((8, SURFACE), (9, SURFACE), (10, 15), (0, SURFACE + 2)):
+        for dy in (0, 1, 8, 15):
+            assert front.get_at((tx * 16 + 8, ty * 16 + dy)).a == 0
+
+    back = blank()
+    tm.render_water_back(back, (0, 0), tick=0)
+    # No back water at solid tile interiors or dry corners
+    assert back.get_at((0 * 16 + 8, (SURFACE + 2) * 16 + 8)).a == 0
+    assert back.get_at((0 * 16, SURFACE * 16)).a == 0
+    assert back.get_at((9 * 16 + 8, SURFACE * 16 + 8)).a == 0
+    # Submerged outer corner of (10, 15) is surrounded by open water on all sides:
+    # its 2x2 corner patch fills behind rounded autotile corners
+    assert back.get_at((10 * 16, 15 * 16)).a > 0
+    assert back.get_at((10 * 16 + 8, 15 * 16 + 8)).a == 0
+
+    # Godrays never anchor on solid tiles inside water
+    godrays = WaterGodrays(tm)
+    for _wx, wy, _si, _ch, _ph, anchor_x in godrays.rays:
+        assert tm.solid_type(int(anchor_x) // 16, wy // 16) is None

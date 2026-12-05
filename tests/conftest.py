@@ -17,13 +17,11 @@ os.environ.setdefault("NINJA_GAME_TESTING", "1")
 # Optional: suppress pygame welcome if desired (could patch later)
 
 # Tests save settings and collectables (coins, store items) the way the game
-# does. Point both files at a scratch copy before any test module imports
-# them, so a test run never touches the player's own data.
+# does. Point both files at an empty scratch directory before any test module
+# imports them, so a test run never touches the player's own data and starts
+# from the defaults, the same on every machine and in CI.
 _SAVE_DIR = tempfile.mkdtemp(prefix="ninja_test_data_")
 atexit.register(shutil.rmtree, _SAVE_DIR, True)
-for _name in ("settings.json", "collectables.json"):
-    if (ROOT / "data" / _name).exists():
-        shutil.copy(ROOT / "data" / _name, os.path.join(_SAVE_DIR, _name))
 
 from scripts import collectableManager as _collectables  # noqa: E402
 from scripts.settings import Settings as _Settings  # noqa: E402

@@ -98,4 +98,7 @@ def build() -> Level:
     lv.coins(189, SEA - 18, 193, 2)
     lv.flag(194, SEA - 16)
     lv.wp(194, SEA - 16, label="flag")
+    # Dry island & lighthouse guards along the lagoon route
+    for ex, ey in ((47, 37), (79, 38), (130, 37), (190, 24)):
+        lv.enemy(ex, ey)
     return lv

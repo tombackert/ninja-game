@@ -3,6 +3,7 @@ import math
 import pygame
 
 from scripts import dust, item_fx
+from scripts.combat_fx import emit_enemy_death_fx, white_silhouette
 from scripts.collectableManager import CollectableManager as cm
 from scripts.constants import (
     AIR_APEX_WIDE,
@@ -26,6 +27,7 @@ from scripts.constants import (
     GRAPPLE_MAX_FRAMES,
     GRAPPLE_PULL_SPEED,
     GRAVITY_ACCEL,
+    GUN_PICKUP_AMMO,
     HITSTOP_HIT_FRAMES,
     HITSTOP_KILL_FRAMES,
     HORIZONTAL_FRICTION,
@@ -35,8 +37,15 @@ from scripts.constants import (
     LAND_SQUASH_MAX,
     LAND_SQUASH_MIN,
     MAX_FALL_SPEED,
+    POWERUP_LOST_FX_FRAMES,
+    RIFLE_PICKUP_AMMO,
     SQUASH_FRAMES,
     SHIELD_REARM_FRAMES,
+    STAR_PICKUP_COUNT,
+    SUPER_STAR_DURATION_FRAMES,
+    SUPER_STAR_SPEED_MULT,
+    SUPER_STAR_UPGRADE_BONUS_FRAMES,
+    SUPER_STAR_WARN_FRAMES,
     ROLL_AIR_FRAMES,
     ROLL_END_SQUASH,
     ROLL_TURN_PX,
@@ -68,7 +77,6 @@ from scripts.policy_service import PolicyService
 from scripts.rng_service import RNGService
 from scripts.safe_start import player_safe
 from scripts.services import ServiceContainer
-from scripts.settings import settings
 from scripts.spark import Spark
 
 
@@ -149,18 +157,34 @@ class PhysicsEntity:
                     self.pos[0] = entity_rect.x
 
     def apply_vertical_movement(self, tilemap, frame_movement):
-        self.pos[1] += frame_movement[1]
+        dy = frame_movement[1]
+        prev_y = self.pos[1]
+        self.pos[1] = prev_y + dy
         entity_rect = self.rect()
-        if frame_movement[1] != 0:
+        if dy != 0:
             for rect in tilemap.physics_rects_around(self.pos):
                 if entity_rect.colliderect(rect):
-                    if frame_movement[1] > 0:
+                    if dy > 0:
                         entity_rect.bottom = rect.top
                         self.collisions["down"] = True
-                    else:  # frame_movement[1] < 0
+                    else:  # dy < 0
                         entity_rect.top = rect.bottom
                         self.collisions["up"] = True
                     self.pos[1] = entity_rect.y
+        if dy >= 0:
+            hazards = getattr(self.game, "hazards", None)
+            if type(hazards) is HazardSystem and hazards.platforms and getattr(self, "grapple_point", None) is None:
+                plat_top = hazards.landing_platform_top(entity_rect, int(prev_y) + self.size[1])
+                if plat_top is not None:
+                    cand_y = plat_top - self.size[1]
+                    if cand_y < self.pos[1]:
+                        cand_rect = pygame.Rect(entity_rect.x, cand_y, self.size[0], self.size[1])
+                        if any(cand_rect.colliderect(r) for r in tilemap.physics_rects_around((entity_rect.x, cand_y))):
+                            plat_top = None
+                    if plat_top is not None:
+                        entity_rect.bottom = plat_top
+                        self.collisions["down"] = True
+                        self.pos[1] = entity_rect.y
 
     def update_orientation(self, movement):
         if movement[0] > 0:
@@ -227,7 +251,8 @@ class PhysicsEntity:
         turned sprite spins about its middle instead (and is not squashed).
         pos, flip, scale and angle default to the entity's own."""
         x, y = self.sprite_pos(img, offset, pos)
-        img = pygame.transform.flip(img, self.flip if flip is None else flip, False)
+        if self.flip if flip is None else flip:
+            img = _flip_x(img)
         angle = self.sprite_angle() if angle is None else angle
         if angle:
             # Turn the drawn pixels about their own middle, not the frame's
@@ -252,6 +277,16 @@ class PhysicsEntity:
 
 _AFTERIMAGES: dict = {}
 _CONTENT_BOTTOMS: dict = {}
+_FLIPPED_X: dict = {}
+
+
+def _flip_x(img: pygame.Surface) -> pygame.Surface:
+    """Horizontally flipped copy of `img` (cached; holds `img` to keep its id alive)."""
+    key = id(img)
+    hit = _FLIPPED_X.get(key)
+    if hit is None or hit[0] is not img:
+        hit = _FLIPPED_X[key] = (img, pygame.transform.flip(img, True, False))
+    return hit[1]
 
 
 def _content_bottom(img: pygame.Surface) -> int:
@@ -302,11 +337,17 @@ class Enemy(PhysicsEntity):
         self.kind = get_kind(kind)  # before set_action picks the kind's animation
         super().__init__(game, "enemy", pos, size, id, services=services)
         self.walking = 0  # gunner: frames left of the current walk
-        self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop
-        self.awake = False  # chaser: hunting the player; turret: the player is in sight
+        self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop; gunner: post-shot delay
+        self.awake = False  # chaser: hunting the player; turret/gunner: locked on
         self.since_shot = CLUSTER_HOLD  # frames since this enemy last fired
-        self.home = self.pos[0]  # thrower: paces around where it spawned
+        self.home = self.pos[0]  # thrower/chaser: spawn anchor to pace/return around
         self.pause = 0  # thrower: frames it stands after a throw
+        self.aim_timer = 0  # gunner: telegraph frames before firing
+        self.idle_wait = 0  # gunner: bounded pause between patrol walks
+        self.edge_wait = 0  # chaser: frames stuck at an edge before retreating home
+        self.returning = False  # chaser: walking calmly back toward home
+        self.turn_lock = 0  # prevents rapid flipping when boxed onto a 1-tile ledge
+        self.hit_flash: int = 0  # cosmetic hit-flash frames (never serialized)
         self.policy = PolicyService.get(policy or self.kind.policy)
 
     def set_action(self, action):
@@ -323,8 +364,32 @@ class Enemy(PhysicsEntity):
             self.animation = assets[key].copy()
 
     def update(self, tilemap, movement=(0, 0)):
+        if self.hit_flash > 0:
+            self.hit_flash -= 1
+        prev_aim = self.aim_timer
+        prev_cd = self.cooldown
+        prev_awake = self.awake
         # Delegate behavior to policy
         decision = self.policy.decide(self, self.game)
+
+        # Acoustic pre-shot glint/charge telegraph (cosmetic only; never touches RNG or AI)
+        if self.kind.armed and getattr(self.game, "replaying", False) is not True:
+            telegraph = False
+            if self.kind.name == "gunner":
+                telegraph = self.aim_timer == 18 and prev_aim != 18
+            elif self.kind.name == "turret":
+                telegraph = self.awake and self.cooldown == 18 and (prev_cd != 18 or not prev_awake)
+            elif self.kind.name == "thrower":
+                telegraph = self.awake and self.cooldown == 14 and prev_cd > 14
+            if telegraph:
+                from scripts.audio_service import earshot_volume
+
+                volume = earshot_volume(self.game, self.pos)
+                if volume > 0.0:
+                    if self.services:
+                        self.services.play("enemy_telegraph", volume=volume)
+                    elif getattr(self.game, "audio", None) is not None:
+                        self.game.audio.play("enemy_telegraph", volume=volume)
 
         # Apply movement intent
         intent_movement = decision.get("movement", (0, 0))
@@ -335,6 +400,8 @@ class Enemy(PhysicsEntity):
         # Apply jump intent
         if decision.get("jump") and (self.collisions["down"] or decision.get("jump_velocity")):
             self.velocity[1] = decision.get("jump_velocity", JUMP_VELOCITY)
+            if self.kind.hop_period and getattr(self.game, "replaying", False) is not True:
+                self._hop_sound()
 
         self.since_shot += 1
 
@@ -346,8 +413,8 @@ class Enemy(PhysicsEntity):
             else:
                 self.game.audio.play("shoot")
             self.since_shot = 0
-            # Spawn clear of the enemy's own body (ProjectileSystem checks the owner too)
-            spawn_x = self.rect().centerx + (15 if shoot_dir > 0 else -15)
+            # Spawn just past the gun barrel, clear of the enemy's own hitbox
+            spawn_x = self.rect().centerx + (8 if shoot_dir > 0 else -8)
             (self.services.projectiles.spawn if self.services else self.game.projectiles.spawn)(
                 spawn_x,
                 self.rect().centery,
@@ -377,6 +444,20 @@ class Enemy(PhysicsEntity):
 
         super().update(tilemap, movement=combined_movement)
 
+        # Decay horizontal knockback/spring velocity on enemies and stop on walls
+        vx = self.velocity[0]
+        if vx != 0:
+            if self.collisions["left"] or self.collisions["right"]:
+                self.velocity[0] = 0
+            elif vx > 0:
+                self.velocity[0] = max(vx - HORIZONTAL_FRICTION, 0)
+            else:
+                self.velocity[0] = min(vx + HORIZONTAL_FRICTION, 0)
+
+        hazards = getattr(self.game, "hazards", None)
+        if type(hazards) is HazardSystem and hazards._spring_near:
+            hazards.check_springs(self, self.game)
+
         if combined_movement[0] != 0:
             self.set_action("run")
         elif self.since_shot < SHOT_POSE_FRAMES:  # recoil, a throw's follow-through
@@ -392,6 +473,17 @@ class Enemy(PhysicsEntity):
                 self.die(self.game.player)
                 return True
 
+    def _hop_sound(self) -> None:
+        """A hopper's hop, heard only around the player (audio_service.earshot_volume)."""
+        from scripts.audio_service import earshot_volume
+
+        volume = earshot_volume(self.game, self.pos)
+        if volume > 0.0:
+            if self.services:
+                self.services.play("enemy_hop", volume=volume)
+            elif getattr(self.game, "audio", None) is not None:
+                self.game.audio.play("enemy_hop", volume=volume)
+
     def die(self, killer=None, sound: str = "hit") -> None:
         """Effects and the coin of a kill (a dash or a stomp); the caller
         takes the enemy out of game.enemies. The picture holds a moment
@@ -400,9 +492,13 @@ class Enemy(PhysicsEntity):
         self.game.screenshake = max(16, self.game.screenshake)
         self.game.hitstop = max(HITSTOP_KILL_FRAMES, getattr(self.game, "hitstop", 0))
         if self.services:
-            self.services.play(sound)
+            self.services.play_combo(sound, group="kill")
         else:
-            self.game.audio.play(sound)
+            play_combo = getattr(self.game.audio, "play_combo", None)
+            if callable(play_combo):
+                play_combo(sound, group="kill")
+            else:
+                self.game.audio.play(sound)
         # Multiplayer servers credit the killing player; single player
         # falls back to the global coin counter.
         award = getattr(self.game, "award_coin", None)
@@ -413,10 +509,57 @@ class Enemy(PhysicsEntity):
         spawn_hit_sparks(self.game, self.rect().center)
         self.game.sparks.append(Spark(self.rect().center, 0, 5 + rng.random()))
         self.game.sparks.append(Spark(self.rect().center, math.pi, 5 + rng.random()))
+        kv = getattr(killer, "velocity", None)
+        if kv is not None and len(kv) >= 2 and (kv[0] != 0 or kv[1] != 0):
+            impact_vel = (float(kv[0]), float(kv[1]))
+        else:
+            dashing = getattr(killer, "dashing", 0)
+            if abs(dashing) >= DASH_MIN_ACTIVE_ABS:
+                impact_vel = (float(DASH_SPEED if dashing > 0 else -DASH_SPEED), 0.0)
+            else:
+                impact_vel = (0.0, 0.0)
+        emit_enemy_death_fx(self.game, self, impact_vel=impact_vel)
+        from scripts.world_feedback import GOLD, emit_popup
+
+        emit_popup(self.game, "+1", (self.rect().centerx, self.rect().top - 2), GOLD)
 
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
     def render(self, surf, offset=(0, 0)):
+        get_size = getattr(surf, "get_size", None)
+        if get_size is not None:
+            sw, sh = get_size()
+            sx = self.pos[0] - offset[0]
+            sy = self.pos[1] - offset[1]
+            if sx < -32 or sy < -32 or sx > sw + 32 or sy > sh + 32:
+                return
+        if self.hit_flash > 0:
+            img = self.animation.img()
+            surf.blit(white_silhouette(img, self.flip), self.sprite_pos(img, offset))
+            if not self.kind.armed:
+                return
+            if self.kind.projectile == "star":
+                star = self.game.assets.get("star") if hasattr(self.game.assets, "get") else None
+                if star is not None and not self.pause:
+                    hx = self.rect().centerx + (-6 if self.flip else 6) - star.get_width() // 2
+                    surf.blit(white_silhouette(star, False), (hx - offset[0], self.rect().top - 2 - offset[1]))
+                return
+            gun = self.game.assets["gun"]
+            if self.flip:
+                surf.blit(
+                    white_silhouette(gun, True),
+                    (
+                        self.rect().centerx - 4 - gun.get_width() - offset[0],
+                        self.rect().centery - offset[1],
+                    ),
+                )
+            else:
+                surf.blit(
+                    white_silhouette(gun, False),
+                    (self.rect().centerx + 4 - offset[0], self.rect().centery - offset[1]),
+                )
+            return
+
         super().render(surf, offset=offset)
 
         if not self.kind.armed:
@@ -428,18 +571,20 @@ class Enemy(PhysicsEntity):
                 hx = self.rect().centerx + (-6 if self.flip else 6) - star.get_width() // 2
                 surf.blit(star, (hx - offset[0], self.rect().top - 2 - offset[1]))
             return
+        gun = self.game.assets["gun"]
+        r = self.rect()
         if self.flip:
             surf.blit(
-                pygame.transform.flip(self.game.assets["gun"], True, False),
+                _flip_x(gun),
                 (
-                    self.rect().centerx - 4 - self.game.assets["gun"].get_width() - offset[0],
-                    self.rect().centery - offset[1],
+                    r.centerx - 4 - gun.get_width() - offset[0],
+                    r.centery - offset[1],
                 ),
             )
         else:
             surf.blit(
-                self.game.assets["gun"],
-                (self.rect().centerx + 4 - offset[0], self.rect().centery - offset[1]),
+                gun,
+                (r.centerx + 4 - offset[0], r.centery - offset[1]),
             )
 
 
@@ -471,8 +616,16 @@ class Player(PhysicsEntity):
         self.respawn_pos = respawn_pos
         self.shoot_cooldown = 10
         # Multiplayer: this player's own weapon and ammo (scripts/weapons/loadout.py);
-        # None in single player, where the store's selection and the save count
+        # None in single player, where Item Blocks / Start Pass grant temporary run powerups.
         self.loadout = None
+        # Single-player temporary run powerups (Mario rule: lost on hit)
+        self.run_weapon: str = "Default"
+        self.run_ammo: int = 0
+        self.run_gear: str = "None"
+        self.run_shield: int = 0
+        self.star_timer: int = 0
+        self.star_max: int = SUPER_STAR_DURATION_FRAMES
+        self.powerup_lost_fx: int = 0
         # Store item state (new game elements)
         self.air_jumps = 0  # extra air jumps left (moon boots)
         self.slash_timer = 0  # frames the sword slash VFX stays visible
@@ -507,13 +660,15 @@ class Player(PhysicsEntity):
         # through, sampled while drawing (render only, see _sample_trail)
         self._trail: list[tuple[int, float, float, pygame.Surface, bool]] = []
         self._trail_tick: int | None = None
+        # Surface-specific footstep cadence (cosmetic only; never serialized)
+        self._step_timer: int = 5
 
     # Sounds and dust are for the ninja on screen: not for the replay ghost
     # (GhostPlayer), nor while a multiplayer client predicts (it re-runs ticks)
     FEEDBACK = True
 
     def feedback(self) -> bool:
-        return self.FEEDBACK and getattr(self.game, "predicting", False) is not True
+        return self.FEEDBACK and getattr(self.game, "replaying", False) is not True
 
     def _sfx(self, name: str, volume: float = 1.0) -> None:
         if not self.feedback():
@@ -688,26 +843,148 @@ class Player(PhysicsEntity):
             self.grapple_whiff = name == "Grapple Hook" and not result.spawned
         return result
 
-    # --- Gear helpers (passive store items) ---
-    def gear_name(self) -> str:
-        from scripts.collectableManager import CollectableManager as cm
+    # --- Run powerup & gear helpers ------------------------------------------
+    def _upgrade_level(self, name: str) -> int:
+        if getattr(self, "loadout", None) is not None:
+            return 1
+        cm_obj = getattr(self.game, "cm", None)
+        get_lv = getattr(cm_obj, "get_level", None)
+        if callable(get_lv):
+            return max(1, int(get_lv(name) or 1))
+        return 1
 
-        try:
-            return cm.GEAR[settings.selected_gear]
-        except Exception:  # pragma: no cover - defensive
-            return "None"
+    def grant_run_weapon(self, name: str, charges: int | None = None) -> int:
+        """Equip a temporary in-level weapon (from an Item Block or Start Pass)."""
+        if name not in cm.WEAPONS or name == "Default":
+            self.run_weapon = "Default"
+            self.run_ammo = 0
+            return 0
+        lv = self._upgrade_level(name)
+        if charges is None:
+            if name == "Gun":
+                charges = GUN_PICKUP_AMMO + 2 * (lv - 1)
+            elif name == "Rifle":
+                charges = RIFLE_PICKUP_AMMO + (lv - 1)
+            elif name == "Ninja Stars":
+                charges = STAR_PICKUP_COUNT + (3 if lv == 2 else (7 if lv >= 3 else 0))
+            else:
+                charges = 0
+        if self.run_weapon == name and charges > 0:
+            self.run_ammo += charges
+        else:
+            self.run_weapon = name
+            self.run_ammo = charges
+            self.grapple_point = None
+        return self.run_ammo
+
+    def grant_run_gear(self, name: str) -> None:
+        """Equip temporary run gear (Shield, Moon Boots, Coin Magnet) for this run."""
+        if name == "Shield":
+            lv = self._upgrade_level("Shield")
+            add = 2 if lv >= 3 else 1
+            self.run_shield = min(3, self.run_shield + add)
+            self.shield_ready = True
+            self.shield_rearm = 0
+            if self.run_gear == "None":
+                self.run_gear = "Shield"
+        elif name in ("Moon Boots", "Coin Magnet", "Lucky Charm"):
+            self.run_gear = name
+            if name == "Moon Boots":
+                self.air_jumps = self._max_air_jumps()
+
+    def grant_super_star(self) -> int:
+        """Activate timed Super Star invulnerability + speed + contact kills."""
+        lv = self._upgrade_level("Super Star")
+        dur = SUPER_STAR_DURATION_FRAMES + SUPER_STAR_UPGRADE_BONUS_FRAMES * (lv - 1)
+        self.star_timer = dur
+        self.star_max = dur
+        return dur
+
+    def clear_run_powerups(self) -> None:
+        """Reset all temporary run powerups back to base ninja."""
+        self.run_weapon = "Default"
+        self.run_ammo = 0
+        self.run_gear = "None"
+        self.run_shield = 0
+        self.shield_ready = False
+        self.shield_rearm = 0
+        self.star_timer = 0
+        self.grapple_point = None
+
+    def _max_air_jumps(self) -> int:
+        return 2 if self._upgrade_level("Moon Boots") >= 3 else 1
+
+    def _gear_inventory(self):
+        """Per-player loadout in multiplayer, else the single-player run powerup adapter."""
+        loadout = getattr(self, "loadout", None)
+        if loadout is not None:
+            return loadout
+        from scripts.weapons.base import RunInventory
+
+        return RunInventory(self)
+
+    def gear_name(self) -> str:
+        loadout = getattr(self, "loadout", None)
+        if loadout is not None:
+            return getattr(loadout, "gear", "None")
+        if self.run_shield > 0 and self.run_gear == "None":
+            return "Shield"
+        return self.run_gear
 
     def absorb_hit(self) -> bool:
         """Consume an armed shield charge instead of a life. Returns True if absorbed."""
-        game_cm = getattr(self.game, "cm", None)
-        if not self.shield_ready or game_cm is None or game_cm.shield <= 0:
+        inv = self._gear_inventory()
+        if not self.shield_ready or inv is None or getattr(inv, "shield", 0) <= 0:
             return False
-        game_cm.shield -= 1
+        inv.shield -= 1
         self.shield_ready = False
-        self.shield_rearm = SHIELD_REARM_FRAMES
+        lv = self._upgrade_level("Shield")
+        rearm_frames = 360 if lv >= 2 else SHIELD_REARM_FRAMES
+        self.shield_rearm = rearm_frames
+        if getattr(self, "loadout", None) is None and self.run_shield <= 0 and self.run_gear == "Shield":
+            self.run_gear = "None"
         self.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
         spawn_hit_sparks(self.game, self.rect().center)
+        from scripts.world_feedback import BIG_LIFE, CYAN, emit_popup
+
+        emit_popup(self.game, "BLOCKED", (self.rect().centerx, self.rect().top - 4), CYAN, life=BIG_LIFE)
         return True
+
+    def _lose_run_powerup(self) -> str | None:
+        """Mario lose-on-hit rule: taking damage strips an active run weapon
+        (or utility gear) instead of costing a life. Returns what was lost, or None."""
+        if getattr(self, "loadout", None) is not None:
+            return None
+        from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
+
+        if self.run_weapon != "Default":
+            lost = self.run_weapon
+            self.run_weapon = "Default"
+            self.run_ammo = 0
+            self.grapple_point = None
+            self.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+            emit_popup(
+                self.game,
+                f"{lost.upper()} LOST!",
+                (self.rect().centerx, self.rect().top - 4),
+                AMBER,
+                life=BIG_LIFE,
+            )
+            return lost
+        if self.run_gear in ("Moon Boots", "Coin Magnet"):
+            lost = self.run_gear
+            self.run_gear = "None"
+            self.air_jumps = 0
+            self.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+            emit_popup(
+                self.game,
+                f"{lost.upper()} LOST!",
+                (self.rect().centerx, self.rect().top - 4),
+                AMBER,
+                life=BIG_LIFE,
+            )
+            return lost
+        return None
 
     def touch_damage(self) -> "tuple[str, float] | None":
         """What hurts the player where they stand this frame and where it is:
@@ -762,16 +1039,18 @@ class Player(PhysicsEntity):
         return True
 
     def take_hit(self, cause: str, source_x: float | None = None) -> bool:
-        """A hit costs a life (an armed shield takes it instead), then the
-        player blinks HIT_INVULNERABLE_FRAMES long and nothing hits them. A
-        touch (source_x given) also throws them away from what hit them and
-        up. Returns False if they are still blinking from the last hit."""
-        if self.invulnerable > 0:
+        """A hit costs a life — unless Super Star is active (immune), an armed
+        shield blocks it, or in single player an active run powerup absorbs the
+        hit and breaks (Mario lose-on-hit rule). Then the player blinks
+        HIT_INVULNERABLE_FRAMES long and nothing hits them."""
+        if self.invulnerable > 0 or self.star_timer > 0:
             return False
         absorbed = self.absorb_hit()
-        if not absorbed:
+        lost_powerup = None if absorbed else self._lose_run_powerup()
+        protected = absorbed or (lost_powerup is not None)
+        if not protected:
             self.lives -= 1
-        record_hit(self.game, self, absorbed, cause)
+        record_hit(self.game, self, protected, cause)
         self.invulnerable = HIT_INVULNERABLE_FRAMES
         if source_x is not None:
             away = 1 if self.rect().centerx >= source_x else -1
@@ -784,6 +1063,9 @@ class Player(PhysicsEntity):
         audio = self.services.audio if self.services else getattr(self.game, "audio", None)
         if audio is not None:
             audio.play("hit")
+            reset_combo = getattr(audio, "reset_combo", None)
+            if callable(reset_combo):
+                reset_combo("kill")
         self.game.screenshake = max(16, getattr(self.game, "screenshake", 0))
         self.game.hitstop = max(HITSTOP_HIT_FRAMES, getattr(self.game, "hitstop", 0))
         return True
@@ -816,7 +1098,9 @@ class Player(PhysicsEntity):
         fall_speed = self.velocity[1]
         airborne = self.air_time > 4  # as the jump animation reads it
         prev_x = self.pos[0]
-        super().update(tilemap, movement=movement)
+        # Super Star speed boost on horizontal input
+        eff_movement = (movement[0] * SUPER_STAR_SPEED_MULT, movement[1]) if self.star_timer > 0 else movement
+        super().update(tilemap, movement=eff_movement)
         if self.water is None and self.velocity[1] > 1 and self.water_flow(tilemap) is not None:
             self._splash()
 
@@ -838,7 +1122,7 @@ class Player(PhysicsEntity):
         if self.slash_timer > 0:
             self.slash_timer -= 1
         self.fx_tick += 1
-        for timer in ("fire_fx", "shield_break_fx", "moon_fx"):
+        for timer in ("fire_fx", "shield_break_fx", "moon_fx", "powerup_lost_fx"):
             if getattr(self, timer) > 0:
                 setattr(self, timer, getattr(self, timer) - 1)
         if self.swim_cooldown > 0:
@@ -848,9 +1132,37 @@ class Player(PhysicsEntity):
         if self.spin > 0:
             self.spin -= 1
 
+        # Super Star timed powerup: contact-kills any enemy touched
+        if self.star_timer > 0:
+            self.star_timer -= 1
+            enemies = getattr(self.game, "enemies", None)
+            if isinstance(enemies, list):
+                prect = self.rect()
+                predicting = getattr(self.game, "predicting", False) is True
+                bonus_coin = self._upgrade_level("Super Star") >= 3
+                for enemy in enemies.copy():
+                    if enemy.rect().colliderect(prect):
+                        if predicting:
+                            enemy.stomped = True
+                        else:
+                            enemy.die(self, sound="hit")
+                            if bonus_coin and getattr(self, "loadout", None) is None:
+                                cm_obj = getattr(self.game, "cm", None)
+                                if cm_obj is not None:
+                                    cm_obj.coins += 1
+                            try:
+                                enemies.remove(enemy)
+                            except ValueError:
+                                pass
+
         # Shield gear: arm a charge after the re-arm delay
-        game_cm = getattr(self.game, "cm", None)
-        if self.gear_name() == "Shield" and game_cm is not None and game_cm.shield > 0:
+        gear_inv = self._gear_inventory()
+        has_shield = (
+            gear_inv is not None
+            and getattr(gear_inv, "shield", 0) > 0
+            and (getattr(self, "loadout", None) is None or self.gear_name() == "Shield")
+        )
+        if has_shield:
             if not self.shield_ready:
                 if self.shield_rearm > 0:
                     self.shield_rearm -= 1
@@ -866,7 +1178,7 @@ class Player(PhysicsEntity):
             self.air_time = 0
             if head_wet:
                 self.jumps = 1
-                self.air_jumps = 1
+                self.air_jumps = self._max_air_jumps()
         if head_wet:
             self.breath -= 1
             if self.breath > 0 and self.breath % BREATH_BUBBLE_FRAMES == 0:
@@ -877,11 +1189,11 @@ class Player(PhysicsEntity):
             self.breath = BREATH_FRAMES
 
         # Landing on an enemy kills it; spikes, a flame or an enemy that
-        # hurts on touch cost a life
+        # hurts on touch cost a life (skipped while Super Star is active)
         self.stomp(prev_bottom)
         if self.invulnerable > 0:
             self.invulnerable -= 1
-        else:
+        elif self.star_timer <= 0:
             touch = self.touch_damage()
             if touch:
                 self.take_hit(*touch)
@@ -901,12 +1213,17 @@ class Player(PhysicsEntity):
                     self.game.audio.trigger_ducking(intensity=0.2)
             self.game.dead += 1
 
+        if not self.game.dead and self.lives > 0:
+            hazards = getattr(self.game, "hazards", None)
+            if type(hazards) is HazardSystem and hazards._spring_near:
+                hazards.check_springs(self, self.game)
+
         if self.collisions["down"]:
             if airborne and self.water is None and fall_speed >= LAND_FX_MIN_SPEED:
                 self._land(fall_speed)
             self.air_time = 0
             self.jumps = 1
-            self.air_jumps = 1  # moon boots double jump recharges on landing
+            self.air_jumps = self._max_air_jumps()  # moon boots double jump recharges on landing
             self.spin = 0
 
         self.wall_slide = False
@@ -939,6 +1256,29 @@ class Player(PhysicsEntity):
                 self.set_action("run")
             else:
                 self.set_action("idle")
+
+        # Surface-specific footsteps while running on dry ground (cosmetic only)
+        if (
+            self.action == "run"
+            and self.collisions["down"]
+            and self.water is None
+            and not self.rolling
+            and not self.dash_active()
+            and not self.wall_slide
+        ):
+            self._step_timer -= 1
+            if self._step_timer <= 0:
+                self._step_timer = 15
+                if self.feedback():
+                    from scripts.audio_service import surface_step_sfx
+
+                    r = self.rect()
+                    tile = tilemap.solid_check((r.centerx, r.bottom + 2))
+                    tile_type = tile.get("type") if isinstance(tile, dict) else None
+                    self._sfx(surface_step_sfx(tile_type))
+        else:
+            if self._step_timer > 5:
+                self._step_timer = 5
 
         # The dash used to throw a burst of particles at its start and end
         # and one every tick between. It shows its path with afterimages
@@ -1036,8 +1376,8 @@ class Player(PhysicsEntity):
         """The equipped gear if the player owns it, else "None"."""
         name = self.gear_name()
         idef = cm._ITEM_DEFS.get(name)
-        game_cm = getattr(self.game, "cm", None)
-        if idef is None or game_cm is None or getattr(game_cm, idef.attr, 0) <= 0:
+        inv = self._gear_inventory()
+        if idef is None or inv is None or getattr(inv, idef.attr, 0) <= 0:
             return "None"
         return name
 
@@ -1077,16 +1417,29 @@ class Player(PhysicsEntity):
         if not self.sprite_angle() and not self.rolling:  # it would hang beside a turning body
             self._render_held_weapon(surf, rect, tick, ox, oy)
 
-        if gear == "Shield":
-            game_cm = getattr(self.game, "cm", None)
+        if gear == "Shield" or (getattr(self, "loadout", None) is None and self.run_shield > 0):
+            gear_inv = self._gear_inventory()
             rearm = 0.0
-            if not self.shield_ready and game_cm is not None and game_cm.shield > 0 and self.shield_rearm > 0:
-                rearm = 1 - self.shield_rearm / SHIELD_REARM_FRAMES
+            lv = self._upgrade_level("Shield")
+            rearm_total = 360 if lv >= 2 else SHIELD_REARM_FRAMES
+            if (
+                not self.shield_ready
+                and gear_inv is not None
+                and getattr(gear_inv, "shield", 0) > 0
+                and self.shield_rearm > 0
+            ):
+                rearm = 1 - self.shield_rearm / rearm_total
             broke = self._fx_since(self.shield_break_fx, item_fx.SHIELD_BREAK_FRAMES)
             item_fx.shield(surf, rect.center, tick, self.shield_ready, rearm, broke)
         elif self.shield_break_fx:
             broke = self._fx_since(self.shield_break_fx, item_fx.SHIELD_BREAK_FRAMES)
             item_fx.shield(surf, rect.center, tick, False, 0.0, broke)
+        if self.star_timer > 0:
+            item_fx.super_star_aura(surf, rect, tick, self.star_timer, SUPER_STAR_WARN_FRAMES)
+        if self.powerup_lost_fx > 0:
+            since = self._fx_since(self.powerup_lost_fx, POWERUP_LOST_FX_FRAMES)
+            if since is not None:
+                item_fx.powerup_burst(surf, rect.center, since, POWERUP_LOST_FX_FRAMES)
         if self.moon_fx:
             since = self._fx_since(self.moon_fx, item_fx.MOON_JUMP_FRAMES)
             item_fx.moon_jump(surf, (self.moon_fx_pos[0] - ox, self.moon_fx_pos[1] - oy), since)
@@ -1124,17 +1477,19 @@ class Player(PhysicsEntity):
     def _render_magnet(self, surf, rect, spot, ox, oy, tick):
         from scripts.constants import MAGNET_RADIUS
 
-        coins = getattr(getattr(self.game, "cm", None), "coin_list", None) or []
+        cm_obj = getattr(self.game, "cm", None)
+        radius = cm_obj._magnet_stats()[0] if hasattr(cm_obj, "_magnet_stats") else MAGNET_RADIUS
+        coins = getattr(cm_obj, "coin_list", None) or []
         center = rect.center
         pulling = False
         for coin in coins:
             cx = coin.pos[0] + coin.size[0] / 2 - ox
             cy = coin.pos[1] + coin.size[1] / 2 - oy
-            if (cx - center[0]) ** 2 + (cy - center[1]) ** 2 <= MAGNET_RADIUS**2:
+            if (cx - center[0]) ** 2 + (cy - center[1]) ** 2 <= radius**2:
                 pulling = True
                 item_fx.pulled_coin(surf, (cx, cy), center, tick)
         if pulling:
-            item_fx.magnet_field(surf, center, tick, MAGNET_RADIUS)
+            item_fx.magnet_field(surf, center, tick, radius)
         item_fx.magnet(surf, spot, tick, pulling)
 
     def _render_held_weapon(self, surf, rect, tick, ox, oy):
@@ -1184,19 +1539,9 @@ class Player(PhysicsEntity):
 
         if self.wall_slide:
             if self.flip and self.last_movement[0] < 0:
-                self.velocity[0] = WALL_JUMP_HORIZONTAL_VEL
-                self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                self._wall_kick(self.rect().midleft, 1)
-                return True
+                return self.wall_jump(-1)
             elif not self.flip and self.last_movement[0] > 0:
-                self.velocity[0] = -WALL_JUMP_HORIZONTAL_VEL
-                self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                self._wall_kick(self.rect().midright, -1)
-                return True
+                return self.wall_jump(1)
 
         elif self.jumps:
             on_ground = self.air_time <= 4  # not a jump left over after walking off a ledge
@@ -1209,14 +1554,18 @@ class Player(PhysicsEntity):
                 dust.takeoff(self.game, self.rect().midbottom)
             return True
 
-        # Moon boots gear: one extra (weaker) air jump
+        # Moon boots gear: extra air jump(s), stronger lift at Lv 2+
         elif (
             self.air_jumps > 0
             and self.gear_name() == "Moon Boots"
-            and getattr(self.game, "cm", None) is not None
-            and self.game.cm.moon_boots > 0
+            and self._gear_inventory() is not None
+            and getattr(self._gear_inventory(), "moon_boots", 0) > 0
         ):
-            self.velocity[1] = AIR_JUMP_VELOCITY
+            air_vy = -2.95 if self._upgrade_level("Moon Boots") >= 2 else AIR_JUMP_VELOCITY
+            # Never let a buffered air jump downgrade a faster upward launch (e.g. spring pad)
+            if self.velocity[1] <= air_vy:
+                return False
+            self.velocity[1] = air_vy
             self.air_jumps -= 1
             self.air_time = 5
             self.jump_kind = "double_jump"
@@ -1231,13 +1580,31 @@ class Player(PhysicsEntity):
                 rng.random(), rng.random(), rng.randint(0, 7)
             return True
 
+    def wall_jump(self, wall_dir: int) -> bool:
+        """Kick off a wall on side `wall_dir` (-1 left wall, +1 right wall)."""
+        if wall_dir == -1:
+            self.velocity[0] = WALL_JUMP_HORIZONTAL_VEL
+            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
+            self.air_time = 5
+            self.jumps = max(0, self.jumps - 1)
+            self._wall_kick(self.rect().midleft, 1)
+            return True
+        if wall_dir == 1:
+            self.velocity[0] = -WALL_JUMP_HORIZONTAL_VEL
+            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
+            self.air_time = 5
+            self.jumps = max(0, self.jumps - 1)
+            self._wall_kick(self.rect().midright, -1)
+            return True
+        return False
+
     def _wall_kick(self, wall_point, away: int) -> None:
         self.jump_kind = "wall_jump"
         self._squash(-JUMP_STRETCH * 0.8)
         if self.feedback():
             dust.wall_kick(self.game, wall_point, away)
 
-    def dash(self):
+    def dash(self) -> bool:
         if not self.dashing:
             if self.services:
                 self.services.play("dash")
@@ -1247,3 +1614,5 @@ class Player(PhysicsEntity):
                 self.dashing = -DASH_DURATION_FRAMES
             else:
                 self.dashing = DASH_DURATION_FRAMES
+            return True
+        return False

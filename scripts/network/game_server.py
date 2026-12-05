@@ -20,6 +20,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from scripts.network.client_state import ClientManager, ClientState
+from scripts.network.codec import encode_message_body
 from scripts.network.delta import compute_delta
 from scripts.network.messages import PROTOCOL_VERSION, Message
 from scripts.network.netstats import NetStats
@@ -50,12 +51,12 @@ class GameServer:
         tick: Current simulation tick
     """
 
-    # Broadcast snapshot every N ticks (~30 Hz at 60 fps)
-    SNAPSHOT_INTERVAL = 2
+    # Broadcast snapshot every N ticks (60 Hz with compact binary deltas)
+    SNAPSHOT_INTERVAL = 1
 
-    # Broadcasts kept as delta bases (~1 s at 30 Hz): a client whose acked
+    # Broadcasts kept as delta bases (~1 s at 60 Hz): a client whose acked
     # snapshot is older than that gets a full snapshot
-    SNAPSHOT_HISTORY = 32
+    SNAPSHOT_HISTORY = 64
 
     # Client timeout in seconds
     CLIENT_TIMEOUT = 10.0
@@ -65,6 +66,7 @@ class GameServer:
         port: int = 7777,
         max_clients: int = 4,
         game: Any = None,
+        host_token: str = "",
     ):
         """Initialize game server.
 
@@ -72,13 +74,17 @@ class GameServer:
             port: Port to listen on
             max_clients: Maximum number of clients
             game: Optional game instance to use
+            host_token: Optional secret token identifying the hosting player
         """
         self.transport = UDPTransport("::", port)
         self.clients = ClientManager(max_clients=max_clients)
         self.game = game
+        self._host_token = host_token
+        self._host_player_id: Optional[int] = None
         self._last_snapshot_tick = 0
         self._sent_snapshots: Dict[int, SimulationSnapshot] = {}  # tick -> broadcast, oldest first
         self._clients_needing_full: set[Address] = set()
+        self._last_round_key: Tuple[int, int] | None = None  # (level, round_number)
         self._running = False
         # Lightweight performance counters (read by server.py metrics loop)
         self.stats: Dict[str, int] = {
@@ -108,6 +114,11 @@ class GameServer:
         """Get current game tick."""
         return getattr(self.game, "tick", 0) if self.game else 0
 
+    @property
+    def host_player_id(self) -> Optional[int]:
+        """Player ID of the current session host (None until a host connects)."""
+        return self._host_player_id
+
     def set_game(self, game: Any) -> None:
         """Set the game instance.
 
@@ -115,6 +126,8 @@ class GameServer:
             game: Game instance with tick, players, enemies attributes
         """
         self.game = game
+        if self.game is not None and self._host_player_id is not None:
+            self.game.host_id = self._host_player_id
 
     def on_player_join(self, callback: Callable[[int, str], None]) -> None:
         """Register callback for player join events.
@@ -183,6 +196,8 @@ class GameServer:
             self._handle_disconnect(addr)
         elif msg_type == "request_full":
             self._handle_request_full(addr)
+        elif msg_type == "host_command":
+            self._handle_host_command(payload, addr)
         elif msg_type == "punch" and self.on_punch is not None:
             self.on_punch(message, addr)
 
@@ -216,6 +231,20 @@ class GameServer:
             client = self.clients.add_client(addr, player_name)
             weapon = payload.get("weapon", "Default")
             client.weapon = weapon if isinstance(weapon, str) else "Default"
+            raw_skin = payload.get("skin", 0)
+            client.skin = (
+                raw_skin if isinstance(raw_skin, int) and not isinstance(raw_skin, bool) and raw_skin >= 0 else 0
+            )
+            gear = payload.get("gear", "None")
+            client.gear = gear if isinstance(gear, str) and gear else "None"
+            token = payload.get("host_token", "")
+            if self._host_token:
+                if isinstance(token, str) and token == self._host_token:
+                    self._host_player_id = client.player_id
+            elif self._host_player_id is None:
+                self._host_player_id = client.player_id
+            if self.game is not None:
+                self.game.host_id = self._host_player_id
             self._clients_needing_full.add(addr)
             self._send_connection_accept(client, addr)
             self.netstats.event("client_joined", tick=self.tick, player=client.player_id, name=player_name)
@@ -238,6 +267,8 @@ class GameServer:
                 "player_id": client.player_id,
                 "server_tick": self.tick,
                 "level": getattr(self.game, "level", 0) if self.game else 0,
+                "mode": getattr(self.game, "mode", "race") if self.game else "race",
+                "host_id": self._host_player_id,
             },
         )
         self.transport.send(msg, addr)
@@ -321,6 +352,72 @@ class GameServer:
         if self.clients.get_client(addr) is not None:
             self._clients_needing_full.add(addr)
 
+    def _handle_host_command(self, payload: Dict[str, Any], addr: Address) -> None:
+        """Execute an authoritative host round-director command (deduplicated by seq)."""
+        client = self.clients.get_client(addr)
+        if client is None:
+            return
+        client.last_activity = time.time()
+        seq = payload.get("seq", 0)
+        if not isinstance(seq, int):
+            seq = 0
+
+        if client.player_id != self._host_player_id:
+            self.transport.send(
+                Message(type="host_command_ack", payload={"seq": seq, "ok": False, "error": "not_host"}),
+                addr,
+            )
+            return
+
+        if seq > 0 and seq <= client.last_host_cmd_seq:
+            self.transport.send(Message(type="host_command_ack", payload={"seq": seq, "ok": True}), addr)
+            return
+        if seq > 0:
+            client.last_host_cmd_seq = seq
+
+        cmd = str(payload.get("cmd", ""))
+        ok = self._dispatch_host_command(cmd, payload)
+        self.netstats.event("host_cmd", tick=self.tick, player=client.player_id, cmd=cmd, ok=ok)
+        self.transport.send(Message(type="host_command_ack", payload={"seq": seq, "ok": ok}), addr)
+        if ok:
+            # Broadcast updated phase/level on the very next post_tick
+            self._last_snapshot_tick = -self.SNAPSHOT_INTERVAL
+
+    def _dispatch_host_command(self, cmd: str, payload: Dict[str, Any]) -> bool:
+        """Apply a validated host command onto self.game."""
+        game = self.game
+        if game is None:
+            return False
+        if cmd == "start_round" and hasattr(game, "start_round"):
+            return bool(game.start_round())
+        if cmd == "end_round" and hasattr(game, "end_round"):
+            return bool(game.end_round())
+        if cmd == "next_level" and hasattr(game, "advance_level"):
+            if getattr(game, "phase", None) not in ("finished", "lobby"):
+                return False
+            game.advance_level()
+            return True
+        if cmd == "replay_level" and hasattr(game, "replay_level"):
+            if getattr(game, "phase", None) not in ("finished", "lobby"):
+                return False
+            game.replay_level()
+            return True
+        if cmd == "prev_level" and hasattr(game, "select_level") and hasattr(game, "prev_level_id"):
+            return bool(game.select_level(game.prev_level_id()))
+        if cmd == "skip_level" and hasattr(game, "select_level") and hasattr(game, "next_level_id"):
+            return bool(game.select_level(game.next_level_id()))
+        if cmd == "select_level" and hasattr(game, "select_level"):
+            lvl = payload.get("level")
+            if isinstance(lvl, int):
+                return bool(game.select_level(lvl))
+            return False
+        if cmd == "set_mode" and hasattr(game, "set_mode"):
+            mode = payload.get("mode")
+            if isinstance(mode, str):
+                return bool(game.set_mode(mode))
+            return False
+        return False
+
     def _handle_disconnect(self, addr: Address) -> None:
         """Handle disconnect message from client."""
         self._remove_client(addr, "disconnected")
@@ -338,6 +435,13 @@ class GameServer:
             return
         self.transport.forget(addr)
         self.netstats.event("client_left", tick=self.tick, player=client.player_id, reason=reason)
+
+        # Transfer host authority if the host disconnected
+        if client.player_id == self._host_player_id:
+            remaining = sorted(self.clients.get_all_clients(), key=lambda c: c.player_id)
+            self._host_player_id = remaining[0].player_id if remaining else None
+            if self.game is not None:
+                self.game.host_id = self._host_player_id
 
         # Notify other clients
         msg = Message(
@@ -391,66 +495,106 @@ class GameServer:
         if not self.game:
             return
 
-        # Capture current state (without RNG state: clients never restore it
-        # and the Mersenne tuple would add ~5KB of JSON to every snapshot)
-        snapshot = SnapshotService.capture(self.game, include_rng=False)
+        # Capture current state (without RNG state and with compact enemy
+        # coordinates so stationary enemies produce zero delta traffic)
+        snapshot = SnapshotService.capture(self.game, include_rng=False, network=True)
+
+        # When the level or round advances, force a clean full snapshot to
+        # every client so nobody applies a delta across different levels.
+        round_key = (snapshot.level, snapshot.round_number)
+        if self._last_round_key is not None and round_key != self._last_round_key:
+            self._sent_snapshots.clear()
+            for client in self.clients.get_all_clients():
+                self._clients_needing_full.add(client.address)
+        self._last_round_key = round_key
+
+        all_clients = self.clients.get_all_clients()
+        if not all_clients:
+            self._sent_snapshots[snapshot.tick] = snapshot
+            while len(self._sent_snapshots) > self.SNAPSHOT_HISTORY:
+                del self._sent_snapshots[next(iter(self._sent_snapshots))]
+            return
 
         # Per-player input acknowledgements (client tick of the newest input
         # that has run) — clients use these for prediction reconciliation.
-        acks = {str(c.player_id): c.ack_tick for c in self.clients.get_all_clients()}
+        acks = {str(c.player_id): c.ack_tick for c in all_clients}
+
+        # Stamp input hold times once right before serializing & sending so
+        # shared messages (full or same-base delta) can be encoded/compressed
+        # ONCE and sent to all matching clients.
+        now = time.time()
+        holds = {
+            str(c.player_id): round(max(0.0, now - c.last_processed_arrival) * 1000.0, 3)
+            for c in all_clients
+            if c.last_processed_arrival
+        }
+
+        # Use the fast pre-encoded broadcast path unless transport.send or
+        # _send_snapshot was monkeypatched on this instance (e.g. unit tests).
+        use_encoded = (
+            hasattr(self.transport, "send_encoded")
+            and "send" not in getattr(self.transport, "__dict__", {})
+            and "_send_snapshot" not in getattr(self, "__dict__", {})
+        )
 
         self.stats["snapshots_sent"] += 1
         full_msg: Optional[Message] = None
         deltas: Dict[int, Message] = {}  # base tick -> delta message, shared by clients with the same base
-        for client in self.clients.get_all_clients():
-            base = self._sent_snapshots.get(client.snapshot_ack) if client.snapshot_ack is not None else None
-            if base is None or client.address in self._clients_needing_full:
-                if full_msg is None:
-                    full_msg = Message(
+        encoded_cache: Dict[int, Tuple[int, int, bytes]] = {}
+        self._encoded_cache = encoded_cache
+        try:
+            for client in all_clients:
+                base = self._sent_snapshots.get(client.snapshot_ack) if client.snapshot_ack is not None else None
+                if base is None or client.address in self._clients_needing_full:
+                    if full_msg is None:
+                        full_msg = Message(
+                            type="snapshot",
+                            payload={
+                                "tick": snapshot.tick,
+                                "is_delta": False,
+                                "acks": acks,
+                                "holds": holds,
+                                "data": SnapshotService.serialize(snapshot),
+                            },
+                        )
+                        if use_encoded:
+                            encoded_cache[id(full_msg)] = encode_message_body(full_msg)
+                    self._send_snapshot(full_msg, client.address, "full_bytes")
+                    self._clients_needing_full.discard(client.address)
+                    continue
+                msg = deltas.get(base.tick)
+                if msg is None:
+                    msg = Message(
                         type="snapshot",
                         payload={
                             "tick": snapshot.tick,
-                            "is_delta": False,
+                            "is_delta": True,
+                            # Clients apply it to exactly this snapshot
+                            "base_tick": base.tick,
                             "acks": acks,
-                            "data": SnapshotService.serialize(snapshot),
+                            "holds": holds,
+                            "data": compute_delta(base, snapshot),
                         },
                     )
-                self._send_snapshot(full_msg, client.address, "full_bytes")
-                self._clients_needing_full.discard(client.address)
-                continue
-            msg = deltas.get(base.tick)
-            if msg is None:
-                msg = Message(
-                    type="snapshot",
-                    payload={
-                        "tick": snapshot.tick,
-                        "is_delta": True,
-                        # Clients apply it to exactly this snapshot
-                        "base_tick": base.tick,
-                        "acks": acks,
-                        "data": compute_delta(base, snapshot),
-                    },
-                )
-                deltas[base.tick] = msg
-            self._send_snapshot(msg, client.address, "delta_bytes")
+                    deltas[base.tick] = msg
+                    if use_encoded:
+                        encoded_cache[id(msg)] = encode_message_body(msg)
+                self._send_snapshot(msg, client.address, "delta_bytes")
+        finally:
+            self._encoded_cache = {}
 
         self._sent_snapshots[snapshot.tick] = snapshot
         while len(self._sent_snapshots) > self.SNAPSHOT_HISTORY:
             del self._sent_snapshots[next(iter(self._sent_snapshots))]
 
     def _send_snapshot(self, msg: Message, addr: Address, size_metric: str) -> None:
-        """Send one snapshot, stamped with input hold times; record its size."""
-        # How long each acked input has been here (in the socket buffer,
-        # the input queue and until this send): the client subtracts it from
-        # (snapshot arrival - input send) to get the network RTT, so it is
-        # measured right before the send. None for an input filled in.
-        now = time.time()
-        msg.payload["holds"] = {
-            str(c.player_id): round(max(0.0, now - c.last_processed_arrival) * 1000.0, 3)
-            for c in self.clients.get_all_clients()
-            if c.last_processed_arrival
-        }
-        if self.transport.send(msg, addr):
+        """Send one snapshot (reusing pre-encoded bytes when available); record its size."""
+        encoded = getattr(self, "_encoded_cache", {}).get(id(msg))
+        if encoded is not None:
+            sent = self.transport.send_encoded(encoded[0], encoded[1], encoded[2], addr)
+        else:
+            sent = self.transport.send(msg, addr)
+        if sent:
             size = self.transport.last_send_bytes
             self.netstats.add(size_metric, size)
             self.stats["last_snapshot_bytes" if size_metric == "full_bytes" else "last_delta_bytes"] = size

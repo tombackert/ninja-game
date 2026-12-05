@@ -186,7 +186,7 @@ pip install -e ".[dev]"
 Alternatively, run directly without installing:
 
 ```bash
-pip install pygame-ce
+pip install pygame-ce numpy
 python app.py
 ```
 
@@ -223,8 +223,23 @@ Tests run headless using the SDL dummy driver:
 
 ```bash
 export SDL_VIDEODRIVER=dummy
-pytest -q
+pytest -q -n auto
 ```
+
+### CI
+
+`tools/ci.sh` runs exactly what GitHub Actions runs (`.github/workflows/ci.yml`):
+lint (ruff, black, mypy) and the tests, with the Python of `.python-version` and
+the pinned packages of `requirements-ci.txt`, on a clean checkout of `HEAD`. Run it
+before pushing and the push goes green:
+
+```bash
+tools/ci.sh              # lint + test on HEAD, as GitHub does (~2.5 min)
+tools/ci.sh --dirty test # the working tree instead, uncommitted changes included
+tools/ci.sh lock         # re-pin requirements-ci.txt after changing requirements.txt
+```
+
+To run it on every `git push`: `pre-commit install --hook-type pre-push`.
 
 ### Pre-commit hooks
 

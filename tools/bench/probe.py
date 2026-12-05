@@ -101,6 +101,16 @@ class Probe:
 
     def install(self, pygame) -> None:
         self.pg = pygame
+        # On SDL_VIDEODRIVER=dummy, pygame.SCALED falls back to a software SDL
+        # renderer ("no fast renderer available") that adds ~0.75 ms to every
+        # display.flip() — a dummy-driver artifact not present on a real GPU or
+        # in earlier commits before SCALED was added.
+        orig_set_mode = pygame.display.set_mode
+
+        def headless_set_mode(size=(0, 0), flags=0, depth=0, display=0, vsync=0):
+            return orig_set_mode(size, flags & ~getattr(pygame, "SCALED", 0), depth, display, 0)
+
+        pygame.display.set_mode = headless_set_mode
         for name in ("flip", "update"):
             original = getattr(pygame.display, name)
 
@@ -129,6 +139,10 @@ class Probe:
             def timed_load(tilemap, path, *args, **kwargs):
                 t0 = clock()
                 result = load(tilemap, path, *args, **kwargs)
+                # The title screen's living backdrop (scripts/menu_demo.py) loads real
+                # level maps into a DemoGame; only a real Game starts gameplay.
+                if type(getattr(tilemap, "game", None)).__name__ == "DemoGame":
+                    return result
                 self.loads.append((len(self.flips), str(path), (clock() - t0) * 1000))
                 if self.play_from is None and "menu" not in str(path):
                     self.play_from = len(self.flips)  # the next frame shows the level

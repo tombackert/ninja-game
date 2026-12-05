@@ -49,6 +49,7 @@ from typing import Any, Dict, Iterator, List, Optional
 import pygame
 
 from scripts import death_log
+from scripts.combat_fx import emit_enemy_death_fx
 from scripts.constants import DASH_MIN_ACTIVE_ABS, PROJECTILE_LIFETIME_FRAMES, PROJECTILE_SPEED
 from scripts.effects_util import spawn_hit_sparks, spawn_projectile_sparks
 from scripts.entity_id import EntityIDGenerator
@@ -80,6 +81,7 @@ class ProjectileSystem:
         gravity: float = 0.0,
         kind: str = "bullet",
         pierce: bool = False,
+        max_range: Optional[float] = None,
     ):
         proj = {
             "id": self._id_gen.next_id(),
@@ -91,6 +93,8 @@ class ProjectileSystem:
             "gravity": gravity,
             "kind": kind,
             "pierce": pierce,
+            "max_range": max_range,
+            "traveled": 0.0,
         }
         self._projectiles.append(proj)
         spawn_projectile_sparks(self.game, proj["pos"], vx)
@@ -111,6 +115,30 @@ class ProjectileSystem:
                 destroyed += 1
         return destroyed
 
+    def reflect_in_rect(
+        self,
+        rect: pygame.Rect,
+        owner: str = "enemy",
+        owner_id: Optional[int] = None,
+        max_range: float = 240.0,
+    ) -> int:
+        """Reflect projectiles of `owner` overlapping `rect` back as player shots (Sword Lv 2+)."""
+        reflected = 0
+        for proj in self._projectiles:
+            if proj["owner"] != owner:
+                continue
+            if rect.collidepoint(proj["pos"][0], proj["pos"][1]):
+                proj["owner"] = "player"
+                proj["owner_id"] = owner_id
+                proj["vel"][0] = -proj["vel"][0] * 1.4
+                proj["vel"][1] = -abs(proj["vel"][1]) * 0.5
+                proj["age"] = 0
+                proj["traveled"] = 0.0
+                proj["max_range"] = max_range
+                spawn_projectile_sparks(self.game, proj["pos"], proj["vel"][0])
+                reflected += 1
+        return reflected
+
     def clear(self):  # pragma: no cover - utility
         self._projectiles.clear()
 
@@ -125,10 +153,16 @@ class ProjectileSystem:
         hits_enemy = 0
         for proj in self._projectiles.copy():
             # Movement (vy/gravity used by arcing projectiles like ninja stars)
-            proj["vel"][1] += proj.get("gravity", 0.0)
-            proj["pos"][0] += proj["vel"][0]
-            proj["pos"][1] += proj["vel"][1]
+            water = getattr(tilemap, "water", None)
+            in_water = bool(water) and isinstance(water, dict) and tilemap.water_at(proj["pos"]) is not None
+            speed_scale = 0.65 if in_water else 1.0
+            proj["vel"][1] += proj.get("gravity", 0.0) * (0.5 if in_water else 1.0)
+            dx = proj["vel"][0] * speed_scale
+            dy = proj["vel"][1] * speed_scale
+            proj["pos"][0] += dx
+            proj["pos"][1] += dy
             proj["age"] += 1
+            proj["traveled"] = proj.get("traveled", 0.0) + (dx * dx + dy * dy) ** 0.5
 
             # Tile collision
             if tilemap.solid_check(proj["pos"]):
@@ -137,7 +171,13 @@ class ProjectileSystem:
                 removed += 1
                 continue
 
-            # Lifetime expiry
+            # Range cap & lifetime expiry
+            max_range = proj.get("max_range")
+            if max_range is not None and proj["traveled"] >= max_range:
+                self._projectiles.remove(proj)
+                spawn_projectile_sparks(self.game, proj["pos"], -proj["vel"][0])
+                removed += 1
+                continue
             if proj["age"] > PROJECTILE_LIFETIME_FRAMES:
                 self._projectiles.remove(proj)
                 removed += 1
@@ -155,7 +195,11 @@ class ProjectileSystem:
                             self._projectiles.remove(proj)
                             removed += 1
                         self.game.screenshake = max(16, self.game.screenshake)
-                        self.game.audio.play("hit")
+                        play_combo = getattr(self.game.audio, "play_combo", None)
+                        if callable(play_combo):
+                            play_combo("hit", group="kill")
+                        else:
+                            self.game.audio.play("hit")
                         # Multiplayer servers credit the shooter; single player
                         # falls back to the global coin counter.
                         award = getattr(self.game, "award_coin", None)
@@ -164,6 +208,7 @@ class ProjectileSystem:
                         else:
                             self.game.cm.coins += 1
                         spawn_hit_sparks(self.game, enemy.rect().center)
+                        emit_enemy_death_fx(self.game, enemy, impact_vel=(proj["vel"][0], proj["vel"][1]))
                         hits_enemy += 1
                         hit_something = not pierce
                         # Mark and remove enemy immediately for clarity
@@ -175,9 +220,9 @@ class ProjectileSystem:
                             pass
                         if not pierce:
                             break
-                # PvP: player projectiles hit other players (multiplayer only —
-                # single-player spawns have owner_id None, so this never fires)
-                if not hit_something and proj.get("owner_id") is not None:
+                # PvP: player projectiles hit other players (multiplayer Race mode —
+                # single-player spawns have owner_id None, and Co-op disables friendly fire)
+                if not hit_something and proj.get("owner_id") is not None and getattr(self.game, "friendly_fire", True):
                     for player in players:
                         if getattr(player, "id", None) == proj.get("owner_id"):
                             continue  # never hit the shooter
@@ -215,8 +260,11 @@ class ProjectileSystem:
 
     @staticmethod
     def _can_hit(player, rect) -> bool:
-        """A projectile hits a player it touches, unless they dash or still
-        blink from the last hit (Player.take_hit)."""
+        """A projectile hits a player it touches, unless they dash, have Super Star,
+        or still blink from the last hit (Player.take_hit)."""
+        star = getattr(player, "star_timer", 0)
+        if isinstance(star, int) and star > 0:
+            return False
         blinking = getattr(player, "invulnerable", 0)
         if isinstance(blinking, int) and blinking > 0:
             return False
@@ -260,8 +308,14 @@ class ProjectileSystem:
                 yield ghost, x - vx * 1.5 - ghost.get_width() / 2, y - vy * 1.5 - ghost.get_height() / 2
                 img = item_fx.star_image(angle)
             elif proj.get("owner") == "player":
-                # The ninja's bullets: head at the position, tracer behind
-                img = item_fx.bullet_image(abs(vx) > PROJECTILE_SPEED + 0.5, vx < 0)
+                # The ninja's bullets: head at the position, tracer behind; fades near max_range
+                fade = 0.0
+                max_range = proj.get("max_range")
+                if max_range and max_range > 0:
+                    frac = proj.get("traveled", 0.0) / max_range
+                    if frac > 0.65:
+                        fade = min(1.0, (frac - 0.65) / 0.35)
+                img = item_fx.bullet_image(abs(vx) > PROJECTILE_SPEED + 0.5, vx < 0, fade=fade)
                 head = img.get_width() - 1
                 yield img, (x - head if vx >= 0 else x - 1), y - img.get_height() / 2
                 continue

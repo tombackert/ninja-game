@@ -27,6 +27,10 @@ def git(*args, cwd=ROOT) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
 
 
+_PRECOMPILED: set[str] = set()
+_DATA_ENTRIES: dict[str, list[str]] = {}
+
+
 def precompile(src: str = ROOT) -> None:
     """Bring the bytecode of every Python file git tracks in `src` up to date.
 
@@ -34,9 +38,23 @@ def precompile(src: str = ROOT) -> None:
     files are never rewritten, so each session compiled the modules changed
     since from source (~20 ms on the first level start alone) while a checkout
     for --against is compiled in full: both sides now start from current bytecode.
+    Cached per `src` within a process so multi-session runs do not re-scan git.
     """
+    key = os.path.abspath(src)
+    if key in _PRECOMPILED:
+        return
     for path in git("ls-files", "*.py", cwd=src).splitlines():
         compileall.compile_file(os.path.join(src, path), quiet=2)
+    _PRECOMPILED.add(key)
+
+
+def _tracked_data_entries(src: str) -> list[str]:
+    key = os.path.abspath(src)
+    entries = _DATA_ENTRIES.get(key)
+    if entries is None:
+        entries = sorted({p.split("/")[1] for p in git("ls-files", "data", cwd=src).splitlines()})
+        _DATA_ENTRIES[key] = entries
+    return entries
 
 
 def sandbox(src: str = ROOT) -> str:
@@ -48,7 +66,7 @@ def sandbox(src: str = ROOT) -> str:
         if name not in ("data", ".git"):
             os.symlink(os.path.join(src, name), os.path.join(box, name))
     os.mkdir(os.path.join(box, "data"))
-    for name in sorted({p.split("/")[1] for p in git("ls-files", "data", cwd=src).splitlines()}):
+    for name in _tracked_data_entries(src):
         os.symlink(os.path.join(src, "data", name), os.path.join(box, "data", name))
     return box
 
@@ -78,23 +96,25 @@ def spawn(script: str, root: str, extra=(), timeout=3600) -> dict:
             os.remove(out)
 
 
-def run_sessions(n: int, quick: bool, root: str | None = None, log=print, reset=None) -> dict:
+def run_sessions(n: int, quick: bool, root: str | None = None, log=print, reset=None, extra=()) -> dict:
     """n sessions (each in a fresh sandbox, or in `root` after `reset()`), merged."""
     results = []
+    session_args = (["--quick"] if quick else []) + list(extra)
     for i in range(n):
         box = root or sandbox()
         if root and reset:
             reset()
         t0 = time.time()
         try:
-            results.append(spawn("session.py", box, ["--quick"] if quick else []))
+            results.append(spawn("session.py", box, session_args))
         finally:
             if root is None:
                 shutil.rmtree(box, ignore_errors=True)
         r = results[-1]
+        p50 = r["metrics"].get("frame.p50_ms")
+        p50_str = f", frame p50 {p50:.2f} ms" if p50 is not None else ""
         log(
-            f"  session {i + 1}/{n}: {time.time() - t0:.0f} s, frame p50 "
-            f"{r['metrics'].get('frame.p50_ms', float('nan')):.2f} ms"
+            f"  session {i + 1}/{n}: {time.time() - t0:.1f} s{p50_str}"
             + (f", the machine slept {r['wakes']}x (frames after each wake left out)" if r.get("wakes") else "")
             + (f", errors in {', '.join(r['errors'])}" if r["errors"] else "")
         )
@@ -129,9 +149,12 @@ def merge_sessions(results: list[dict]) -> dict:
     metrics = median([r["metrics"] for r in results])
     spread = {}
     for key, mid in metrics.items():
-        vals = [r["metrics"][key] for r in results if key in r["metrics"]]
+        vals = sorted(r["metrics"][key] for r in results if key in r["metrics"])
         if len(vals) > 1 and mid:
-            spread[key] = (max(vals) - min(vals)) / abs(mid)
+            # With 5+ sessions (--check / --against), drop the single extreme min
+            # and max so one stray OS glitch does not blind regression detection.
+            lo, hi = (vals[1], vals[-2]) if len(vals) >= 5 else (vals[0], vals[-1])
+            spread[key] = (hi - lo) / abs(mid)
     prints = [r["fingerprint"] for r in results]
     unstable = sorted({k for p in prints for k in p if any(q.get(k) != p.get(k) for q in prints)})
     errors = {}
@@ -200,7 +223,9 @@ def machine() -> dict:
 
 def same_machine(a: dict | None, b: dict | None) -> bool:
     """Same hardware: an OS update alone keeps results comparable (machine()'s "os" is informational)."""
-    return bool(a and b) and all(a.get(k) == b.get(k) for k in ("cpu", "cores"))
+    if not a or not b:
+        return False
+    return all(a.get(k) == b.get(k) for k in ("cpu", "cores"))
 
 
 def commit_info(rev: str = "HEAD", cwd: str = ROOT) -> dict:
@@ -209,9 +234,9 @@ def commit_info(rev: str = "HEAD", cwd: str = ROOT) -> dict:
 
 
 def working_tree_dirty() -> bool:
-    """Uncommitted changes that can change what the game does (docs and the benchmark itself cannot)."""
-    changed = [line[3:] for line in git("status", "--porcelain", "--untracked-files=no").splitlines()]
-    return any(not (path.startswith(("docs/", "tools/bench/")) or path.endswith(".md")) for path in changed)
+    """Uncommitted changes that can change what the game does (docs, tests and the benchmark itself cannot)."""
+    changed = git("diff", "--name-only", "HEAD").splitlines()
+    return any(not (path.startswith(("docs/", "tests/", "tools/bench/")) or path.endswith(".md")) for path in changed)
 
 
 def load(path: str, default):

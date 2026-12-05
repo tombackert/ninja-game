@@ -69,7 +69,7 @@ a = Analysis(
     pathex=[str(ROOT)],
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["numpy", "tkinter", "pytest", "matplotlib", "torch"],
+    excludes=["tkinter", "pytest", "matplotlib", "torch"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

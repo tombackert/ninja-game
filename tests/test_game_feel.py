@@ -124,7 +124,8 @@ def test_broken_block_leaves_rubble():
     debris = [p for p in g.particles if isinstance(p, dust.Debris)]
     assert len(debris) >= 10
     start = debris[0].pos[1]
-    for _ in range(20):
+    # thrown up at most 1.6 px/frame: under gravity 0.15 it is back below its start by frame 21
+    for _ in range(30):
         debris[0].update()
     assert debris[0].pos[1] > start  # it falls
 
@@ -161,10 +162,23 @@ def test_hitstop_is_left_out_of_the_run_time(monkeypatch):
 
 
 def test_world_music():
+    from scripts.audio_service import FINALE_MUSIC, LEGACY_DEFAULT_MUSIC, MENU_MUSIC, ambience_for, underwater_track_for
+
     assert music_for({"music": DEFAULT_MUSIC}) == DEFAULT_MUSIC
-    assert music_for({"music": DEFAULT_MUSIC, "background": "background-mars.png"}).endswith("music_mars.wav")
-    assert music_for({"background": "background-deep.png"}).endswith("music_sea.wav")
+    assert music_for({"music": LEGACY_DEFAULT_MUSIC}) == DEFAULT_MUSIC
+    assert music_for({"music": LEGACY_DEFAULT_MUSIC, "background": "background-cave.png"}).endswith("music_cave.ogg")
+    assert music_for({"music": DEFAULT_MUSIC, "background": "background-desert.png"}).endswith("music_desert.ogg")
+    assert music_for({"music": DEFAULT_MUSIC, "background": "background-mars.png"}).endswith("music_mars.ogg")
+    assert music_for({"background": "background-lagoon.png"}).endswith("music_sea.ogg")
+    assert music_for({"background": "background-deep.png"}).endswith("music_deep.ogg")
+    assert music_for({"background": "background-mars.png", "map": 20}) == FINALE_MUSIC
+    assert music_for({"background": "background-deep.png"}, level=40) == FINALE_MUSIC
     assert music_for({"music": "data/music/mine.wav", "background": "background-mars.png"}) == "data/music/mine.wav"
+    assert MENU_MUSIC.endswith("music_menu.ogg")
+    assert underwater_track_for(DEFAULT_MUSIC) == "data/music/music_sky_underwater.ogg"
+    assert ambience_for({"background": "background-cave.png"}) == "ambience_cave"
+    assert ambience_for({"background": "background-desert.png"}) == "ambience_desert"
+    assert ambience_for({"background": "background-deep.png"}) == "ambience_deep"
 
 
 def test_pitch_variant_is_shorter_when_faster():

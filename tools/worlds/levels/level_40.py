@@ -174,4 +174,7 @@ def build() -> Level:
     for x in (13, 29, 222, 228):
         if lv.is_solid(x, FLOOR) and not lv.is_solid(x, FLOOR - 1) and (x, FLOOR - 1) not in lv.objects:
             lv.big_decor(x, FLOOR - 1, KELP)
+    # Cliff approach, sea stack & submerged ribcage bone-floor sentries (clear of vents in bays 3 & 8)
+    for ex, ey in ((-12, 23), (50, 69), (66, 69), (82, 69), (106, 69), (122, 69), (138, 69), (st + 3, SURF - 5)):
+        lv.enemy(ex, ey)
     return lv

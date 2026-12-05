@@ -264,11 +264,12 @@ def bars(name: str, title: str, subtitle: str, panels: list[tuple[str, dict[str,
         ox = 16 + k * (pw + gap)
         out.append(f'<text class="s" x="{ox}" y="{T + 8}">{escape(label)}</text>')
         top = max(data.values()) or 1
-        bar_x, bar_w = ox + 30, pw - 30 - 56
+        lbl_w = max(22, max((len(str(lvl)) for lvl in data), default=2) * 6 + 4)
+        bar_x, bar_w = ox + lbl_w + 8, pw - (lbl_w + 8) - 48
         for i, (lvl, v) in enumerate(data.items()):
             cy = T + 20 + i * 20
-            w = max(2.0, bar_w * v / top)
-            out.append(f'<text class="a" x="{ox + 22}" y="{cy + 12}" text-anchor="end">{escape(lvl)}</text>')
+            w = max(4.0, bar_w * v / top)
+            out.append(f'<text class="a" x="{ox + lbl_w}" y="{cy + 12}" text-anchor="end">{escape(lvl)}</text>')
             out.append(
                 f'<path class="d1" d="M{bar_x},{cy + 3}h{w - 3:.1f}a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h{-(w - 3):.1f}z"/>'
             )
@@ -344,6 +345,32 @@ def windows(entries: list[dict]) -> str:
     return ", ".join(parts)
 
 
+# Standalone world / water levels whose frame p50 is measured outside the campaign
+EXTRA_LEVEL_FRAME_METRICS = (
+    ("9", "world.cave.frame_p50_ms"),
+    ("14", "world.desert.frame_p50_ms"),
+    ("18", "world.mars.frame_p50_ms"),
+    ("21", "world.lagoon.frame_p50_ms"),
+    ("25", "water.frame_p50_ms"),
+)
+
+
+def level_frame_p50(base: dict, include_ghost: bool = False) -> dict[str, float]:
+    """Measured gameplay frame p50 per level (campaign 0-6 plus world/water levels)."""
+    d = base.get("detail", {})
+    m = base.get("metrics", {})
+    out: dict[str, float] = {}
+    for k, v in d.get("campaign_frame_ms", {}).items():
+        if not include_ghost and "-" in k:
+            continue
+        label = k if include_ghost else k.lstrip("L")
+        out[label] = v["p50"]
+    for lvl, key in EXTRA_LEVEL_FRAME_METRICS:
+        if key in m:
+            out[f"L{lvl}" if include_ghost else lvl] = m[key]
+    return level_sort(out)
+
+
 def level_sort(d: dict) -> dict:
     return dict(sorted(d.items(), key=lambda kv: int("".join(c for c in kv[0] if c.isdigit()) or 0)))
 
@@ -352,10 +379,12 @@ def stalls(base: dict) -> list[tuple[str, float]]:
     """Every stall the player waits for, slowest first (where to look next)."""
     m, d = base["metrics"], base.get("detail", {})
     out = [(f"Start of level {lvl}", v) for lvl, v in d.get("level_start_ms", {}).items()]
+    out += [(f"Cold world visit, level {lvl}", v) for lvl, v in d.get("level_cold_start_ms", {}).items()]
     out += [(f"Respawn in level {lvl}", v) for lvl, v in d.get("respawn_ms", {}).items()]
     out += [(f"Finish of {lvl}", v) for lvl, v in d.get("campaign_finish_ms", {}).items()]
     for key, label in (
         ("level_start.first_ms", "First level start of a session"),
+        ("menu.max_ms", "Menu frame max (preload stall)"),
         ("pause.first_ms", "Opening the pause screen"),
         ("startup.to_menu_ms", "Start-up to menu"),
         ("gc.max_pause_ms", "Longest GC pause"),
@@ -456,7 +485,7 @@ def dashboard(base: dict | None, history: dict) -> None:
     }
     if base:
         d = base.get("detail", {})
-        frames = d.get("campaign_frame_ms", {})
+        frames_by_lvl = level_frame_p50(base, include_ghost=False)
         data["base"] = {
             "commit": base["commit"],
             "subject": base["subject"],
@@ -475,11 +504,12 @@ def dashboard(base: dict | None, history: dict) -> None:
                     "level": lvl,
                     "start": v,
                     "respawn": d.get("respawn_ms", {}).get(lvl),
-                    "frame": frames.get(f"L{lvl}", {}).get("p50"),
+                    "frame": frames_by_lvl.get(lvl),
                 }
                 for lvl, v in level_sort(d.get("level_start_ms", {})).items()
             ],
             "stalls": stalls(base)[:8],
+            "render_stages": d.get("render_stages"),
         }
     # "<" escaped: no subject can end the <script> the data sits in
     payload = json.dumps(rounded(data), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -604,10 +634,9 @@ def write() -> None:
     if base and base.get("detail", {}).get("level_start_ms"):
         d = base["detail"]
         panels = [("Level start (ms)", level_sort(d["level_start_ms"])), ("Respawn (ms)", level_sort(d["respawn_ms"]))]
-        if d.get("campaign_frame_ms"):
-            panels.append(
-                ("Frame p50 in the campaign (ms)", {k: v["p50"] for k, v in level_sort(d["campaign_frame_ms"]).items()})
-            )
+        played = level_frame_p50(base, include_ghost=True)
+        if played:
+            panels.append(("Frame p50, played levels (ms)", played))
         md += [
             "## Per level",
             "",
@@ -641,6 +670,20 @@ def write() -> None:
         for label, v in stalls(base)[:8]:
             md.append(f"| {label} | {v:.1f} |")
         md.append("")
+        stages = base.get("detail", {}).get("render_stages")
+        if stages:
+            md += [
+                "Render stages by world (p50 ms, via `Renderer.render` stage markers):",
+                "",
+                "| World | World (tiles/entities) | Compose | HUD | Present | Sum |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+            for wname, st in stages.items():
+                vals = [st.get(k, 0.0) for k in ("world", "compose", "hud", "present")]
+                md.append(
+                    f"| {wname} | {vals[0]:.2f} | {vals[1]:.2f} | {vals[2]:.2f} | {vals[3]:.2f} | {sum(vals):.2f} |"
+                )
+            md.append("")
 
     md += [
         "## How it works",
@@ -653,11 +696,15 @@ def write() -> None:
         " frames however maps and enemies changed; a run that still misses the finish plays its full length and"
         " the next level starts directly. The"
         " frame loop is app.py's without the frame pacer, so a frame's time is its cost (update + render + flip),"
-        " headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...).",
-        "- **Isolated scenarios**: start and respawn of every level, level 1 with and without the F1 HUD, saving and"
-        " loading a replay, level 25 (the water level that costs the most to draw) played to the finish once per"
-        " session, one level of each other world (cave 9, desert 14, mars 18, lagoon 21) for 1500 frames, both"
-        " skipped by `--quick` and not part of the score, `TrainingEnv` steps per second.",
+        " headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...). Long"
+        " runs simulate 100% of ticks (keeping determinism, finishes and ghosts intact) while rendering evenly-spaced"
+        " 60-frame bursts across the full level (`--full` renders every frame).",
+        "- **Isolated scenarios**: start and respawn of every level (plus cold first-world visits from lazy asset"
+        " loading), level 1 with interleaved on/off F1 HUD blocks, saving and loading a replay, level 25 (water)"
+        " and one level of each other world (cave 9, desert 14, mars 18, lagoon 21), a zero-overhead render-stage"
+        " breakdown (world / compose / hud / present), a classic 640x360 camera-zoom worst-case check (cave + deep"
+        " water), and `TrainingEnv` steps per second. Use `--only <scenarios>` or `--profile [target]` for fast"
+        " targeted iteration.",
         "- **Sandbox**: each session runs in a fresh process on links to the working tree, without data/'s player"
         " files (best times, coins, replays, settings), so it starts like a fresh install and never changes yours.",
         "- **Sleep**: a machine that sleeps mid-run (on battery, macOS does so after a minute idle) stops perf_counter"
@@ -673,7 +720,7 @@ def write() -> None:
         " Interval, Hitches > 25 ms).",
         "",
         "Numbers are only comparable on the same machine. Close other heavy apps while measuring; a full run takes"
-        " about 4 minutes (`--quick`: 15 s).",
+        " about 2.5 minutes (`--quick`: 15 s, `--only <scenario>`: 5-25 s).",
         "",
     ]
     with open(MD, "w") as f:

@@ -156,7 +156,7 @@ footer { color: var(--muted); font-size: 12px; }
 
   <section id="levels">
     <h2>Per level, now</h2>
-    <p class="note">Start and respawn of every level as a first visit, and the median frame while playing levels 0-6 in the campaign. Hover a level to read all three.</p>
+    <p class="note">Start and respawn of every level as a first visit, and the median frame p50 for every played level (campaign 0-6, worlds 9/14/18/21, water 25). Hover a level to read all three.</p>
     <div class="card"><div class="chart" id="levels-chart"></div></div>
   </section>
 
@@ -166,6 +166,8 @@ footer { color: var(--muted); font-size: 12px; }
     <div class="card"><div class="table-wrap"><table id="metrics-table"></table></div></div>
     <h3>Stalls the player waits for, slowest first</h3>
     <div class="card"><div class="table-wrap"><table id="stalls"></table></div></div>
+    <h3 id="stages-head" hidden>Render stages by world (p50 ms)</h3>
+    <div class="card" id="stages-card" hidden><div class="table-wrap"><table id="stages"></table></div></div>
   </section>
 
   <footer>
@@ -497,7 +499,7 @@ function header() {
         h('span', { class: 'lbl' }, m.label),
         h('span', null, h('span', { class: 'val' }, value), h('span', { class: 'unit' }, unit)),
         note ? h('span', { class: 'sub' }, note) : null,
-        before != null ? h('span', { class: 'sub' }, verdict(change(m, before, v), `${signed(pct(before, v))} vs ${reference.commit}`)) : null,
+        before ? h('span', { class: 'sub' }, verdict(change(m, before, v), `${signed(pct(before, v))} vs ${reference.commit}`)) : null,
       ),
     );
   }
@@ -684,7 +686,7 @@ function levelBars() {
   const cols = [
     ['start', 'Level start'],
     ['respawn', 'Respawn'],
-    ['frame', 'Frame p50 in the campaign'],
+    ['frame', 'Frame p50 (played levels)'],
   ];
   const W = Math.max(220, box.clientWidth);
   const narrow = W < 640;
@@ -789,6 +791,42 @@ function tables() {
       base.stalls.map(([label, v]) => h('tr', null, h('td', null, label), h('td', { class: 'num' }, v.toFixed(1)))),
     ),
   );
+  if (base.render_stages && Object.keys(base.render_stages).length) {
+    document.getElementById('stages-head').hidden = false;
+    document.getElementById('stages-card').hidden = false;
+    const cols = ['world', 'compose', 'hud', 'present'];
+    document.getElementById('stages').append(
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          h('th', null, 'World'),
+          h('th', { class: 'num' }, 'World (tiles/entities)'),
+          h('th', { class: 'num' }, 'Compose'),
+          h('th', { class: 'num' }, 'HUD'),
+          h('th', { class: 'num' }, 'Present'),
+          h('th', { class: 'num' }, 'Sum'),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        Object.entries(base.render_stages).map(([name, st]) => {
+          const vals = cols.map((k) => st[k] ?? 0);
+          const sum = vals.reduce((a, b) => a + b, 0);
+          return h(
+            'tr',
+            null,
+            h('td', null, name),
+            ...vals.map((v) => h('td', { class: 'num' }, v.toFixed(2))),
+            h('td', { class: 'num' }, h('b', null, sum.toFixed(2))),
+          );
+        }),
+      ),
+    );
+  }
 }
 
 // --- drawing, again whenever the width changes ---

@@ -238,4 +238,7 @@ def build() -> Level:
     lv.big_decor(sx + 5, 3, 3)
     lv.flag(sx + 11, 3)
     lv.wp(sx + 11, 3, label="flag")
+    # Mushroom-cap, twin-stem, arch & Chimney Rock guards
+    for ex, ey in ((38, 52), (56, 51), (84, 57), (131, 39), (149, 39), (172, 37), (191, 40), (209, 17), (248, 31)):
+        lv.enemy(ex, ey)
     return lv

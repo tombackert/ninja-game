@@ -32,30 +32,35 @@ def main(argv=None) -> int:
     ap.add_argument("--video", default=None, help="write an mp4 instead of opening a window")
     ap.add_argument("--seed", type=int, default=0, help="seed of the policy's sampling")
     ap.add_argument("--scale", type=int, default=2, help="window / video pixels per game pixel")
+    ap.add_argument("--model", default=None, help="explicit checkpoint path (e.g. generalist policy)")
+    ap.add_argument("--greedy", action="store_true", help="play deterministically (argmax logits)")
+    ap.add_argument("--no-guide", action="store_true", help="evaluate without search guide")
     args = ap.parse_args(argv)
 
     if args.video is None:
         os.environ["NINJA_RL_WINDOW"] = "1"
     os.environ["NINJA_GAME_TESTING"] = "1"  # never write settings or best times
 
+    import numpy as np
     import pygame
-    import torch
 
     from scripts.renderer import Renderer
-    from tools.rl.__main__ import _model_path
-    from tools.rl.ppo import EVAL_SEED_BASE, Policy
+    from tools.rl.__main__ import _model_path, _named_model_path
+    from tools.rl.policy_np import EVAL_SEED_BASE, NumpySegmentPolicy
     from tools.rl.segment_env import SegmentEnv
 
-    path = _model_path(args.level, args.start, args.span)
+    path = _named_model_path(args.model) if args.model else _model_path(args.level, args.start, args.span)
     if not os.path.exists(path):
         print(f"no model at {path}: train it first (python -m tools.rl train {args.level} {args.start})")
         return 1
-    data = torch.load(path, weights_only=True)
-    env = SegmentEnv(**data["env"], use_guide=data["env"].get("route_action", False))
-    policy = Policy(env.obs_size, env.n_actions, hidden=data.get("hidden", 256))
-    policy.load_state_dict(data["state"])
-    policy.eval()
-    torch.manual_seed(args.seed)  # the policy samples: the same video every time
+    policy = NumpySegmentPolicy.load(path)
+    ek = dict(policy.meta.get("env", {}))
+    ek.update(level=args.level, start=args.start, span=args.span)
+    use_guide = False if args.no_guide else ek.get("use_guide", ek.get("route_action", True))
+    ek.pop("use_guide", None)
+    env = SegmentEnv(**ek, use_guide=use_guide)
+    env._visual = True
+    rng = np.random.default_rng(args.seed)  # the policy samples: the same video every time
 
     g = env.game
     size = (g.BASE_W * args.scale, g.BASE_H * args.scale)
@@ -125,7 +130,7 @@ def main(argv=None) -> int:
                     env.on_frame = draw
                     done = False
                     while not done:
-                        obs, _r, done, info = env.step(policy.act(obs))
+                        obs, _r, done, info = env.step(policy.act(obs, greedy=args.greedy, rng=rng))
                 state["outcome"] = info["outcome"]
                 results.append((who, i, info["outcome"], info["frames"]))
                 print(f"[watch] seed {i} {who:<6} {info['outcome']:<7} {info['frames']} frames")

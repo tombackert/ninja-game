@@ -307,4 +307,7 @@ def build() -> Level:
     lv.flag(m + 7, mtop - 2)
     lv.wp(m + 7, mtop - 2, label="flag")
     lv.big_decor(p1 - 2, proof - 1, 2)
+    # Aqueduct, tower-room, roof & cistern guards
+    for ex, ey in ((97, 46), (157, 55), (237, 32), (394, 47)):
+        lv.enemy(ex, ey)
     return lv

@@ -22,20 +22,37 @@ class SnapshotBuffer:
     Stores a history of snapshots to allow retrieving a state at a specific 'render time'.
     """
 
-    def __init__(self, max_size: int = 20):
+    def __init__(self, max_size: int = 20, *, allow_reorder: bool = False):
         self.buffer: deque = deque(maxlen=max_size)
+        self._max_size = max_size
+        self._allow_reorder = allow_reorder
 
     def push(self, tick: int, state: Any):
         """
         Push a new snapshot state with its associated tick/timestamp.
         State can be a full SimulationSnapshot or a specific EntitySnapshot.
         """
-        # Maintain sorted order? Assuming push is chronological.
-        # If network packets arrive out of order, we might need a sorted list.
-        # For now, assuming ordered insertion or robust enough.
-        if self.buffer and tick < self.buffer[-1][0]:
-            # Out of order packet, ignore or insert sorted (ignoring for MVP)
-            return
+        if self.buffer:
+            newest_tick = self.buffer[-1][0]
+            if tick == newest_tick:
+                return
+            if tick < newest_tick:
+                if not self._allow_reorder:
+                    return
+                # Insert into sorted order if newer than oldest (or buffer has room)
+                if len(self.buffer) >= self._max_size and tick <= self.buffer[0][0]:
+                    return
+                items = list(self.buffer)
+                for idx, (t, _) in enumerate(items):
+                    if t == tick:
+                        return  # duplicate
+                    if t > tick:
+                        items.insert(idx, (tick, state))
+                        if len(items) > self._max_size:
+                            items = items[-self._max_size :]
+                        self.buffer = deque(items, maxlen=self._max_size)
+                        return
+                return
         self.buffer.append((tick, state))
 
     def get_surrounding_snapshots(

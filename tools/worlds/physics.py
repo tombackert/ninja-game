@@ -58,6 +58,19 @@ X, Y, VX, VY, AIR, JUMPS, WALL, DASH, FLIP, LASTM, BREATH, SWIM = range(12)
 _DRY: dict = {}
 
 
+def _build_lethal_hit(lethal: dict) -> dict:
+    """Map each (rx >> 4, ry >> 4) tile cell whose 2x2 hitbox footprint can
+    overlap a spike tile to the tuple of pre-expanded (bx, by, bx2, by2) boxes."""
+    tmp: dict = {}
+    for (sx, sy), boxes in lethal.items():
+        expanded = [(bx, by, bx + bw, by + bh) for bx, by, bw, bh in boxes]
+        for dx in (0, 1):
+            tx = sx - dx
+            for dy in (0, 1):
+                tmp.setdefault((tx, sy - dy), []).extend(expanded)
+    return {k: tuple(v) for k, v in tmp.items()}
+
+
 class Terrain(set):
     """Solid tiles {(tx, ty)} of a level, with its water layer as `.water`, its
     spikes as `.lethal` and the line a fall ends at as `.kill_y` (Tilemap.kill_line)."""
@@ -69,6 +82,39 @@ class Terrain(set):
             lethal = getattr(solids, "lethal", None)
         self.lethal = lethal or _DRY
         self.kill_y = (max(ty for _, ty in self) + FALL_KILL_DEPTH) * TS if self else None
+        self._around: dict = {}
+        self._lethal_hit: dict | None = _build_lethal_hit(self.lethal) if self.lethal else None
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state.pop("_around", None)
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._around = {}
+        if "_lethal_hit" not in self.__dict__:
+            self._lethal_hit = _build_lethal_hit(self.lethal) if self.lethal else None
+
+    def add(self, elem):
+        super().add(elem)
+        self._around.clear()
+
+    def remove(self, elem):
+        super().remove(elem)
+        self._around.clear()
+
+    def discard(self, elem):
+        super().discard(elem)
+        self._around.clear()
+
+    def update(self, *others):
+        super().update(*others)
+        self._around.clear()
+
+    def clear(self):
+        super().clear()
+        self._around.clear()
 
 
 def lethal_from_tiles(tiles) -> dict:
@@ -124,14 +170,34 @@ def _trunc(v: float) -> int:
     return int(v)  # pygame.Rect truncates toward zero
 
 
+_NEIGHBOR_OFFSETS = tuple(NEIGHBOR_OFFSET)
+
+
 def press_jump(s: tuple, solids=_DRY) -> tuple:
     """Player.jump() (no grapple, no moon boots). Returns the new state."""
     x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim = s
-    flow, head_wet = water_at(x, y, getattr(solids, "water", _DRY))
-    if flow is not None and (head_wet or not jumps):
-        if swim:
-            return s
-        return (x, y, vx, SWIM_STROKE_VELOCITY, air, jumps, wall, dashing, flip, lastm, breath, SWIM_STROKE_COOLDOWN)
+    water = solids.water if type(solids) is Terrain else getattr(solids, "water", _DRY)
+    if water:
+        cx, ry = int(x) + 4, int(y)
+        tx = cx >> 4
+        flow = water.get((tx, (ry + 7) >> 4))
+        if flow is not None and ((tx, (ry + 2) >> 4) in water or not jumps):
+            if swim:
+                return s
+            return (
+                x,
+                y,
+                vx,
+                SWIM_STROKE_VELOCITY,
+                air,
+                jumps,
+                wall,
+                dashing,
+                flip,
+                lastm,
+                breath,
+                SWIM_STROKE_COOLDOWN,
+            )
     if wall:
         if flip and lastm < 0:
             return (
@@ -140,7 +206,7 @@ def press_jump(s: tuple, solids=_DRY) -> tuple:
                 WALL_JUMP_HORIZONTAL_VEL,
                 WALL_JUMP_VERTICAL_VEL,
                 5,
-                max(0, jumps - 1),
+                jumps - 1 if jumps > 0 else 0,
                 wall,
                 dashing,
                 flip,
@@ -155,7 +221,7 @@ def press_jump(s: tuple, solids=_DRY) -> tuple:
                 -WALL_JUMP_HORIZONTAL_VEL,
                 WALL_JUMP_VERTICAL_VEL,
                 5,
-                max(0, jumps - 1),
+                jumps - 1 if jumps > 0 else 0,
                 wall,
                 dashing,
                 flip,
@@ -170,21 +236,48 @@ def press_jump(s: tuple, solids=_DRY) -> tuple:
 
 
 def can_jump(s: tuple, solids=_DRY) -> bool:
-    return press_jump(s, solids) is not s
+    water = solids.water if type(solids) is Terrain else getattr(solids, "water", _DRY)
+    if water:
+        cx, ry = int(s[0]) + 4, int(s[1])
+        tx = cx >> 4
+        if (tx, (ry + 7) >> 4) in water and ((tx, (ry + 2) >> 4) in water or not s[5]):
+            return not s[11]
+    if s[6]:  # wall
+        return (s[8] and s[9] < 0) or (not s[8] and s[9] > 0)
+    return bool(s[5])
 
 
 def press_dash(s: tuple) -> tuple:
-    if s[DASH]:
+    if s[7]:
         return s
-    d = -DASH_DURATION_FRAMES if s[FLIP] else DASH_DURATION_FRAMES
-    return s[:DASH] + (d,) + s[DASH + 1 :]
+    d = -DASH_DURATION_FRAMES if s[8] else DASH_DURATION_FRAMES
+    return (s[0], s[1], s[2], s[3], s[4], s[5], s[6], d, s[8], s[9], s[10], s[11])
 
 
 def step(s: tuple, m: int, solids: set) -> tuple:
     """One `Player.update(tilemap, (m, 0))`. Returns (state, down, dead)."""
     x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim = s
     down = up = right = left = False
-    flow, head_wet = water_at(x, y, getattr(solids, "water", _DRY))
+
+    if type(solids) is Terrain:
+        water = solids.water
+        kill_y = solids.kill_y
+        lethal_hit = solids._lethal_hit
+        around = solids._around
+    else:
+        water = getattr(solids, "water", _DRY)
+        kill_y = getattr(solids, "kill_y", None)
+        lethal_hit = None
+        around = None
+
+    if water:
+        cx, ry0 = int(x) + 4, int(y)
+        wtx = cx >> 4
+        flow = water.get((wtx, (ry0 + 7) >> 4))
+        head_wet = (wtx, (ry0 + 2) >> 4) in water
+    else:
+        flow = None
+        head_wet = False
 
     # Horizontal
     if flow is None:
@@ -194,40 +287,107 @@ def step(s: tuple, m: int, solids: set) -> tuple:
         push = WATER_CURRENTS[flow]
         fmx = m * WATER_MOVE_SCALE + vx + push[0]
         fmy = vy + push[1]
+    prev_key_t = None
+    prev_nbrs = None
     x += fmx
     if fmx != 0:
-        rx, ry = _trunc(x), _trunc(y)
-        tx, ty = int(x // TS), int(y // TS)
-        for ox, oy in NEIGHBOR_OFFSET:
-            c = (tx + ox, ty + oy)
-            if c in solids:
-                bx, by = c[0] * TS, c[1] * TS
-                if rx < bx + TS and bx < rx + PW and ry < by + TS and by < ry + PH:
-                    if fmx > 0:
-                        rx = bx - PW
-                        right = True
-                    else:
-                        rx = bx + TS
-                        left = True
-                    x = rx
+        rx, ry = int(x), int(y)
+        rx8, ry15 = rx + 8, ry + 15
+        if around is not None:
+            key_t = (int(x // 16), int(y // 16))
+            nbrs = around.get(key_t)
+            if nbrs is None:
+                tx, ty = key_t
+                nbrs = tuple(
+                    ((tx + ox) * 16, (ty + oy) * 16, (tx + ox) * 16 + 16, (ty + oy) * 16 + 16)
+                    for ox, oy in _NEIGHBOR_OFFSETS
+                    if (tx + ox, ty + oy) in solids
+                )
+                around[key_t] = nbrs
+            prev_key_t = key_t
+            prev_nbrs = nbrs
+            if nbrs:
+                if fmx > 0:
+                    for bx, by, bx16, by16 in nbrs:
+                        if rx < bx16 and bx < rx8 and ry < by16 and by < ry15:
+                            rx = bx - 8
+                            rx8 = bx
+                            right = True
+                            x = rx
+                else:
+                    for bx, by, bx16, by16 in nbrs:
+                        if rx < bx16 and bx < rx8 and ry < by16 and by < ry15:
+                            rx = bx16
+                            rx8 = bx16 + 8
+                            left = True
+                            x = rx
+        else:
+            tx, ty = int(x // 16), int(y // 16)
+            for ox, oy in _NEIGHBOR_OFFSETS:
+                c = (tx + ox, ty + oy)
+                if c in solids:
+                    bx, by = c[0] * 16, c[1] * 16
+                    if rx < bx + 16 and bx < rx8 and ry < by + 16 and by < ry15:
+                        if fmx > 0:
+                            rx = bx - 8
+                            rx8 = bx
+                            right = True
+                        else:
+                            rx = bx + 16
+                            rx8 = rx + 8
+                            left = True
+                        x = rx
 
     # Vertical
     y += fmy
     if fmy != 0:
-        rx, ry = _trunc(x), _trunc(y)
-        tx, ty = int(x // TS), int(y // TS)
-        for ox, oy in NEIGHBOR_OFFSET:
-            c = (tx + ox, ty + oy)
-            if c in solids:
-                bx, by = c[0] * TS, c[1] * TS
-                if rx < bx + TS and bx < rx + PW and ry < by + TS and by < ry + PH:
-                    if fmy > 0:
-                        ry = by - PH
-                        down = True
-                    else:
-                        ry = by + TS
-                        up = True
-                    y = ry
+        rx, ry = int(x), int(y)
+        rx8, ry15 = rx + 8, ry + 15
+        if around is not None:
+            key_t = (int(x // 16), int(y // 16))
+            if key_t == prev_key_t:
+                nbrs = prev_nbrs
+            else:
+                nbrs = around.get(key_t)
+                if nbrs is None:
+                    tx, ty = key_t
+                    nbrs = tuple(
+                        ((tx + ox) * 16, (ty + oy) * 16, (tx + ox) * 16 + 16, (ty + oy) * 16 + 16)
+                        for ox, oy in _NEIGHBOR_OFFSETS
+                        if (tx + ox, ty + oy) in solids
+                    )
+                    around[key_t] = nbrs
+            if nbrs:
+                if fmy > 0:
+                    for bx, by, bx16, by16 in nbrs:
+                        if rx < bx16 and bx < rx8 and ry < by16 and by < ry15:
+                            ry = by - 15
+                            ry15 = by
+                            down = True
+                            y = ry
+                else:
+                    for bx, by, bx16, by16 in nbrs:
+                        if rx < bx16 and bx < rx8 and ry < by16 and by < ry15:
+                            ry = by16
+                            ry15 = by16 + 15
+                            up = True
+                            y = ry
+        else:
+            tx, ty = int(x // 16), int(y // 16)
+            for ox, oy in _NEIGHBOR_OFFSETS:
+                c = (tx + ox, ty + oy)
+                if c in solids:
+                    bx, by = c[0] * 16, c[1] * 16
+                    if rx < bx + 16 and bx < rx8 and ry < by + 16 and by < ry15:
+                        if fmy > 0:
+                            ry = by - 15
+                            ry15 = by
+                            down = True
+                        else:
+                            ry = by + 16
+                            ry15 = ry + 15
+                            up = True
+                        y = ry
 
     # Orientation
     if m > 0:
@@ -237,12 +397,16 @@ def step(s: tuple, m: int, solids: set) -> tuple:
     lastm = m
 
     # Gravity
-    if flow is None:
-        vy = min(MAX_FALL_SPEED, vy + GRAVITY_ACCEL)
-    else:
-        vy = min(WATER_MAX_SINK, vy * WATER_DRAG + WATER_GRAVITY)
     if down or up:
         vy = 0
+    elif flow is None:
+        vy += GRAVITY_ACCEL
+        if vy > MAX_FALL_SPEED:
+            vy = MAX_FALL_SPEED
+    else:
+        vy = vy * WATER_DRAG + WATER_GRAVITY
+        if vy > WATER_MAX_SINK:
+            vy = WATER_MAX_SINK
 
     if swim > 0:
         swim -= 1
@@ -252,11 +416,21 @@ def step(s: tuple, m: int, solids: set) -> tuple:
         if head_wet:
             jumps = 1
     breath = breath - 1 if head_wet else BREATH_FRAMES
-    kill_y = getattr(solids, "kill_y", None)
     dead = air > AIR_TIME_FATAL or breath <= 0 or (kill_y is not None and y > kill_y)
-    lethal = getattr(solids, "lethal", None)
-    if lethal and not dead:
-        dead = touches_lethal(x, y, lethal)
+    if not dead:
+        if lethal_hit is not None:
+            lx, ly = int(x), int(y)
+            boxes = lethal_hit.get((lx >> 4, ly >> 4))
+            if boxes is not None:
+                lx8, ly15 = lx + 8, ly + 15
+                for bx, by, bx2, by2 in boxes:
+                    if lx < bx2 and bx < lx8 and ly < by2 and by < ly15:
+                        dead = True
+                        break
+        elif around is None:
+            lethal = getattr(solids, "lethal", None)
+            if lethal:
+                dead = touches_lethal(x, y, lethal)
     if down:
         air = 0
         jumps = 1
@@ -264,22 +438,31 @@ def step(s: tuple, m: int, solids: set) -> tuple:
     wall = False
     if (right or left) and air > 4:
         wall = True
-        vy = min(vy, WALL_SLIDE_MAX_SPEED)
+        if vy > WALL_SLIDE_MAX_SPEED:
+            vy = WALL_SLIDE_MAX_SPEED
         flip = not right
 
     if dashing > 0:
-        dashing = max(0, dashing - 1)
-    if dashing < 0:
-        dashing = min(0, dashing + 1)
-    if abs(dashing) > DASH_MIN_ACTIVE_ABS:
-        vx = abs(dashing) / dashing * (DASH_SPEED if flow is None else WATER_DASH_SPEED)
-        if abs(dashing) == DASH_DECEL_TRIGGER_FRAME:
-            vx *= 0.1
+        dashing -= 1
+        if dashing > DASH_MIN_ACTIVE_ABS:
+            vx = DASH_SPEED if flow is None else WATER_DASH_SPEED
+            if dashing == DASH_DECEL_TRIGGER_FRAME:
+                vx *= 0.1
+    elif dashing < 0:
+        dashing += 1
+        if dashing < -DASH_MIN_ACTIVE_ABS:
+            vx = -(DASH_SPEED if flow is None else WATER_DASH_SPEED)
+            if dashing == -DASH_DECEL_TRIGGER_FRAME:
+                vx *= 0.1
 
     if vx > 0:
-        vx = max(vx - HORIZONTAL_FRICTION, 0)
-    else:
-        vx = min(vx + HORIZONTAL_FRICTION, 0)
+        vx -= HORIZONTAL_FRICTION
+        if vx < 0:
+            vx = 0
+    elif vx < 0:
+        vx += HORIZONTAL_FRICTION
+        if vx > 0:
+            vx = 0
 
     return (x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim), down, dead
 

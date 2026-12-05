@@ -9,7 +9,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 
 import pygame  # noqa: E402
 
-from scripts.displayManager import WINDOW_SIZE, apply_window_mode  # noqa: E402
+from scripts.displayManager import WINDOW_SIZE, apply_window_mode, vsync_enabled  # noqa: E402
 from scripts.settings import Settings, settings  # noqa: E402
 
 
@@ -57,3 +57,69 @@ def test_options_entry_toggles_fullscreen(monkeypatch):
 
     assert settings.fullscreen is True
     assert state.widget.options[entry].startswith("Fullscreen: ON")
+
+
+def test_menu_renders_backdrop_cleanly_on_srcalpha_surface():
+    """On macOS a non-SCALED window carries SRCALPHA with alpha 0. Rendering
+    MenuState through StateManager must keep the live playback visible instead
+    of letting the scrim overwrite the left side in solid blue and wipe the
+    right side to black."""
+    from scripts import menu_demo
+    from scripts.state_manager import MenuState, StateManager
+
+    pygame.init()
+    apply_window_mode(False)
+    menu_demo.reset()
+    sm = StateManager()
+    ms = MenuState()
+    sm.set(ms)
+    for _ in range(35):  # past the initial fade-in
+        sm.update(1 / 60)
+
+    target = pygame.Surface(WINDOW_SIZE, pygame.SRCALPHA)
+    target.fill((0, 0, 0, 0))
+    sm.render(target)
+
+    # Compare against an opaque reference surface: RGB on the right side (live
+    # playback) and under the fading scrim must match (within 1-2 LSB between
+    # 24-bit and 32-bit SDL blitters).
+    ref = pygame.Surface(WINDOW_SIZE)
+    ms.render(ref)
+    for pt in ((700, 360), (960, 360), (1100, 200)):
+        got = target.get_at(pt)[:3]
+        exp = ref.get_at(pt)[:3]
+        assert max(abs(a - b) for a, b in zip(got, exp)) <= 2, (pt, got, exp)
+    menu_demo.reset()
+
+
+def test_apply_window_mode_requests_vsync_and_falls_back(monkeypatch):
+    pygame.init()
+    calls = []
+    real_set_mode = pygame.display.set_mode
+
+    def fake_ok(size, flags=0, depth=0, display=0, vsync=0):
+        calls.append((size, flags, vsync))
+        return real_set_mode(size, flags, depth, display, vsync)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_ok)
+    apply_window_mode(False)
+    assert calls[-1] == (WINDOW_SIZE, pygame.SCALED, 1)
+    assert vsync_enabled() is True
+
+    apply_window_mode(True)
+    assert calls[-1] == (WINDOW_SIZE, pygame.SCALED | pygame.FULLSCREEN, 1)
+    assert vsync_enabled() is True
+
+    # Driver rejects vsync=1: falls back cleanly to vsync=0 and reports vsync_enabled() == False
+    calls.clear()
+
+    def fake_no_vsync(size, flags=0, depth=0, display=0, vsync=0):
+        calls.append((size, flags, vsync))
+        if vsync:
+            raise pygame.error("vsync not supported")
+        return real_set_mode(size, flags, depth, display, 0)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_no_vsync)
+    apply_window_mode(False)
+    assert calls == [(WINDOW_SIZE, pygame.SCALED, 1), (WINDOW_SIZE, pygame.SCALED, 0)]
+    assert vsync_enabled() is False

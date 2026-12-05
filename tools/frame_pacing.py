@@ -65,7 +65,8 @@ def run(args) -> None:
 
     import pygame
 
-    from scripts.frame_pacer import FramePacer
+    from scripts.displayManager import WINDOW_SIZE, apply_window_mode, vsync_enabled
+    from scripts.frame_pacer import VSYNC_LEAD, FramePacer
     from scripts.input_router import InputRouter
     from scripts.settings import settings
     from scripts.state_manager import GameState, StateManager
@@ -76,18 +77,24 @@ def run(args) -> None:
         settings.camera_style = args.camera
 
     pygame.init()
-    pygame.display.set_mode((1280, 720))
+    if args.no_vsync:
+        flags = pygame.SCALED | (pygame.FULLSCREEN if args.fullscreen else 0)
+        screen = pygame.display.set_mode(WINDOW_SIZE, flags, vsync=0)
+        use_vsync = False
+    else:
+        screen = apply_window_mode(args.fullscreen)
+        use_vsync = vsync_enabled()
     sm = StateManager()
     router = InputRouter()
     sm.set(GameState())
-    screen = pygame.display.get_surface()
     game = sm.current.game
     print(
         f"window {screen.get_size()} at {pygame.Window.from_display_module().position}, "
-        f"display {pygame.display.get_current_refresh_rate()} Hz, pacing {args.pacing}, "
-        f"camera {settings.camera_style}"
+        f"display {pygame.display.get_current_refresh_rate()} Hz, vsync {int(use_vsync)}, "
+        f"pacing {args.pacing}, camera {settings.camera_style}"
     )
 
+    pacer = None
     if args.pacing == "tick":
         clock = pygame.time.Clock()
 
@@ -95,7 +102,8 @@ def run(args) -> None:
             clock.tick(60)
 
     else:
-        tick = FramePacer(60).tick
+        pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if use_vsync else 0.0)
+        tick = pacer.tick
 
     scripted: dict[int, list] = {}
     if args.hud:
@@ -123,17 +131,19 @@ def run(args) -> None:
         sm.handle_actions(router.process(events, cur.name if cur else ""))
         sm.handle(events)
         t1 = time.perf_counter()
-        tick()
-        t2 = time.perf_counter()
         sm.update(1 / 60)
-        t3 = time.perf_counter()
+        t2 = time.perf_counter()
         sm.render(screen)
+        t3 = time.perf_counter()
+        tick()
         t4 = time.perf_counter()
         if frame in args.snap:
             # Without alpha: the window surface's alpha channel is 0 on macOS
             rgb = pygame.image.frombytes(pygame.image.tobytes(screen, "RGB"), screen.get_size(), "RGB")
             pygame.image.save(rgb, f"{os.path.splitext(args.out)[0]}_f{frame}.png")
         pygame.display.flip()
+        if pacer is not None and use_vsync:
+            pacer.after_present()
         t5 = time.perf_counter()
         game = getattr(sm.current, "game", game)
         p = game.player
@@ -185,8 +195,8 @@ def report(paths) -> None:
             f"max {max(iv):.2f} ms, hitches (>25 ms) {sum(i > 25 for i in iv)}"
         )
         print(
-            f"  cost ms p50/p99: update {cost('t2', 't3')}  render {cost('t3', 't4')}  "
-            f"flip {cost('t4', 't5')}  wait {cost('t1', 't2')}"
+            f"  cost ms p50/p99: update {cost('t1', 't2')}  render {cost('t2', 't3')}  "
+            f"wait {cost('t3', 't4')}  flip {cost('t4', 't5')}"
         )
         for axis in "xy":
             s = [r["s" + axis] for r in rows]
@@ -208,6 +218,8 @@ def main() -> None:
     ap.add_argument("--hud", action="store_true", help="turn on the F1 performance HUD")
     ap.add_argument("--camera", choices=["classic", "calm"], help="camera style for this run")
     ap.add_argument("--pacing", choices=["pacer", "tick"], default="pacer")
+    ap.add_argument("--fullscreen", action="store_true", help="open in GPU-scaled fullscreen")
+    ap.add_argument("--no-vsync", action="store_true", help="disable VSync to compare against tearing")
     ap.add_argument("--pos", help="window position 'x,y' (pins the display)")
     ap.add_argument("--snap", type=int, nargs="*", default=[], help="save the window image at these frames")
     ap.add_argument("--out", default=os.path.join(ROOT, "frame_pacing.csv"))

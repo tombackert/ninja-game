@@ -112,4 +112,7 @@ def build() -> Level:
     lv.coins(121, 0, 130, 3)
     lv.flag(131, 1)
     lv.wp(131, 1, label="flag")
+    # Monolith valley, slab, fragment & lintel guards
+    for ex, ey in ((1, 59), (13, 37), (36, 37), (65, 59), (69, 19), (87, 20), (121, 20), (121, 1)):
+        lv.enemy(ex, ey)
     return lv

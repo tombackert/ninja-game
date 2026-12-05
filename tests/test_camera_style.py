@@ -21,7 +21,7 @@ def _game(monkeypatch, style):
 
 def _center(g):
     r = g.player.rect()
-    return r.centerx - g.BASE_W / 2, r.centery - g.BASE_H / 2
+    return r.centerx - g.view_w / 2, r.centery - g.view_h / 2
 
 
 def test_classic_eases_a_thirtieth_per_frame(monkeypatch):

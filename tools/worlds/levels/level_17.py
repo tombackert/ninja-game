@@ -21,8 +21,7 @@ def build() -> Level:
     lv.spawn(3, 69)
     lv.decor(6, 69, 0)
     lv.big_decor(10, 69, 2)
-    for x in (7, 11):
-        lv.enemy(x, 69)
+    lv.enemy(9, 69)
     lv.coins(4, 67, 10, 2)
     lv.wp(12, 69, 14, 69, ground=True, label="island edge")
     crate_chain(lv, [(18, 70, 2), (23, 69, 1), (27, 69, 1), (32, 68, 1), (36, 67, 2)], label="moat crate")
@@ -42,7 +41,7 @@ def build() -> Level:
         lv.carve(px, 67, px + 3, BOTTOM + 4)
         lv.coin(px + 1, 65)
         lv.wp(px - 4, 64, px - 1, 66, ground=True, label=f"murder hole {px}")
-    for x in (46, 49, 57, 60, 67, 77, 80, 87, 97, 101):
+    for x in (47, 58, 67, 79, 87, 99):
         lv.enemy(x, 66)
     # murder holes in the gallery's ceiling pour fire down to the floor
     lv.flamejet(55, 63, "down", on=40)
@@ -63,7 +62,7 @@ def build() -> Level:
         lv.wp(px - 3, 29, px - 1, 29, ground=True, label=f"battlement pit {px}")
     for px in (80, 56):  # spiked pits
         lv.spikes(px, 35, px + 2)
-    for x in (100, 89, 84, 77, 65, 64, 53, 49):
+    for x in (100, 87, 77, 64, 51):
         lv.enemy(x, 29)
     lv.coins(46, 27, 100, 4)
 
@@ -102,8 +101,7 @@ def build() -> Level:
     for i in range(1, 5):
         lv.rect(keep_x + i * 2, 12 + i, keep_x + 13 - i * 2, 12 + i)
     lv.wp(keep_x, 9, keep_x + 2, 9, ground=True, label="keep")
-    for x in (keep_x + 6, keep_x + 9):  # not where the sky bridge lands
-        lv.enemy(x, 9)
+    lv.enemy(keep_x + 7, 9)  # not where the sky bridge lands
     lv.coins(keep_x + 1, 7, keep_x + 11, 2)
     lv.big_decor(keep_x + 6, 9, 2)
     lv.flag(keep_x + 12, 9)

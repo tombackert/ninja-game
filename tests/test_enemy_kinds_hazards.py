@@ -290,10 +290,10 @@ def test_touching_a_patrol_costs_a_life_not_a_respawn(game):
 
 def test_a_shield_takes_a_touch_hit(game):
     p = game.player
-    game.cm.shield = 1
-    p.shield_ready = True
+    p.grant_run_gear("Shield")
+    assert p.shield_ready is True
     assert p.take_hit("enemy", p.rect().centerx + 4)
-    assert game.cm.shield == 0 and p.invulnerable > 0
+    assert p.run_shield == 0 and p.invulnerable > 0
     assert not p.take_hit("enemy", p.rect().centerx + 4)  # still blinking
 
 
@@ -716,3 +716,139 @@ def test_snapshot_keeps_a_stars_arc(game):
     SnapshotService.restore(game, restored)
     star = list(game.projectiles)[0]
     assert star["vel"] == [-2.0, -2.2] and star["gravity"] == 0.08 and star["kind"] == "star"
+
+
+# --- behavior & placement fixes -------------------------------------------------------------
+
+
+def test_turret_and_gunner_do_not_shoot_through_walls(game):
+    wall = {(10, FLOOR - 1): {"type": "stone", "variant": 1}, (10, FLOOR - 2): {"type": "stone", "variant": 1}}
+    g = arena(game, wall)
+    turret = enemy_at(g, 15, "turret")
+    gunner = enemy_at(g, 16, "gunner")
+    for _ in range(250):
+        turret.update(g.tilemap)
+        gunner.update(g.tilemap)
+    assert len(list(g.projectiles)) == 0
+    assert not turret.awake and not gunner.awake
+
+
+def test_gunner_locks_on_telegraphs_and_fires_in_clear_sight(game):
+    from scripts.ai.behaviors import GUNNER_AIM_FRAMES
+
+    e = enemy_at(game, 14, "gunner")
+    for _ in range(GUNNER_AIM_FRAMES + 2):
+        e.update(game.tilemap)
+    assert len(list(game.projectiles)) == 1
+    assert e.flip  # faced the player to the left
+    assert e.walking > 0  # repositions after firing
+
+
+def test_chaser_does_not_camp_edge_across_gap_and_returns_home(game):
+    from scripts.ai.behaviors import CHASER_EDGE_PATIENCE
+
+    g = arena(game)
+    for x in range(11, 14):  # 3-tile chasm between player (x=5) and chaser platform (x=14..39)
+        del g.tilemap.tilemap[f"{x};{FLOOR}"]
+    e = enemy_at(g, 18, "chaser")
+    home_x = e.pos[0]
+    # Player at x=5 is 13 tiles away (dx=-208) -> out of sight; move to x=10 (8 tiles away across gap)
+    g.player.pos[0] = 10 * 16 + 4  # dx = -128 (within sight_x=144, > CHASER_GAP_WAKE_X=64)
+    for _ in range(60):
+        e.update(g.tilemap)
+    assert not e.awake and abs(e.pos[0] - home_x) < 2  # does not prematurely camp the cliff edge
+
+    # Player crosses onto chaser's platform -> chaser wakes and charges!
+    g.player.pos[0] = 15 * 16 + 4
+    for _ in range(30):
+        e.update(g.tilemap)
+    assert e.awake and e.pos[0] < home_x - 10
+
+    # Player retreats back across the gap -> chaser hits edge, waits briefly, then returns home
+    g.player.pos[0] = 9 * 16
+    for _ in range(CHASER_EDGE_PATIENCE + 120):
+        e.update(g.tilemap)
+    assert not e.awake and e.pos[0] > 15 * 16
+
+
+def test_thrower_does_not_throw_into_low_ceiling(game):
+    ceiling = {(x, FLOOR - 2): {"type": "stone", "variant": 1} for x in range(4, 22)}
+    g = arena(game, ceiling)
+    e = enemy_at(g, 15, "thrower")
+    for _ in range(250):
+        e.update(g.tilemap)
+    assert len(list(g.projectiles)) == 0
+
+
+def test_jumper_turns_away_from_low_ceiling_overhang(game):
+    # Low ceiling on the right (x=11..20), open sky on the left
+    overhang = {(x, FLOOR - 2): {"type": "stone", "variant": 1} for x in range(11, 22)}
+    g = arena(game, overhang)
+    e = enemy_at(g, 10, "jumper", flip=False)
+    e.update(g.tilemap)
+    assert e.flip  # turned left toward open sky instead of bonking the overhang
+
+
+def test_patrols_turn_away_instead_of_overlapping(game):
+    a = enemy_at(game, 10, "patrol", flip=False)
+    b = enemy_at(game, 12, "patrol", flip=True)
+    for _ in range(120):
+        a.update(game.tilemap)
+        b.update(game.tilemap)
+    assert a.pos[0] < b.pos[0] - 4  # never passed through / stacked on each other
+
+
+def test_projectiles_slow_down_in_water(game):
+    g = arena(game)
+    g.tilemap.water = {(x, FLOOR - 1): 0 for x in range(40)}
+    p = g.projectiles.spawn(100.0, (FLOOR - 1) * 16 + 8, 2.0, "enemy")
+    g.projectiles.update(g.tilemap, [], [])
+    assert p["pos"][0] < 102.0 and p["pos"][0] > 100.5
+
+
+def test_roster_respects_headroom_runway_water_and_level_41():
+    def low_ceil(x, y):
+        return y == 10 or y == 7  # headroom = 2
+
+    def short_plat(x, y):
+        return y == 10 and 0 <= x < 6  # run = 6
+
+    def open_floor(x, y):
+        return y == 10
+
+    assert "thrower" not in {roster.cast(25, low_ceil, x, 9) for x in range(200)}
+    assert "chaser" not in {roster.cast(25, short_plat, x, 9) for x in range(6)}
+    assert {roster.cast(41, open_floor, x, 9) for x in range(100)} == {"patrol"}
+    assert "chaser" in {roster.cast(9, open_floor, x, 9) for x in range(200)}
+    assert {roster.cast(25, open_floor, x, 9, in_water=lambda _x, _y: True) for x in range(50)} == {"turret"}
+
+
+def test_campaign_maps_have_clean_enemy_placements():
+    import json
+    from scripts.enemy_kinds import BY_VARIANT, ENEMY_VARIANTS
+    from scripts.tilemap import PHYSICS_TILES
+    from scripts.water import water_from_rows
+
+    for level in list_levels():
+        with open(f"data/maps/{level}.json") as f:
+            md = json.load(f)["map_data"]
+        tm = md["tilemap"]
+        water = water_from_rows(md.get("water", []))
+
+        def is_solid(x, y, _tm=tm):
+            t = _tm.get(f"{x};{y}")
+            return t is not None and t["type"] in PHYSICS_TILES
+
+        for t in tm.values():
+            if t["type"] == "spawners" and t["variant"] in ENEMY_VARIANTS:
+                x, y = int(t["pos"][0]), int(t["pos"][1])
+                kind = BY_VARIANT[t["variant"]].name
+                assert is_solid(x, y + 1), f"level {level}: {kind} at ({x},{y}) has no floor"
+                if (x, y) in water:
+                    assert kind == "turret", f"level {level}: non-turret {kind} at ({x},{y}) underwater"
+                if level == 0:
+                    continue  # the tutorial's gallery: each kind on show in a sealed chamber, 5 wide, 3 high
+                if kind == "thrower":
+                    assert roster.headroom(is_solid, x, y) >= 4, f"level {level}: thrower at ({x},{y}) low ceiling"
+                if kind == "chaser":
+                    assert roster.ground_run(is_solid, x, y) >= 8, f"level {level}: chaser at ({x},{y}) short platform"

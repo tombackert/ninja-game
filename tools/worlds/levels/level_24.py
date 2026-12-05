@@ -122,4 +122,7 @@ def build() -> Level:
     lv.coins(gx + 26, exit_floor - 25, gx + 30, 2)
     lv.flag(gx + 32, exit_floor - 23)
     lv.wp(gx + 32, exit_floor - 23, label="flag")
+    # Flooded cave turret sentries & dry exit guards
+    for ex, ey in ((51, 27), (62, 33), (87, 39), (147, 15), (162, 15)):
+        lv.enemy(ex, ey)
     return lv

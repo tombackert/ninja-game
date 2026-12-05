@@ -105,4 +105,7 @@ def build() -> Level:
     lv.coins(190, -3, 194, 2)
     lv.flag(195, -1)
     lv.wp(195, -1, label="flag")
+    # Dry island, plateau & flag-rock guards
+    for ex, ey in ((58, 28), (95, 23), (162, 13), (192, 15)):
+        lv.enemy(ex, ey)
     return lv

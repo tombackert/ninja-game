@@ -36,24 +36,49 @@ class DisplayManager:
 
 
 WINDOW_SIZE = (1280, 720)
+_vsync_active = False
+
+
+def vsync_enabled() -> bool:
+    """Whether the active window was opened with VSync enabled."""
+    return _vsync_active
 
 
 def apply_window_mode(fullscreen: bool) -> pygame.Surface:
     """Open (or switch) the game window: 1280x720, or fullscreen.
 
-    Fullscreen keeps the 1280x720 surface and lets SDL scale it to the
-    screen on the GPU (pygame.SCALED, letterboxed). Measured on an M1 this
-    costs nothing over the window, while drawing at the screen's own size
-    in software costs ~1.6 ms per frame per megapixel. The surface stays
-    the same object, so the game and every cached buffer keep working.
+    Both modes keep the 1280x720 surface and let SDL present it on the GPU
+    with VSync (pygame.SCALED, vsync=1; letterboxed in fullscreen). VSync
+    prevents mid-screen tearing on SDL's Metal/GPU swapchain, avoids macOS's
+    SRCALPHA window surface (alpha 0, where menu scrims/shades overwrite the
+    backdrop), and keeps the surface and every cached buffer working across
+    mode switches.
     """
+    global _vsync_active
     # SDL keeps the last error message even when nothing failed (the mouse
     # leaves "Unknown touch device id -1, cannot reset"), and set_mode can
     # report that stale message as its own failure. Start from a clean slate.
     pygame.set_error("")
     if fullscreen:
+        for vsync in (1, 0):
+            try:
+                surf = pygame.display.set_mode(WINDOW_SIZE, pygame.SCALED | pygame.FULLSCREEN, vsync=vsync)
+                _vsync_active = bool(vsync)
+                return surf
+            except pygame.error as e:
+                if vsync:
+                    log.warn("Fullscreen with VSync failed; retrying without VSync", e)
+                else:
+                    log.warn("Fullscreen failed; staying in the window", e)
+    for vsync in (1, 0):
         try:
-            return pygame.display.set_mode(WINDOW_SIZE, pygame.SCALED | pygame.FULLSCREEN)
+            surf = pygame.display.set_mode(WINDOW_SIZE, pygame.SCALED, vsync=vsync)
+            _vsync_active = bool(vsync)
+            return surf
         except pygame.error as e:
-            log.warn("Fullscreen failed; staying in the window", e)
+            if vsync:
+                log.warn("Scaled window with VSync failed; retrying without VSync", e)
+            else:
+                log.warn("Scaled window failed; falling back to plain window", e)
+    _vsync_active = False
     return pygame.display.set_mode(WINDOW_SIZE)

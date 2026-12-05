@@ -278,8 +278,8 @@ class UI:
             w, h = base.get_width(), base.get_height()
             outline_pad = scale + 1
             surf = pygame.Surface((w + outline_pad * 2, h + outline_pad * 2), pygame.SRCALPHA)
+            outline_surf = font.render(text, True, outline_color)
             for ox, oy in offsets:
-                outline_surf = font.render(text, True, outline_color)
                 surf.blit(
                     outline_surf,
                     (ox + outline_pad, oy + outline_pad),
@@ -304,15 +304,30 @@ class UI:
         if getattr(game, "show_clouds", True):
             game.clouds.render(game.display_2, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
+        atmosphere = getattr(game, "atmosphere", None)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_back(game.display_2, render_scroll, getattr(game, "tick", 0))
+        # Biome background architecture (pillars, arches, ruin walls) sits on
+        # display_2 behind solid tiles with no foreground silhouette outline,
+        # and receives water godrays and front water tint when submerged.
+        if atmosphere is not None:
+            atmosphere.render_background_arch(game.display_2, game.tilemap, render_scroll)
+        if getattr(game.tilemap, "water", None) and atmosphere is not None:
+            atmosphere.render_water_godrays(game.display_2, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_rock(game.display, render_scroll)
-        # Flames of the flame jets (the hazards' other parts are tiles)
+        if atmosphere is not None:
+            atmosphere.render_fixtures(game.display, game.tilemap, render_scroll)
+            atmosphere.render_foliage(game.display, game.tilemap, render_scroll)
+        # Dynamic hazards & moving elements (flames, moving platforms, sawblades, springs)
         hazards = getattr(game, "hazards", None)
-        if hazards is not None and getattr(hazards, "jets", None):
+        if hazards is not None and getattr(hazards, "has_renderables", bool(getattr(hazards, "jets", None))):
             hazards.render(game.display, render_scroll)
+        # Item blocks bounce overlay & emerging powerup pickups
+        item_blocks = getattr(game, "item_blocks", None)
+        if item_blocks is not None and not item_blocks.empty:
+            item_blocks.render(game.display, render_scroll)
 
         # Enemies
         for enemy in game.enemies:

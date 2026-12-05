@@ -16,7 +16,6 @@ from scripts.collectables import Collectables
 from scripts.constants import (
     AIR_JUMP_VELOCITY,
     GRAPPLE_PULL_SPEED,
-    RIFLE_AMMO_COST,
     RIFLE_PROJECTILE_SPEED,
     STAR_GRAVITY,
     STAR_SPEED_X,
@@ -66,10 +65,10 @@ def test_buy_every_item_succeeds_and_persists(game):
     cm = game.cm
     for name, idef in cm._ITEM_DEFS.items():
         cm.coins = idef.price
-        if idef.category == "skin":
-            setattr(cm, idef.attr, 0)  # the test save is a copy of the player's own
+        if not cm.is_stackable(name):
+            setattr(cm, idef.attr, 0)  # reset any pre-existing save values
         before = getattr(cm, idef.attr)
-        assert cm.buy_collectable(name) == "success"
+        assert cm.buy_collectable(name) == "success", name
         assert getattr(cm, idef.attr) == before + idef.increment
         assert cm.coins == 0
     # Reload from (patched) disk file
@@ -77,13 +76,17 @@ def test_buy_every_item_succeeds_and_persists(game):
     assert fresh.rifle >= 1
     assert fresh.coin_magnet >= 1
     assert fresh.lucky_charm >= 1
-    assert fresh.ninja_stars >= 20
+    assert fresh.super_star >= 1
+    assert fresh.start_token >= 1
+    assert fresh.ninja_stars >= 1
 
 
 def test_buy_without_coins_fails(game):
     cm = game.cm
     cm.coins = 0
-    for name in ("Rifle", "Sword", "Grapple Hook", "Coin Magnet", "Oni"):
+    for name in ("Rifle", "Sword", "Grapple Hook", "Coin Magnet", "Super Star", "Oni"):
+        idef = cm.get_item_def(name)
+        setattr(cm, idef.attr, 0)
         assert cm.buy_collectable(name) == "not enough coins"
 
 
@@ -99,17 +102,15 @@ def test_weapon_and_gear_lists_are_disjoint():
 # ---------------------------------------------------------------------------
 
 
-def test_rifle_consumes_two_ammo_and_spawns_fast_projectile(game):
+def test_rifle_consumes_ammo_and_spawns_fast_projectile(game):
     p = game.player
-    game.cm.rifle = 1
-    game.cm.ammo = 5
+    p.grant_run_weapon("Rifle", charges=4)
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Rifle")
     result = p.shoot()
     assert result is not None and result.spawned
-    assert result.ammo_used == RIFLE_AMMO_COST
-    assert game.cm.ammo == 5 - RIFLE_AMMO_COST
+    assert result.ammo_used == 1
+    assert p.run_ammo == 3
     projs = list(game.projectiles)
     assert len(projs) == 1
     assert projs[0]["vel"][0] == RIFLE_PROJECTILE_SPEED
@@ -118,13 +119,14 @@ def test_rifle_consumes_two_ammo_and_spawns_fast_projectile(game):
     assert p.shoot() is None
 
 
-def test_rifle_requires_two_ammo(game):
+def test_rifle_clears_when_out_of_ammo(game):
     p = game.player
-    game.cm.rifle = 1
-    game.cm.ammo = 1  # not enough for one rifle shot
+    p.grant_run_weapon("Rifle", charges=1)
     p.shoot_cooldown = 0
-    equip_weapon("Rifle")
-    assert p.shoot() is None
+    result = p.shoot()
+    assert result is not None and result.spawned
+    assert p.run_weapon == "Default"
+    assert p.run_ammo == 0
 
 
 # ---------------------------------------------------------------------------
@@ -134,13 +136,12 @@ def test_rifle_requires_two_ammo(game):
 
 def test_star_throw_consumes_star_and_arcs(game):
     p = game.player
-    game.cm.ninja_stars = 2
+    p.grant_run_weapon("Ninja Stars", charges=2)
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Ninja Stars")
     result = p.shoot()
     assert result is not None and result.spawned
-    assert game.cm.ninja_stars == 1
+    assert p.run_ammo == 1
     proj = list(game.projectiles)[0]
     assert proj["kind"] == "star"
     assert proj["pierce"] is True
@@ -166,9 +167,9 @@ def test_star_pierces_enemies(game):
 
 def test_no_stars_no_throw(game):
     p = game.player
-    game.cm.ninja_stars = 0
+    p.run_weapon = "Ninja Stars"
+    p.run_ammo = 0
     p.shoot_cooldown = 0
-    equip_weapon("Ninja Stars")
     assert p.shoot() is None
 
 
@@ -179,10 +180,9 @@ def test_no_stars_no_throw(game):
 
 def test_sword_kills_enemy_in_reach(game):
     p = game.player
-    game.cm.sword = 1
+    p.grant_run_weapon("Sword")
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Sword")
     enemy = Enemy(game, (p.rect().right + 4, p.pos[1]), (8, 15), id=903)
     game.enemies = [enemy]
     coins_before = game.cm.coins
@@ -196,10 +196,9 @@ def test_sword_kills_enemy_in_reach(game):
 
 def test_sword_misses_enemy_behind(game):
     p = game.player
-    game.cm.sword = 1
+    p.grant_run_weapon("Sword")
     p.shoot_cooldown = 0
     p.flip = False  # facing right
-    equip_weapon("Sword")
     enemy = Enemy(game, (p.rect().left - 30, p.pos[1]), (8, 15), id=904)
     game.enemies = [enemy]
     p.shoot()
@@ -208,15 +207,15 @@ def test_sword_misses_enemy_behind(game):
 
 def test_sword_destroys_enemy_projectiles(game):
     p = game.player
-    game.cm.sword = 1
+    game.cm.upgrades["Sword"] = 1
+    p.grant_run_weapon("Sword")
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Sword")
     game.projectiles.clear()
     game.projectiles.spawn(p.rect().right + 5, p.rect().centery, -1.0, "enemy")
     assert len(game.projectiles) == 1
     p.shoot()
-    assert len(game.projectiles) == 0, "slash must parry enemy projectiles"
+    assert len(game.projectiles) == 0, "Lv 1 slash must destroy enemy projectiles"
 
 
 # ---------------------------------------------------------------------------
@@ -234,10 +233,9 @@ def _place_solid_tile(game, tile_x, tile_y):
 
 def test_grapple_attaches_and_pulls(game):
     p = game.player
-    game.cm.grapple_hook = 1
+    p.grant_run_weapon("Grapple Hook")
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Grapple Hook")
     # Clear space then place a wall 4 tiles to the right of the player
     tile_size = game.tilemap.tile_size
     tx = int(p.rect().centerx // tile_size) + 4
@@ -254,10 +252,9 @@ def test_grapple_attaches_and_pulls(game):
 
 def test_grapple_whiffs_without_target(game):
     p = game.player
-    game.cm.grapple_hook = 1
+    p.grant_run_weapon("Grapple Hook")
     p.shoot_cooldown = 0
     p.flip = False
-    equip_weapon("Grapple Hook")
     # Move player into open air far from tiles
     p.pos = [-4000.0, -4000.0]
     result = p.shoot()
@@ -281,8 +278,8 @@ def test_grapple_releases_on_jump(game):
 
 def test_moon_boots_allow_one_air_jump(game):
     p = game.player
-    game.cm.moon_boots = 1
-    equip_gear("Moon Boots")
+    game.cm.upgrades["Moon Boots"] = 1
+    p.grant_run_gear("Moon Boots")
     p.jumps = 0  # already used ground jump
     p.air_jumps = 1
     p.wall_slide = False
@@ -294,8 +291,7 @@ def test_moon_boots_allow_one_air_jump(game):
 
 def test_no_air_jump_without_moon_boots(game):
     p = game.player
-    game.cm.moon_boots = 0
-    equip_gear("None")
+    p.clear_run_powerups()
     p.jumps = 0
     p.air_jumps = 1
     assert not p.jump()
@@ -303,8 +299,8 @@ def test_no_air_jump_without_moon_boots(game):
 
 def test_shield_absorbs_hit_and_consumes_charge(game):
     p = game.player
-    game.cm.shield = 1
-    equip_gear("Shield")
+    game.cm.upgrades["Shield"] = 1
+    p.grant_run_gear("Shield")
     p.shield_ready = False
     p.shield_rearm = 0
     p.update(game.tilemap, (0, 0))  # arms the shield
@@ -316,15 +312,13 @@ def test_shield_absorbs_hit_and_consumes_charge(game):
     summary = game.projectiles.update(game.tilemap, [p], [])
     assert summary["hits_player"] == 1
     assert p.lives == lives_before, "shield must absorb the hit"
-    assert game.cm.shield == 0
+    assert p.run_shield == 0
     assert p.shield_ready is False
 
 
 def test_hit_without_shield_costs_life(game):
     p = game.player
-    game.cm.shield = 0
-    equip_gear("None")
-    p.shield_ready = False
+    p.clear_run_powerups()
     lives_before = p.lives
     game.safe_zones = []  # away from the safe start
     game.projectiles.clear()
@@ -335,8 +329,7 @@ def test_hit_without_shield_costs_life(game):
 
 def test_coin_magnet_pulls_coins(game):
     p = game.player
-    game.cm.coin_magnet = 1
-    equip_gear("Coin Magnet")
+    p.grant_run_gear("Coin Magnet")
     coin = Collectables(game, (p.rect().centerx + 30, p.rect().centery), game.assets["coin"])
     game.cm.coin_list = [coin]
     x_before = coin.pos[0]
@@ -346,8 +339,7 @@ def test_coin_magnet_pulls_coins(game):
 
 def test_coin_magnet_ignores_far_coins(game):
     p = game.player
-    game.cm.coin_magnet = 1
-    equip_gear("Coin Magnet")
+    p.grant_run_gear("Coin Magnet")
     coin = Collectables(game, (p.rect().centerx + 500, p.rect().centery), game.assets["coin"])
     game.cm.coin_list = [coin]
     x_before = coin.pos[0]
@@ -397,10 +389,10 @@ def test_every_skin_has_a_title_and_description():
 def test_owned_skin_is_not_sold_twice(game):
     cm = game.cm
     cm.kitsune = 0
-    cm.coins = 30000
+    cm.coins = 10000
     assert cm.buy_collectable("Kitsune") == "success"
     assert cm.buy_collectable("Kitsune") == "already owned"
-    assert cm.kitsune == 1 and cm.coins == 18000
+    assert cm.kitsune == 1 and cm.coins == 10000 - cm.ITEMS["Kitsune"]
 
 
 def test_replaced_skin_names_map_to_their_successors():

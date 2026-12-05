@@ -1,0 +1,611 @@
+"""Unit and state tests for the multiplayer round loop and Level 5+ spawn fix."""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Any, List, Tuple
+
+import pygame
+import pytest
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["NINJA_GAME_TESTING"] = "1"
+
+from scripts.entities import Enemy  # noqa: E402
+from scripts.multiplayer_state import MultiplayerGameState  # noqa: E402
+from scripts.network.delta import apply_delta, compute_delta  # noqa: E402
+from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame  # noqa: E402
+from scripts.network.messages import Message  # noqa: E402
+from scripts.network.netstats import NetStats  # noqa: E402
+from scripts.network.udp_transport import Packet, PacketHeader  # noqa: E402
+from scripts.snapshot import SimulationSnapshot, SnapshotService  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def init_pygame():
+    pygame.init()
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((1280, 720))
+    yield
+
+
+# --- Level 5+ spawn fix (compressed UDP packets & spawners) -----------------
+
+
+@pytest.mark.parametrize("level", [0, 5, 6, 7, 8, 9, 10, 15, 21, 30, 40])
+def test_level_5_plus_spawns_and_snapshot_fits_udp_limit(level):
+    hg = HeadlessGame(level=level)
+    assert hg._spawn_points, f"Level {level} must have at least one player spawn point"
+    for pid in (1, 2, 3, 4):
+        hg.add_player(pid, name=f"Ninja{pid}")
+
+    snap = SnapshotService.capture(hg, include_rng=False)
+    pkt = Packet(
+        header=PacketHeader(sequence=1),
+        message=Message(
+            type="snapshot",
+            payload={"tick": snap.tick, "is_delta": False, "acks": {}, "data": SnapshotService.serialize(snap)},
+        ),
+    )
+    wire = pkt.to_bytes()
+    # macOS default net.inet.udp.maxdgram is 9216 bytes; compressed snapshots must stay far below
+    assert len(wire) < 4096, f"Level {level} packet too large ({len(wire)} bytes)"
+
+    restored_pkt = Packet.from_bytes(wire)
+    assert restored_pkt is not None
+    restored_snap = SnapshotService.deserialize(restored_pkt.message.payload["data"])
+    assert restored_snap.level == level
+    assert len(restored_snap.players) == 4
+    assert [p.name for p in restored_snap.players] == ["Ninja1", "Ninja2", "Ninja3", "Ninja4"]
+
+
+def test_packet_compression_handles_corrupt_bytes():
+    assert Packet.from_bytes(b"Znot-valid-zlib") is None
+
+
+# --- Round start countdown --------------------------------------------------
+
+
+def test_countdown_holds_players_until_zero_then_starts():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=5)
+    assert hg.phase == "countdown"
+    assert hg.round_timer == 5
+
+    # Without players, countdown waits at full duration
+    hg.simulate_tick()
+    assert hg.phase == "countdown" and hg.round_timer == 5
+
+    p = hg.add_player(1, name="Alice")
+    spawn_pos = list(p.pos)
+
+    # During countdown, movement inputs are ignored and player stays at spawn
+    for expected in (4, 3, 2, 1):
+        hg._pending_inputs[1] = (1, 0)
+        hg.simulate_tick()
+        assert hg.phase == "countdown"
+        assert hg.round_timer == expected
+        assert p.pos == spawn_pos
+
+    # Final countdown tick transitions to playing
+    hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert hg.round_timer == 0
+    assert hg.round_elapsed == 0
+
+    # Now movement inputs move the player and round_elapsed advances
+    for _ in range(10):
+        hg._pending_inputs[1] = (1, 0)
+        hg.simulate_tick()
+    assert hg.round_elapsed == 10
+    assert p.pos[0] > spawn_pos[0]
+
+
+# --- Race vs Co-op modes & Friendly Fire ------------------------------------
+
+
+def test_race_mode_allows_friendly_fire_for_projectiles_and_sword():
+    hg = HeadlessGame(level=0, mode=MODE_RACE)
+    assert hg.friendly_fire is True
+    hg.enemies = []
+    hg.collectables = {}
+    a = hg.add_player(1, weapon="Sword", name="A")
+    b = hg.add_player(2, weapon="Gun", name="B")
+    a.shoot_cooldown = 0
+    b.shoot_cooldown = 0
+    b.pos = [a.pos[0] + 10, a.pos[1]]
+    a.flip = False
+    b.invulnerable = 0
+
+    lives_before = b.lives
+    assert hg.player_shoot(a)
+    assert b.lives == lives_before - 1
+
+    # Also test projectile PvP hit
+    a.pos = [b.pos[0] + 16, b.pos[1]]
+    a.invulnerable = 0
+    b.flip = False
+    b.shoot_cooldown = 0
+    a_lives_before = a.lives
+    assert hg.player_shoot(b)
+    for _ in range(10):
+        hg.projectiles.update(hg.tilemap, hg.players, hg.enemies)
+    assert a.lives == a_lives_before - 1
+
+
+def test_coop_mode_disables_friendly_fire_while_still_hitting_enemies():
+    hg = HeadlessGame(level=0, mode=MODE_COOP)
+    assert hg.friendly_fire is False
+    hg.collectables = {}
+    a = hg.add_player(1, weapon="Sword", name="A")
+    b = hg.add_player(2, weapon="Gun", name="B")
+    a.shoot_cooldown = 0
+    b.shoot_cooldown = 0
+    b.pos = [a.pos[0] + 10, a.pos[1]]
+    a.flip = False
+    b.invulnerable = 0
+    e = Enemy(hg, (a.pos[0] + 8, a.pos[1]), (8, 15), 999, kind="patrol")
+    hg.enemies = [e]
+
+    b_lives = b.lives
+    assert hg.player_shoot(a)
+    assert e not in hg.enemies  # enemy was defeated
+    assert b.lives == b_lives  # teammate unharmed by sword
+
+    # Bullet also passes teammate without damage
+    a.pos = [b.pos[0] + 16, b.pos[1]]
+    a.invulnerable = 0
+    b.flip = False
+    b.shoot_cooldown = 0
+    a_lives = a.lives
+    assert hg.player_shoot(b)
+    for _ in range(10):
+        hg.projectiles.update(hg.tilemap, hg.players, hg.enemies)
+    assert a.lives == a_lives
+
+
+# --- Goal flag evaluation & automatic level advance -------------------------
+
+
+def _place_on_flag(hg: HeadlessGame, player) -> None:
+    assert hg.flags, "Level must contain at least one finish flag"
+    flag = hg.flags[0]
+    player.pos = [float(flag.x), float(flag.y)]
+    player.velocity = [0, 0]
+
+
+def test_race_mode_first_player_to_flag_wins_and_advances():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=4, finish_ticks=3)
+    hg.add_player(1, weapon="Gun", name="Tom")
+    p2 = hg.add_player(2, weapon="Sword", name="Max")
+    # Finish countdown
+    for _ in range(4):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+
+    # Player 2 reaches the finish flag first
+    _place_on_flag(hg, p2)
+    hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.winner_id == 2
+    assert hg.finished_players == [2]
+    assert 2 in hg.finish_times and 1 not in hg.finish_times
+    assert hg.next_level == hg.next_level_id()
+    expected_next = hg.next_level
+
+    # Tick through finish display -> automatically loads next level with countdown
+    for _ in range(3):
+        hg.simulate_tick()
+    assert hg.level == expected_next
+    assert hg.round_number == 2
+    assert hg.phase == "countdown"
+    assert hg.round_timer == 4
+    assert hg.winner_id is None
+    assert hg.finished_players == []
+    assert [(p.id, p.mp_name, p.loadout.weapon) for p in hg.players] == [
+        (1, "Tom", "Gun"),
+        (2, "Max", "Sword"),
+    ]
+
+
+def test_coop_mode_requires_all_players_at_flag_and_handles_disconnect():
+    hg = HeadlessGame(level=0, mode=MODE_COOP, countdown_ticks=0, finish_ticks=5)
+    p1 = hg.add_player(1, name="Tom")
+    p2 = hg.add_player(2, name="Max")
+
+    # Player 1 reaches the flag alone -> round stays playing
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert hg.finished_players == [1]
+
+    # Player 2 reaches the flag -> team clear!
+    _place_on_flag(hg, p2)
+    hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.winner_id is None
+    assert hg.finished_players == [1, 2]
+    assert set(hg.finish_times.keys()) == {1, 2}
+
+    # Test disconnect edge case: if P1 finished and P2 leaves, round finishes
+    hg2 = HeadlessGame(level=0, mode=MODE_COOP, countdown_ticks=0, finish_ticks=5)
+    q1 = hg2.add_player(1, name="Tom")
+    hg2.add_player(2, name="Max")
+    _place_on_flag(hg2, q1)
+    hg2.simulate_tick()
+    assert hg2.phase == "playing"
+    hg2.remove_player(2)
+    assert hg2.phase == "finished"
+    assert hg2.winner_id is None
+
+
+def test_snapshot_and_delta_sync_round_state_and_names():
+    hg = HeadlessGame(level=5, mode=MODE_COOP, countdown_ticks=3, finish_ticks=10)
+    p1 = hg.add_player(1, name="Tom")
+    p2 = hg.add_player(2, name="Max")
+
+    s0 = SnapshotService.capture(hg, include_rng=False)
+    assert s0.level == 5 and s0.mode == MODE_COOP and s0.phase == "countdown" and s0.round_timer == 3
+    assert [p.name for p in s0.players] == ["Tom", "Max"]
+
+    for _ in range(3):
+        hg.simulate_tick()
+    _place_on_flag(hg, p1)
+    _place_on_flag(hg, p2)
+    hg.simulate_tick()
+    s1 = SnapshotService.capture(hg, include_rng=False)
+
+    rebuilt = apply_delta(s0, compute_delta(s0, s1))
+    assert rebuilt.level == 5
+    assert rebuilt.mode == MODE_COOP
+    assert rebuilt.phase == "finished"
+    assert rebuilt.round_timer == 10
+    assert rebuilt.finished_players == [1, 2]
+    assert rebuilt.finish_times == s1.finish_times
+    assert rebuilt.next_level == s1.next_level
+    assert [p.name for p in rebuilt.players] == ["Tom", "Max"]
+
+
+# --- Client MultiplayerGameState round-loop & UI rendering ------------------
+
+
+class _FakeLink:
+    totals = {"tx": 0, "rx": 0, "loss_pct": 0.0, "jitter_ms": 0.0}
+
+    def take(self):
+        return dict(self.totals)
+
+
+class _FakeTransport:
+    def link(self, _addr):
+        return _FakeLink()
+
+
+class _FakeClient:
+    """In-memory stand-in for GameClient so MultiplayerGameState tests run without sockets."""
+
+    def __init__(self, level: int = 5, mode: str = MODE_RACE, player_id: int = 1) -> None:
+        self.level = level
+        self.mode = mode
+        self.player_id = player_id
+        self.is_connected = True
+        self.server_tick = 0
+        self.local_tick = 0
+        self.input_ack_tick = 0
+        self.rtt = 0.01
+        self.server_address = ("127.0.0.1", 7777)
+        self.transport = _FakeTransport()
+        self.netstats = NetStats()
+        self.net_stats = {"snapshots_recv": 0, "fulls_recv": 0, "deltas_dropped": 0}
+        self.newest_snapshot_arrival = time.time()
+        self.server_view: dict = {}
+        self.online_status = None
+        self.host_id: int | None = None
+        self._snaps: List[SimulationSnapshot] = []
+        self.sent_inputs: List[Tuple[Tuple[bool, bool], List[str]]] = []
+        self.sent_host_cmds: List[Tuple[str, dict]] = []
+
+    def push_snapshot(self, snap: SimulationSnapshot) -> None:
+        self.server_tick = snap.tick
+        self.level = snap.level
+        self.mode = snap.mode
+        self.host_id = snap.host_id
+        self._snaps.append(snap)
+
+    def send_host_command(self, cmd: str, **params: Any) -> int:
+        self.sent_host_cmds.append((cmd, dict(params)))
+        return len(self.sent_host_cmds)
+
+    def update(self) -> None:
+        self.local_tick += 1
+
+    def drain_new_snapshots(self) -> List[SimulationSnapshot]:
+        out = self._snaps
+        self._snaps = []
+        return out
+
+    def send_input_state(self, move: Tuple[bool, bool], actions: List[str]) -> None:
+        self.sent_inputs.append((move, list(actions)))
+
+    def get_unacknowledged_inputs(self):
+        return {}
+
+    def set_report(self, _report: Any) -> None:
+        pass
+
+    def disconnect(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def test_multiplayer_state_round_loop_level_5_countdown_results_and_advance():
+    from game import Game
+
+    hg = HeadlessGame(level=5, mode=MODE_RACE, countdown_ticks=2, finish_ticks=2)
+    p1 = hg.add_player(1, name="Tom")
+    p2 = hg.add_player(2, name="Max")
+
+    state = MultiplayerGameState(player_name="Tom")
+    state._game = Game(fullscreen=False, level=5)
+    state._game.predicting = True
+    state._client = _FakeClient(level=5, mode=MODE_RACE, player_id=1)
+    state._my_player_id = 1
+    state._connected = True
+    state._setup_level(5)
+
+    surf = pygame.Surface((1280, 720))
+
+    # 1. Countdown on Level 5
+    hg.simulate_tick()
+    state._client.push_snapshot(SnapshotService.capture(hg, include_rng=False))
+    state._movement = [False, True]
+    state.update(1 / 60)
+    assert state._phase == "countdown"
+    assert len(state._game.players) == 2
+    assert state._client.sent_inputs[-1] == ((False, False), [])  # input neutral while counting down
+    state.render(surf)
+
+    # 2. Transition to playing (GO! flash)
+    hg.simulate_tick()
+    state._client.push_snapshot(SnapshotService.capture(hg, include_rng=False))
+    state.update(1 / 60)
+    assert state._phase == "playing"
+    assert state._go_flash > 0
+    state.render(surf)
+
+    # 3. Player 1 finishes -> results screen
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    state._client.push_snapshot(SnapshotService.capture(hg, include_rng=False))
+    state.update(1 / 60)
+    assert state._phase == "finished"
+    assert state._winner_id == 1
+    state.render(surf)
+
+    # 4. Finish timer expires -> automatic advance to Level 6
+    expected_next = hg.next_level
+    hg.simulate_tick()
+    hg.simulate_tick()
+    assert hg.level == expected_next and hg.round_number == 2
+    state._client.push_snapshot(SnapshotService.capture(hg, include_rng=False))
+    state.update(1 / 60)
+    assert state._game.level == expected_next
+    assert state._round_number == 2
+    assert state._phase == "countdown"
+    assert len(state._game.players) == 2
+    assert {p.mp_name for p in state._game.players} == {"Tom", "Max"}
+    state.render(surf)
+    assert p2.id == 2
+
+
+# --- Host-led multiplayer round director ------------------------------------
+
+
+def test_host_controlled_round_loop_lobby_countdown_play_finish_next_lobby():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=3, host_controlled=True)
+    assert hg.phase == "lobby"
+    assert hg.auto_advance is False
+
+    p1 = hg.add_player(1, weapon="Gun", name="Tom")
+    p2 = hg.add_player(2, weapon="Sword", name="Max")
+    hg.host_id = 1
+    spawn1 = list(p1.pos)
+
+    # In lobby, movement inputs are ignored and phase stays lobby
+    for _ in range(10):
+        hg._pending_inputs[1] = (1, 0)
+        hg.simulate_tick()
+    assert hg.phase == "lobby"
+    assert p1.pos == spawn1
+
+    # Host starts round -> countdown -> playing
+    assert hg.start_round() is True
+    assert hg.phase == "countdown" and hg.round_timer == 3
+    for _ in range(3):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+
+    # Player 1 reaches the finish flag -> finished, wins credited, NO auto-advance
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.winner_id == 1
+    assert hg.session_wins[1] == 1
+    assert hg.session_wins[2] == 0
+    expected_next = hg.next_level
+    assert expected_next is not None
+
+    # Even after many ticks, server waits for host button click (no auto-advance)
+    for _ in range(600):
+        hg.simulate_tick()
+    assert hg.phase == "finished"
+    assert hg.level == 0
+
+    # Host ends round & switches to next level -> enters next level in lobby phase
+    hg.advance_level()
+    assert hg.level == expected_next
+    assert hg.round_number == 2
+    assert hg.phase == "lobby"
+    assert hg.round_timer == 0
+    assert hg.session_wins[1] == 1
+    assert [(p.id, p.mp_name, p.loadout.weapon) for p in hg.players] == [
+        (1, "Tom", "Gun"),
+        (2, "Max", "Sword"),
+    ]
+
+    # Host starts next round -> countdown -> playing
+    assert hg.start_round() is True
+    assert hg.phase == "countdown" and hg.round_timer == 3
+    for _ in range(3):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert p2.id == 2
+
+
+def test_host_end_round_cancel_countdown_replay_and_lobby_controls():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=5, host_controlled=True)
+    hg.add_player(1, name="Host")
+    hg.add_player(2, name="Friend")
+
+    # Mode toggle & level select in lobby
+    assert hg.set_mode(MODE_COOP) is True
+    assert hg.mode == MODE_COOP and hg.friendly_fire is False
+    next_id = hg.next_level_id()
+    assert hg.select_level(next_id) is True
+    assert hg.level == next_id and hg.phase == "lobby" and hg.round_number == 1
+
+    # Start round then cancel during countdown -> back to lobby
+    assert hg.start_round() is True
+    assert hg.phase == "countdown"
+    assert hg.end_round() is True
+    assert hg.phase == "lobby" and hg.round_timer == 0
+
+    # Start again, enter playing, then host manually ends round -> finished (no unearned win)
+    assert hg.start_round() is True
+    for _ in range(5):
+        hg.simulate_tick()
+    assert hg.phase == "playing"
+    assert hg.end_round() is True
+    assert hg.phase == "finished"
+    assert hg.winner_id is None
+    assert hg.session_wins[1] == 0
+
+    # Replay reloads same level, bumps round_number, and waits in lobby
+    hg.replay_level()
+    assert hg.level == next_id
+    assert hg.round_number == 2
+    assert hg.phase == "lobby"
+
+
+def test_snapshot_and_delta_sync_host_id_and_session_wins():
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=0, host_controlled=True)
+    p1 = hg.add_player(1, name="Tom")
+    hg.add_player(2, name="Max")
+    hg.host_id = 1
+
+    s0 = SnapshotService.capture(hg, include_rng=False)
+    assert s0.phase == "lobby"
+    assert s0.host_id == 1
+    assert s0.session_wins == {"1": 0, "2": 0}
+
+    hg.start_round()
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    hg.host_id = 2
+    s1 = SnapshotService.capture(hg, include_rng=False)
+
+    rebuilt = apply_delta(s0, compute_delta(s0, s1))
+    assert rebuilt.phase == "finished"
+    assert rebuilt.host_id == 2
+    assert rebuilt.session_wins == {"1": 1, "2": 0}
+
+
+def test_multiplayer_state_host_buttons_vs_guest_view():
+    from game import Game
+
+    hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=2, host_controlled=True)
+    p1 = hg.add_player(1, weapon="Sword", name="Tom")
+    hg.add_player(2, weapon="Gun", name="Max")
+    hg.host_id = 1
+
+    def _make_state(pid: int, name: str) -> MultiplayerGameState:
+        st = MultiplayerGameState(
+            player_name=name,
+            host_ip="192.168.1.5" if pid == 1 else None,
+            host_code="ABCD-EFGH" if pid == 1 else None,
+        )
+        st._game = Game(fullscreen=False, level=0)
+        st._game.predicting = True
+        st._client = _FakeClient(level=0, mode=MODE_RACE, player_id=pid)
+        st._my_player_id = pid
+        st._connected = True
+        st._setup_level(0)
+        return st
+
+    host_st = _make_state(1, "Tom")
+    guest_st = _make_state(2, "Max")
+    surf = pygame.Surface((1280, 720))
+
+    def _sync() -> None:
+        snap = SnapshotService.capture(hg, include_rng=False)
+        for st in (host_st, guest_st):
+            st._client.push_snapshot(snap)
+            st.update(1 / 60)
+            st.render(surf)
+
+    def _click_button(st: MultiplayerGameState, btn_id: str) -> None:
+        matches = [r for bid, r, _ in st._buttons if bid == btn_id]
+        assert matches, f"Expected button '{btn_id}' to be rendered, got {[b for b, _, _ in st._buttons]}"
+        st._last_cmd_time = 0.0
+        st.handle([pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": matches[0].center})])
+
+    # 1. Lobby: host gets Start Round / Mode / Level buttons; guest gets none
+    hg.simulate_tick()
+    _sync()
+    assert host_st.is_host is True and guest_st.is_host is False
+    assert host_st._phase == "lobby" and guest_st._phase == "lobby"
+    assert {b for b, _, _ in host_st._buttons} >= {"start_round", "toggle_mode", "prev_level", "skip_level"}
+    assert guest_st._buttons == []
+
+    # Host clicks Start Round button -> command sent
+    _click_button(host_st, "start_round")
+    assert host_st._client.sent_host_cmds[-1] == ("start_round", {})
+
+    # 2. Server starts countdown -> host sees Cancel button, guest sees none
+    hg.start_round()
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "countdown"
+    assert [b for b, _, _ in host_st._buttons] == ["cancel_countdown"]
+    assert guest_st._buttons == []
+
+    # 3. Countdown finishes -> playing; host sees End Round button, guest sees none
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "playing"
+    assert [b for b, _, _ in host_st._buttons] == ["end_round"]
+    assert guest_st._buttons == []
+    _click_button(host_st, "end_round")
+    assert host_st._client.sent_host_cmds[-1] == ("end_round", {})
+
+    # 4. Player reaches flag -> finished; host sees Next Level & Replay buttons, guest sees none
+    _place_on_flag(hg, p1)
+    hg.simulate_tick()
+    _sync()
+    assert host_st._phase == "finished"
+    assert {b for b, _, _ in host_st._buttons} == {"next_level", "replay_level"}
+    assert guest_st._buttons == []
+    _click_button(host_st, "next_level")
+    assert host_st._client.sent_host_cmds[-1] == ("next_level", {})
+
+    # 5. Server advances to next level -> both return to lobby on Round 2
+    expected_next = hg.next_level
+    hg.advance_level()
+    hg.simulate_tick()
+    _sync()
+    assert host_st._game.level == expected_next and guest_st._game.level == expected_next
+    assert host_st._phase == "lobby" and guest_st._phase == "lobby"
+    assert host_st._round_number == 2 and guest_st._round_number == 2
+    assert "start_round" in {b for b, _, _ in host_st._buttons}

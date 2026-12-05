@@ -188,4 +188,7 @@ def build() -> Level:
     lv.coins(ch + 9, head - 3, ch + 17, 2)
     lv.flag(ch + 20, head - 1)
     lv.wp(ch + 20, head - 1, label="flag")
+    # Beach, cliff-top & submerged kelp-forest turret sentries
+    for ex, ey in ((11, 30), (19, 45), (41, 36), (52, 45), (68, 45), (84, 11)):
+        lv.enemy(ex, ey)
     return lv

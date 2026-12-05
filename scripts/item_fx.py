@@ -283,22 +283,37 @@ def weapon(
 # --- Bullets and stars in flight ---------------------------------------------
 
 
-def bullet_image(rifle: bool, left: bool) -> pygame.Surface:
-    """The ninja's bullet: a hot head with a fading tracer (longer for the rifle)."""
-    key = ("bullet", rifle, left)
+def bullet_image(rifle: bool, left: bool, fade: float = 0.0) -> pygame.Surface:
+    """The ninja's bullet: a hot head with a fading tracer (longer for the rifle).
+
+    `fade` in [0, 1] visually shrinks and dims the bullet in the final stretch
+    of its max range so the player can read the exact drop-off in flight.
+    """
+    step = min(4, max(0, int(fade * 4.99)))
+    key = ("bullet", rifle, left, step)
     img = _cache.get(key)
     if img is None:
-        length = 14 if rifle else 8
+        base_len = 14 if rifle else 8
+        length = max(3, base_len - step * (2 if rifle else 1))
+        alpha_scale = 1.0 - step * 0.18
         img = pygame.Surface((length, 3), pygame.SRCALPHA)
         trail = (120, 220, 255) if rifle else (255, 170, 60)
-        for x in range(length - 2):
-            a = int(200 * (x + 1) / (length - 2))
+        for x in range(max(0, length - 2)):
+            denom = max(1, length - 2)
+            a = int(200 * alpha_scale * (x + 1) / denom)
             img.set_at((x, 1), trail + (a,))
         mid = (200, 245, 255) if rifle else GOLD
-        img.set_at((length - 3, 1), mid + (255,))
-        img.fill((255, 255, 240, 255), pygame.Rect(length - 2, 0, 2, 3))
-        img.set_at((length - 2, 0), mid + (255,))
-        img.set_at((length - 2, 2), mid + (255,))
+        head_a = int(255 * alpha_scale)
+        if length >= 3:
+            img.set_at((length - 3, 1), mid + (head_a,))
+        if step < 3:
+            img.fill((255, 255, 240, head_a), pygame.Rect(length - 2, 0, 2, 3))
+            img.set_at((length - 2, 0), mid + (head_a,))
+            img.set_at((length - 2, 2), mid + (head_a,))
+        else:
+            # Final fizzle: tiny ember dot
+            img.set_at((length - 1, 1), mid + (head_a,))
+            img.set_at((length - 2, 1), trail + (int(head_a * 0.7),))
         if left:
             img = pygame.transform.flip(img, True, False)
         _cache[key] = img
@@ -507,3 +522,54 @@ def pulled_coin(surf, coin_center, toward, tick: int) -> None:
         if (tick // 2 + i) % 3 == 0:
             continue
         _px(surf, (coin_center[0] - ux * back, coin_center[1] - uy * back), GOLD, 200 - i * 50)
+
+
+STAR_COLORS = (
+    (255, 224, 92),
+    (255, 134, 108),
+    (124, 232, 255),
+    (168, 255, 152),
+    (255, 168, 240),
+)
+
+
+def super_star_aura(surf, rect: pygame.Rect, tick: int, timer: int, warn_frames: int = 120) -> None:
+    """Shimmering golden/prismatic aura and orbiting sparkles for the Super Star powerup."""
+    if timer <= 0:
+        return
+    # Flicker faster in the last 2 seconds to warn the player
+    if timer <= warn_frames and (tick // 3) % 2 == 1:
+        return
+    cx, cy = rect.center
+    col = STAR_COLORS[(tick // 4) % len(STAR_COLORS)]
+    r = 12 + int(2 * math.sin(tick * 0.25))
+    aura = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+    c = (r + 2, r + 2)
+    pygame.draw.circle(aura, col + (48,), c, r)
+    pygame.draw.circle(aura, col + (165,), c, r, 1)
+    surf.blit(aura, (cx - c[0], cy - c[1]))
+    # Orbiting twinkles + trailing sparkles
+    for i in range(4):
+        ang = tick * 0.18 + i * (math.tau / 4)
+        sx = cx + math.cos(ang) * (r + 1)
+        sy = cy + math.sin(ang) * (r * 0.8)
+        scol = STAR_COLORS[(tick // 4 + i) % len(STAR_COLORS)]
+        sparkle(surf, (sx, sy), 2 if i % 2 == 0 else 1, scol, 240)
+
+
+def powerup_burst(surf, center, since: int, total: int = 18) -> None:
+    """Expanding golden/orange shatter ring when a hit knocks off an active powerup."""
+    if not 0 <= since < total:
+        return
+    fade = since / total
+    cx, cy = int(center[0]), int(center[1])
+    rr = int(6 + since * 1.4)
+    ring = pygame.Surface((rr * 2 + 2, rr * 2 + 2), pygame.SRCALPHA)
+    pygame.draw.circle(ring, (255, 186, 84, int(220 * (1 - fade))), (rr + 1, rr + 1), rr, 1)
+    surf.blit(ring, (cx - rr - 1, cy - rr - 1))
+    for i in range(6):
+        ang = i * math.tau / 6 + 0.25
+        dist = 4 + since * 1.6
+        x = cx + math.cos(ang) * dist
+        y = cy + math.sin(ang) * dist + since * 0.2
+        sparkle(surf, (x, y), 1 if fade < 0.5 else 0, GOLD, int(255 * (1 - fade)))

@@ -31,14 +31,14 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import socket
 import struct
 import sys
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import Callable, Dict, Optional, Tuple
 
+from .codec import decode_packet, encode_message_body, encode_packet, pack_packet
 from .messages import Message
 from .netstats import LinkStats
 from .stun import is_stun
@@ -46,6 +46,8 @@ from .stun import is_stun
 
 # Maximum UDP packet size
 MAX_PACKET_SIZE = 65535
+# Target OS UDP receive/send buffer size (256 KB) to absorb multi-client bursts
+SOCKET_BUF_BYTES = 262144
 
 # Default timeout for blocking operations (not used in non-blocking mode)
 DEFAULT_TIMEOUT = 0.0
@@ -92,29 +94,21 @@ class Packet:
     message: Message
 
     def to_bytes(self) -> bytes:
-        """Serialize packet to bytes for transmission."""
-        data = {
-            "header": asdict(self.header),
-            "message": {
-                "type": self.message.type,
-                "payload": self.message.payload,
-            },
-        }
-        return json.dumps(data).encode("utf-8")
+        """Serialize packet to compact binary bytes (zlib-compressed when large)."""
+        h = self.header
+        return encode_packet(h.sequence, h.ack, h.ack_bitfield, h.time, self.message)
 
     @staticmethod
     def from_bytes(data: bytes) -> Optional[Packet]:
         """Deserialize packet from bytes. Returns None if malformed."""
-        try:
-            parsed = json.loads(data.decode("utf-8"))
-            header = PacketHeader(**parsed["header"])
-            message = Message(
-                type=parsed["message"]["type"],
-                payload=parsed["message"]["payload"],
-            )
-            return Packet(header=header, message=message)
-        except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError):
+        decoded = decode_packet(data)
+        if decoded is None:
             return None
+        seq, ack, ack_bf, send_time, message = decoded
+        return Packet(
+            header=PacketHeader(sequence=seq, ack=ack, ack_bitfield=ack_bf, time=send_time),
+            message=message,
+        )
 
 
 class UDPTransport:
@@ -147,6 +141,11 @@ class UDPTransport:
         """
         self._socket = _bind(host, port)
         self._socket.setblocking(False)
+        for opt in (socket.SO_RCVBUF, socket.SO_SNDBUF):
+            try:
+                self._socket.setsockopt(socket.SOL_SOCKET, opt, SOCKET_BUF_BYTES)
+            except OSError:
+                pass
         self.ipv6 = self._socket.family == socket.AF_INET6
         self.local_addr: Tuple[str, int] = normalize_address(self._socket.getsockname())
         self._rx_timestamps = self._enable_rx_timestamps()
@@ -157,6 +156,7 @@ class UDPTransport:
         self._sequences: Dict[Tuple[str, int], int] = {}
         self._remote_sequences: Dict[Tuple[str, int], int] = {}
         self._ack_bitfields: Dict[Tuple[str, int], int] = {}
+        self._sockaddr_cache: Dict[Tuple[str, int], Tuple] = {}
 
         # Link statistics
         self.links: Dict[Tuple[str, int], LinkStats] = {}
@@ -187,18 +187,22 @@ class UDPTransport:
         Returns:
             True if send succeeded, False otherwise
         """
-        # Build packet with header
-        sequence = self._sequences.get(address, 0)
-        header = PacketHeader(
-            sequence=sequence,
-            ack=self._remote_sequences.get(address, 0),
-            ack_bitfield=self._ack_bitfields.get(address, 0),
-            time=round(time.time(), 4),
-        )
-        packet = Packet(header=header, message=message)
+        magic, type_id, body = encode_message_body(message)
+        return self.send_encoded(magic, type_id, body, address)
 
+    def send_encoded(self, magic: int, type_id: int, body: bytes, address: Tuple[str, int]) -> bool:
+        """Send a pre-encoded message body to ``address`` (avoids re-serializing on broadcast)."""
+        sequence = self._sequences.get(address, 0)
+        data = pack_packet(
+            sequence,
+            self._remote_sequences.get(address, 0),
+            self._ack_bitfields.get(address, 0),
+            time.time(),
+            magic,
+            type_id,
+            body,
+        )
         try:
-            data = packet.to_bytes()
             if len(data) > MAX_PACKET_SIZE:
                 return False  # Packet too large
             self._socket.sendto(data, self._sockaddr(address))
@@ -219,12 +223,18 @@ class UDPTransport:
 
     def _sockaddr(self, address: Tuple[str, int]) -> Tuple:
         """The socket address for a peer: IPv4 is v4-mapped on the dual-stack socket."""
+        cached = self._sockaddr_cache.get(address)
+        if cached is not None:
+            return cached
         host, port = address[0], address[1]
         if not self.ipv6:
-            return (host, port)
-        if ":" in host:
-            return (host, port, 0, 0)
-        return ("::ffff:" + host, port, 0, 0)
+            res: Tuple = (host, port)
+        elif ":" in host:
+            res = (host, port, 0, 0)
+        else:
+            res = ("::ffff:" + host, port, 0, 0)
+        self._sockaddr_cache[address] = res
+        return res
 
     def receive(self) -> Optional[Tuple[Message, Tuple[str, int], PacketHeader]]:
         """Receive a message if one is available.
@@ -301,7 +311,7 @@ class UDPTransport:
 
     def forget(self, address: Tuple[str, int]) -> None:
         """Drop all per-peer state (sequences, acks, link statistics)."""
-        for table in (self._sequences, self._remote_sequences, self._ack_bitfields, self.links):
+        for table in (self._sequences, self._remote_sequences, self._ack_bitfields, self._sockaddr_cache, self.links):
             table.pop(address, None)
 
     def get_ack_status(self, address: Tuple[str, int]) -> Tuple[int, int]:

@@ -36,17 +36,40 @@ DASH_SPEED = 8  # horizontal speed during primary dash frames
 PROJECTILE_SPEED = 3.5  # base projectile horizontal speed
 PROJECTILE_LIFETIME_FRAMES = 360  # frames before projectile expires (legacy hardcoded value)
 GUN_COOLDOWN_FRAMES = 10  # frames between gun shots
+GUN_MAX_RANGE = 130  # px (~8 tiles: safe mid-range, clearly visible end on screen)
+GUN_PICKUP_AMMO = 8  # bullets granted per item-block pickup (base Lv 1)
 
-# Rifle (store item): fast bullet, expensive per shot
+# Rifle (store item): fast sniper shot, limited range & charges per pickup
 RIFLE_PROJECTILE_SPEED = 6.5  # rifle bullet speed
 RIFLE_COOLDOWN_FRAMES = 25  # frames between rifle shots
-RIFLE_AMMO_COST = 2  # ammo consumed per rifle shot
+RIFLE_AMMO_COST = 2  # ammo consumed per rifle shot (multiplayer / legacy pool)
+RIFLE_MAX_RANGE = 195  # px (~12 tiles: safe long-range, visibly ends inside viewport)
+RIFLE_PICKUP_AMMO = 4  # shots granted per item-block pickup (base Lv 1)
 
 # Ninja stars (store item): arcing, piercing, consumable
 STAR_SPEED_X = 3.0  # shuriken horizontal speed
 STAR_SPEED_Y = -1.5  # shuriken initial vertical (upward) speed
 STAR_GRAVITY = 0.08  # shuriken gravity per frame (lighter than player gravity)
 STAR_COOLDOWN_FRAMES = 15  # frames between star throws
+STAR_PICKUP_COUNT = 8  # stars granted per item-block pickup (base Lv 1)
+
+# Super Star (timed power-spike from item blocks)
+SUPER_STAR_DURATION_FRAMES = 540  # 9 s base invulnerability + speed + contact kill
+SUPER_STAR_UPGRADE_BONUS_FRAMES = 90  # +1.5 s per Armory upgrade level
+SUPER_STAR_SPEED_MULT = 1.28  # horizontal speed multiplier while Star is active
+SUPER_STAR_WARN_FRAMES = 120  # last 2 s blink warning
+
+# Item Blocks (Mario-style in-level powerup crates)
+ITEM_BLOCK_BUMP_FRAMES = 10  # upward bounce duration when hit
+ITEM_PICKUP_RISE_FRAMES = 18  # frames a spawned item rises out of the block
+ITEM_PICKUP_GRAB_DELAY = 10  # frames before the rising item can be grabbed
+POWERUP_LOST_FX_FRAMES = 18  # visual shatter ring when a hit knocks off a powerup
+
+# Level-clear economy bonuses (rebalanced progression)
+LEVEL_CLEAR_BASE_COINS = 40
+LEVEL_CLEAR_CHAPTER_BONUS = 20  # +20 coins per chapter (Ch 1: +60, Ch 7: +180)
+LEVEL_CLEAR_NO_DEATH_BONUS = 30
+LEVEL_CLEAR_NEW_BEST_BONUS = 20
 
 # Sword (store item): melee slash, no ammo
 SWORD_COOLDOWN_FRAMES = 18  # frames between sword swings
@@ -128,6 +151,23 @@ DASH_TRAIL_LEN = 3  # afterimages drawn at most
 DASH_TRAIL_ALPHA = 150  # the newest afterimage; older ones fade linearly
 # Breath warning beeps when the meter drops to 2 of 6 bubbles, then 1
 BREATH_WARN_FRAMES = (BREATH_FRAMES // 3, BREATH_FRAMES // 6)
+
+# Input feel (GameState / Input-level only: never changes game.step() physics)
+JUMP_BUFFER_FRAMES = 6  # frames a jump press waits for landing or wall contact
+DASH_BUFFER_FRAMES = 5  # frames a dash press waits for the dash cooldown to finish
+WALL_JUMP_GRACE_FRAMES = 5  # frames after leaving a wall slide where a wall jump still fires
+
+# Moving elements (deterministic from hazards.clock; scripts/hazards.py)
+PLATFORM_HEIGHT = 10  # px thickness of a moving platform (one-way top-solid)
+PLATFORM_PERIOD = 360  # default round-trip frames (6.0 s at 60 FPS)
+PLATFORM_DEFAULT_WIDTH = 3  # default width in tiles (48 px)
+SAW_PERIOD = 260  # default patrol round-trip frames (4.3 s at 60 FPS)
+SAW_HIT_RADIUS = 7  # fair inset lethal circle radius in px (20 px visual blade)
+SPRING_VELOCITY = -4.65  # upward bounce velocity (vs JUMP_VELOCITY = -3.0; ~6.6 tiles high)
+SPRING_SIDE_VX = 4.6  # horizontal launch speed for wall-mounted springs
+SPRING_SIDE_VY = -2.8  # upward lift for wall-mounted springs
+SPRING_DOWN_VY = 3.5  # downward bounce for ceiling-mounted springs
+SPRING_ANIM_FRAMES = 18  # visual coil boing oscillation duration (cosmetic)
 
 # Camera
 CAMERA_EASE_FRAMES = 30  # each frame covers 1/N of the remaining distance ("classic")

@@ -1,79 +1,45 @@
 name: CI
 
+# Both jobs run tools/ci.sh, with the Python of .python-version and the pinned
+# packages of requirements-ci.txt. `tools/ci.sh` runs the same jobs locally on
+# a clean checkout of HEAD: green there means green here.
+
 on:
   push:
-    branches: [ main, '**' ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      SDL_VIDEODRIVER: dummy
-      SDL_AUDIODRIVER: dummy
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      - name: Cache pre-commit environments
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      # Run the exact same pinned ruff + black hooks developers run locally,
-      # so CI formatting can never drift from local formatting again.
-      - name: Ruff + Black (pre-commit)
-        run: |
-          pre-commit run --all-files --show-diff-on-failure
-      - name: Mypy
-        run: |
-          mypy scripts
-
-  test:
-    runs-on: ubuntu-latest
+  ci:
+    name: ${{ matrix.job }}
+    # A fixed image: ubuntu-latest moves on (26.04 has no Python 3.12.8 build)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      SDL_VIDEODRIVER: dummy
-      PYTHONUNBUFFERED: 1
-      SDL_AUDIODRIVER: dummy
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [lint, test]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      - name: Install system deps (SDL)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-dev libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pygame-ce
-          pip install -r requirements.txt || true
+          pip install -r requirements-ci.txt
 
-      - name: Run tests
-        run: |
-          pytest -q
-
-      - name: Upload test results (if any)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-failures
-          path: .
+      - name: Run ${{ matrix.job }}
+        run: tools/ci.sh ${{ matrix.job }}

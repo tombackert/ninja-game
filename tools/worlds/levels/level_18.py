@@ -33,8 +33,7 @@ def build() -> Level:
     lv.carve(30, 47, 92, BOTTOM + 4)  # the lake: no floor
     lv.rect(20, 47, 29, 50)  # landing shelf under the shaft
     lv.wp(24, 46, 28, 46, ground=True, label="cavern shelf")
-    for x in (22, 27):
-        lv.enemy(x, 46)
+    lv.enemy(25, 46)
     stalagmites = [(32, 46), (36, 45), (41, 45), (45, 43), (49, 44), (54, 44), (58, 42)]
     pillar_run(lv, stalagmites, BOTTOM, label="stalagmite")
     lv.crumble(45, 43)  # a brittle tip
@@ -43,8 +42,7 @@ def build() -> Level:
         lv.rect(x, 24, x, 30)
     lv.rect(62, 41, 70, 42)  # rock island in the lake
     lv.wp(62, 40, 64, 40, ground=True, label="lake island")
-    for x in (66, 69):
-        lv.enemy(x, 40)
+    lv.enemy(67, 40)
     lv.coins(63, 38, 69, 2)
 
     # --- Free-standing holed chimney up to the north gallery -----------------
@@ -54,7 +52,7 @@ def build() -> Level:
     lv.carve(72, 18, 130, 23)  # north gallery above the cavern
     lv.rect(79, 24, 96, 24)  # its floor over the cavern
     lv.wp(79, 23, 82, 23, ground=True, label="north gallery")
-    for x in (88, 96, 104, 112, 120):
+    for x in (88, 97, 112, 122):
         lv.enemy(x, 23)
     lv.coins(84, 21, 126, 3)
     for x, phase in ((100, 0), (116, 60)):  # vents in the gallery floor

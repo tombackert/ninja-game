@@ -45,7 +45,8 @@ def find_checkpoints(tilemap) -> list:
     for tile in tilemap.offgrid_tiles:
         if tile["type"] == CHECKPOINT:
             found.append((tile, tile["pos"][0], tile["pos"][1]))
-    for tile in tilemap.tilemap.values():
+    grid_iter = tilemap.tiles_of_type(CHECKPOINT) if hasattr(tilemap, "tiles_of_type") else tilemap.tilemap.values()
+    for tile in grid_iter:
         if tile["type"] == CHECKPOINT:
             found.append((tile, tile["pos"][0] * ts, tile["pos"][1] * ts))
     found.sort(key=lambda f: (f[1], f[2]))
@@ -74,11 +75,13 @@ def touch(checkpoints: list, player):
 def celebrate(game, cp) -> None:
     """Sparks off the hoisted banner (fixed angles: no gameplay RNG drawn) and a chime."""
     from scripts.spark import Spark
+    from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
 
     center = (cp.rect.x + 10, cp.rect.y + 7)
     for k in range(12):
         game.sparks.append(Spark(center, k * math.pi / 6, 1.5 + (k % 3) * 0.5))
     game.audio.play("checkpoint")
+    emit_popup(game, "CHECKPOINT!", (cp.rect.centerx, cp.rect.top - 4), AMBER, life=BIG_LIFE, rise=0.42)
 
 
 __all__ = ["CHECKPOINT", "FURLED", "HOISTED", "Checkpoint", "find_checkpoints", "touch", "celebrate"]

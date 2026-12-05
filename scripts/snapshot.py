@@ -1,4 +1,5 @@
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
+import math
 from typing import Any, List, Tuple, Dict
 
 from scripts.constants import BREATH_FRAMES
@@ -8,7 +9,13 @@ from scripts.rng_service import RNGService
 def _int_attr(obj: Any, name: str, default: int = 0) -> int:
     """Read an optional int attribute; non-int values (mocks) become `default`."""
     value = getattr(obj, name, default)
-    return value if isinstance(value, int) else default
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _bool_attr(obj: Any, name: str, default: bool = False) -> bool:
+    """Read an optional bool attribute; non-bool values (mocks) become `default`."""
+    value = getattr(obj, name, default)
+    return value if isinstance(value, bool) else default
 
 
 def _weapon_of(player: Any) -> str:
@@ -16,6 +23,13 @@ def _weapon_of(player: Any) -> str:
     loadout = getattr(player, "loadout", None)
     weapon = getattr(loadout, "weapon", "")
     return weapon if isinstance(weapon, str) and weapon != "Default" else ""
+
+
+def _gear_of(player: Any) -> str:
+    """The multiplayer passive gear a player wears ("None" if unset)."""
+    loadout = getattr(player, "loadout", None)
+    gear = getattr(loadout, "gear", "None")
+    return gear if isinstance(gear, str) and gear else "None"
 
 
 def _grapple_of(player: Any) -> List[float] | None:
@@ -48,6 +62,13 @@ class EntitySnapshot:
     weapon: str = ""  # Player specific (multiplayer): the weapon they hold ("" = none)
     grapple_point: List[float] | None = None  # Player specific: active grapple anchor
     grapple_frames: int = 0  # Player specific: frames spent in the current pull
+    name: str = ""  # Player specific (multiplayer): display name
+    skin: int = 0  # Player specific (multiplayer): equipped skin index
+    gear: str = "None"  # Player specific (multiplayer): equipped passive gear
+    air_jumps: int = 0  # Player specific: Moon Boots mid-air jumps remaining
+    shield_ready: bool = False  # Player specific: Shield bubble currently armed
+    shield_rearm: int = 0  # Player specific: frames until Shield re-arms
+    shield_charges: int = 0  # Player specific (multiplayer): remaining shield charges
 
 
 @dataclass
@@ -75,11 +96,30 @@ class SimulationSnapshot:
     transition: int = 0
     # IDs of collectables picked up so far this level (cumulative, multiplayer)
     collected: List[int] = field(default_factory=list)
+    # Authoritative multiplayer round loop state
+    level: int = 0
+    mode: str = "race"  # "race" | "coop"
+    phase: str = "playing"  # "lobby" | "countdown" | "playing" | "finished"
+    round_timer: int = 0  # ticks left in countdown or finish results screen
+    round_elapsed: int = 0  # ticks played in the current round
+    round_number: int = 1  # increments on every level transition
+    winner_id: int | None = None  # winning player id in race mode (None in coop)
+    finished_players: List[int] = field(default_factory=list)
+    finish_times: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> ticks
+    next_level: int | None = None
+    host_id: int | None = None  # authoritative player ID of the session host
+    session_wins: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> wins/clears
+    hazard_clock: int = 0  # deterministic clock of HazardSystem (flames, moving platforms, saws)
 
 
 class SnapshotService:
     @staticmethod
-    def capture(game, optimized: bool = False, include_rng: bool = True) -> SimulationSnapshot:
+    def capture(
+        game,
+        optimized: bool = False,
+        include_rng: bool = True,
+        network: bool = False,
+    ) -> SimulationSnapshot:
         """Capture the current simulation state.
 
         Args:
@@ -87,6 +127,9 @@ class SnapshotService:
             optimized: Skip enemies, projectiles and RNG (fast player-only capture).
             include_rng: Capture RNG state. Network snapshots set this to False —
                 the Mersenne state is ~5KB of JSON and clients never restore it.
+            network: Compact enemy state for network transmission (suppresses
+                sub-pixel grounded floor-bounce oscillation and unused AI timers
+                so stationary enemies produce zero delta traffic).
         """
         rng_state = () if (optimized or not include_rng) else RNGService.get().get_state()
 
@@ -117,6 +160,13 @@ class SnapshotService:
                 weapon=_weapon_of(p),
                 grapple_point=_grapple_of(p),
                 grapple_frames=_int_attr(p, "grapple_frames"),
+                name=str(getattr(p, "mp_name", "") or ""),
+                skin=_int_attr(p, "skin"),
+                gear=_gear_of(p),
+                air_jumps=_int_attr(p, "air_jumps"),
+                shield_ready=_bool_attr(p, "shield_ready"),
+                shield_rearm=_int_attr(p, "shield_rearm"),
+                shield_charges=_int_attr(p, "mp_shield"),
             )
             players.append(player_snap)
 
@@ -124,15 +174,37 @@ class SnapshotService:
         enemies: List[EntitySnapshot] = []
         if not optimized:
             for e in game.enemies:
+                if network:
+                    ex = round(float(e.pos[0]), 1)
+                    ey_raw = float(e.pos[1])
+                    evx = round(float(e.velocity[0]), 1)
+                    evy_raw = float(e.velocity[1])
+                    # Stationary grounded enemies oscillate y by 0.0 -> 0.1 -> 0.3 -> 0.6 -> 0.0
+                    # because pygame.Rect truncates pos[1] to int; collapse that no-op bounce
+                    # so idle enemies produce zero delta traffic.
+                    ey_floor = math.floor(ey_raw)
+                    if 0.0 <= evy_raw <= 0.45 and (ey_raw - ey_floor) < 0.95:
+                        ey = float(ey_floor)
+                        evy = 0.0
+                    else:
+                        ey = round(ey_raw, 1)
+                        evy = round(evy_raw, 1)
+                    epos = [ex, ey]
+                    evel = [evx, evy]
+                    ewalking = 0  # AI-only timer, unused by multiplayer clients
+                else:
+                    epos = list(e.pos)
+                    evel = list(e.velocity)
+                    ewalking = e.walking
                 enemy_snap = EntitySnapshot(
                     type="enemy",
                     id=e.id,
-                    pos=list(e.pos),
-                    velocity=list(e.velocity),
+                    pos=epos,
+                    velocity=evel,
                     flip=e.flip,
                     action=e.action,
                     owner_id=None,  # Enemies are server-owned in multiplayer
-                    walking=e.walking,
+                    walking=ewalking,
                     kind=getattr(getattr(e, "kind", None), "name", ""),
                 )
                 enemies.append(enemy_snap)
@@ -155,6 +227,32 @@ class SnapshotService:
                 )
                 projectiles.append(proj_snap)
 
+        raw_level = getattr(game, "level", 0)
+        level_val = raw_level if isinstance(raw_level, int) else 0
+        raw_mode = getattr(game, "mode", "race")
+        mode_val = raw_mode if isinstance(raw_mode, str) else "race"
+        raw_phase = getattr(game, "phase", "playing")
+        phase_val = raw_phase if isinstance(raw_phase, str) else "playing"
+        raw_winner = getattr(game, "winner_id", None)
+        winner_val = raw_winner if isinstance(raw_winner, int) else None
+        raw_next = getattr(game, "next_level", None)
+        next_val = raw_next if isinstance(raw_next, int) else None
+        raw_finish_times = getattr(game, "finish_times", None)
+        finish_times_val = (
+            {str(k): int(v) for k, v in raw_finish_times.items()} if isinstance(raw_finish_times, dict) else {}
+        )
+        raw_finished = getattr(game, "finished_players", None)
+        finished_val = [int(pid) for pid in raw_finished] if isinstance(raw_finished, list) else []
+        raw_host_id = getattr(game, "host_id", None)
+        host_id_val = raw_host_id if isinstance(raw_host_id, int) else None
+        raw_session_wins = getattr(game, "session_wins", None)
+        session_wins_val = (
+            {str(k): int(v) for k, v in raw_session_wins.items()} if isinstance(raw_session_wins, dict) else {}
+        )
+
+        hazards_obj = getattr(game, "hazards", None)
+        hazard_clock_val = _int_attr(hazards_obj, "clock", 0) if hazards_obj is not None else 0
+
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
             rng_state=rng_state,
@@ -165,6 +263,19 @@ class SnapshotService:
             dead_count=game.dead,
             transition=game.transition,
             collected=list(getattr(game, "collected_ids", [])),
+            level=level_val,
+            mode=mode_val,
+            phase=phase_val,
+            round_timer=_int_attr(game, "round_timer"),
+            round_elapsed=_int_attr(game, "round_elapsed"),
+            round_number=_int_attr(game, "round_number", 1),
+            winner_id=winner_val,
+            finished_players=finished_val,
+            finish_times=finish_times_val,
+            next_level=next_val,
+            host_id=host_id_val,
+            session_wins=session_wins_val,
+            hazard_clock=hazard_clock_val,
         )
 
     @staticmethod
@@ -173,9 +284,12 @@ class SnapshotService:
         if snapshot.rng_state:
             RNGService.get().set_state(snapshot.rng_state)
 
-        # Restore tick counter
+        # Restore tick counter and deterministic hazard clock
         if hasattr(game, "tick"):
             game.tick = snapshot.tick
+        hazards = getattr(game, "hazards", None)
+        if hazards is not None and hasattr(hazards, "sync_clock"):
+            hazards.sync_clock(snapshot.hazard_clock)
 
         # Restore Globals
         game.dead = snapshot.dead_count
@@ -203,6 +317,9 @@ class SnapshotService:
                 p.invulnerable = p_snap.invulnerable
                 p.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 p.grapple_frames = p_snap.grapple_frames
+                p.air_jumps = p_snap.air_jumps
+                p.shield_ready = p_snap.shield_ready
+                p.shield_rearm = p_snap.shield_rearm
 
         # Restore Enemies
         for i, e_snap in enumerate(snapshot.enemies):
@@ -235,7 +352,112 @@ class SnapshotService:
 
     @staticmethod
     def serialize(snapshot: SimulationSnapshot) -> Dict[str, Any]:
-        return asdict(snapshot)
+        """Fast direct dict serialization (avoids slow recursive dataclasses.asdict)."""
+        return {
+            "tick": snapshot.tick,
+            "rng_state": snapshot.rng_state,
+            "players": [
+                {
+                    "type": e.type,
+                    "id": e.id,
+                    "pos": list(e.pos),
+                    "velocity": list(e.velocity),
+                    "flip": e.flip,
+                    "action": e.action,
+                    "owner_id": e.owner_id,
+                    "lives": e.lives,
+                    "air_time": e.air_time,
+                    "jumps": e.jumps,
+                    "wall_slide": e.wall_slide,
+                    "dashing": e.dashing,
+                    "shoot_cooldown": e.shoot_cooldown,
+                    "walking": e.walking,
+                    "kind": e.kind,
+                    "coins": e.coins,
+                    "ammo": e.ammo,
+                    "breath": e.breath,
+                    "swim_cooldown": e.swim_cooldown,
+                    "invulnerable": e.invulnerable,
+                    "weapon": e.weapon,
+                    "grapple_point": list(e.grapple_point) if e.grapple_point is not None else None,
+                    "grapple_frames": e.grapple_frames,
+                    "name": e.name,
+                    "skin": e.skin,
+                    "gear": e.gear,
+                    "air_jumps": e.air_jumps,
+                    "shield_ready": e.shield_ready,
+                    "shield_rearm": e.shield_rearm,
+                    "shield_charges": e.shield_charges,
+                }
+                for e in snapshot.players
+            ],
+            "enemies": [
+                {
+                    "type": e.type,
+                    "id": e.id,
+                    "pos": list(e.pos),
+                    "velocity": list(e.velocity),
+                    "flip": e.flip,
+                    "action": e.action,
+                    "owner_id": e.owner_id,
+                    "lives": e.lives,
+                    "air_time": e.air_time,
+                    "jumps": e.jumps,
+                    "wall_slide": e.wall_slide,
+                    "dashing": e.dashing,
+                    "shoot_cooldown": e.shoot_cooldown,
+                    "walking": e.walking,
+                    "kind": e.kind,
+                    "coins": e.coins,
+                    "ammo": e.ammo,
+                    "breath": e.breath,
+                    "swim_cooldown": e.swim_cooldown,
+                    "invulnerable": e.invulnerable,
+                    "weapon": e.weapon,
+                    "grapple_point": list(e.grapple_point) if e.grapple_point is not None else None,
+                    "grapple_frames": e.grapple_frames,
+                    "name": e.name,
+                    "skin": e.skin,
+                    "gear": e.gear,
+                    "air_jumps": e.air_jumps,
+                    "shield_ready": e.shield_ready,
+                    "shield_rearm": e.shield_rearm,
+                    "shield_charges": e.shield_charges,
+                }
+                for e in snapshot.enemies
+            ],
+            "projectiles": [
+                {
+                    "id": p.id,
+                    "pos": list(p.pos),
+                    "velocity": p.velocity,
+                    "timer": p.timer,
+                    "owner": p.owner,
+                    "owner_id": p.owner_id,
+                    "vy": p.vy,
+                    "gravity": p.gravity,
+                    "kind": p.kind,
+                }
+                for p in snapshot.projectiles
+            ],
+            "score": snapshot.score,
+            "dead_count": snapshot.dead_count,
+            "transition": snapshot.transition,
+            "collected": list(snapshot.collected),
+            "level": snapshot.level,
+            "mode": snapshot.mode,
+            "phase": snapshot.phase,
+            "round_timer": snapshot.round_timer,
+            "round_elapsed": snapshot.round_elapsed,
+            "round_number": snapshot.round_number,
+            "winner_id": snapshot.winner_id,
+            "finished_players": list(snapshot.finished_players),
+            "finish_times": dict(snapshot.finish_times),
+            "next_level": snapshot.next_level,
+            "host_id": snapshot.host_id,
+            "session_wins": dict(snapshot.session_wins),
+            "hazard_clock": snapshot.hazard_clock,
+        }
 
     @staticmethod
     def deserialize(data: Dict[str, Any]) -> SimulationSnapshot:
@@ -268,4 +490,17 @@ class SnapshotService:
             dead_count=data.get("dead_count", 0),
             transition=data.get("transition", 0),
             collected=list(data.get("collected", [])),
+            level=data.get("level", 0),
+            mode=data.get("mode", "race"),
+            phase=data.get("phase", "playing"),
+            round_timer=data.get("round_timer", 0),
+            round_elapsed=data.get("round_elapsed", 0),
+            round_number=data.get("round_number", 1),
+            winner_id=data.get("winner_id"),
+            finished_players=list(data.get("finished_players", [])),
+            finish_times={str(k): int(v) for k, v in data.get("finish_times", {}).items()},
+            next_level=data.get("next_level"),
+            host_id=data.get("host_id"),
+            session_wins={str(k): int(v) for k, v in data.get("session_wins", {}).items()},
+            hazard_clock=data.get("hazard_clock", data.get("round_elapsed", 0)),
         )

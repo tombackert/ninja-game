@@ -6,43 +6,85 @@ from datetime import datetime
 import pygame
 
 BEST_TIMES_FILE = "data/best_times.json"
+TICK_HZ = 60
 
 
 class Timer:
+    """Deterministic run timer driven by simulation ticks (60 Hz).
+
+    Counting active gameplay ticks instead of wall-clock milliseconds keeps
+    run times independent of frame-rate hitches, pauses, hit-stop holds and
+    fast-forwarded headless runs (benchmarks, tests).
+    """
+
     def __init__(self, level):
         self.current_level = str(level)
         self.font = pygame.font.Font(None, 36)
         self.start_time = pygame.time.get_ticks()
         self.current_time = 0
+        self.ticks = 0
         self.elapsed_time = 0
         self.best_times = self.load_best_times()
         self.best_time = self.get_best_time_value(self.current_level)
         self.text = "00:00.00"
-        self.best_time_text = self.format_time(self.best_time) if self.best_time != float("inf") else "--:--:--"
+        self.best_time_text = self.format_time(self.best_time) if self.best_time != float("inf") else "--:--.--"
 
     def update(self, level):
-        self.current_level = str(level)
-        self.current_time = pygame.time.get_ticks()
-        self.elapsed_time = self.current_time - self.start_time
+        level_key = str(level)
+        if level_key != self.current_level:
+            self.current_level = level_key
+            self.best_time = self.get_best_time_value(self.current_level)
+            self.best_time_text = self.format_time(self.best_time) if self.best_time != float("inf") else "--:--.--"
+        self.ticks += 1
+        self.elapsed_time = round(self.ticks * 1000 / TICK_HZ)
+        self.current_time = self.start_time + self.elapsed_time
         self.text = self.format_time(self.elapsed_time)
-        self.best_time = self.get_best_time_value(self.current_level)
-        self.best_time_text = self.format_time(self.best_time) if self.best_time != float("inf") else "--:--:--"
 
     def adjust_for_pause(self, duration_ms):
-        """Adjust start time to account for pause duration."""
+        """Adjust legacy start_time wall-clock metadata for pause duration.
+
+        Elapsed gameplay time is tick-driven, so pauses and hit-stop holds
+        never advance `elapsed_time` on their own.
+        """
         self.start_time += duration_ms
+
+    @property
+    def delta_ms(self) -> int | None:
+        """Difference vs. best time in ms (negative = ahead, positive = behind)."""
+        if self.best_time == float("inf"):
+            return None
+        return int(self.elapsed_time - self.best_time)
 
     def format_time(self, time):
         if time == float("inf"):
-            return "--:--:--"
-        milliseconds = time % 1000 // 10
-        seconds = (time // 1000) % 60
-        minutes = (time // 60000) % 60
-        return f"{minutes:02}:{seconds:02}.{milliseconds:02}"
+            return "--:--.--"
+        t = max(0, int(time))
+        centiseconds = (t % 1000) // 10
+        seconds = (t // 1000) % 60
+        minutes = (t // 60000) % 60
+        return f"{minutes:02}:{seconds:02}.{centiseconds:02}"
 
-    def reset(self):
+    @staticmethod
+    def format_delta(delta_ms: int) -> str:
+        """Compact speedrun delta string such as '-03.42' or '+01.85'."""
+        sign = "+" if delta_ms > 0 else "-"
+        a = abs(int(delta_ms))
+        cs = (a % 1000) // 10
+        sec = (a // 1000) % 60
+        mins = a // 60000
+        if mins > 0:
+            return f"{sign}{mins}:{sec:02}.{cs:02}"
+        return f"{sign}{sec:02}.{cs:02}"
+
+    def reset(self, level=None):
+        if level is not None:
+            self.current_level = str(level)
         self.start_time = pygame.time.get_ticks()
+        self.ticks = 0
         self.elapsed_time = 0
+        self.current_time = self.start_time
+        self.best_time = self.get_best_time_value(self.current_level)
+        self.best_time_text = self.format_time(self.best_time) if self.best_time != float("inf") else "--:--.--"
         self.text = self.format_time(self.elapsed_time)
 
     def load_best_times(self):

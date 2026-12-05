@@ -17,6 +17,7 @@ import pygame
 
 from scripts import editor_ui as ui
 from scripts.enemy_kinds import BY_VARIANT
+from scripts.hazards import MOVING_PLATFORM, SAWBLADE, SPRING, MovingPlatform, Sawblade, _assemble_platform_surface
 from scripts.settings import settings
 from scripts.tilemap import Tilemap
 from scripts.utils import load_image, load_images
@@ -40,6 +41,14 @@ PAN_SPEED = 900  # screen px per second (keys)
 UNDO_LIMIT = 80
 MESSAGE_SECONDS = 6.0
 ROW_H = 28  # waypoint list row
+# Moving elements (scripts/hazards.py): drawn over the map with their path, edited in place
+MOVERS = (MOVING_PLATFORM, SAWBLADE)
+PLATFORM_WIDTH_MAX = 8  # tiles
+PATH_MAX = 24  # tiles from the start, either way
+PERIOD_STEP = 20  # frames per Option-wheel step (60 frames = 1 s; Option is Alt off the Mac)
+PERIOD_RANGE = (60, 1200)
+TRACK_DARK = (32, 30, 48)
+TRACK_LIGHT = (110, 118, 150)
 
 GROUP_NAMES = {
     "grass": "Grass",
@@ -52,8 +61,12 @@ GROUP_NAMES = {
     "spikes": "Spikes",
     "crumble": "Crumbling block",
     "flamejet": "Flame jet",
+    "moving_platform": "Moving platform",
+    "sawblade": "Sawblade",
+    "spring": "Spring",
     "coin": "Coin",
     "heart": "Heart",
+    "item_block": "Item block",
     "checkpoint": "Checkpoint",
     "flag": "Flag",
     "decor": "Decor",
@@ -65,6 +78,10 @@ VARIANT_NAMES = {
     "spawners": ["Player"] + [BY_VARIANT[v].name.capitalize() for v in sorted(BY_VARIANT)],
     "spikes": [f"facing {f}" for f in FACING],
     "flamejet": [f"facing {f}" for f in FACING],
+    "item_block": ["mystery block"],
+    "moving_platform": ["horizontal", "vertical", "diagonal"],
+    "sawblade": ["horizontal", "vertical", "static", "diagonal"],
+    "spring": [f"facing {f}" for f in FACING],
     "water": ["still", "current →", "current ←", "current ↑", "current ↓"],
 }
 # The palette, top to bottom: (section title, tile groups)
@@ -72,7 +89,8 @@ SECTIONS = [
     ("Player & enemies", ["spawners"]),
     ("Terrain", ["grass", "stone", "sand", "mars", "reef", "wreck"]),
     ("Hazards", ["spikes", "crumble", "flamejet"]),
-    ("Pickups & goal", ["coin", "heart", "checkpoint", "flag"]),
+    ("Moving elements", ["moving_platform", "sawblade", "spring"]),
+    ("Pickups & goal", ["coin", "heart", "item_block", "checkpoint", "flag"]),
     ("Water", ["water"]),
     ("Decor", ["decor"]),
     ("Large decor", ["large_decor"]),
@@ -87,6 +105,13 @@ TILE_KEYS = [
     ("M", "square brush on / off"),
     ("[  ]", "brush smaller / larger"),
     ("T", "auto-tile the edges"),
+]
+# Over a moving platform or sawblade (the element under the mouse)
+MOVER_KEYS = [
+    ("Shift Arrows", "move the path's end"),
+    (",  .", "platform narrower / wider"),
+    ("Option Wheel", "slower / faster"),
+    ("P", "play the motion on / off"),
 ]
 VIEW_KEYS = [
     ("Wheel", "zoom at the mouse"),
@@ -193,10 +218,14 @@ class Editor:
             "flag": load_images("tiles/collectables/flag"),
             "reef": load_images("tiles/reef"),
             "wreck": load_images("tiles/wreck"),
-            # Hazards (scripts/hazards.py); variant = facing for spikes and flame jets
+            # Hazards & moving elements (scripts/hazards.py)
             "spikes": load_images("tiles/spikes"),
             "crumble": load_images("tiles/crumble")[:1],
             "flamejet": load_images("tiles/flamejet"),
+            "moving_platform": load_images("tiles/moving_platform"),
+            "sawblade": load_images("tiles/sawblade"),
+            "spring": load_images("tiles/spring"),
+            "item_block": load_images("tiles/item_block")[:1],
             # Water layer brush: the variant is the flow (0 still, 1-4 a current)
             "water": load_images("tiles/water"),
             # Checkpoint banner, drawn from its tile down: place it one tile over
@@ -211,9 +240,18 @@ class Editor:
         # Spawners show the character they spawn, as in the game
         self.sprites = [spawner_sprite(v, img) for v, img in enumerate(self.assets["spawners"])]
 
+        # Platforms and saws are drawn as in the game (scripts/hazards.py), with their path
+        self.mover_parts = {
+            "platform": load_images("tiles/moving_platform_body"),
+            "saw": load_images("tiles/sawblade_spin"),
+        }
+        self.mover_cache: dict = {}  # scaled mover images by (kind, size, zoom)
+        self._movers = (-1, [])
+        self.play_motion = False
+
         self.tilemap = Tilemap(self, tile_size=TS)
         self._load_map()
-        self.view = ui.WorldView(self.tilemap, self.assets, self.water_icons)
+        self.view = ui.WorldView(self.tilemap, self.assets, self.water_icons, skip=("spawners",) + MOVERS)
 
         self.tile_list = list(self.assets)
         self.tile_group = "grass"
@@ -427,6 +465,10 @@ class Editor:
             self._stroke_edit()
             del self.tilemap.tilemap[key]
             self.view.invalidate_tiles([pos])
+        mover = self.mover_at(((pos[0] + 0.5) * TS, (pos[1] + 0.5) * TS))
+        if mover is not None:
+            self._stroke_edit()
+            del self.tilemap.tilemap[f"{mover['pos'][0]};{mover['pos'][1]}"]
         if world is not None:
             for tile in self.tilemap.offgrid_tiles[::-1]:
                 r = self.offgrid_rect(tile)
@@ -446,6 +488,10 @@ class Editor:
     def place_offgrid(self, world: tuple) -> None:
         if self.tile_group == "water":
             return
+        if self.tile_group in MOVERS or self.tile_group == SPRING:
+            # the game reads moving elements from the grid only
+            self.set_tile((int(world[0] // TS), int(world[1] // TS)))
+            return
         tile = {"type": self.tile_group, "variant": self.tile_variant, "pos": [world[0], world[1]]}
         self._stroke_edit()
         self.tilemap.offgrid_tiles.append(tile)
@@ -453,8 +499,89 @@ class Editor:
         if r is not None:
             self.view.invalidate_px_rect(r)
 
+    # --- moving elements ------------------------------------------------------------------
+    def movers(self) -> list:
+        """(tile, element) of every moving platform and sawblade, the element as the game builds it."""
+        if self._movers[0] != self.version:
+            out = []
+            for t in self.tilemap.tilemap.values():
+                if t["type"] == MOVING_PLATFORM:
+                    out.append((t, MovingPlatform(t, TS)))
+                elif t["type"] == SAWBLADE:
+                    out.append((t, Sawblade(t, TS)))
+            self._movers = (self.version, out)
+        return self._movers[1]
+
+    def mover_at(self, world: tuple) -> dict | None:
+        """The platform or saw whose start position covers world px `world` (a platform's whole width)."""
+        x, y = world
+        for tile, el in reversed(self.movers()):
+            tx, ty = tile["pos"]
+            w = el.width_tiles if tile["type"] == MOVING_PLATFORM else 1
+            if tx * TS <= x < (tx + w) * TS and ty * TS <= y < (ty + 1) * TS:
+                return tile
+        return None
+
+    def hovered_mover(self) -> dict | None:
+        if self.route_layer.active or not self.layout()["view"].collidepoint(self.mouse):
+            return None
+        return self.mover_at(self.world_at(self.mouse))
+
+    def edit_mover(self, tile: dict, **changes) -> None:
+        """Change a platform's or saw's fields (dx, dy, width, period) as one undo step."""
+        new = dict(tile)
+        new.update(changes)
+        if new == tile:
+            return
+        key = f"{tile['pos'][0]};{tile['pos'][1]}"
+        self.push_undo(self.snapshot())
+        self.tilemap.tilemap[key] = new
+        self.changed()
+        self.flash(self.mover_text(new))
+
+    def mover_path(self, tile: dict) -> tuple:
+        """(dx, dy) in tiles: the tile's own, else its variant's default (as the game reads it)."""
+        el = MovingPlatform(tile, TS) if tile["type"] == MOVING_PLATFORM else Sawblade(tile, TS)
+        return round(el.dx_px / TS), round(el.dy_px / TS)
+
+    def nudge_path(self, tile: dict, ddx: int, ddy: int) -> None:
+        dx, dy = self.mover_path(tile)
+        dx = max(-PATH_MAX, min(PATH_MAX, dx + ddx))
+        dy = max(-PATH_MAX, min(PATH_MAX, dy + ddy))
+        self.edit_mover(tile, dx=dx, dy=dy)
+
+    def resize_platform(self, tile: dict, delta: int) -> None:
+        if tile["type"] != MOVING_PLATFORM:
+            self.flash("Only platforms have a width", ui.DIM)
+            return
+        w = MovingPlatform(tile, TS).width_tiles
+        self.edit_mover(tile, width=max(1, min(PLATFORM_WIDTH_MAX, w + delta)))
+
+    def change_period(self, tile: dict, steps: int) -> None:
+        el = MovingPlatform(tile, TS) if tile["type"] == MOVING_PLATFORM else Sawblade(tile, TS)
+        period = max(PERIOD_RANGE[0], min(PERIOD_RANGE[1], el.period + steps * PERIOD_STEP))
+        self.edit_mover(tile, period=period)
+
+    def mover_text(self, tile: dict) -> str:
+        """One line on a platform or saw: width, path and round trip."""
+        el = MovingPlatform(tile, TS) if tile["type"] == MOVING_PLATFORM else Sawblade(tile, TS)
+        dx, dy = self.mover_path(tile)
+        parts = [GROUP_NAMES[tile["type"]]]
+        if tile["type"] == MOVING_PLATFORM:
+            parts.append(f"{el.width_tiles} wide")
+        parts.append(f"path {dx:+d},{dy:+d}" if (dx or dy) else "static")
+        if dx or dy:
+            parts.append(f"round trip {el.period / 60:.1f} s")
+        return "  ·  ".join(parts)
+
+    def toggle_motion(self) -> None:
+        self.play_motion = not self.play_motion
+        self.flash("Motion preview on" if self.play_motion else "Motion preview off: start positions")
+
     def brush_tiles(self, tile_pos) -> list:
         """Tiles under the brush: the one under the mouse, or the square around it."""
+        if self.tile_group in MOVERS:
+            return [tuple(tile_pos)]  # one at a time: each has its own path
         if not self.multi_tile:
             return [tuple(tile_pos)]
         r = range(-(self.multi_tile_size // 2), self.multi_tile_size - self.multi_tile_size // 2)
@@ -611,6 +738,11 @@ class Editor:
             return True
         if not lay["view"].collidepoint(self.mouse):
             return True
+        mover = self.hovered_mover()
+        if pygame.key.get_mods() & pygame.KMOD_ALT and mover is not None:
+            if y:
+                self.change_period(mover, 1 if y < 0 else -1)
+            return True
         if pygame.key.get_mods() & pygame.KMOD_SHIFT and not self.route_layer.active:
             n = len(self.assets[self.tile_group])
             step = -1 if y > 0 else 1
@@ -633,6 +765,14 @@ class Editor:
                 self.undo(redo=True)
             elif k == pygame.K_s:
                 self.save()
+            return True
+        mover = self.hovered_mover()
+        arrows = {pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0), pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1)}
+        if mover is not None and shift and k in arrows:
+            self.nudge_path(mover, *arrows[k])
+            return True
+        if mover is not None and k in (pygame.K_COMMA, pygame.K_PERIOD):
+            self.resize_platform(mover, -1 if k == pygame.K_COMMA else 1)
             return True
         if k in (
             pygame.K_a,
@@ -677,6 +817,8 @@ class Editor:
             self.resize_brush(1)
         elif k == pygame.K_t:
             self.autotile()
+        elif k == pygame.K_p:
+            self.toggle_motion()
         return True
 
     def resize_brush(self, delta: int) -> None:
@@ -705,7 +847,7 @@ class Editor:
         if self.route_layer.active or not view.collidepoint(self.mouse) or self.panning_from is not None:
             return
         tile = self.tile_at(self.mouse)
-        if (self.clicking and self.ongrid) or self.right_clicking:
+        if (self.clicking and self.ongrid and self.tile_group not in MOVERS) or self.right_clicking:
             path = line_tiles(self.stroke_tile, tile) if self.stroke_tile else [tile]
             for t in path:
                 for b in self.brush_tiles(t):
@@ -764,6 +906,7 @@ class Editor:
         surf.fill(ui.CANVAS)
         z = self.zoom
         self.view.render(surf, self.cam, z)
+        self.draw_movers(surf)
         for (x, y), variant in self.spawners():
             if variant < len(self.sprites):
                 img, off = self.scaled_sprite(variant)
@@ -788,9 +931,87 @@ class Editor:
             self.draw_brush(surf, tile)
         pygame.draw.rect(self.screen, ui.BORDER, rect, 1)
 
+    def mover_image(self, kind: str, size: int) -> pygame.Surface:
+        """A platform `size` tiles wide (kind "platform") or the saw blade, at the zoom."""
+        key = (kind, size, self.zoom)
+        if key not in self.mover_cache:
+            if len(self.mover_cache) > 64:
+                self.mover_cache.clear()
+            if kind == "platform":
+                src = _assemble_platform_surface(size, self.mover_parts["platform"] or None, TS)
+            else:
+                src = self.mover_parts["saw"][size % len(self.mover_parts["saw"])]
+            w, h = src.get_size()
+            self.mover_cache[key] = ui.scale_image(src, (max(1, round(w * self.zoom)), max(1, round(h * self.zoom))))
+        return self.mover_cache[key]
+
+    def draw_movers(self, surf) -> None:
+        """Platforms and saws as the game draws them: the rail of their path, a ghost at its
+        end, and the element at its start (or where it is now, while P plays the motion)."""
+        movers = self.movers()
+        if not movers:
+            return
+        z = self.zoom
+        w, h = surf.get_size()
+        tick = int(time.monotonic() * 60)
+        hovered = self.hovered_mover()
+        for tile, el in movers:
+            self.draw_mover(surf, tile, el, tick, w, h)
+            if tile is hovered:
+                tx, ty = tile["pos"]
+                width = el.width_tiles if tile["type"] == MOVING_PLATFORM else 1
+                x, y = self.to_screen(tx * TS, ty * TS)
+                pygame.draw.rect(surf, ui.ACCENT, (x, y, round(width * TS * z), round(TS * z)), max(1, round(z)))
+
+    def draw_mover(self, surf, tile: dict, el, tick: int, w: int, h: int, alpha: int = 255) -> None:
+        """One platform or saw: its rail, a ghost at the path's end, the element itself."""
+        z = self.zoom
+        plat = tile["type"] == MOVING_PLATFORM
+        if plat:
+            img = self.mover_image("platform", el.width_tiles)
+            hw, hh = el.w_px / 2, el.h_px / 2
+            start = (el.x0 + hw, el.y0 + hh)
+        else:
+            img = self.mover_image("saw", 0 if not self.play_motion else tick // 3)
+            hw, hh = img.get_width() / z / 2, img.get_height() / z / 2
+            start = (el.cx0, el.cy0)
+        end = (start[0] + el.dx_px, start[1] + el.dy_px)
+        sx0, sy0 = self.to_screen(*start)
+        sx1, sy1 = self.to_screen(*end)
+        pad = img.get_width() + img.get_height()
+        if max(sx0, sx1) < -pad or min(sx0, sx1) > w + pad or max(sy0, sy1) < -pad or min(sy0, sy1) > h + pad:
+            return
+        moving = el.dx_px != 0.0 or el.dy_px != 0.0
+        if moving:
+            pygame.draw.line(surf, TRACK_DARK, (sx0, sy0), (sx1, sy1), max(1, round(3 * z)))
+            pygame.draw.line(surf, TRACK_LIGHT, (sx0, sy0), (sx1, sy1), max(1, round(z)))
+            for bx, by in ((sx0, sy0), (sx1, sy1)):
+                pygame.draw.circle(surf, TRACK_LIGHT, (bx, by), max(2, round(2 * z)))
+            ghost = img.copy()
+            ghost.set_alpha(min(alpha, 90))
+            surf.blit(ghost, self.to_screen(end[0] - hw, end[1] - hh))
+        if self.play_motion and moving:
+            if plat:
+                at = el.pos_at(tick)
+            else:
+                cx, cy = el.center_at(tick)
+                at = (cx - hw, cy - hh)
+        else:
+            at = (start[0] - hw, start[1] - hh)
+        if alpha < 255:
+            img = img.copy()
+            img.set_alpha(alpha)
+        surf.blit(img, self.to_screen(*at))
+
     def draw_brush(self, surf, tile: tuple) -> None:
         z = self.zoom
         group, variant = self.tile_group, self.tile_variant
+        if group in MOVERS and self.mover_at(((tile[0] + 0.5) * TS, (tile[1] + 0.5) * TS)) is None:
+            # the element to be placed, as it will move: its rail and the default path
+            probe = {"type": group, "variant": variant, "pos": [tile[0], tile[1]]}
+            el = MovingPlatform(probe, TS) if group == MOVING_PLATFORM else Sawblade(probe, TS)
+            self.draw_mover(surf, probe, el, 0, *surf.get_size(), alpha=150)
+            return
         if group == "spawners":
             img, off = self.scaled_sprite(variant)
         else:
@@ -1073,8 +1294,12 @@ class Editor:
         ui.draw_text(s, f, mode, (rect.right - pad, y + 3), f.small, ui.ACCENT, "topright")
         y += 36
         edit = ROUTE_KEYS if self.route_layer.active else TILE_KEYS
-        chip_w = 12 + max(ui.key_chip_width(f, k) for k, _ in edit + VIEW_KEYS + FILE_KEYS)
-        for title, rows in (("Edit", edit), ("View", VIEW_KEYS), ("General", FILE_KEYS)):
+        sections = [("Edit", edit)]
+        if not self.route_layer.active:
+            sections.append(("Moving elements", MOVER_KEYS))
+        sections += [("View", VIEW_KEYS), ("General", FILE_KEYS)]
+        chip_w = 12 + max(ui.key_chip_width(f, k) for _t, rows in sections for k, _ in rows)
+        for title, rows in sections:
             ui.draw_text(s, f, title.upper(), (rect.x + pad, y), f.small, ui.FAINT)
             y += 22
             for keys, desc in rows:
@@ -1107,6 +1332,9 @@ class Editor:
                 what = f"{group} {self.variant_name(under['type'], under['variant'])}".strip()
             if (tx, ty) in self.tilemap.water:
                 what += "  ·  water"
+            mover = self.hovered_mover()
+            if mover is not None:
+                what = self.mover_text(mover)
             r = ui.draw_text(s, f, what, (r.right + 16, cy), f.small, ui.DIM, "midleft")
             x = r.right + 24
         else:

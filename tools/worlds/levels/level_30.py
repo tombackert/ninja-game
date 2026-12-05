@@ -119,4 +119,7 @@ def build() -> Level:
     lv.rect(86, 34, 94, G - 1)  # the throne's back
     lv.flag(82, 22)
     lv.wp(82, 22, label="flag")
+    # Forecourt, foot, fist, forearm, shoulder & crown guards
+    for ex, ey in ((-51, 149), (-39, 145), (3, 149), (23, 143), (47, 91), (52, 92), (68, 61), (71, 29)):
+        lv.enemy(ex, ey)
     return lv

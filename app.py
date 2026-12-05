@@ -12,18 +12,17 @@ import os
 
 import pygame
 
-from scripts.frame_pacer import FramePacer
+from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.controller_input import ControllerInput
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
-    AccessoriesState,
+    ArmoryState,
     GameState,
     LevelsState,
     MenuState,
     OptionsState,
     PauseState,
     StateManager,
-    StoreState,
     fresh_game_state,
 )
 
@@ -35,6 +34,12 @@ def main():
     parser.add_argument("--port", type=int, default=7777, help="Server port for multiplayer")
     parser.add_argument("--name", default="Player", help="Player name for multiplayer")
     parser.add_argument("--map", default=None, help="Start a named map outside the campaign (data/maps/<name>.json)")
+    parser.add_argument("--duel", action="store_true", help="Launch directly into Shadow Duel (1v1 RL Ninja Arena)")
+    parser.add_argument(
+        "--duel-showcase",
+        action="store_true",
+        help="Launch Shadow Duel live AI showcase (RL vs Scripted Boss)",
+    )
     args = parser.parse_args()
 
     os.environ.setdefault("NINJA_GAME_TESTING", "0")
@@ -43,12 +48,12 @@ def main():
 
     death_log.enable()
     pygame.init()
-    from scripts.displayManager import apply_window_mode
+    from scripts.displayManager import apply_window_mode, vsync_enabled
     from scripts.settings import settings
 
     screen = apply_window_mode(settings.fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
     window_fullscreen = settings.fullscreen
-    pacer = FramePacer(60)
+    pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if vsync_enabled() else 0.0)
 
     sm = StateManager()
     router = InputRouter()
@@ -58,13 +63,23 @@ def main():
         from scripts.multiplayer_state import MultiplayerGameState
 
         sm.set(MultiplayerGameState(args.host, args.port, args.name))
+    elif args.duel_showcase:
+        from scripts.duel.duel_state import DuelGameState
+
+        sm.set(DuelGameState(showcase=True))
+    elif args.duel:
+        from scripts.duel.duel_state import DuelSetupState
+
+        sm.set(DuelSetupState())
     elif args.map:
         sm.set(GameState(level=args.map))
     else:
         sm.set(MenuState())
 
-    def _start_hosting() -> None:
+    def _start_hosting(level: int | None = None, mode: str = "race") -> None:
         """Spawn the dedicated server and enter the game as host."""
+        import secrets
+
         from scripts.multiplayer_menu import (
             DEFAULT_PORT,
             default_player_name,
@@ -75,8 +90,17 @@ def main():
         from scripts.network.online import Identity
         from scripts.settings import settings
 
+        chosen_level = settings.selected_level if level is None else level
+        settings.selected_level = chosen_level
         name = default_player_name()
-        proc = start_host_server(level=settings.selected_level, port=DEFAULT_PORT, name=name)
+        host_token = secrets.token_hex(12)
+        proc = start_host_server(
+            level=chosen_level,
+            port=DEFAULT_PORT,
+            name=name,
+            mode=mode,
+            host_token=host_token,
+        )
         sm.set(
             MultiplayerGameState(
                 "127.0.0.1",
@@ -85,9 +109,11 @@ def main():
                 host_process=proc,
                 host_ip=get_lan_ip(),
                 host_code=Identity.load().code,
+                host_token=host_token,
             )
         )
 
+    dt = 0.0
     running = True
     while running:
         # --- Single central event poll (Issue 10 + 11) ---
@@ -104,6 +130,8 @@ def main():
             screen = apply_window_mode(settings.fullscreen)
             # A failed switch leaves the window: the setting says so too
             settings.fullscreen = window_fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
+            pacer.set_vsync_lead(VSYNC_LEAD if vsync_enabled() else 0.0)
+            pacer.reset()
 
         # Input routing -> actions -> state handling
         current_name = sm.current.name if sm.current else ""
@@ -125,22 +153,47 @@ def main():
                 cur.next_state = None
                 if nxt == "Levels":
                     sm.set(LevelsState())
-                elif nxt == "Store":
-                    sm.set(StoreState())
-                elif nxt == "Accessories":
-                    sm.set(AccessoriesState())
+                elif nxt in ("Armory", "Store", "Accessories"):
+                    sm.set(ArmoryState())
                 elif nxt == "Options":
                     sm.set(OptionsState())
                 elif nxt == "Multiplayer":
                     from scripts.multiplayer_menu import MultiplayerMenuState
 
                     sm.set(MultiplayerMenuState())
+                elif nxt == "Duel":
+                    from scripts.duel.duel_state import DuelSetupState
+
+                    sm.set(DuelSetupState())
+                cur = sm.current
+        # Shadow Duel state transitions (setup -> live arena -> setup/menu)
+        if hasattr(cur, "name") and cur.name == "DuelSetupState":
+            if getattr(cur, "start_request", None):
+                profile, arena_id, showcase = cur.start_request
+                cur.start_request = None
+                from scripts.duel.duel_state import DuelGameState
+
+                sm.set(DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase))
+                cur = sm.current
+            elif getattr(cur, "request_back", False):
+                sm.set(MenuState())
+                cur = sm.current
+        if hasattr(cur, "name") and cur.name == "DuelGameState":
+            if getattr(cur, "request_setup", False):
+                from scripts.duel.duel_state import DuelSetupState
+
+                sm.set(DuelSetupState(initial_arena=getattr(cur, "arena_id", 0)))
+                cur = sm.current
+            elif getattr(cur, "request_menu", False):
+                sm.set(MenuState())
                 cur = sm.current
         # Multiplayer menu transitions (host/join/back)
         if hasattr(cur, "name") and cur.name == "MultiplayerMenuState":
             if getattr(cur, "next_action", None) == "host":
                 cur.next_action = None
-                _start_hosting()
+                from scripts.multiplayer_menu import HostSetupState
+
+                sm.set(HostSetupState())
                 cur = sm.current
             elif getattr(cur, "next_action", None) == "friends":
                 cur.next_action = None
@@ -157,6 +210,17 @@ def main():
                 cur = sm.current
             elif getattr(cur, "request_back", False):
                 sm.set(MenuState())
+                cur = sm.current
+        if hasattr(cur, "name") and cur.name == "HostSetupState":
+            if getattr(cur, "host_request", None):
+                host_level, host_mode = cur.host_request
+                cur.host_request = None
+                _start_hosting(level=host_level, mode=host_mode)
+                cur = sm.current
+            elif getattr(cur, "request_back", False):
+                from scripts.multiplayer_menu import MultiplayerMenuState
+
+                sm.set(MultiplayerMenuState())
                 cur = sm.current
         if hasattr(cur, "name") and cur.name == "JoinGameState":
             if getattr(cur, "join_request", None):
@@ -205,7 +269,7 @@ def main():
                 sm.set(FriendsState())
                 cur = sm.current
         # Generic back handling for submenu states
-        if isinstance(cur, (LevelsState, StoreState, AccessoriesState, OptionsState)):
+        if isinstance(cur, (LevelsState, ArmoryState, OptionsState)):
             if getattr(cur, "request_back", False):
                 sm.set(MenuState())
                 cur = sm.current
@@ -223,11 +287,13 @@ def main():
                 sm.set(fresh_game_state(sm.current.game.level))
 
         # --- Update & Render cycle ---
-        dt = pacer.tick()  # exactly 60 FPS; dt in seconds
         sm.update(dt)
         # Mark end of work segment just after state update & render prep but before present
         sm.render(screen)
+        dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
         pygame.display.flip()
+        if vsync_enabled():
+            pacer.after_present()
 
     # Graceful shutdown. Closing the window skips the states' on_exit, but a
     # multiplayer session still has to leave the server, stop the server it

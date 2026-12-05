@@ -31,7 +31,7 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def run(duration: float, port: int, keep_logs: bool) -> int:
+def run(duration: float, port: int, keep_logs: bool, level: int = 3) -> int:
     tmp = tempfile.mkdtemp(prefix="mp_e2e_")
     server_metrics = os.path.join(tmp, "server_metrics.jsonl")
     report_a = os.path.join(tmp, "botA.json")
@@ -41,21 +41,33 @@ def run(duration: float, port: int, keep_logs: bool) -> int:
     print(f"[e2e] logs in {tmp}")
 
     server = subprocess.Popen(
-        [sys.executable, "server.py", "--port", str(port), "--level", "0", "--metrics-file", server_metrics],
+        [
+            sys.executable,
+            "server.py",
+            "--port",
+            str(port),
+            "--level",
+            str(level),
+            "--countdown",
+            "0",
+            "--auto-start",
+            "--metrics-file",
+            server_metrics,
+        ],
         cwd=REPO,
         stdout=server_log,
         stderr=subprocess.STDOUT,
     )
     try:
-        time.sleep(2.0)  # server boot
+        time.sleep(1.0)  # server boot
         if server.poll() is not None:
             print("[e2e] FAIL: server exited early")
             return 1
 
         bots = []
-        for name, pattern, report in (
-            ("BotA", "runner", report_a),
-            ("BotB", "shooter", report_b),
+        for name, pattern, weapon, report in (
+            ("BotA", "runner", "Default", report_a),
+            ("BotB", "shooter", "Gun", report_b),
         ):
             bots.append(
                 subprocess.Popen(
@@ -66,6 +78,8 @@ def run(duration: float, port: int, keep_logs: bool) -> int:
                         str(port),
                         "--name",
                         name,
+                        "--weapon",
+                        weapon,
                         "--pattern",
                         pattern,
                         "--duration",
@@ -220,9 +234,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration", type=float, default=10.0)
     parser.add_argument("--port", type=int, default=21777)
+    parser.add_argument("--level", type=int, default=3)
     parser.add_argument("--keep-logs", action="store_true")
     args = parser.parse_args()
-    return run(args.duration, args.port, args.keep_logs)
+    return run(args.duration, args.port, args.keep_logs, level=args.level)
 
 
 if __name__ == "__main__":

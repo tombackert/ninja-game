@@ -259,8 +259,7 @@ def test_every_menu_screen_plays_the_same_world_on_and_a_level_holds_it():
     demo = menu_demo._DEMO
     screens = (
         sm.LevelsState(),
-        sm.StoreState(),
-        sm.AccessoriesState(),
+        sm.ArmoryState(),
         sm.OptionsState(),
         MultiplayerMenuState(),
         JoinGameState("127.0.0.1"),

@@ -194,9 +194,11 @@ class DemoGame(Game):
     `clip_level` whatever it is asked for (Game.__init__ asks for the
     selected level)."""
 
+    allow_camera_zoom: bool = False
+
     def __init__(self, level) -> None:
         self.clip_level = level
-        super().__init__(fullscreen=False)
+        super().__init__(fullscreen=False, audio=_Silent(), replay=_NoReplay(), level=level)
 
     def load_level(self, map_id=None, lives=DEMO_LIVES, respawn=False):
         self.level = self.clip_level

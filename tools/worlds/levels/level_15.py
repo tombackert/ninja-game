@@ -21,7 +21,7 @@ def build() -> Level:
     lv.big_decor(8, ground - 1, 5)
     lv.decor(12, ground - 1, 6)
     lv.decor(15, ground - 1, 7)
-    for x in (11, 18, 24):
+    for x in (12, 23):
         lv.enemy(x, ground - 1)
     lv.coins(5, ground - 3, 13, 2)
     craters = [(30, 8), (46, 8), (62, 9)]  # 9 needs a late jump plus the dash
@@ -85,7 +85,7 @@ def build() -> Level:
     top = 26
     lv.rect(156, top, 282, BOTTOM)
     lv.wp(156, top - 1, 159, top - 1, ground=True, label="plateau edge (dash)")
-    for x in (161, 165, 170, 174):
+    for x in (162, 172):
         lv.enemy(x, top - 1)
     lv.decor(158, top - 1, 7)
     lv.big_decor(176, top - 1, 5)
@@ -147,8 +147,7 @@ def build() -> Level:
     # Launch pad
     lv.rect(zx - 7, top - 1, zx - 6, top - 1)
     lv.decor(zx - 10, top - 1, 7)
-    for x in (zx - 12, zx - 9):  # away from the shaft exit
-        lv.enemy(x, top - 1)
+    lv.enemy(zx - 10, top - 1)  # away from the shaft exit
     lv.coins(zx - 1, top - 4, zx + 5, 2)
     lv.rect(zx + 7, top - 1, zx + 9, top - 1)  # flag pedestal
     lv.flag(zx + 8, top - 2)

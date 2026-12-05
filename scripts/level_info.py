@@ -1,4 +1,4 @@
-"""Level names, chapters and preview thumbnails for the menus.
+"""Level names, chapters, medal target times and preview thumbnails for the menus.
 
 Levels keep their numeric ids everywhere (map files, saves, replays, best
 times); this module only gives them the names of the campaign
@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 LEVELS_FILE = "data/levels.json"
 THUMBNAIL_DIR = "data/thumbnails/levels"
@@ -28,30 +28,60 @@ class LevelInfo:
     setting: str = ""
     chapter: int = 0  # 1-based; 0 = not in the campaign
     chapter_name: str = ""
+    gold_ms: int = 0
+    silver_ms: int = 0
+    bronze_ms: int = 0
+
+
+@dataclass(frozen=True)
+class ChapterInfo:
+    number: int  # 1-based (0 = Extra / unlisted)
+    name: str
+    level_ids: Tuple[int, ...]
 
 
 _cache: Optional[Dict[int, LevelInfo]] = None
+_chapters_cache: Optional[List[ChapterInfo]] = None
 
 
 def _load() -> Dict[int, LevelInfo]:
-    global _cache
+    global _cache, _chapters_cache
     if _cache is None:
         _cache = {}
+        _chapters_cache = []
         try:
             with open(LEVELS_FILE, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
             data = {}
         for number, chapter in enumerate(data.get("chapters", []), start=1):
+            ch_ids: List[int] = []
+            ch_name = chapter.get("name", "")
             for lvl in chapter.get("levels", []):
-                _cache[int(lvl["id"])] = LevelInfo(
-                    id=int(lvl["id"]),
+                lid = int(lvl["id"])
+                ch_ids.append(lid)
+                targets = list(lvl.get("targets") or ())
+                gold_ms = int(round(targets[0] * 1000)) if len(targets) >= 1 else 0
+                silver_ms = int(round(targets[1] * 1000)) if len(targets) >= 2 else 0
+                bronze_ms = int(round(targets[2] * 1000)) if len(targets) >= 3 else 0
+                _cache[lid] = LevelInfo(
+                    id=lid,
                     name=lvl["name"],
                     setting=lvl.get("setting", ""),
                     chapter=number,
-                    chapter_name=chapter.get("name", ""),
+                    chapter_name=ch_name,
+                    gold_ms=gold_ms,
+                    silver_ms=silver_ms,
+                    bronze_ms=bronze_ms,
                 )
+            _chapters_cache.append(ChapterInfo(number=number, name=ch_name, level_ids=tuple(ch_ids)))
     return _cache
+
+
+def chapters() -> List[ChapterInfo]:
+    """Ordered list of campaign chapters and their level IDs."""
+    _load()
+    return list(_chapters_cache or ())
 
 
 def level_info(level) -> LevelInfo:
@@ -65,6 +95,10 @@ def level_info(level) -> LevelInfo:
 
 def level_name(level) -> str:
     return level_info(level).name
+
+
+def chapter_of(level) -> int:
+    return level_info(level).chapter
 
 
 def campaign_order() -> List[int]:
@@ -83,6 +117,38 @@ def level_number(level) -> int:
     return in_chapter.index(info.id) + 1
 
 
+def medal_for_time(level, time_ms: int | float | None) -> Optional[str]:
+    """Return 'gold', 'silver', 'bronze', or None for a recorded best time."""
+    if time_ms is None:
+        return None
+    info = level_info(level)
+    if info.gold_ms <= 0:
+        return None
+    t = int(time_ms)
+    if t <= info.gold_ms:
+        return "gold"
+    if info.silver_ms > 0 and t <= info.silver_ms:
+        return "silver"
+    if info.bronze_ms > 0 and t <= info.bronze_ms:
+        return "bronze"
+    return None
+
+
+def next_medal_target(level, time_ms: int | float | None) -> Optional[Tuple[str, int]]:
+    """Next unachieved medal tier and its target time in ms, or None if gold is reached."""
+    info = level_info(level)
+    if info.gold_ms <= 0:
+        return None
+    tier = medal_for_time(level, time_ms)
+    if tier == "gold":
+        return None
+    if tier == "silver":
+        return ("gold", info.gold_ms)
+    if tier == "bronze":
+        return ("silver", info.silver_ms)
+    return ("bronze", info.bronze_ms)
+
+
 def thumbnail_path(level) -> Optional[str]:
     """The preview image of `level`, or None if none has been rendered."""
     path = os.path.join(THUMBNAIL_DIR, f"{level}.png")
@@ -91,15 +157,22 @@ def thumbnail_path(level) -> Optional[str]:
 
 def reload() -> None:
     """Forget the cached names (tests, or after editing data/levels.json)."""
-    global _cache
+    global _cache, _chapters_cache
     _cache = None
+    _chapters_cache = None
 
 
 __all__ = [
     "LevelInfo",
+    "ChapterInfo",
+    "chapters",
+    "chapter_of",
     "level_info",
     "level_name",
     "level_number",
+    "campaign_order",
+    "medal_for_time",
+    "next_medal_target",
     "thumbnail_path",
     "reload",
     "LEVELS_FILE",

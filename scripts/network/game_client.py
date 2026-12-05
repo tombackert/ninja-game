@@ -41,10 +41,14 @@ MAX_CONNECT_ATTEMPTS = 5  # give up after this many
 HEARTBEAT_INTERVAL = 1.0  # seconds between heartbeats
 SERVER_TIMEOUT = 10.0  # disconnect if no messages for this long
 TICK_LEAD = 2  # the first local tick: this far ahead of the server's tick at connect
-INPUT_REDUNDANCY = 4  # each input packet carries this many ticks of movement
+INPUT_REDUNDANCY = 8  # each input packet carries this many ticks of movement (2 bytes in binary)
 ACTION_RESEND_WINDOW = 30  # re-send unacked actions for this many ticks
 STALL_MS = 100.0  # a snapshot gap this long is a visible network stall (3 snapshot intervals)
 MAX_RTT_SAMPLE = 5.0  # seconds; anything outside 0..this is a clock step, not a measurement
+
+
+HOST_CMD_RETRY_INTERVAL = 0.15  # seconds between retries of unacked host commands
+HOST_CMD_MAX_ATTEMPTS = 15  # give up after ~2.25s
 
 
 class GameClient:
@@ -72,24 +76,36 @@ class GameClient:
         player_name: str = "Player",
         transport: UDPTransport | None = None,
         weapon: str = "Default",
+        host_token: str = "",
+        skin: int = 0,
+        gear: str = "None",
     ):
         self.transport = transport if transport is not None else UDPTransport(port=0)
         self._server_addr: Address = resolve_address(server_host, server_port)
         self._player_name = player_name
-        # The weapon this player brings (equipped and owned in single player)
+        # The weapon, gear, and skin this player brings (equipped and owned in single player)
         self._weapon = weapon
+        self._skin = skin if isinstance(skin, int) and skin >= 0 else 0
+        self._gear = gear if isinstance(gear, str) and gear else "None"
+        self._host_token = host_token
 
         # Connection state
         self._state = ConnectionState.DISCONNECTED
         self._player_id: int | None = None
+        self._host_id: int | None = None
         self._level = 0
+        self._mode = "race"
+
+        # Reliable host commands (seq -> {payload, last_sent, attempts})
+        self._host_cmd_seq = 0
+        self._pending_host_cmds: Dict[int, Dict[str, Any]] = {}
 
         # Tick tracking
         self._server_tick = 0
         self._local_tick = 0
 
         # Snapshot storage
-        self._snapshot_buffer = SnapshotBuffer(max_size=20)
+        self._snapshot_buffer = SnapshotBuffer(max_size=40, allow_reorder=True)
         self._last_full_snapshot: SimulationSnapshot | None = None
         # Snapshots received since the last drain_new_snapshots() call.
         # Bounded so a paused client cannot grow it without limit.
@@ -191,6 +207,21 @@ class GameClient:
         """Level the server is running (valid once connected)."""
         return self._level
 
+    @property
+    def mode(self) -> str:
+        """Game mode the server is running ("race" or "coop")."""
+        return self._mode
+
+    @property
+    def host_id(self) -> int | None:
+        """Authoritative player ID of the session host."""
+        return self._host_id
+
+    @property
+    def is_host(self) -> bool:
+        """True when this client is the authoritative host of the session."""
+        return self._player_id is not None and self._player_id == self._host_id
+
     # --- Lifecycle ---
 
     def connect(self) -> None:
@@ -232,6 +263,7 @@ class GameClient:
         if self._state == ConnectionState.CONNECTED:
             self._local_tick += 1
             self._update_heartbeat(now)
+            self._retry_host_commands(now)
             self._check_server_timeout(now)
             self._prune_input_history()
 
@@ -283,6 +315,34 @@ class GameClient:
         self._input_sent_at[tick] = time.time()
         self.transport.send(msg, self._server_addr)
         self._input_history[tick] = ((bool(move[0]), bool(move[1])), list(actions))
+
+    def send_host_command(self, cmd: str, **params: Any) -> int:
+        """Send a reliable host round-director command (retried until acked)."""
+        if self._state != ConnectionState.CONNECTED:
+            return 0
+        self._host_cmd_seq += 1
+        seq = self._host_cmd_seq
+        payload: Dict[str, Any] = {"seq": seq, "cmd": cmd, **params}
+        self._pending_host_cmds[seq] = {
+            "payload": payload,
+            "last_sent": time.time(),
+            "attempts": 1,
+        }
+        self.transport.send(Message(type="host_command", payload=payload), self._server_addr)
+        return seq
+
+    def _retry_host_commands(self, now: float) -> None:
+        """Re-send unacknowledged host commands over UDP until acked or expired."""
+        for seq in list(self._pending_host_cmds.keys()):
+            entry = self._pending_host_cmds[seq]
+            if now - entry["last_sent"] < HOST_CMD_RETRY_INTERVAL:
+                continue
+            if entry["attempts"] >= HOST_CMD_MAX_ATTEMPTS:
+                del self._pending_host_cmds[seq]
+                continue
+            entry["attempts"] += 1
+            entry["last_sent"] = now
+            self.transport.send(Message(type="host_command", payload=entry["payload"]), self._server_addr)
 
     # --- Snapshot access ---
 
@@ -344,10 +404,16 @@ class GameClient:
 
     def _send_connect_request(self) -> None:
         """Send a connect_request message and track the attempt."""
-        msg = Message(
-            type="connect_request",
-            payload={"player_name": self._player_name, "version": PROTOCOL_VERSION, "weapon": self._weapon},
-        )
+        payload: Dict[str, Any] = {
+            "player_name": self._player_name,
+            "version": PROTOCOL_VERSION,
+            "weapon": self._weapon,
+            "skin": self._skin,
+            "gear": self._gear,
+        }
+        if self._host_token:
+            payload["host_token"] = self._host_token
+        msg = Message(type="connect_request", payload=payload)
         self.transport.send(msg, self._server_addr)
         self._connect_attempt_count += 1
         self._last_connect_attempt_time = time.time()
@@ -390,14 +456,25 @@ class GameClient:
             self._handle_player_left(payload)
         elif msg_type == "server_shutdown":
             self._handle_server_shutdown(payload)
+        elif msg_type == "host_command_ack":
+            self._handle_host_command_ack(payload)
+
+    def _handle_host_command_ack(self, payload: Dict[str, Any]) -> None:
+        """Clear a reliably-sent host command once the server acknowledges it."""
+        self._last_server_message_time = time.time()
+        seq = payload.get("seq")
+        if isinstance(seq, int):
+            self._pending_host_cmds.pop(seq, None)
 
     def _handle_connect_accept(self, payload: Dict[str, Any]) -> None:
         """Handle connection acceptance from server."""
         if self._state != ConnectionState.CONNECTING:
             return
         self._player_id = payload["player_id"]
+        self._host_id = payload.get("host_id")
         self._server_tick = payload["server_tick"]
         self._level = payload.get("level", 0)
+        self._mode = payload.get("mode", "race")
         self._local_tick = self._server_tick + TICK_LEAD
         self._state = ConnectionState.CONNECTED
         self._last_server_message_time = time.time()
@@ -504,6 +581,9 @@ class GameClient:
         if tick > self._server_tick or self._last_full_snapshot is None:
             self._last_full_snapshot = snapshot
             self._server_tick = tick
+            self._level = snapshot.level
+            self._mode = snapshot.mode
+            self._host_id = snapshot.host_id
             self.newest_snapshot_arrival = self.transport.last_arrival or time.time()
             if ack is not None:
                 self._input_ack_tick = max(self._input_ack_tick, ack)
@@ -514,10 +594,10 @@ class GameClient:
             )
         self._snapshot_buffer.push(tick, snapshot)
         self._new_snapshots.append(snapshot)
-        if len(self._new_snapshots) > 30:
+        if len(self._new_snapshots) > 60:
             self._new_snapshots.pop(0)
         self._recent_by_tick[tick] = snapshot
-        while len(self._recent_by_tick) > 32:
+        while len(self._recent_by_tick) > 64:
             self._recent_by_tick.pop(next(iter(self._recent_by_tick)))
 
         pending = self._pending_deltas.pop(tick, None)
@@ -606,7 +686,7 @@ class GameClient:
     def _prune_input_history(self) -> None:
         """Drop acknowledged/stale input history and pending actions."""
         # Parked deltas whose base never arrived are unrecoverable
-        stale = [bt for bt in self._pending_deltas if bt < self._server_tick - 30]
+        stale = [bt for bt in self._pending_deltas if bt < self._server_tick - 60]
         for bt in stale:
             del self._pending_deltas[bt]
             self.net_stats["deltas_dropped"] += 1

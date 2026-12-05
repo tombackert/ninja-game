@@ -4,27 +4,27 @@
 
 Interactive: [`docs/benchmarks/dashboard.html`](docs/benchmarks/dashboard.html) - every chart below with the commit under the pointer, every campaign metric over time and every step between commits, in one file with its data inline. Open it in a browser (GitHub only shows its source).
 
-**Reference point: `3a3fdb9`** (perf: start levels without re-encoding the parallax layers), measured 2026-11-27 on Apple M1 · macOS-27.2.1 · Python 3.12.8 · pygame-ce 2.5.6, median of 3 sessions. **Score 778** (reference `89764d0` = 1000, higher is faster).
+**Reference point: `e8859d3`** (perf: keep the strata fade opacities of each corner shade), measured 2026-12-05 on Apple M1 · macOS-27.2.1 · Python 3.12.8 · pygame-ce 2.5.6, median of 5 sessions. **Score 1116** (reference `89764d0` = 1000, higher is faster).
 
 Compare your working tree against it with `python -m tools.bench` (or `--check` to fail on a regression); record a new reference with `--save`. Before merging a feature, measure it side by side with `main`: `python -m tools.bench --against main` (5 interleaved sessions each).
 
 | | Now | |
 |---|---:|---|
-| Frame p50 | **3.53 ms** | 21% of the 16.7 ms a 60 FPS frame may take |
-| Frame p99 | **5.06 ms** |  |
-| Water frame p50 | **5.72 ms** | level 25, the costliest water level |
-| Start-up to menu | **193 ms** |  |
-| First level start | **196 ms** | menu -> Play, every asset loaded |
-| Level start p50 | **7.43 ms** | next level, levels 1-6 |
-| Level start, worst level | **57.97 ms** | slowest of all levels |
-| Respawn, worst level | **17.25 ms** | slowest of all levels |
-| Pause frame | **0.16 ms** |  |
-| F1 perf HUD cost | **0.03 ms** | per frame with F1 on |
-| Training env | **9,015 steps/s** | headless, for training |
+| Frame p50 | **3.24 ms** | 19% of the 16.7 ms a 60 FPS frame may take |
+| Frame p99 | **4.95 ms** |  |
+| Water frame p50 | **3.11 ms** | level 25, the costliest water level |
+| Start-up to menu | **212 ms** |  |
+| First level start | **20.91 ms** | menu -> Play, every asset loaded |
+| Level start p50 | **12.15 ms** | next level, levels 1-6 |
+| Level start, worst level | **83.83 ms** | slowest of all levels |
+| Respawn, worst level | **1.21 ms** | slowest of all levels |
+| Pause frame | **0.28 ms** |  |
+| F1 perf HUD cost | **0.06 ms** | per frame with F1 on |
+| Training env | **47,850 steps/s** | headless, for training |
 
 ## Over time
 
-Every version of the game from the first commit (2024-02-07) to `3a3fdb9` (2026-11-27), 73 commits, run as a black box: its own entry point, level 0, 10 s of scripted play, frames back to back (`tools/bench/probe.py`). Each version is measured with the maps, window and features it had, so this is what it cost to run that version - more game made later versions slower as much as code made them faster. The window it drew (headless, so fullscreen versions got the dummy display's size): 640x480 from 2024-02-07, 1228x691 from 2025-01-19, 1024x691 from 2025-01-23, 1024x768 from 2025-02-27, 1280x720 from 2026-07-03.
+Every version of the game from the first commit (2024-02-07) to `e8859d3` (2026-12-05), 86 commits, run as a black box: its own entry point, level 0, 10 s of scripted play, frames back to back (`tools/bench/probe.py`). Each version is measured with the maps, window and features it had, so this is what it cost to run that version - more game made later versions slower as much as code made them faster. The window it drew (headless, so fullscreen versions got the dummy display's size): 640x480 from 2024-02-07, 1228x691 from 2025-01-19, 1024x691 from 2025-01-23, 1024x768 from 2025-02-27, 1280x720 from 2026-07-03.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/history-frame-dark.svg"><img alt="Gameplay frame time, every version" src="docs/benchmarks/history-frame.svg"></picture>
 
@@ -55,6 +55,29 @@ Steps between consecutive measured commits, beyond twice the noise tolerance:
 | `762fa9a` fix: keep recorded runs in step through hit-stop in bench an | Water frame p99 | 7.41 ms → 11.51 ms | +55% **worse** |
 | `3a3fdb9` perf: start levels without re-encoding the parallax layers | Water frame p99 | 11.51 ms → 7.52 ms | -35% better |
 | `3a3fdb9` perf: start levels without re-encoding the parallax layers | First level start | 58.05 ms → 196 ms | +238% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Water frame p50 | 5.72 ms → 4.22 ms | -26% better |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Water frame p99 | 7.52 ms → 5.31 ms | -29% better |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | First level start | 196 ms → 20.18 ms | -90% better |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Level start p50 | 7.43 ms → 14.23 ms | +92% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Level start, worst level | 57.97 ms → 77.77 ms | +34% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Level finish, worst | 14.44 ms → 23.48 ms | +63% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | First frame render | 4.60 ms → 12.69 ms | +176% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Menu frame | 1.08 ms → 6.24 ms | +478% **worse** |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Training env | 9,015 steps/s → 24,727 steps/s | +174% better |
+| `70afaa8` add: host-led multiplayer round loop and game-night lobby co | Peak memory | 150.5 MB → 245.7 MB | +63% **worse** |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | Water frame p50 | 4.22 ms → 3.09 ms | -27% better |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | Level start p50 | 14.23 ms → 10.66 ms | -25% better |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | Level start, worst level | 77.77 ms → 61.19 ms | -21% better |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | Respawn, worst level | 17.24 ms → 1.15 ms | -93% better |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | First frame render | 12.69 ms → 9.16 ms | -28% better |
+| `a9aaf9e` perf: eliminate rendering, level-load and respawn bottleneck | Training env | 24,727 steps/s → 91,825 steps/s | +271% better |
+| `d54b10c` add: overhaul pixel-art background architecture across all s | Level start, worst level | 74.90 ms → 50.15 ms | -33% better |
+| `5f80bf4` add: mystery item blocks, lose-on-hit powerups, and armory e | Level start, worst level | 53.13 ms → 82.91 ms | +56% **worse** |
+| `85fb70d` add: moving platforms, patrolling sawblades and spring pads, | Level start, worst level | 82.91 ms → 61.66 ms | -26% better |
+| `9d519cb` add: hand-drawn tutorial with moving elements, hazards and a | Level start, worst level | 61.66 ms → 78.94 ms | +28% **worse** |
+| `9d519cb` add: hand-drawn tutorial with moving elements, hazards and a | Training env | 90,634 steps/s → 48,575 steps/s | -46% **worse** |
+| `b814540` fix: tune layouts of the tutorial gallery and levels 1 and 2 | Level start, worst level | 78.94 ms → 59.46 ms | -25% better |
+| `271896b` fix: hear enemy sounds only within earshot and give frogs a  | Level start, worst level | 59.46 ms → 79.97 ms | +35% **worse** |
 
 ## Per level
 
@@ -66,75 +89,89 @@ Steps between consecutive measured commits, beyond twice the noise tolerance:
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Frame p50 ★ | 3.53 ms | ±2% | Typical cost of a gameplay frame (update + render + flip); budget 16.7 ms at 60 FPS |
-| Frame p99 ★ | 5.06 ms | ±6% | 1 in 100 gameplay frames is slower than this |
-| Frame max | 76.52 ms | ±50% | Slowest gameplay frame (stalls such as respawns included) |
-| Update p50 | 0.26 ms | ±4% | Simulation, camera, replay recording |
-| Render p50 | 3.26 ms | ±1% | Renderer.render, everything drawn |
-| Budget used | 21.2% | ±2% | Frame p50 as a share of the 16.7 ms a 60 FPS frame may take |
-| Frames > 16.7 ms | 12 | ±62% | Frames of the whole campaign (stalls included) that would miss a 60 Hz refresh |
-| Hitches > 25 ms | 8 | ±50% | As the F1 HUD counts them: a visibly dropped frame |
+| Frame p50 ★ | 3.24 ms | ±0% | Typical cost of a gameplay frame (update + render + flip); budget 16.7 ms at 60 FPS |
+| Frame p99 ★ | 4.95 ms | ±1% | 1 in 100 gameplay frames is slower than this |
+| Frame max | 11.53 ms | ±1% | Slowest gameplay frame (stalls such as respawns included) |
+| Update p50 | 0.19 ms | ±0% | Simulation, camera, replay recording |
+| Render p50 | 3.00 ms | ±0% | Renderer.render, everything drawn |
+| Budget used | 19.5% | ±0% | Frame p50 as a share of the 16.7 ms a 60 FPS frame may take |
+| Frames > 16.7 ms | 6 | ±8% | Frames of the whole campaign (stalls included) that would miss a 60 Hz refresh |
+| Hitches > 25 ms | 0 |  | As the F1 HUD counts them: a visibly dropped frame |
 
 **Water world (level 25 played to the finish, outside the campaign)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Water frame p50 | 5.72 ms | ±1% | Typical cost of a gameplay frame on the water level that costs the most to draw |
-| Water frame p99 | 7.52 ms | ±5% | 1 in 100 gameplay frames on level 25 is slower than this |
-| Water frames > 16.7 ms | 3 | ±67% | Frames of level 25 (stalls included) that would miss a 60 Hz refresh |
+| Water frame p50 | 3.11 ms | ±0% | Typical cost of a gameplay frame on the water level that costs the most to draw |
+| Water frame p99 | 6.15 ms | ±2% | 1 in 100 gameplay frames on level 25 is slower than this |
+| Water frames > 16.7 ms | 4 | ±0% | Frames of level 25 (stalls included) that would miss a 60 Hz refresh |
 
 **Other worlds (one level each, 1500 frames, outside the campaign)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Cave frame p50 | 5.75 ms | ±3% | Typical gameplay frame on level 9, the cave world |
-| Cave frame p99 | 7.41 ms | ±36% |  |
-| Desert frame p50 | 3.96 ms | ±0% | Typical gameplay frame on level 14, the desert world |
-| Desert frame p99 | 5.22 ms | ±12% |  |
-| Mars frame p50 | 4.05 ms | ±2% | Typical gameplay frame on level 18, the mars world |
-| Mars frame p99 | 5.70 ms | ±36% |  |
-| Lagoon frame p50 | 4.69 ms | ±3% | Typical gameplay frame on level 21, the lagoon world |
-| Lagoon frame p99 | 6.08 ms | ±17% |  |
+| Cave frame p50 | 3.32 ms | ±0% | Typical gameplay frame on level 9, the cave world |
+| Cave frame p99 | 5.07 ms | ±1% |  |
+| Desert frame p50 | 3.27 ms | ±1% | Typical gameplay frame on level 14, the desert world |
+| Desert frame p99 | 5.01 ms | ±1% |  |
+| Mars frame p50 | 3.34 ms | ±1% | Typical gameplay frame on level 18, the mars world |
+| Mars frame p99 | 5.22 ms | ±1% |  |
+| Lagoon frame p50 | 3.61 ms | ±0% | Typical gameplay frame on level 21, the lagoon world |
+| Lagoon frame p99 | 4.29 ms | ±2% |  |
+
+**Render breakdown and camera zoom (diagnostic)**
+
+| Metric | Now | Noise | What it measures |
+|---|---:|---:|---|
+| Render: world (tiles/entities) | 1.13 ms | ±1% | Renderer.render world stage p50 (sky L6): tiles, dressing, water, entities |
+| Render: compose (atmo/grade) | 0.18 ms | ±0% | Renderer.render compose stage p50: atmosphere front, grade, trails, popups |
+| Render: HUD | 0.17 ms | ±0% | Renderer.render HUD stage p50: GameHUD drawing |
+| Render: present (parallax/scale) | 1.88 ms | ±0% | Renderer.render present stage p50: background, parallax/lighting, upscale, vignette, blit |
+| Classic 640x360: Cave p50 | 4.67 ms | ±0% | Worst-case gameplay frame p50 in classic 640x360 zoom on Cave L9 |
+| Classic 640x360: Water p50 | 5.20 ms | ±1% | Worst-case gameplay frame p50 in classic 640x360 zoom on submerged Water L25 |
 
 **Loading and stalls (what the player waits for)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Start-up to menu ★ | 193 ms | ±4% | Launching the game until the menu is on screen (interpreter start included) |
-| First level start ★ | 196 ms | ±4% | Menu -> Play: the frame that builds the first level and loads every asset |
-| Level start p50 ★ | 7.43 ms | ±6% | Level-complete -> next level: the stalled frame, levels 1-6 |
-| Level start, worst level ★ | 57.97 ms | ±2% | Slowest start of any level (all of them, the 4 MB maps of levels 9 and 10 included) |
-| Respawn, worst level ★ | 17.25 ms | ±5% | Dying and coming back: the respawn stall of the slowest level |
-| Level finish, worst | 14.44 ms | ±1% | The frame that ends a level: replay and best time saved, level-complete screen built |
-| First frame render | 4.60 ms | ±2% | Rendering the first frame of a level (one-time work such as scaling the background) |
-| Longest GC pause | 10.26 ms | ±33% | Python's garbage collector stops the game this long at most (campaign) |
+| Start-up to menu ★ | 212 ms | ±6% | Launching the game until the menu is on screen (interpreter start included) |
+| First level start ★ | 20.91 ms | ±1% | Menu -> Play: the frame that builds the first level and loads every asset (data/ read once before, so the files cost what they cost a warm machine) |
+| Files opened, first level start | 0 |  | Images the first level start loads; each costs ~0.02 ms warm, up to ~2 ms on a cold machine |
+| Level start p50 ★ | 12.15 ms | ±3% | Level-complete -> next level: the stalled frame, levels 1-6 |
+| Level start, worst level ★ | 83.83 ms | ±1% | Slowest start of any level (all of them, the 4 MB maps of levels 9 and 10 included) |
+| Level start, cold world visit | 90.06 ms | ±11% | Slowest first visit to a level that triggers lazy asset loading for a new world |
+| Respawn, worst level ★ | 1.21 ms | ±1% | Dying and coming back: the respawn stall of the slowest level |
+| Level finish, worst | 24.61 ms | ±1% | The frame that ends a level: replay and best time saved, level-complete screen built |
+| First frame render | 11.45 ms | ±0% | Rendering the first frame of a level (one-time work such as scaling the background) |
+| Longest GC pause | 8.62 ms | ±2% | Python's garbage collector stops the game this long at most (campaign) |
 
 **Screens**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Menu frame ★ | 1.08 ms | ±13% |  |
-| Pause frame ★ | 0.16 ms | ±2% |  |
-| Opening the pause screen | 13.74 ms | ±5% |  |
-| Level-complete frame | 1.13 ms | ±1% |  |
+| Menu frame ★ | 4.90 ms | ±3% |  |
+| Menu frame max (preload stall) | 13.22 ms | ±3% | Slowest menu frame (captures menu preloader / audio init hitches) |
+| Pause frame ★ | 0.28 ms | ±0% |  |
+| Opening the pause screen | 6.85 ms | ±1% |  |
+| Level-complete frame | 1.69 ms | ±0% |  |
 
 **Features and tools**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| F1 perf HUD cost | 0.03 ms | ±99% | Extra frame time p50 with the HUD on (level 1 played with and without it) |
-| Save a replay | 3.45 ms | ±15% | Level 5's best run, ~4900 ticks |
-| Load a replay | 4.25 ms | ±5% |  |
-| Training env ★ | 9,015 steps/s | ±8% | TrainingEnv.step() per second, headless (snapshot + features included) |
+| F1 perf HUD cost | 0.06 ms | ±25% | Extra frame time p50 with the HUD on (level 1 played with and without it) |
+| Save a replay | 3.01 ms | ±1% | Level 5's best run, ~4900 ticks |
+| Load a replay | 3.76 ms | ±0% |  |
+| Training env ★ | 47,850 steps/s | ±1% | TrainingEnv.step() per second, headless (snapshot + features included) |
 
 **Caches and memory**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Text cache hits | 94.5% | ±0% | UI outline-text cache over the campaign |
-| Text cache hits, HUD on | 91.9% | ±0% |  |
-| Text cache evictions | 6187 | ±2% |  |
-| Peak memory | 150.5 MB | ±9% | Most memory the process held from start-up to the end of the campaign |
+| Text cache hits | 99.5% | ±0% | UI outline-text cache over the campaign |
+| Text cache hits, HUD on | 83.3% | ±0% |  |
+| Text cache evictions | 0 |  |  |
+| Peak memory | 269.2 MB | ±3% | Most memory the process held from start-up to the end of the campaign |
 
 ★ = part of the score. Noise = half the spread between sessions of this run.
 
@@ -142,23 +179,31 @@ Stalls the player waits for, slowest first (where to look next):
 
 | Stall | ms |
 |---|---:|
-| First level start of a session | 196.4 |
-| Start-up to menu | 192.8 |
-| Start of level 37 | 58.0 |
-| Start of level 36 | 56.8 |
-| Start of level 9 | 52.2 |
-| Start of level 40 | 43.5 |
-| Start of level 31 | 42.3 |
-| Start of level 10 | 42.0 |
+| Start-up to menu | 212.0 |
+| Cold world visit, level 9 | 90.3 |
+| Start of level 37 | 83.8 |
+| Cold world visit, level 21 | 59.8 |
+| Start of level 36 | 56.1 |
+| Cold world visit, level 23 | 47.8 |
+| Start of level 23 | 47.2 |
+| Start of level 9 | 44.7 |
+
+Render stages by world (p50 ms, via `Renderer.render` stage markers):
+
+| World | World (tiles/entities) | Compose | HUD | Present | Sum |
+|---|---:|---:|---:|---:|---:|
+| sky | 1.13 | 0.18 | 0.17 | 1.88 | 3.36 |
+| cave | 1.34 | 0.16 | 0.15 | 1.29 | 2.94 |
+| water | 1.80 | 0.25 | 0.09 | 1.18 | 3.32 |
 
 ## How it works
 
-- **Campaign** (`tools/bench/session.py`): start-up, menu, Play, then levels 0-6 one after another through the level-complete screen, each driven by a real best run from `tools/bench/runs/` (the benchmark's own copies; the trailer's replays are clips); level 2 is replayed once against the ghost of the run just finished, level 3 is paused for 1.5 s. The runs only drive the game: the player is put back on the recorded path every 10 ticks and cannot be hit, so every version crosses the same level in the same frames however maps and enemies changed; a run that still misses the finish plays its full length and the next level starts directly. The frame loop is app.py's without the frame pacer, so a frame's time is its cost (update + render + flip), headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...).
-- **Isolated scenarios**: start and respawn of every level, level 1 with and without the F1 HUD, saving and loading a replay, level 25 (the water level that costs the most to draw) played to the finish once per session, one level of each other world (cave 9, desert 14, mars 18, lagoon 21) for 1500 frames, both skipped by `--quick` and not part of the score, `TrainingEnv` steps per second.
+- **Campaign** (`tools/bench/session.py`): start-up, menu, Play, then levels 0-6 one after another through the level-complete screen, each driven by a real best run from `tools/bench/runs/` (the benchmark's own copies; the trailer's replays are clips); level 2 is replayed once against the ghost of the run just finished, level 3 is paused for 1.5 s. The runs only drive the game: the player is put back on the recorded path every 10 ticks and cannot be hit, so every version crosses the same level in the same frames however maps and enemies changed; a run that still misses the finish plays its full length and the next level starts directly. The frame loop is app.py's without the frame pacer, so a frame's time is its cost (update + render + flip), headless at 1280x720. Every frame is labelled (play, level start, level finish, pause, menu ...). Long runs simulate 100% of ticks (keeping determinism, finishes and ghosts intact) while rendering evenly-spaced 60-frame bursts across the full level (`--full` renders every frame).
+- **Isolated scenarios**: start and respawn of every level (plus cold first-world visits from lazy asset loading), level 1 with interleaved on/off F1 HUD blocks, saving and loading a replay, level 25 (water) and one level of each other world (cave 9, desert 14, mars 18, lagoon 21), a zero-overhead render-stage breakdown (world / compose / hud / present), a classic 640x360 camera-zoom worst-case check (cave + deep water), and `TrainingEnv` steps per second. Use `--only <scenarios>` or `--profile [target]` for fast targeted iteration.
 - **Sandbox**: each session runs in a fresh process on links to the working tree, without data/'s player files (best times, coins, replays, settings), so it starts like a fresh install and never changes yours.
 - **Sleep**: a machine that sleeps mid-run (on battery, macOS does so after a minute idle) stops perf_counter but not the wall clock; the frames right after each wake run slow and are left out, and a probe run is repeated. The suite keeps the Mac from idle-sleeping (caffeinate), which does not stop maintenance sleep: plug in for long runs.
 - **Determinism check**: the outcome of every level (ticks, position, coins, enemies, a hash of the world picture) must match between sessions; a difference against the reference means gameplay changed.
 - **History** (`python -m tools.bench history`): older commits in a throwaway clone, measured with the black-box probe and, where the replays still finish, the campaign. Results: `docs/benchmarks/history.json`.
 - **Real window**: the benchmark measures CPU cost. Frame pacing and vsync in a real window are `tools/frame_pacing.py`'s job; the F1 HUD shows the same quantities live (Render = its *full* time, Interval, Hitches > 25 ms).
 
-Numbers are only comparable on the same machine. Close other heavy apps while measuring; a full run takes about 4 minutes (`--quick`: 15 s).
+Numbers are only comparable on the same machine. Close other heavy apps while measuring; a full run takes about 2.5 minutes (`--quick`: 15 s, `--only <scenario>`: 5-25 s).

@@ -41,7 +41,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
-| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial: run, jump, a running jump, wall slide, wall-jump, dash, roll and pause, each shown with its keys on screen; no enemies, and no fall reaches the void |
+| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial, hand-drawn: run, jump, a running jump, wall slide, wall-jump, dash, roll and pause, each shown with its keys on screen; then a checkpoint, a moving platform and a lift, spikes, a sawblade, a flame jet and crumbling blocks, each with a hint; last a gallery of every enemy kind, sealed in chambers under the path, each named and explained |
 | 41 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands; the first enemies, walkers, explained on screen |
 | 1 | Island Hop | Islands drift apart over the void | Hops between islands up to the flag in the west; the first gunners, explained on screen |
 | 2 | Broken Bridge | A chain of islands where a stone bridge once ran | Longer hops over floating rocks, a broken bridge block that crumbles (first crumbling blocks) |

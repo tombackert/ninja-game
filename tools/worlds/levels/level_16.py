@@ -31,7 +31,7 @@ def build() -> Level:
     # --- Canyon ledge and a holed chimney back up --------------------------------
     lv.rect(52, 54, 72, BOTTOM)
     lv.wp(52, 53, 54, 53, ground=True, label="canyon ledge")
-    for x in (56, 60, 63):
+    for x in (56, 64):
         lv.enemy(x, 53)
     lv.decor(58, 53, 5)
     lv.coins(55, 51, 63, 2)
@@ -41,7 +41,7 @@ def build() -> Level:
     # --- Plateau B and the wall-bounce staircase -------------------------------
     lv.rect(74, 24, 100, BOTTOM)  # two tiles off the chimney's right wall
     lv.wp(74, 23, 76, 23, ground=True, label="plateau B")
-    for x in (80, 85, 90, 95):
+    for x in (81, 92):
         lv.enemy(x, 23)
     lv.big_decor(83, 23, 4)
     lv.decor(93, 23, 4)
@@ -59,7 +59,7 @@ def build() -> Level:
     lv.coins(102, 21, 103)
     lv.coins(97, 17, 98)
     lv.coins(101, 14, 103)
-    for x in (110, 118, 126, 134):
+    for x in (110, 120, 132):
         lv.enemy(x, 14)
     lv.decor(122, 14, 5)
     lv.big_decor(130, 14, 3)
@@ -108,7 +108,7 @@ def build() -> Level:
     top = ledges[-1] - 2
     lv.rect(cliff, top, 230, BOTTOM)
     lv.wp(cliff, top - 1, cliff + 2, top - 1, ground=True, label="cliff F")
-    for x in (199, 203, 206):  # not where the bounce ladder ends
+    for x in (199, 207):  # not where the bounce ladder ends
         lv.enemy(x, top - 1)
     lv.decor(198, top - 1, 5)
     lv.big_decor(202, top - 1, 3)

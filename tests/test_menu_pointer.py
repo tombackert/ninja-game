@@ -9,13 +9,12 @@ import pygame  # noqa: E402
 
 from scripts.multiplayer_menu import FriendsState, MultiplayerMenuState  # noqa: E402
 from scripts.state_manager import (  # noqa: E402
-    AccessoriesState,
+    ArmoryState,
     LevelsState,
     MenuState,
     OptionsState,
     PauseState,
     StateManager,
-    StoreState,
 )
 from scripts.ui_widgets import PointerRouter, ScrollableListWidget  # noqa: E402
 
@@ -122,18 +121,21 @@ def test_wheel_moves_the_selection_without_wrapping(monkeypatch):
     assert menu.list_widget.selected_index == 0
 
 
-def test_clicking_a_category_opens_its_page_and_back_returns_to_the_hub():
-    acc = _rendered(AccessoriesState())
-    sm = _manager_with(acc)
-    sm.handle(_click(_row(acc.widget, 2)))
-    acc.update(0.0)
-    assert acc.category == "skins"
-    _rendered(acc)
-    assert acc.pointer_widgets() == (acc.item_widget,)
-    sm.handle([_move(_row(acc.item_widget, 1))])
-    assert acc.item_widget.selected_index == 1
-    sm.handle(_click(acc.back.rect.center))
-    assert acc.category is None and not acc.request_back
+def test_armory_tabs_switch_categories_and_back_leaves():
+    armory = _rendered(ArmoryState())
+    sm = _manager_with(armory)
+    assert armory.category == "weapons"
+    # Click the Skins tab pill at the top
+    skins_tab = next(rect for cat, rect in armory._tab_rects if cat == "skins")
+    sm.handle(_click(skins_tab.center))
+    armory.update(0.0)
+    assert armory.category == "skins"
+    _rendered(armory)
+    assert armory.pointer_widgets() == (armory.item_widget,)
+    sm.handle([_move(_row(armory.item_widget, 1))])
+    assert armory.item_widget.selected_index == 1
+    sm.handle(_click(armory.back.rect.center))
+    assert armory.request_back
 
 
 def test_options_click_steps_value_forward_and_right_click_back():
@@ -181,7 +183,7 @@ def test_router_skips_states_not_accepting_input():
 
 
 def test_submenus_draw_a_back_button_bottom_left():
-    for state in (LevelsState(), StoreState(), AccessoriesState(), OptionsState()):
+    for state in (LevelsState(), ArmoryState(), OptionsState()):
         _rendered(state)
         assert state.back.rect.left < 40 and state.back.rect.bottom > SIZE[1] - 60, state.name
 
@@ -194,12 +196,13 @@ def test_clicking_back_leaves_the_submenu():
 
 
 def test_hovering_back_highlights_it_without_touching_the_list():
-    store = _rendered(StoreState())
-    sm = _manager_with(store)
-    sm.handle([_move(store.back.rect.center)])
-    assert store.back.hovered and store.widget.selected_index == 0
+    armory = _rendered(ArmoryState())
+    before = armory.item_widget.selected_index
+    sm = _manager_with(armory)
+    sm.handle([_move(armory.back.rect.center)])
+    assert armory.back.hovered and armory.item_widget.selected_index == before
     sm.handle([_move((SIZE[0] // 2, 5))])
-    assert not store.back.hovered
+    assert not armory.back.hovered
 
 
 def test_right_click_on_back_does_nothing():
@@ -210,10 +213,10 @@ def test_right_click_on_back_does_nothing():
 
 
 def test_mouse_back_button_goes_back():
-    acc = _rendered(AccessoriesState())
-    sm = _manager_with(acc)
+    armory = _rendered(ArmoryState())
+    sm = _manager_with(armory)
     sm.handle([_down((SIZE[0] // 2, SIZE[1] // 2), button=6)])
-    assert acc.request_back
+    assert armory.request_back
 
 
 def test_mouse_back_button_in_multiplayer_menu():
@@ -242,28 +245,106 @@ def test_friends_back_cancels_adding_first():
     assert friends.request_back
 
 
-def test_store_pages_list_their_category_and_buy_with_enter():
-    store = StoreState()
-    store.cm.coins = 100000
-    store.cm.kitsune = 0
-    for category, sample in (("weapons", "Rifle"), ("gear", "Moon Boots"), ("skins", "Kitsune")):
-        store.open_category(category)
-        assert sample in store.items
-        _rendered(store)
-    store.item_widget.select(store.items.index("Kitsune"))
-    store.handle_actions(["menu_select"])
-    store.update(0.0)
-    assert store.cm.kitsune == 1
-    store.handle_actions(["menu_back"])
-    assert store.category is None and not store.request_back
+def test_armory_buys_and_immediately_equips_in_one_place(monkeypatch):
+    armory = ArmoryState()
+    monkeypatch.setattr(armory.settings, "flush", lambda *a, **k: None)
+    monkeypatch.setattr(armory.cm, "save_collectables", lambda *a, **k: None)
+    orig_skin = armory.settings.selected_skin
+    try:
+        armory.cm.coins = 100000
+        armory.cm.kitsune = 0
+        for category, sample in (("weapons", "Rifle"), ("gear", "Moon Boots"), ("skins", "Kitsune")):
+            armory.open_category(category)
+            assert sample in armory.items
+            _rendered(armory)
+        armory.item_widget.select(armory.items.index("Kitsune"))
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.kitsune == 1
+        assert armory.settings.selected_skin == armory.cm.SKINS.index("Kitsune")
+        armory.handle_actions(["menu_back"])
+        assert armory.request_back
+    finally:
+        armory.settings.selected_skin = orig_skin
 
 
-def test_accessories_equip_from_a_category_page():
-    acc = AccessoriesState()
-    acc.cm.gold_ninja = 1
-    acc.open_category("skins")
-    assert acc.item_widget.selected_index == acc.settings.selected_skin
-    acc.item_widget.select(acc.items.index("Shogun"))
-    acc.handle_actions(["menu_select"])
-    acc.update(0.0)
-    assert acc.settings.selected_skin == acc.cm.SKINS.index("Shogun")
+def test_armory_equips_owned_and_tops_up_stackables(monkeypatch):
+    armory = ArmoryState()
+    monkeypatch.setattr(armory.settings, "flush", lambda *a, **k: None)
+    monkeypatch.setattr(armory.cm, "save_collectables", lambda *a, **k: None)
+    orig_skin, orig_gear = armory.settings.selected_skin, armory.settings.selected_gear
+    try:
+        armory.cm.coins = 5000
+        armory.cm.gold_ninja = 1
+        armory.open_category("skins")
+        armory.item_widget.select(armory.items.index("Shogun"))
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.settings.selected_skin == armory.cm.SKINS.index("Shogun")
+
+        # Upgradeable gear (Shield): unlock+focus on first Enter; a second Enter
+        # MUST NOT accidentally buy an upgrade — only explicit U / Upgrade CTA does!
+        armory.cm.shield = 0
+        armory.cm.upgrades.pop("Shield", None)
+        armory.open_category("gear")
+        armory.item_widget.select(armory.items.index("Shield"))
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.shield == 1
+        assert armory.cm.get_level("Shield") == 1
+        assert armory.settings.selected_gear == armory.cm.GEAR.index("Shield")
+
+        # Second Enter does NOT accidentally upgrade
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.get_level("Shield") == 1
+
+        # Left-list click/activate does NOT buy or upgrade either
+        armory.pointer_activate(armory.item_widget, 1)
+        armory.update(0.0)
+        assert armory.cm.get_level("Shield") == 1
+
+        # Explicit U key upgrades cleanly to Lv 2
+        armory.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_u)])
+        armory.update(0.0)
+        assert armory.cm.get_level("Shield") == 2
+
+        # Stackable consumable (Start Pass): each Enter buys +1 pass
+        armory.cm.start_token = 0
+        armory.item_widget.select(armory.items.index("Start Pass"))
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.start_token == 1
+        armory.handle_actions(["menu_select"])
+        armory.update(0.0)
+        assert armory.cm.start_token == 2
+    finally:
+        armory.settings.selected_skin = orig_skin
+        armory.settings.selected_gear = orig_gear
+
+
+def test_levels_chapter_tabs_and_medals():
+    from scripts.level_info import chapters, level_info, medal_for_time
+
+    lvls = LevelsState()
+    lvls.select_chapter(0)
+    _rendered(lvls)
+    assert len(lvls.chapters) == len(chapters())
+    assert lvls.chapter_index == 0
+    assert len(lvls._tab_rects) == len(lvls.chapters)
+
+    # Switch chapter via Left/Right action and via mouse click
+    lvls.handle_actions(["options_right"])
+    assert lvls.chapter_index == 1
+    sm = _manager_with(lvls)
+    ch3_tab = next(r for ci, r in lvls._tab_rects if ci == 2)
+    sm.handle(_click(ch3_tab.center))
+    assert lvls.chapter_index == 2
+
+    # Medal evaluation against level target times
+    info = level_info(0)
+    assert info.gold_ms > 0 and info.gold_ms < info.silver_ms < info.bronze_ms
+    assert medal_for_time(0, info.gold_ms) == "gold"
+    assert medal_for_time(0, info.gold_ms + 1) == "silver"
+    assert medal_for_time(0, info.silver_ms + 1) == "bronze"
+    assert medal_for_time(0, info.bronze_ms + 1) is None

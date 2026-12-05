@@ -24,8 +24,9 @@ import time
 
 import pygame
 
+from scripts.frame_pacer import FramePacer
 from scripts.network.game_server import GameServer
-from scripts.network.headless_game import HeadlessGame
+from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame
 from scripts.network.netstats import SessionLog
 from scripts.network.online import HostOnline, Identity
 
@@ -39,31 +40,45 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ninja Game Multiplayer Server")
     parser.add_argument("--port", type=int, default=7777, help="Server port")
     parser.add_argument("--level", type=int, default=0, help="Level to load")
+    parser.add_argument("--mode", choices=(MODE_RACE, MODE_COOP), default=MODE_RACE, help="Game mode (race or coop)")
+    parser.add_argument("--countdown", type=float, default=3.0, help="Round start countdown in seconds (0 = instant)")
     parser.add_argument("--max-clients", type=int, default=4, help="Max players")
     parser.add_argument("--metrics-file", default=None, help="Write the session log (JSONL) to this file")
     parser.add_argument("--no-netlog", action="store_true", help="Do not write a session log")
     parser.add_argument("--parent-pid", type=int, default=0, help="Shut down when this process (the host's game) exits")
     parser.add_argument("--online", action="store_true", help="Register at the rendezvous: friends join by code")
     parser.add_argument("--name", default="Host", help="Host name friends see (with --online)")
+    parser.add_argument("--host-token", default="", help="Secret token identifying the hosting player")
+    parser.add_argument(
+        "--auto-start",
+        action="store_true",
+        help="Skip host-led lobby/results pauses (for automated E2E harnesses)",
+    )
     args = parser.parse_args()
 
     # Initialize pygame minimally (needed for Rect in physics)
     pygame.init()
 
-    game = HeadlessGame(level=args.level)
+    countdown_ticks = max(0, int(round(args.countdown * TICK_RATE)))
+    game = HeadlessGame(
+        level=args.level,
+        mode=args.mode,
+        countdown_ticks=countdown_ticks,
+        host_controlled=not args.auto_start,
+    )
 
     # SDL swallows SIGTERM (it queues an SDL_QUIT event the headless loop
     # never polls), so a host calling Popen.terminate() would leave a zombie
     # server. Install our own handler for a clean shutdown instead.
     signal.signal(signal.SIGTERM, lambda signum, frame: setattr(game, "running", False))
-    server = GameServer(port=args.port, max_clients=args.max_clients, game=game)
+    server = GameServer(port=args.port, max_clients=args.max_clients, game=game, host_token=args.host_token)
 
     # Wire callbacks
     server.on_player_join(lambda pid, name: _on_join(game, server, pid, name))
     server.on_player_leave(lambda pid, reason: _on_leave(game, pid, reason))
 
     print(
-        f"Server started on port {args.port}, level {args.level}, " f"max {args.max_clients} players",
+        f"Server started on port {args.port}, level {args.level}, mode {args.mode}, " f"max {args.max_clients} players",
         flush=True,
     )
     online = None
@@ -91,9 +106,8 @@ def main() -> None:
         )
         print(f"Session log: {log.path}", flush=True)
 
-    # Fixed-timestep loop: next_tick accumulates so a slow tick is caught up
-    # instead of permanently lowering the tick rate.
-    next_tick = time.perf_counter()
+    # Precision 60 Hz fixed-timestep pacer (eliminates 1-3 ms OS time.sleep overshoot)
+    pacer = FramePacer(TICK_RATE)
     ticks_this_second = 0
     last_report = time.perf_counter()
     last_start = 0.0
@@ -106,6 +120,7 @@ def main() -> None:
             game.simulate_tick()
             server.post_tick()
             if online is not None:
+                online.level = game.level
                 online.update()
                 server.online_status = online.status
                 for event in online.events:
@@ -140,13 +155,7 @@ def main() -> None:
                     print("Host game exited, shutting down", flush=True)
                     break
 
-            next_tick += TICK_INTERVAL
-            sleep_time = next_tick - time.perf_counter()
-            if sleep_time > 0:
-                time.sleep(sleep_time)
-            elif sleep_time < -1.0:
-                # Fell way behind (e.g. suspended); don't try to catch up
-                next_tick = time.perf_counter()
+            pacer.tick()
     except KeyboardInterrupt:
         print("\nShutting down...")
     finally:
@@ -207,8 +216,10 @@ def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: Session
 def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) -> None:
     client = server.clients.get_client_by_id(player_id)
     weapon = client.weapon if client is not None else "Default"
-    player = game.add_player(player_id, weapon=weapon)
-    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon}", flush=True)
+    skin = client.skin if client is not None else 0
+    gear = client.gear if client is not None else "None"
+    player = game.add_player(player_id, weapon=weapon, name=name, skin=skin, gear=gear)
+    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon} / {gear} (skin {skin})", flush=True)
 
 
 def _on_leave(game: HeadlessGame, player_id: int, reason: str) -> None:

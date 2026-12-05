@@ -290,3 +290,186 @@ class TestMultiplayerIntegration:
         finally:
             server.shutdown()
             client.close()
+
+    @pytest.mark.parametrize("level,port", [(5, 20006), (9, 20007)])
+    def test_level_5_plus_players_spawn_over_udp(self, level: int, port: int):
+        """Regression test: Level 5+ snapshots (26-74 enemies) must arrive over real UDP so players spawn."""
+        game = HeadlessGame(level=level)
+        server = GameServer(port=port, max_clients=4, game=game)
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        client = GameClient(server_host="127.0.0.1", server_port=port, player_name="Tester")
+        client.connect()
+        try:
+            _pump(server, [client], ticks=20)
+            assert client.is_connected
+            assert client.level == level
+
+            for _ in range(12):
+                game.simulate_tick()
+                server.update()
+                client.update()
+                time.sleep(0.005)
+
+            snap = client.get_latest_snapshot()
+            assert snap is not None, f"Client never received snapshot for level {level}"
+            assert snap.level == level
+            assert len(snap.players) == 1
+            assert snap.players[0].id == client.player_id
+            assert snap.players[0].name == "Tester"
+        finally:
+            server.shutdown()
+            client.close()
+
+    def test_round_loop_countdown_finish_and_auto_advance_over_udp(self):
+        """End-to-end over UDP: countdown -> playing -> flag win -> results -> next level."""
+        game = HeadlessGame(level=5, mode="race", countdown_ticks=4, finish_ticks=4)
+        server = GameServer(port=20008, max_clients=4, game=game)
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        client = GameClient(server_host="127.0.0.1", server_port=20008, player_name="Racer")
+        client.connect()
+        try:
+            _pump(server, [client], ticks=20)
+            assert client.is_connected
+            assert client.mode == "race"
+
+            # Tick through countdown -> playing
+            for _ in range(6):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None and snap.phase == "playing"
+
+            # Touch finish flag on Level 5 -> finished phase synced to client
+            flag = game.flags[0]
+            game.players[0].pos = [float(flag.x), float(flag.y)]
+            for _ in range(2):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None
+            assert snap.phase == "finished"
+            assert snap.winner_id == client.player_id
+            expected_next = snap.next_level
+            assert expected_next is not None and expected_next != 5
+
+            # Tick past finish_ticks -> server advances to next level & forces full snapshot
+            for _ in range(8):
+                server.process_inputs()
+                game.simulate_tick()
+                server.post_tick()
+                client.update()
+                time.sleep(0.005)
+            snap = client.get_latest_snapshot()
+            assert snap is not None
+            assert snap.level == expected_next
+            assert client.level == expected_next
+            assert snap.round_number == 2
+            assert len(snap.players) == 1
+        finally:
+            server.shutdown()
+            client.close()
+
+    def test_host_led_round_loop_over_udp_with_guest_rejection_and_dedup(self):
+        """End-to-end over UDP: host token auth, guest rejection, and full host-led round loop."""
+        game = HeadlessGame(level=5, mode="race", countdown_ticks=3, host_controlled=True)
+        server = GameServer(port=20009, max_clients=4, game=game, host_token="night-secret")
+        server.on_player_join(lambda pid, name: game.add_player(pid, name=name))
+        server.on_player_leave(lambda pid, reason: game.remove_player(pid))
+
+        guest = GameClient(server_host="127.0.0.1", server_port=20009, player_name="Guest")
+        host = GameClient(
+            server_host="127.0.0.1",
+            server_port=20009,
+            player_name="Host",
+            host_token="night-secret",
+        )
+        try:
+            # Guest connects first, host connects second with host_token -> host still wins authority
+            guest.connect()
+            _pump(server, [guest], ticks=15)
+            assert guest.is_connected
+            assert guest.is_host is False
+
+            host.connect()
+            _pump(server, [guest, host], ticks=15)
+            assert host.is_connected
+            assert host.is_host is True
+            assert game.host_id == host.player_id
+            assert game.phase == "lobby"
+
+            def _step(n: int) -> None:
+                for _ in range(n):
+                    server.process_inputs()
+                    game.simulate_tick()
+                    server.post_tick()
+                    host.update()
+                    guest.update()
+                    time.sleep(0.005)
+
+            _step(4)
+            assert host.get_latest_snapshot().phase == "lobby"
+            assert guest.get_latest_snapshot().phase == "lobby"
+
+            # Guest cannot start the round
+            guest.send_host_command("start_round")
+            _step(4)
+            assert game.phase == "lobby"
+            assert not guest._pending_host_cmds  # server acked rejection so guest stops retrying
+
+            # Host starts the round -> countdown -> playing
+            host.send_host_command("start_round")
+            _step(2)
+            assert not host._pending_host_cmds  # acked by server
+            assert game.phase == "countdown"
+            _step(4)
+            assert game.phase == "playing"
+            assert host.get_latest_snapshot().phase == "playing"
+            assert guest.get_latest_snapshot().phase == "playing"
+
+            # Host reaches finish flag -> finished (stays finished, no auto-advance)
+            host_player = next(p for p in game.players if p.id == host.player_id)
+            flag = game.flags[0]
+            host_player.pos = [float(flag.x), float(flag.y)]
+            _step(6)
+            assert game.phase == "finished"
+            assert game.winner_id == host.player_id
+            assert game.session_wins[host.player_id] == 1
+            expected_next = game.next_level
+            assert host.get_latest_snapshot().phase == "finished"
+            assert guest.get_latest_snapshot().phase == "finished"
+
+            # Duplicate next_level with same seq must NOT advance twice
+            seq = host.send_host_command("next_level")
+            # Simulate a duplicate UDP delivery of the same seq
+            from scripts.network.messages import Message
+
+            dup_msg = Message(type="host_command", payload={"seq": seq, "cmd": "next_level"})
+            host.transport.send(dup_msg, host.server_address)
+            _step(6)
+            assert game.level == expected_next
+            assert game.round_number == 2
+            assert game.phase == "lobby"
+            assert host.get_latest_snapshot().level == expected_next
+            assert guest.get_latest_snapshot().level == expected_next
+            assert host.get_latest_snapshot().phase == "lobby"
+            assert guest.get_latest_snapshot().phase == "lobby"
+
+            # Host starts round 2 -> countdown -> playing
+            host.send_host_command("start_round")
+            _step(6)
+            assert game.phase == "playing"
+            assert host.get_latest_snapshot().phase == "playing"
+        finally:
+            server.shutdown()
+            host.close()
+            guest.close()

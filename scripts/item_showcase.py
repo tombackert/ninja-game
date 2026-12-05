@@ -328,6 +328,39 @@ class Charm(Scene):
         item_fx.charm_heart(stage, spot, int(t % self.cycle) - 20)
 
 
+class SuperStarScene(Scene):
+    """Super Star: ninja sprints with a shimmering prismatic aura & sparkles."""
+
+    cycle = 100
+
+    def draw(self, stage, preview, t):
+        fx = STAGE[0] // 2
+        rect = _hitbox(fx, GROUND_Y)
+        item_fx.super_star_aura(stage, rect, int(t), 400, warn_frames=0)
+        self.ninja(stage, preview, "run", fx, GROUND_Y, t=t * 1.4)
+        star = _load_image("gear/super_star.png")
+        bob = round(2 * __import__("math").sin(t * 0.14))
+        stage.blit(star, (fx - star.get_width() // 2, rect.top - star.get_height() - 5 + bob))
+
+
+class StartPassScene(Scene):
+    """Start Pass: golden ninja scroll floating beside the ninja."""
+
+    cycle = 120
+
+    def draw(self, stage, preview, t):
+        fx = STAGE[0] // 2
+        rect = _hitbox(fx, GROUND_Y)
+        self.ninja(stage, preview, "idle", fx, GROUND_Y, t=t)
+        scroll = _load_image("gear/start_token.png")
+        bob = round(2 * __import__("math").sin(t * 0.1))
+        sx = fx + 12
+        sy = rect.centery - scroll.get_height() // 2 + bob
+        stage.blit(scroll, (sx, sy))
+        if int(t // 10) % 2 == 0:
+            item_fx.sparkle(stage, (sx + scroll.get_width(), sy), 2, item_fx.GOLD)
+
+
 SCENES = {
     "Default": Dash,
     "Gun": Shooting,
@@ -340,6 +373,8 @@ SCENES = {
     "Moon Boots": MoonBoots,
     "Coin Magnet": Magnet,
     "Lucky Charm": Charm,
+    "Super Star": SuperStarScene,
+    "Start Pass": StartPassScene,
 }
 
 

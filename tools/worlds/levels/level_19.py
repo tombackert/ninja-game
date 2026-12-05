@@ -22,7 +22,7 @@ def build() -> Level:
         lv.decor(x, 59, v)
     for x in (9, 18, 26):
         lv.big_decor(x, 59, 2)
-    for x in (12, 20, 27):
+    for x in (13, 25):
         lv.enemy(x, 59)
     lv.coins(4, 57, 28, 3)
     lv.wp(27, 59, 30, 59, ground=True, label="swamp edge")
@@ -32,7 +32,7 @@ def build() -> Level:
     for i in range(5):
         lv.rect(60 + i, 55 + i, 72 - i, 55 + i, "grass")
     lv.wp(60, 54, 62, 54, ground=True, label="swamp island")
-    for x in (64, 67, 70):
+    for x in (64, 72):
         lv.enemy(x, 54)
     lv.big_decor(66, 54, 2)
     lv.coins(61, 52, 71, 2)
@@ -114,7 +114,7 @@ def build() -> Level:
     top = ledges[-1] - 2
     lv.rect(cliff, top, cliff + 31, BOTTOM)
     lv.wp(cliff, top - 1, cliff + 2, top - 1, ground=True, label="cliff top")
-    for x in (8, 11, 14):  # not where the bounce ladder ends
+    for x in (7, 15):  # not where the bounce ladder ends
         lv.enemy(cliff + x, top - 1)
     lv.coins(cliff + 4, top - 3, cliff + 14, 2)
     lv.decor(cliff + 7, top - 1, 2)

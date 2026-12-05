@@ -377,30 +377,28 @@ def test_the_route_action_does_not_look_again_while_its_way_stays_clear(monkeypa
     assert len(looks) == 16 // segment_env.RECHECK
 
 
-def test_a_player_expects_the_shot_of_a_gunner_whose_walk_ends():
+def test_a_player_expects_the_shot_of_an_aiming_gunner():
     env = SegmentEnv(11, 9, span=3)
     env.reset(seed=0)
     gunner = next(e for e in env.game.enemies if e.kind.name == "gunner")
     p = env.game.player
     p.pos = [gunner.pos[0] + 60, gunner.pos[1]]  # in front of it, at its height
-    gunner.flip, gunner.walking = False, 5  # facing the player, 5 frames left of its walk
+    gunner.flip, gunner.walking, gunner.aim_timer = False, 0, 5  # aiming: fires in 5 frames
     armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
     shots = env._expected_shots(armed, age=0)
     assert len(shots) == 1
     x, y, vx, vy, grav, f, owner = shots[0]
     assert f == 5 and vx > 0 and vy == 0 and owner is gunner
+    assert x == gunner.rect().centerx + 8
     path = env._shot_path(x, y, vx, vy, grav, f)
     assert path[3] is None and path[5] is not None  # in the air from frame 6 on
-    gunner.flip = True  # facing away: no shot at the player
-    armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
-    assert env._expected_shots(armed, age=0) == []
-    gunner.flip, gunner.walking = False, 0  # standing: it fires when it next walks, unseen
+    gunner.aim_timer = 0  # not aiming: no shot expected yet
     armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
     assert env._expected_shots(armed, age=0) == []
 
 
 def test_the_route_action_knows_where_a_jumper_hops():
-    env = SegmentEnv(11, 9, span=3)
+    env = SegmentEnv(20, 23, span=3)
     env.reset(seed=4)
     g = env.game
     jumper = next(e for e in g.enemies if e.kind.name == "jumper")
@@ -498,7 +496,11 @@ def test_the_route_action_kills_a_gunner_in_its_way(monkeypatch):
 def test_the_route_action_leaves_a_gunner_that_is_no_danger_or_behind(monkeypatch):
     env = SegmentEnv(11, 9, span=3)
     monkeypatch.setattr(env, "_rejoins", lambda *a: True)
-    s, _gunner, ahead = _gunner_in_the_way(env, 50, faces_player=False)  # it faces away
+    s, gunner, ahead = _gunner_in_the_way(env, 50, faces_player=False)  # faces away and cooling down
+    gunner.cooldown = 60
+    env._walkers.clear()
+    for _ in range(env.reaction_delay + 2):
+        env._walkers.append(env._walker_snapshot())
     assert env._attack_move(s, env._threats(), ahead) is None
     s, _gunner, ahead = _gunner_in_the_way(env, -40, faces_player=True)  # behind: going back costs the dash
     assert env._attack_move(s, env._threats(), ahead) is None
@@ -532,7 +534,7 @@ def test_the_guide_build_plans_from_where_the_route_action_stalls():
 
 
 def _thrower(env):
-    """Level 19 stretch 24 with only its thrower left, awake."""
+    """Level 18 stretch 13 (north gallery) with only its thrower left, awake."""
     env.reset(seed=0)
     g = env.game
     thrower = next(e for e in g.enemies if e.kind.name == "thrower")
@@ -542,7 +544,7 @@ def _thrower(env):
 
 
 def test_the_route_action_knows_where_a_thrower_paces():
-    env = SegmentEnv(19, 24, span=3)
+    env = SegmentEnv(18, 13, span=3)
     thrower = _thrower(env)
     g = env.game
     thrower.awake = False
@@ -564,7 +566,7 @@ def test_the_route_action_knows_where_a_thrower_paces():
 
 
 def test_a_star_comes_down_where_the_player_is_when_it_is_thrown():
-    env = SegmentEnv(19, 24, span=3)
+    env = SegmentEnv(18, 13, span=3)
     thrower = _thrower(env)
     p = env.game.player
     thrower.cooldown = 0  # it would throw, but the player is out of its reach
@@ -622,7 +624,7 @@ def test_the_guide_build_learns_where_the_route_action_gets_lost():
 
 
 def test_the_route_action_knows_how_a_chaser_runs_at_the_player():
-    env = SegmentEnv(11, 36, span=3)
+    env = SegmentEnv(18, 13, span=3)
     env.reset(seed=0)
     g = env.game
     chaser = next(e for e in g.enemies if e.kind.name == "chaser")
@@ -644,3 +646,93 @@ def test_the_route_action_knows_how_a_chaser_runs_at_the_player():
         errors.append(abs(runner.pos[0] - x))
         before = (x, px, py)
     assert sum(errors) / len(errors) < 1.0
+
+
+def test_shared_game_segment_envs_match_standalone():
+    standalone = SegmentEnv(11, 9, span=3, use_guide=False, route_action=True)
+    env_a = SegmentEnv(12, 22, span=3, use_guide=False, route_action=True)
+    env_b = SegmentEnv(11, 9, span=3, use_guide=False, route_action=True, game=env_a.game)
+    env_a.reset(seed=7)
+    obs_shared = env_b.reset(seed=3)
+    obs_alone = standalone.reset(seed=3)
+    assert (obs_shared == obs_alone).all()
+
+
+def test_parse_stretch():
+    from tools.rl.__main__ import parse_stretch
+
+    assert parse_stretch("11/9") == (11, 9, 3)
+    assert parse_stretch("11/22/10") == (11, 22, 10)
+    assert parse_stretch("17:10:3") == (17, 10, 3)
+
+
+def test_ppo_train_multi_and_init_model_smoke(tmp_path):
+    torch = pytest.importorskip("torch")  # training extra; not installed in CI
+
+    from tools.rl.ppo import Config, train
+
+    specs = [
+        {"level": 11, "start": 9, "span": 3, "use_guide": False, "route_action": True},
+        {"level": 12, "start": 22, "span": 3, "use_guide": False, "route_action": True},
+    ]
+    cfg = Config(
+        total_steps=64,
+        n_envs=2,
+        n_steps=16,
+        epochs=1,
+        minibatch=32,
+        hidden=32,
+        bc_rounds=0,
+        critic_warmup=1,
+        route_anchor=0.02,
+    )
+    pol = train(specs, cfg, log=lambda *_a, **_k: None)
+    ckpt = tmp_path / "gen.pt"
+    torch.save({"state": pol.state_dict(), "hidden": pol.hidden, "arch": pol.arch}, ckpt)
+
+    # Warm-start fine-tuning from the multi-stretch checkpoint
+    cfg_ft = Config(
+        total_steps=32,
+        n_envs=2,
+        n_steps=16,
+        epochs=1,
+        minibatch=32,
+        hidden=32,
+        bc_rounds=0,
+        init_model=str(ckpt),
+    )
+    pol_ft = train(specs[0], cfg_ft, log=lambda *_a, **_k: None)
+    assert pol_ft.hidden == 32 and pol_ft.arch == "decoupled"
+
+
+def test_numpy_policy_npz_export_and_parity(tmp_path):
+    import numpy as np
+
+    torch = pytest.importorskip("torch")  # training extra; not installed in CI
+    from tools.rl.policy_np import NumpySegmentPolicy, export_checkpoint
+    from tools.rl.ppo import Policy
+
+    torch.manual_seed(0)
+    pol = Policy(64, 13, hidden=32, arch="decoupled")
+    pol.eval()
+    pt = tmp_path / "m.pt"
+    torch.save({"state": pol.state_dict(), "hidden": 32, "arch": "decoupled", "env": {"route_action": True}}, pt)
+    npz = export_checkpoint(str(pt), str(tmp_path / "m.npz"), actor_only=True)
+    np_pol = NumpySegmentPolicy.load(npz)
+    assert np_pol.obs_size == 64 and np_pol.n_actions == 13
+    assert not any(k.startswith("v_") for k in np_pol.weights)
+    obs = np.random.default_rng(1).standard_normal(64).astype(np.float32)
+    with torch.no_grad():
+        t_logits, _ = pol(torch.as_tensor(obs).unsqueeze(0))
+    n_logits, _ = np_pol.forward(obs)
+    assert float(np.max(np.abs(t_logits.squeeze(0).numpy() - n_logits))) < 1e-5
+    assert np_pol.act(obs, greedy=True) == pol.act(obs, greedy=True)
+
+
+def test_detect_combat_stretches_disjoint():
+    from tools.rl.evaluate import detect_combat_stretches
+
+    rows = detect_combat_stretches(11, max_stretches=4)
+    assert len(rows) >= 2
+    for a, b in zip(rows, rows[1:]):
+        assert a[0] + a[1] <= b[0]

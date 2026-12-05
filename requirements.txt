@@ -1,10 +1,15 @@
-pygame-ce>=2.5.2
+# Development environment: the game, its tests and the lint tools.
+#
+# CI (local and GitHub) installs requirements-ci.txt, the full pinned set
+# resolved from this file, so both run with exactly the same packages.
+# After changing this file, regenerate it with:  tools/ci.sh lock
+#
+# Keep ruff and black in sync with .pre-commit-config.yaml (tools/ci.sh checks).
+pygame-ce==2.5.6
 certifi
-pytest
-# Lint/format tooling is pinned so CI, local, and pre-commit all agree.
-# Unpinned versions let CI pull a newer black/ruff that reformats differently
-# than the version used locally, turning CI red for no real reason.
-# Keep these in sync with .pre-commit-config.yaml.
+numpy==2.2.6
+pytest==8.4.1
+pytest-xdist==3.8.0
 ruff==0.12.9
 black==25.1.0
 mypy==1.17.1

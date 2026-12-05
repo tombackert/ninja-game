@@ -72,6 +72,32 @@ CAUSTIC_TICKS = 7
 # Air in a wreck is a ship's hold: square corners, moss hanging off the deck
 MOSS = ((80, 118, 76), (110, 152, 96))
 
+# Reactive 1D spring surface waves (visual-only, zero physics/RNGService impact)
+WAVE_STEP = 4  # px per spring column along a water surface crest
+WAVE_TENSION = 0.032  # Hooke's law restoring spring stiffness
+WAVE_DAMPING = 0.042  # per-frame velocity damping
+WAVE_SPREAD = 0.24  # neighbor propagation coupling per pass
+WAVE_SPREAD_PASSES = 2  # neighbor spread passes per frame
+WAVE_MAX_HEIGHT = 5.0  # px vertical displacement clamp
+WAVE_MAX_VEL = 8.0  # px/frame velocity clamp
+WAVE_CALM_EPS = 0.03  # sleep threshold when max wave energy drops below this
+
+# Displaced foam/crest palette (matches data/images/water/surface/*.png)
+CREST_FOAM_COLOR = (226, 244, 255)
+CREST_MID_COLOR = (160, 214, 244)
+CREST_LOW_COLOR = (98, 172, 222)
+
+# Lightweight pixel-art splash droplets & foam beads
+DROP_GRAVITY = 0.14
+DROP_MAX_ACTIVE = 160
+DROP_COLORS = (
+    (226, 244, 255),  # bright white-cyan foam bead
+    (184, 230, 252),  # light sea spray
+    (132, 202, 240),  # aqua splash droplet
+)
+DROP_SHAPES = ((1, 1), (2, 1), (2, 2))
+DROP_ALPHA_LEVELS = 4
+
 
 def water_from_rows(rows) -> dict:
     """Map-file runs [ty, tx0, tx1, flow] -> {(tx, ty): flow}."""
@@ -114,6 +140,12 @@ def depth_shade(d_px: float, ts: int = 16) -> float:
 
 
 def _mix(a, b, t: float) -> tuple:
+    if len(a) == 3:
+        return (
+            round(a[0] + (b[0] - a[0]) * t),
+            round(a[1] + (b[1] - a[1]) * t),
+            round(a[2] + (b[2] - a[2]) * t),
+        )
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
@@ -170,27 +202,45 @@ def current_lanes(water: dict, is_solid, ts: int = 16, seed: int = 7):
     return by_row, by_col
 
 
-def find_pockets(water: dict, solid_type, limit: int = POCKET_MAX) -> list:
+def find_pockets(water: dict, solid_type, limit: int = POCKET_MAX, solid_tiles=None) -> list:
     """Air trapped over water: connected air tiles (neither rock nor water)
     that rock and water close in, at most `limit` tiles, standing on water
     for at least half their floor (a dry cave by a pool is no pocket)."""
     seen: set = set()
     pockets = []
-    for tx, ty in sorted(water):
-        start = (tx, ty - 1)
-        if start in water or start in seen or solid_type(*start):
+    # Only tiles with air directly above them can seed a pocket; sort only those
+    # (a few dozen instead of thousands of submerged tiles) to preserve order.
+    if solid_tiles is not None:
+        candidates = [(tx, ty - 1) for tx, ty in water if (tx, ty - 1) not in water and (tx, ty - 1) not in solid_tiles]
+    else:
+        candidates = [(tx, ty - 1) for tx, ty in water if (tx, ty - 1) not in water]
+    candidates.sort()
+    for start in candidates:
+        if start in seen or (solid_tiles is None and solid_type(*start)):
             continue
         region, queue, enclosed = {start}, deque([start]), True
-        while queue and enclosed:
-            cx, cy = queue.popleft()
-            for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if n in region or n in water or solid_type(*n):
-                    continue
-                region.add(n)
-                queue.append(n)
-                if len(region) > limit:
-                    enclosed = False
-                    break
+        if solid_tiles is not None:
+            while queue and enclosed:
+                cx, cy = queue.popleft()
+                for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if n in region or n in water or n in solid_tiles:
+                        continue
+                    region.add(n)
+                    queue.append(n)
+                    if len(region) > limit:
+                        enclosed = False
+                        break
+        else:
+            while queue and enclosed:
+                cx, cy = queue.popleft()
+                for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if n in region or n in water or solid_type(*n):
+                        continue
+                    region.add(n)
+                    queue.append(n)
+                    if len(region) > limit:
+                        enclosed = False
+                        break
         seen |= region
         floor = [(x, y + 1) for x, y in region if (x, y + 1) not in region]
         if enclosed and 2 * sum(t in water for t in floor) >= len(floor):
@@ -211,17 +261,39 @@ def caustic_tiles() -> list:
     """
     if not _caustic_tiles:
         n, k = CAUSTIC_TILE, 2 * math.pi / CAUSTIC_TILE
+        sin = math.sin
+        cr, cg, cb = CAUSTIC_COLOR
+        u_off = n - 1
+        has_display = bool(pygame.display.get_init() and pygame.display.get_surface())
         for f in range(CAUSTIC_FRAMES):
             p = f * 2 * math.pi / CAUSTIC_FRAMES
-            tile = pygame.Surface((n, n))
-            tile.fill((0, 0, 0))
-            for x in range(n):
-                for y in range(n):
-                    a = math.sin(k * (x + 2 * y) + p + 1.1 * math.sin(k * (2 * x - y) - p))
-                    b = math.sin(k * (2 * x - y) - p + 1.1 * math.sin(k * (x + 2 * y) + 2 * p))
-                    ridge = max(1 - abs(a) * 4, 1 - abs(b) * 4)
-                    if ridge > 0:
-                        tile.set_at((x, y), _mix((0, 0, 0), CAUSTIC_COLOR, min(1.0, ridge * 1.5)))
+            p2 = 2 * p
+            buf = bytearray(n * n * 3)
+            sin_u = [1.1 * sin(k * u - p) for u in range(-(n - 1), 2 * n - 1)]
+            sin_v = [1.1 * sin(k * v + p2) for v in range(0, 3 * n - 2)]
+            kv_p = [k * v + p for v in range(0, 3 * n - 2)]
+            ku_mp = [k * u - p for u in range(-(n - 1), 2 * n - 1)]
+            for y in range(n):
+                row_off = y * n * 3
+                y2 = 2 * y
+                for x in range(n):
+                    v = x + y2
+                    u = 2 * x - y + u_off
+                    a = sin(kv_p[v] + sin_u[u])
+                    b = sin(ku_mp[u] + sin_v[v])
+                    ra = 1.0 - (a if a >= 0.0 else -a) * 4.0
+                    rb = 1.0 - (b if b >= 0.0 else -b) * 4.0
+                    ridge = ra if ra >= rb else rb
+                    if ridge > 0.0:
+                        t = ridge * 1.5
+                        if t > 1.0:
+                            t = 1.0
+                        idx = row_off + x * 3
+                        buf[idx] = round(cr * t)
+                        buf[idx + 1] = round(cg * t)
+                        buf[idx + 2] = round(cb * t)
+            tile = pygame.image.frombuffer(buf, (n, n), "RGB")
+            tile = tile.convert() if has_display else tile.copy()
             _caustic_tiles.append(tile)
     return _caustic_tiles
 
@@ -397,36 +469,391 @@ class Pocket:
         surf.blit(self.rock, (self.x0 * self.ts - offset[0], self.y0 * self.ts - offset[1]))
 
 
+class _SplashDrop:
+    """Visual-only pixel-art water splash droplet or foam bead."""
+
+    __slots__ = ("x", "y", "vx", "vy", "surface_y", "life", "max_life", "color_idx", "shape_idx")
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        surface_y: float,
+        life: int,
+        color_idx: int,
+        shape_idx: int,
+    ) -> None:
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.surface_y = surface_y
+        self.life = life
+        self.max_life = life
+        self.color_idx = color_idx
+        self.shape_idx = shape_idx
+
+
+class _WaveRun:
+    """1D spring-column wave simulation for one contiguous open-air crest run."""
+
+    __slots__ = ("ty", "tx0", "tx1", "ts", "x0", "x1", "n", "heights", "vels", "left_wall", "right_wall", "active")
+
+    def __init__(
+        self,
+        ty: int,
+        tx0: int,
+        tx1: int,
+        ts: int,
+        left_wall: bool = False,
+        right_wall: bool = False,
+    ) -> None:
+        self.ty = ty
+        self.tx0 = tx0
+        self.tx1 = tx1
+        self.ts = ts
+        self.x0 = tx0 * ts
+        self.x1 = (tx1 + 1) * ts
+        self.n = (tx1 - tx0 + 1) * ts // WAVE_STEP + 1
+        self.heights: list[float] = [0.0] * self.n
+        self.vels: list[float] = [0.0] * self.n
+        self.left_wall = left_wall
+        self.right_wall = right_wall
+        self.active = False
+
+    def splash(self, world_x: float, strength: float) -> None:
+        """Inject a smooth 3-column velocity impulse at `world_x`."""
+        if not strength:
+            return
+        idx = max(0, min(self.n - 1, round((world_x - self.x0) / WAVE_STEP)))
+        for off, weight in ((-1, 0.55), (0, 1.0), (1, 0.55)):
+            j = idx + off
+            if 0 <= j < self.n:
+                v = self.vels[j] + strength * weight
+                self.vels[j] = max(-WAVE_MAX_VEL, min(WAVE_MAX_VEL, v))
+        self.active = True
+
+    def wake(self, world_x: float, strength: float) -> None:
+        """Inject a subtle continuous ripple for skimming/wading along the surface."""
+        if not strength:
+            return
+        idx = max(0, min(self.n - 1, round((world_x - self.x0) / WAVE_STEP)))
+        for off, weight in ((-1, 0.4), (0, 1.0), (1, 0.4)):
+            j = idx + off
+            if 0 <= j < self.n:
+                v = self.vels[j] + strength * weight
+                self.vels[j] = max(-WAVE_MAX_VEL, min(WAVE_MAX_VEL, v))
+        self.active = True
+
+    def step(self) -> None:
+        """Advance spring columns by one frame; sleeps automatically when calm."""
+        if not self.active:
+            return
+        heights = self.heights
+        vels = self.vels
+        n = self.n
+        tension = WAVE_TENSION
+        damping = WAVE_DAMPING
+        max_h = WAVE_MAX_HEIGHT
+
+        for i in range(n):
+            v = vels[i] + (-tension * heights[i] - damping * vels[i])
+            h = heights[i] + v
+            if h > max_h:
+                h = max_h
+                if v > 0.0:
+                    v *= 0.5
+            elif h < -max_h:
+                h = -max_h
+                if v < 0.0:
+                    v *= 0.5
+            heights[i] = h
+            vels[i] = v
+
+        if n > 1:
+            left_deltas = [0.0] * n
+            right_deltas = [0.0] * n
+            spread = WAVE_SPREAD
+            for _ in range(WAVE_SPREAD_PASSES):
+                for i in range(n):
+                    hi = heights[i]
+                    if i > 0:
+                        dl = spread * (hi - heights[i - 1])
+                        left_deltas[i] = dl
+                        vels[i - 1] += dl
+                    if i < n - 1:
+                        dr = spread * (hi - heights[i + 1])
+                        right_deltas[i] = dr
+                        vels[i + 1] += dr
+                for i in range(n):
+                    if i > 0:
+                        heights[i - 1] += left_deltas[i]
+                    if i < n - 1:
+                        heights[i + 1] += right_deltas[i]
+
+        # Endpoint boundary damping: pin/damp where a run meets solid rock or a calm edge
+        left_damp = 0.65 if self.left_wall else 0.78
+        heights[0] *= left_damp
+        vels[0] *= left_damp
+        if n > 1:
+            right_damp = 0.65 if self.right_wall else 0.78
+            heights[n - 1] *= right_damp
+            vels[n - 1] *= right_damp
+
+        peak = 0.0
+        for i in range(n):
+            h = heights[i]
+            if h > max_h:
+                h = max_h
+                heights[i] = h
+            elif h < -max_h:
+                h = -max_h
+                heights[i] = h
+            v = vels[i]
+            if v > WAVE_MAX_VEL:
+                v = WAVE_MAX_VEL
+                vels[i] = v
+            elif v < -WAVE_MAX_VEL:
+                v = -WAVE_MAX_VEL
+                vels[i] = v
+            ah = abs(h)
+            if ah > peak:
+                peak = ah
+            av = abs(v)
+            if av > peak:
+                peak = av
+
+        if peak < WAVE_CALM_EPS:
+            for i in range(n):
+                heights[i] = 0.0
+                vels[i] = 0.0
+            self.active = False
+
+
+class WaterSurfaceWaves:
+    """Manages 1D spring wave runs for every open-air water crest in a level."""
+
+    def __init__(self, rows: dict, is_solid, tile_size: int = 16) -> None:
+        self.ts = tile_size
+        self.runs: list[_WaveRun] = []
+        self.by_row: dict[int, list[_WaveRun]] = {}
+        self.by_key: dict[tuple[int, int, int], _WaveRun] = {}
+        for ty, row_runs in rows.items():
+            for tx0, tx1, crest in row_runs:
+                if not crest:
+                    continue
+                run = _WaveRun(
+                    ty,
+                    tx0,
+                    tx1,
+                    tile_size,
+                    left_wall=is_solid(tx0 - 1, ty),
+                    right_wall=is_solid(tx1 + 1, ty),
+                )
+                self.runs.append(run)
+                self.by_row.setdefault(ty, []).append(run)
+                self.by_key[(ty, tx0, tx1)] = run
+
+    @property
+    def active(self) -> bool:
+        return any(r.active for r in self.runs)
+
+    def find_run(
+        self,
+        world_x: float,
+        world_y: float,
+        prev_y: float | None = None,
+        max_y_dist: float | None = None,
+    ) -> _WaveRun | None:
+        """Return the nearest open-air crest run horizontally matching `world_x`
+        within vertical proximity of `world_y` (preferring a row crossed from `prev_y`)."""
+        if not self.runs:
+            return None
+        ts = self.ts
+        limit = float(ts * 3) if max_y_dist is None else max_y_dist
+        lo_y = min(world_y, prev_y) if prev_y is not None else world_y
+        hi_y = max(world_y, prev_y) if prev_y is not None else world_y
+        best_crossed: tuple[float, _WaveRun] | None = None
+        best_near: tuple[float, _WaveRun] | None = None
+        for run in self.runs:
+            if not (run.x0 - 4 <= world_x <= run.x1 + 4):
+                continue
+            sy = float(run.ty * ts)
+            # Prefer a crest row directly crossed between prev_y and world_y
+            if prev_y is not None and lo_y - 2.0 <= sy <= hi_y + 2.0:
+                dist = abs(world_y - sy)
+                if best_crossed is None or dist < best_crossed[0]:
+                    best_crossed = (dist, run)
+                continue
+            dist = min(abs(world_y - sy), abs(prev_y - sy)) if prev_y is not None else abs(world_y - sy)
+            if dist <= limit:
+                # Slight penalty if outside exact horizontal bounds
+                edge_pen = 0.0 if run.x0 <= world_x <= run.x1 else 6.0
+                score = dist + edge_pen
+                if best_near is None or score < best_near[0]:
+                    best_near = (score, run)
+        if best_crossed is not None:
+            return best_crossed[1]
+        return best_near[1] if best_near is not None else None
+
+    def overlapping_runs(self, world_x: float, top_y: float, bot_y: float) -> list[_WaveRun]:
+        """Return crest runs whose surface tile row overlaps `[top_y, bot_y]` at `world_x`."""
+        ts = self.ts
+        out: list[_WaveRun] = []
+        ty0 = int(top_y // ts)
+        ty1 = int(bot_y // ts)
+        for ty in range(ty0, ty1 + 1):
+            for run in self.by_row.get(ty, ()):
+                if run.x0 <= world_x <= run.x1 and bot_y >= ty * ts - 2.0 and top_y <= (ty + 1) * ts + 2.0:
+                    out.append(run)
+        return out
+
+    def step(self) -> None:
+        for run in self.runs:
+            if run.active:
+                run.step()
+
+
+def _build_wave_caps() -> tuple[list[pygame.Surface], list[pygame.Surface]]:
+    """Pre-bake 4 animated phases of displaced wave crest columns (normal and whitecap peak)."""
+    normal: list[pygame.Surface] = []
+    peak: list[pygame.Surface] = []
+    for phase in range(4):
+        cap = pygame.Surface((WAVE_STEP, CREST_H), pygame.SRCALPHA)
+        for x in range(WAVE_STEP):
+            cap.set_at((x, 0), CREST_FOAM_COLOR + (SURFACE_ALPHA,))
+            if x == phase:
+                cap.set_at((x, 1), CREST_FOAM_COLOR + (236,))
+            else:
+                cap.set_at((x, 1), CREST_MID_COLOR + (224,))
+            if (x + phase) % 4 < 2:
+                cap.set_at((x, 2), CREST_MID_COLOR + (200,))
+            else:
+                cap.set_at((x, 2), CREST_LOW_COLOR + (212,))
+            if (x + phase) % 2 == 0:
+                cap.set_at((x, 3), CREST_LOW_COLOR + (152,))
+        normal.append(cap)
+
+        hi = pygame.Surface((WAVE_STEP, CREST_H), pygame.SRCALPHA)
+        for x in range(WAVE_STEP):
+            hi.set_at((x, 0), CREST_FOAM_COLOR + (246,))
+            if (x + phase) % 4 < 2:
+                hi.set_at((x, 1), CREST_FOAM_COLOR + (236,))
+            else:
+                hi.set_at((x, 1), CREST_MID_COLOR + (230,))
+            hi.set_at((x, 2), CREST_MID_COLOR + (216,))
+            if (x + phase) % 4 != 3:
+                hi.set_at((x, 3), CREST_LOW_COLOR + (175,))
+        peak.append(hi)
+    return normal, peak
+
+
+def _build_drop_sprites() -> dict[tuple[int, int, int], pygame.Surface]:
+    """Pre-bake tiny pixel-art droplet/foam sprites across color, shape, and fade levels."""
+    sprites: dict[tuple[int, int, int], pygame.Surface] = {}
+    for color_idx, color in enumerate(DROP_COLORS):
+        for shape_idx, (w, h) in enumerate(DROP_SHAPES):
+            for level in range(1, DROP_ALPHA_LEVELS + 1):
+                alpha = round(240 * level / DROP_ALPHA_LEVELS)
+                img = pygame.Surface((w, h), pygame.SRCALPHA)
+                img.fill(color + (alpha,))
+                if w == 2 and h == 2:
+                    # Subtle bright foam glint on top-left pixel of 2x2 droplets
+                    img.set_at((0, 0), CREST_FOAM_COLOR + (min(255, alpha + 15),))
+                sprites[(color_idx, shape_idx, level)] = img
+    return sprites
+
+
 class WaterRenderer:
     """Draws one level's water. Built once per map, cheap per frame: the
     layer is kept as horizontal runs per row, each drawn with one blit."""
 
-    def __init__(self, water: dict, assets, solid_type, tile_size: int = 16) -> None:
+    def __init__(self, water: dict, assets, solid_type, tile_size: int = 16, *, solid_tiles=None) -> None:
         self.ts = tile_size
         self.assets = assets
         self.water = water
-        self.top = min(ty for _, ty in water) if water else 0
 
-        def is_solid(tx, ty):
+        def live_is_solid(tx, ty):
             return solid_type(tx, ty) is not None
+
+        if solid_tiles is not None:
+
+            def is_solid(tx, ty):
+                return (tx, ty) in solid_tiles
+
+            def fast_solid_type(tx, ty):
+                t = solid_tiles.get((tx, ty))
+                return t["type"] if t is not None else None
+
+            open_water = [t for t in water if t not in solid_tiles]
+        else:
+            is_solid = live_is_solid
+            fast_solid_type = solid_type
+            open_water = [t for t in water if not is_solid(*t)]
+
+        # Keep live lookup for post-init runtime checks so cache rebuilds never go stale.
+        self._is_solid = live_is_solid
+
+        # Water ends at solid tiles: solid cells kept inside map water runs are
+        # skipped so water never draws behind, over, or with crests on rock.
+        open_set = set(open_water)
+        self._open_set = open_set
+        self.top = min((ty for _, ty in open_water), default=0)
 
         # ty -> [[tx0, tx1, crest], ...]
         self.rows: dict = {}
-        for tx, ty in sorted(water, key=lambda t: (t[1], t[0])):
+        for tx, ty in sorted(open_water, key=lambda t: (t[1], t[0])):
             # The crest shows only where the water meets open air, not a ceiling
-            crest = (tx, ty - 1) not in water and not is_solid(tx, ty - 1)
+            above = (tx, ty - 1)
+            crest = above not in water and (
+                above not in solid_tiles if solid_tiles is not None else not is_solid(tx, ty - 1)
+            )
             runs = self.rows.setdefault(ty, [])
             if runs and runs[-1][1] == tx - 1 and runs[-1][2] == crest:
                 runs[-1][1] = tx
             else:
                 runs.append([tx, tx, crest])
+        # 2x2 sea patches behind rounded outer corners of submerged solid tiles
+        # (autotiles 0/2/4/6 leave 3 transparent corner pixels), drawn only in
+        # render_back when both sides of that corner hold open water.
+        self._corners: dict = {}
+        adj_solid: set = set()
+        if solid_tiles is not None:
+            for tx, ty in open_water:
+                for n in ((tx - 1, ty), (tx + 1, ty), (tx, ty - 1), (tx, ty + 1)):
+                    if n not in open_set and n in solid_tiles:
+                        adj_solid.add(n)
+        else:
+            for tx, ty in open_water:
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    n = (tx + dx, ty + dy)
+                    if n not in open_set and is_solid(*n):
+                        adj_solid.add(n)
+        for tx, ty in sorted(adj_solid, key=lambda t: (t[1], t[0])):
+            for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                if (tx + dx, ty) in open_set and (tx, ty + dy) in open_set:
+                    cx = 0 if dx < 0 else tile_size - 2
+                    cy = 0 if dy < 0 else tile_size - 2
+                    self._corners.setdefault(ty, []).append((tx, cx, cy))
         self.lanes_h, self.lanes_v = current_lanes(water, is_solid, tile_size)
         rng = random.Random(11)
-        self.pockets = [Pocket(r, water, solid_type, assets, tile_size, rng) for r in find_pockets(water, solid_type)]
+        self.pockets = [
+            Pocket(r, water, fast_solid_type, assets, tile_size, rng)
+            for r in find_pockets(water, fast_solid_type, solid_tiles=solid_tiles)
+        ]
+        self.waves = WaterSurfaceWaves(self.rows, live_is_solid, tile_size)
+        self._drops: list[_SplashDrop] = []
+        self._tracked: dict[int, tuple[float, float, bool]] = {}
+        self._rng = random.Random(73)
         self._width = 0
         self._back = pygame.Surface((0, 0))
         self._body = pygame.Surface((0, 0))
         self._crest: list = []
+        self._wave_caps_normal: list[pygame.Surface] = []
+        self._wave_caps_peak: list[pygame.Surface] = []
+        self._drop_sprites: dict[tuple[int, int, int], pygame.Surface] = {}
         self._streaks: dict = {}
         self._bubbles: dict = {}
 
@@ -450,6 +877,8 @@ class WaterRenderer:
                 strip.blit(frame, (x, 0))
             strip.set_colorkey((0, 0, 0))
             self._crest.append(_translucent(strip, SURFACE_ALPHA))
+        self._wave_caps_normal, self._wave_caps_peak = _build_wave_caps()
+        self._drop_sprites = _build_drop_sprites()
         self._streaks = {
             (flow, length, level): _streak(length, level, flow)
             for flow in (RIGHT, LEFT, UP, DOWN)
@@ -462,6 +891,207 @@ class WaterRenderer:
             for size, img in enumerate(bubble)
             for level in range(1, FADE_LEVELS + 1)
         }
+
+    def disturb(self, world_x: float, world_y: float, strength: float, spawn_drops: bool = True) -> bool:
+        """Directly disturb the nearest open-air water surface crest at `(world_x, world_y)`.
+
+        Positive `strength` injects a downward impact velocity; negative `strength`
+        injects an upward ripple. Purely visual (uses private RNG, never `RNGService`).
+        """
+        run = self.waves.find_run(world_x, world_y)
+        if run is None:
+            return False
+        self._splash_run(run, world_x, strength, entry=strength >= 0.0, spawn_drops=spawn_drops)
+        return True
+
+    def _splash_run(
+        self,
+        run: _WaveRun,
+        world_x: float,
+        strength: float,
+        entry: bool = True,
+        spawn_drops: bool = True,
+        is_proj: bool = False,
+    ) -> None:
+        clamped_x = max(float(run.x0 + 1), min(float(run.x1 - 1), world_x))
+        run.splash(clamped_x, strength)
+        if spawn_drops and abs(strength) > 0.05:
+            self._spawn_drops(run, clamped_x, strength, entry=entry, is_proj=is_proj)
+
+    def _spawn_drops(
+        self,
+        run: _WaveRun,
+        world_x: float,
+        strength: float,
+        entry: bool = True,
+        is_proj: bool = False,
+    ) -> None:
+        rng = self._rng
+        mag = abs(strength)
+        surface_y = float(run.ty * self.ts)
+        if is_proj:
+            count = max(6, min(9, round(5 + mag * 1.8)))
+        else:
+            count = max(6, min(14, round(5 + mag * 2.3)))
+        spread = (0.7 + 0.32 * mag) * (1.0 if entry else 0.85)
+        lift = (0.75 + 0.38 * mag) * (1.0 if entry else 0.78)
+        lo_x, hi_x = float(run.x0 + 1), float(run.x1 - 1)
+        drops = self._drops
+        for _ in range(count):
+            dx = rng.uniform(-4.0, 4.0)
+            x = max(lo_x, min(hi_x, world_x + dx))
+            y = surface_y - rng.uniform(0.5, 2.5)
+            vx = rng.uniform(-1.55, 1.55) * spread
+            vy = -rng.uniform(1.05, 2.55) * lift
+            life = rng.randint(14, 26)
+            roll = rng.random()
+            if roll < 0.4:
+                color_idx = 0
+                shape_idx = 0 if rng.random() < 0.65 else 1
+            elif roll < 0.75:
+                color_idx = 1
+                shape_idx = 1 if rng.random() < 0.6 else 0
+            else:
+                color_idx = 2
+                shape_idx = 2 if rng.random() < 0.55 else 1
+            drops.append(_SplashDrop(x, y, vx, vy, surface_y, life, color_idx, shape_idx))
+        if len(drops) > DROP_MAX_ACTIVE:
+            del drops[: len(drops) - DROP_MAX_ACTIVE]
+
+    def _spawn_spray_drop(self, run: _WaveRun, world_x: float, entity_dx: float) -> None:
+        rng = self._rng
+        surface_y = float(run.ty * self.ts)
+        x = max(float(run.x0 + 1), min(float(run.x1 - 1), world_x + rng.uniform(-2.0, 2.0)))
+        y = surface_y - rng.uniform(0.5, 1.5)
+        vx = -math.copysign(rng.uniform(0.25, 0.9), entity_dx) + rng.uniform(-0.25, 0.25)
+        vy = -rng.uniform(0.75, 1.45)
+        life = rng.randint(10, 17)
+        color_idx = 0 if rng.random() < 0.6 else 1
+        self._drops.append(_SplashDrop(x, y, vx, vy, surface_y, life, color_idx, 0))
+        if len(self._drops) > DROP_MAX_ACTIVE:
+            del self._drops[: len(self._drops) - DROP_MAX_ACTIVE]
+
+    def _iter_tracked_entities(self, game):
+        """Yield `(eid, cx, cy, top_y, bot_y, vx, vy, is_proj)` for players, enemies, and projectiles."""
+        for player in getattr(game, "players", ()) or ():
+            if not getattr(player, "alive", True) or getattr(player, "lives", 1) <= 0:
+                continue
+            pos = getattr(player, "pos", None)
+            if pos is None:
+                continue
+            size = getattr(player, "size", (8, 15))
+            vel = getattr(player, "velocity", (0.0, 0.0))
+            x, y = float(pos[0]), float(pos[1])
+            w, h = float(size[0]), float(size[1])
+            yield id(player), x + w * 0.5, y + h * 0.5, y, y + h, float(vel[0]), float(vel[1]), False
+
+        for enemy in getattr(game, "enemies", ()) or ():
+            if not getattr(enemy, "alive", True):
+                continue
+            pos = getattr(enemy, "pos", None)
+            if pos is None:
+                continue
+            size = getattr(enemy, "size", (8, 15))
+            vel = getattr(enemy, "velocity", (0.0, 0.0))
+            x, y = float(pos[0]), float(pos[1])
+            w, h = float(size[0]), float(size[1])
+            yield id(enemy), x + w * 0.5, y + h * 0.5, y, y + h, float(vel[0]), float(vel[1]), False
+
+        proj_sys = getattr(game, "projectiles", None)
+        if proj_sys is not None:
+            projs = getattr(proj_sys, "projectiles", None)
+            if projs is None:
+                projs = getattr(proj_sys, "_projectiles", None)
+            if projs is None:
+                try:
+                    projs = tuple(proj_sys)
+                except TypeError:
+                    projs = ()
+            for proj in projs or ():
+                if isinstance(proj, dict):
+                    pos = proj.get("pos")
+                    vel = proj.get("vel", (0.0, 0.0))
+                else:
+                    pos = getattr(proj, "pos", None)
+                    vel = getattr(proj, "velocity", getattr(proj, "vel", (0.0, 0.0)))
+                if pos is None:
+                    continue
+                x, y = float(pos[0]), float(pos[1])
+                yield id(proj), x, y, y - 2.0, y + 2.0, float(vel[0]), float(vel[1]), True
+
+    def _update_drops(self) -> None:
+        if not self._drops:
+            return
+        ts = self.ts
+        is_solid = self._is_solid
+        alive: list[_SplashDrop] = []
+        for d in self._drops:
+            d.x += d.vx
+            d.y += d.vy
+            d.vy += DROP_GRAVITY
+            d.vx *= 0.985
+            d.life -= 1
+            if d.life <= 0:
+                continue
+            if d.vy > 0.0 and d.y >= d.surface_y + 1.5:
+                continue
+            if is_solid(int(d.x // ts), int(d.y // ts)):
+                continue
+            alive.append(d)
+        self._drops = alive
+
+    def update(self, game=None) -> None:
+        """Track entity water entries/exits/wakes and advance surface wave & splash visuals.
+
+        Purely visual: never mutates entity physics or calls `RNGService`.
+        """
+        if game is not None and self.waves.runs:
+            ts = self.ts
+            open_set = self._open_set
+            tracked = self._tracked
+            new_tracked: dict[int, tuple[float, float, bool]] = {}
+            for eid, cx, cy, top_y, bot_y, vx, vy, is_proj in self._iter_tracked_entities(game):
+                in_water = (int(cx // ts), int(cy // ts)) in open_set
+                prev = tracked.get(eid)
+                new_tracked[eid] = (cx, cy, in_water)
+                if prev is None:
+                    continue
+                prev_x, prev_y, was_in_water = prev
+                dx = cx - prev_x
+                dy = cy - prev_y
+                if not was_in_water and in_water:
+                    speed = max(abs(vy), abs(dy))
+                    if is_proj:
+                        speed = max(speed, abs(vx) * 0.4, abs(dx) * 0.4)
+                        strength = min(2.2, max(0.7, 0.5 + speed * 0.28))
+                    else:
+                        strength = min(4.2, max(1.1, 0.8 + speed * 0.55))
+                    run = self.waves.find_run(cx, cy, prev_y=prev_y)
+                    if run is not None:
+                        self._splash_run(run, cx, strength, entry=True, spawn_drops=True, is_proj=is_proj)
+                elif was_in_water and not in_water:
+                    speed = max(abs(vy), abs(dy))
+                    if is_proj:
+                        speed = max(speed, abs(vx) * 0.4, abs(dx) * 0.4)
+                        strength = -min(1.5, max(0.45, 0.35 + speed * 0.2))
+                    else:
+                        strength = -min(2.6, max(0.7, 0.5 + speed * 0.36))
+                    run = self.waves.find_run(cx, (cy + prev_y) * 0.5, prev_y=prev_y)
+                    if run is not None:
+                        self._splash_run(run, cx, strength, entry=False, spawn_drops=True, is_proj=is_proj)
+                elif abs(dx) > 0.6:
+                    for run in self.waves.overlapping_runs(cx, top_y, bot_y):
+                        wake_x = max(float(run.x0), min(float(run.x1), cx - math.copysign(3.0, dx)))
+                        wake_strength = min(0.95, 0.14 + abs(dx) * 0.14)
+                        if is_proj:
+                            wake_strength *= 0.55
+                        run.wake(wake_x, wake_strength)
+                        if not is_proj and self._rng.random() < min(0.32, abs(dx) * 0.08):
+                            self._spawn_spray_drop(run, wake_x, dx)
+            self._tracked = new_tracked
+
+        self.waves.step()
+        self._update_drops()
 
     def _visible(self, surf: pygame.Surface, offset):
         """Rows on screen with their runs, and the first and last tile column on screen."""
@@ -476,6 +1106,60 @@ class WaterRenderer:
     def _gradient_y(self, ty: int) -> int:
         return min((ty - self.top) * self.ts, (GRADIENT_ROWS - 1) * self.ts)
 
+    def _render_back_wave(
+        self,
+        surf: pygame.Surface,
+        wave: _WaveRun,
+        a: int,
+        b: int,
+        ox: int,
+        py: int,
+        gy: int,
+    ) -> None:
+        ts = self.ts
+        blit = surf.blit
+        back = self._back
+        heights = wave.heights
+        is_solid = self._is_solid
+        ty = wave.ty
+        max_h = min(int(WAVE_MAX_HEIGHT), max(0, ts - 1))
+        end_x = (b + 1) * ts
+        k0 = max(0, (a * ts - wave.x0) // WAVE_STEP)
+        k1 = min(wave.n - 1, (end_x - wave.x0 + WAVE_STEP - 1) // WAVE_STEP)
+        span_sx = 0
+        span_w = 0
+        span_dh = 0
+        for k in range(k0, k1):
+            wx = wave.x0 + k * WAVE_STEP
+            cw = min(WAVE_STEP, end_x - wx)
+            if cw <= 0:
+                continue
+            dh = round(0.5 * (heights[k] + heights[k + 1]))
+            if dh < 0:
+                dh = -min(max_h, -dh) if not is_solid(wx // ts, ty - 1) else 0
+            elif dh > max_h:
+                dh = max_h
+            sx = wx - ox
+            if span_w and dh == span_dh and sx == span_sx + span_w:
+                span_w += cw
+            else:
+                if span_w:
+                    self._blit_back_span(blit, back, span_sx, py, gy, span_w, ts, span_dh)
+                span_sx, span_w, span_dh = sx, cw, dh
+        if span_w:
+            self._blit_back_span(blit, back, span_sx, py, gy, span_w, ts, span_dh)
+
+    @staticmethod
+    def _blit_back_span(blit, src: pygame.Surface, sx: int, py: int, gy: int, w: int, ts: int, dh: int) -> None:
+        if dh < 0:
+            rise = -dh
+            blit(src, (sx, py - rise), (0, gy, w, rise))
+            blit(src, (sx, py), (0, gy, w, ts))
+        elif dh > 0:
+            blit(src, (sx, py + dh), (0, gy + dh, w, ts - dh))
+        else:
+            blit(src, (sx, py), (0, gy, w, ts))
+
     def render_back(self, surf: pygame.Surface, offset, tick: int = 0) -> None:
         """The sea behind the level, in place of the sky, and the air pockets' back walls."""
         ts, (ox, oy), blit = self.ts, offset, surf.blit
@@ -484,12 +1168,26 @@ class WaterRenderer:
                 pocket.render_back(surf, offset, tick)
         rows, x0, x1 = self._visible(surf, offset)
         back = self._back
+        wave_by_key = self.waves.by_key
         for ty, runs in rows:
             py, gy = ty * ts - oy, self._gradient_y(ty)
-            for a, b, _crest in runs:
-                if b >= x0 and a <= x1:
-                    a, b = max(a, x0), min(b, x1)
-                    blit(back, (a * ts - ox, py), (0, gy, (b - a + 1) * ts, ts))
+            for a0, b0, top in runs:
+                if b0 >= x0 and a0 <= x1:
+                    a, b = max(a0, x0), min(b0, x1)
+                    wave = wave_by_key.get((ty, a0, b0)) if top else None
+                    if wave is not None and wave.active:
+                        self._render_back_wave(surf, wave, a, b, ox, py, gy)
+                    else:
+                        blit(back, (a * ts - ox, py), (0, gy, (b - a + 1) * ts, ts))
+        if self._corners:
+            for ty in range(oy // ts, (oy + surf.get_height()) // ts + 1):
+                corners = self._corners.get(ty)
+                if not corners:
+                    continue
+                py, gy = ty * ts - oy, self._gradient_y(ty)
+                for tx, cx, cy in corners:
+                    if x0 <= tx <= x1:
+                        blit(back, (tx * ts + cx - ox, py + cy), (0, gy + cy, 2, 2))
 
     def render_rock(self, surf: pygame.Surface, offset) -> None:
         """The air pockets' rounded rock, drawn with the tiles (so it gets their outline)."""
@@ -497,68 +1195,211 @@ class WaterRenderer:
             if pocket.on_screen(offset, surf.get_size()):
                 pocket.render_rock(surf, offset)
 
+    def _render_front_wave(
+        self,
+        surf: pygame.Surface,
+        wave: _WaveRun,
+        a: int,
+        b: int,
+        ox: int,
+        py: int,
+        gy: int,
+        crest: pygame.Surface,
+        frame_idx: int,
+    ) -> None:
+        ts = self.ts
+        blit = surf.blit
+        body = self._body
+        heights = wave.heights
+        vels = wave.vels
+        is_solid = self._is_solid
+        ty = wave.ty
+        max_rise = min(int(WAVE_MAX_HEIGHT), max(0, ts - 1))
+        max_dip = min(int(WAVE_MAX_HEIGHT), max(0, ts - CREST_H))
+        end_x = (b + 1) * ts
+        k0 = max(0, (a * ts - wave.x0) // WAVE_STEP)
+        k1 = min(wave.n - 1, (end_x - wave.x0 + WAVE_STEP - 1) // WAVE_STEP)
+        caps_normal = self._wave_caps_normal
+        caps_peak = self._wave_caps_peak
+
+        span_sx = 0
+        span_w = 0
+        span_dh = 0
+        crest_blits: list[tuple[pygame.Surface, tuple[int, int]]] = []
+        for k in range(k0, k1):
+            wx = wave.x0 + k * WAVE_STEP
+            cw = min(WAVE_STEP, end_x - wx)
+            if cw <= 0:
+                continue
+            h_val = 0.5 * (heights[k] + heights[k + 1])
+            v_val = 0.5 * (vels[k] + vels[k + 1])
+            dh = round(h_val)
+            if dh < 0:
+                dh = -min(max_rise, -dh) if not is_solid(wx // ts, ty - 1) else 0
+            elif dh > max_dip:
+                dh = max_dip
+            sx = wx - ox
+            if span_w and dh == span_dh and sx == span_sx + span_w:
+                span_w += cw
+            else:
+                if span_w:
+                    self._blit_back_span(blit, body, span_sx, py, gy, span_w, ts, span_dh)
+                span_sx, span_w, span_dh = sx, cw, dh
+
+            if dh == 0 and abs(h_val) < 0.35 and abs(v_val) < 0.15:
+                blit(crest, (sx, py), (wx % ts, 0, cw, CREST_H))
+            else:
+                phase = (k + frame_idx) & 3
+                cap = caps_peak[phase] if (dh < 0 or abs(h_val) > 1.2) else caps_normal[phase]
+                if cw == WAVE_STEP:
+                    crest_blits.append((cap, (sx, py + dh)))
+                else:
+                    blit(cap, (sx, py + dh), (0, 0, cw, CREST_H))
+        if span_w:
+            self._blit_back_span(blit, body, span_sx, py, gy, span_w, ts, span_dh)
+        if crest_blits:
+            surf.fblits(crest_blits)
+
+    def _render_drops(self, surf: pygame.Surface, offset) -> None:
+        if not self._drops:
+            return
+        ox, oy = offset
+        width, height = surf.get_size()
+        ts = self.ts
+        is_solid = self._is_solid
+        sprites = self._drop_sprites
+        draw: list[tuple[pygame.Surface, tuple[int, int]]] = []
+        for d in self._drops:
+            wx = int(round(d.x))
+            wy = int(round(d.y))
+            w, h = DROP_SHAPES[d.shape_idx]
+            sx = wx - ox
+            sy = wy - oy
+            if sx + w <= 0 or sx >= width or sy + h <= 0 or sy >= height:
+                continue
+            if is_solid(wx // ts, wy // ts):
+                continue
+            if w > 1 and is_solid((wx + w - 1) // ts, wy // ts):
+                continue
+            if h > 1 and (
+                is_solid(wx // ts, (wy + h - 1) // ts) or (w > 1 and is_solid((wx + w - 1) // ts, (wy + h - 1) // ts))
+            ):
+                continue
+            if d.life < 6:
+                level = min(DROP_ALPHA_LEVELS, max(1, (d.life * DROP_ALPHA_LEVELS + 5) // 6))
+            else:
+                level = DROP_ALPHA_LEVELS
+            draw.append((sprites[(d.color_idx, d.shape_idx, level)], (sx, sy)))
+        if draw:
+            surf.fblits(draw)
+
     def render(self, surf: pygame.Surface, offset, tick: int) -> None:
-        """The tint, the crest and the currents over the level."""
+        """The tint, the crest, the currents, and splash droplets over the level."""
         ts, (ox, oy), blit = self.ts, offset, surf.blit
         rows, x0, x1 = self._visible(surf, offset)
-        body, crest = self._body, self._crest[(tick // FRAME_TICKS) % len(self._crest)]
+        frame_idx = (tick // FRAME_TICKS) % len(self._crest)
+        body, crest = self._body, self._crest[frame_idx]
+        wave_by_key = self.waves.by_key
         for ty, runs in rows:
             py, gy = ty * ts - oy, self._gradient_y(ty)
-            for a, b, top in runs:
-                if b >= x0 and a <= x1:
-                    a, b = max(a, x0), min(b, x1)
-                    px, w = a * ts - ox, (b - a + 1) * ts
-                    blit(body, (px, py), (0, gy, w, ts))
-                    if top:
-                        blit(crest, (px, py), (0, 0, w, CREST_H))
+            for a0, b0, top in runs:
+                if b0 >= x0 and a0 <= x1:
+                    a, b = max(a0, x0), min(b0, x1)
+                    wave = wave_by_key.get((ty, a0, b0)) if top else None
+                    if wave is not None and wave.active:
+                        self._render_front_wave(surf, wave, a, b, ox, py, gy, crest, frame_idx)
+                    else:
+                        px, w = a * ts - ox, (b - a + 1) * ts
+                        blit(body, (px, py), (0, gy, w, ts))
+                        if top:
+                            blit(crest, (px, py), (0, 0, w, CREST_H))
         self._render_currents(surf, offset, tick)
+        self._render_drops(surf, offset)
 
     def _render_currents(self, surf: pygame.Surface, offset, tick: int) -> None:
         """Streaks drift along each lane; near a current's ends, and where a
         border lane runs past still water, they fade."""
         ts, (ox, oy) = self.ts, offset
         width, height = surf.get_size()
-        water, streaks, bubbles = self.water, self._streaks, self._bubbles
-        draw = []
+        water_get = self.water.get
+        streaks = self._streaks
+        bubbles = self._bubbles
+        ceil = math.ceil
+        sin = math.sin
+        fade_levels = FADE_LEVELS
+        fade_px = FADE_PX
+        draw: list = []
+        draw_append = draw.append
         for horizontal, lanes, lo, hi, cross_lo, cross_hi in (
             (True, self.lanes_h, ox - ts, ox + width + ts, oy // ts, (oy + height) // ts),
             (False, self.lanes_v, oy - ts, oy + height + ts, ox // ts, (ox + width) // ts),
         ):
+            if not lanes:
+                continue
+            lanes_get = lanes.get
             for fixed in range(cross_lo, cross_hi + 1):
-                for across, a, b, flow, speed, gap, phase, length, k in lanes.get(fixed, ()):
-                    vis_a, vis_b = max(a, lo), min(b, hi)
+                lane_list = lanes_get(fixed)
+                if not lane_list:
+                    continue
+                for across, a, b, flow, speed, gap, phase, length, k in lane_list:
+                    vis_a = a if a > lo else lo
+                    vis_b = b if b < hi else hi
                     if vis_a >= vis_b:
                         continue
-                    forward = flow in (RIGHT, DOWN)
+                    forward = flow == RIGHT or flow == DOWN
                     # s: distance of a streak's head from the lane's upstream end
-                    s_lo, s_hi = (vis_a - a, vis_b - a + length) if forward else (b - vis_b, b - vis_a + length)
+                    if forward:
+                        s_lo = vis_a - a
+                        s_hi = vis_b - a + length
+                    else:
+                        s_lo = b - vis_b
+                        s_hi = b - vis_a + length
                     shift = (phase + tick * speed) % gap
-                    n = max(0, math.ceil((s_lo - shift) / gap))
+                    n = ceil((s_lo - shift) / gap)
+                    if n < 0:
+                        n = 0
                     s = shift + n * gap
-                    bubble = flow == UP and k != 1
+                    span = b - a
+                    half_len = length // 2
+                    is_border = k != 1
+                    side = (-1 if k == 0 else 1) if is_border else 0
+                    neighbor_fixed = fixed + side
+                    bubble = flow == UP and is_border
+                    across_off = across - (oy if horizontal else ox)
                     while s <= s_hi:
-                        dist = min(s - length, b - a - s)
+                        d1 = s - length
+                        d2 = span - s
+                        dist = d1 if d1 < d2 else d2
                         if dist > 0:
-                            level = min(FADE_LEVELS, 1 + dist * FADE_LEVELS // FADE_PX)
-                            pos = a + s - length if forward else b - s
-                            mid = (pos + length // 2) // ts
-                            if k != 1:  # a border lane: dim where the neighbour is not this current
-                                side = -1 if k == 0 else 1
-                                n_tile = (mid, fixed + side) if horizontal else (fixed + side, mid)
-                                if water.get(n_tile) != flow:
+                            level = 1 + dist * fade_levels // fade_px
+                            if level > fade_levels:
+                                level = fade_levels
+                            pos = (a + s - length) if forward else (b - s)
+                            if is_border:  # a border lane: dim where the neighbour is not this current
+                                mid = (pos + half_len) // ts
+                                n_tile = (mid, neighbor_fixed) if horizontal else (neighbor_fixed, mid)
+                                if water_get(n_tile) != flow:
                                     level //= 2
                             if level:
                                 if horizontal:
-                                    draw.append((streaks[(flow, length, level)], (pos - ox, across - oy)))
+                                    draw_append((streaks[(flow, length, level)], (pos - ox, across_off)))
                                 elif bubble:
-                                    wobble = round(1.2 * math.sin((s + phase) * 0.18))
+                                    wobble = round(1.2 * sin((s + phase) * 0.18))
                                     size = (length + k) % 4
-                                    draw.append((bubbles[(size, level)], (across + wobble - 3 - ox, pos - 3 - oy)))
+                                    draw_append((bubbles[(size, level)], (across_off + wobble - 3, pos - 3 - oy)))
                                 else:
-                                    draw.append((streaks[(flow, length, level)], (across - ox, pos - oy)))
+                                    draw_append((streaks[(flow, length, level)], (across_off, pos - oy)))
                         s += gap
         if draw:
             surf.fblits(draw)
 
 
-__all__ = ["WaterRenderer", "depth_shade", "find_pockets", "water_from_rows", "water_leaks", "water_to_rows"]
+__all__ = [
+    "WaterRenderer",
+    "WaterSurfaceWaves",
+    "depth_shade",
+    "find_pockets",
+    "water_from_rows",
+    "water_leaks",
+    "water_to_rows",
+]
