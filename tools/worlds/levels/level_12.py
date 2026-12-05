@@ -13,7 +13,7 @@ from tools.worlds.builder import Level, Maze, box, perforate, zigzag
 
 
 def build() -> Level:
-    lv = Level(12, "stone")
+    lv = Level(12, "stone", background="background-cave.png", clouds=False)
     lv.rect(0, 10, 44, 72)  # western rock under the surface
     lv.rect(45, -5, 172, 72)  # mountain massif
     lv.rect(0, 10, 44, 11, "grass")
