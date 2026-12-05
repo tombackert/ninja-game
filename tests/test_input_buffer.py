@@ -340,12 +340,9 @@ def test_landing_clears_wall_jump_grace():
     assert p.velocity[0] == 0
 
 
-def test_wall_jump_grace_preserves_moon_boots_air_jump(monkeypatch):
+def test_wall_jump_grace_preserves_moon_boots_air_jump():
     state, g, p = _make_box_state()
-    from scripts.collectableManager import CollectableManager as cm
-
-    monkeypatch.setattr(settings, "selected_gear", cm.GEAR.index("Moon Boots"))
-    g.cm.moon_boots = 1
+    p.grant_run_gear("Moon Boots")  # Moon Boots are a run powerup (Item Blocks / Start Pass)
     _enter_wall_slide(state, g, p, side=1)
     p.air_jumps = 1
 

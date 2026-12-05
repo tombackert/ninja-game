@@ -667,7 +667,7 @@ def test_parse_stretch():
 
 
 def test_ppo_train_multi_and_init_model_smoke(tmp_path):
-    import torch
+    torch = pytest.importorskip("torch")  # training extra; not installed in CI
 
     from tools.rl.ppo import Config, train
 
@@ -707,8 +707,8 @@ def test_ppo_train_multi_and_init_model_smoke(tmp_path):
 
 def test_numpy_policy_npz_export_and_parity(tmp_path):
     import numpy as np
-    import torch
 
+    torch = pytest.importorskip("torch")  # training extra; not installed in CI
     from tools.rl.policy_np import NumpySegmentPolicy, export_checkpoint
     from tools.rl.ppo import Policy
 

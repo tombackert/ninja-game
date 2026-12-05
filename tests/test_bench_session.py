@@ -133,9 +133,12 @@ def test_merge_sessions_trimmed_spread_resists_single_outlier_with_five_sessions
 def test_probe_ignores_demo_game_loads_and_strips_scaled(monkeypatch):
     from types import SimpleNamespace
 
+    from scripts.frame_pacer import FramePacer
     from scripts.tilemap import Tilemap
     from tools.bench.probe import Probe
 
+    # install() stubs FramePacer.tick on the real class; restore it afterwards
+    monkeypatch.setattr(FramePacer, "tick", FramePacer.tick)
     recorded_modes = []
     fake_pg = SimpleNamespace(
         SCALED=512,
