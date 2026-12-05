@@ -111,7 +111,7 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
     tiles = getattr(tilemap, "tilemap", None)
     if not isinstance(tiles, dict):
         return False
-    hazards = getattr(entity.game, "hazards", None)
+    hazards: Any = getattr(entity.game, "hazards", None)
     is_hz = type(hazards) is HazardSystem
     zones = hazards.zones if is_hz else None
     has_saws = bool(hazards.saws) if is_hz else False

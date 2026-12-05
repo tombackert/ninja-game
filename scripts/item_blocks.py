@@ -247,7 +247,7 @@ class ItemBlockSystem:
 
         tx, ty = entry["pos"]
         cm = getattr(game, "cm", None)
-        hearts_taken = getattr(game, "hearts_taken", set())
+        hearts_taken: set = getattr(game, "hearts_taken", set())
         start_lives = getattr(game, "start_lives", getattr(player, "lives", 3))
         injured = getattr(player, "lives", 3) < start_lives
         heart_ok = entry["pos"] not in hearts_taken

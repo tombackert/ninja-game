@@ -38,7 +38,7 @@ and then cached with it. The sprites come from tools/gen_deep_detail.py
 
 from __future__ import annotations
 
-from typing import Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
@@ -337,7 +337,7 @@ class DeepPlanner:
         return cells[key]
 
     @staticmethod
-    def _clear(kind: str, f: Feature, x0: int, y0: int, near: list) -> bool:
+    def _clear(kind: str, f: Feature, x0: int, y0: int, near: Sequence) -> bool:
         """Whether `f` at (x0, y0) is not the same feature as any of `near` (plans
         of the cells around) and keeps GAP tiles from each."""
         catalog = CATALOG[kind]
@@ -359,7 +359,7 @@ class DeepPlanner:
                     return False
         return True
 
-    def _plan_cell(self, cx: int, cy: int, kind: str, near: list = ()) -> Optional[tuple]:
+    def _plan_cell(self, cx: int, cy: int, kind: str, near: Sequence = ()) -> Optional[tuple]:
         h = dress_hash(cx, cy, 11)
         if h & 0xFF >= FEATURE_SHARE:
             return None
@@ -398,7 +398,7 @@ class DeepPlanner:
         strata = strata_tile(kind, x, y)
         piece = None
         cell = (x // CELL, y // CELL, kind)
-        plan = self._cells.get(cell, False)
+        plan: Any = self._cells.get(cell, False)
         if plan is False:
             plan = self._plan(cell)
         if plan is not None:

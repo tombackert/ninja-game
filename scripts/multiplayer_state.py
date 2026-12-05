@@ -121,6 +121,10 @@ class MPPlayer(Player):
     the local user's persisted weapon selection.
     """
 
+    # Set by Player; declared for mypy, which sees Player as Any (follow_imports=skip)
+    skin: int
+    action: str
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.mp_shield = 0
