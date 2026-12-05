@@ -60,7 +60,10 @@ own-ninja snaps as red marks), and what the server reports about your link.
 ## Rules (multiplayer specific)
 
 Multiplayer plays like the campaign; **Race** and **Co-op** play the same
-rules, only Race has friendly fire.
+rules, only Race has friendly fire and ends at the first player at the flag.
+The host picks the mode on the host setup screen (Space or left/right
+switch it) or in the lobby; the next game hosted starts in the mode hosted
+last. The server log records the mode (`session` line, `host_cmd` events).
 
 - **Weapons and gear come from the Mystery Item Blocks**, as in the
   campaign: everybody starts bare-handed, a head-bonk, dash or sword slash

@@ -805,7 +805,7 @@ class HostSetupState(_MenuScreen):
     ROW_SPACING = 42
     MODES = ("race", "coop")
 
-    def __init__(self, initial_level: Optional[int] = None, initial_mode: str = "race") -> None:
+    def __init__(self, initial_level: Optional[int] = None, initial_mode: Optional[str] = None) -> None:
         super().__init__()
         from scripts.level_cache import list_levels
         from scripts.settings import settings
@@ -813,7 +813,9 @@ class HostSetupState(_MenuScreen):
         self.levels: List[int] = list_levels() or [0]
         selected = settings.selected_level if initial_level is None else initial_level
         self.index = self.levels.index(selected) if selected in self.levels else 0
-        self.mode_index = self.MODES.index(initial_mode) if initial_mode in self.MODES else 0
+        # Starts in the mode hosted last time, so a re-host keeps Race or Co-op
+        mode = settings.mp_mode if initial_mode is None else initial_mode
+        self.mode_index = self.MODES.index(mode) if mode in self.MODES else 0
         self.widget = ScrollableListWidget(
             [level_name(lvl) for lvl in self.levels],
             visible_rows=self.VISIBLE_ROWS,
@@ -839,7 +841,10 @@ class HostSetupState(_MenuScreen):
         return self.MODES[self.mode_index]
 
     def toggle_mode(self, step: int = 1) -> None:
+        from scripts.settings import settings
+
         self.mode_index = (self.mode_index + step) % len(self.MODES)
+        settings.mp_mode = self.selected_mode
 
     def pointer_widgets(self):
         return (self.widget,)

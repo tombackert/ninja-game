@@ -539,6 +539,9 @@ class MultiplayerGameState(State):
             next_mode = "coop" if self._mode == "race" else "race"
             if self._send_host_cmd("set_mode", mode=next_mode):
                 ui_sound("menu_move")
+                from scripts.settings import settings
+
+                settings.mp_mode = next_mode  # the next host starts in it
 
     # ------------------------------------------------------------------
     # Input handling

@@ -375,7 +375,16 @@ class GameServer:
 
         cmd = str(payload.get("cmd", ""))
         ok = self._dispatch_host_command(cmd, payload)
-        self.netstats.event("host_cmd", tick=self.tick, player=client.player_id, cmd=cmd, ok=ok)
+        game = self.game
+        self.netstats.event(
+            "host_cmd",
+            tick=self.tick,
+            player=client.player_id,
+            cmd=cmd,
+            ok=ok,
+            level=getattr(game, "level", None),
+            mode=getattr(game, "mode", None),
+        )
         self.transport.send(Message(type="host_command_ack", payload={"seq": seq, "ok": ok}), addr)
         if ok:
             # Broadcast updated phase/level on the very next post_tick

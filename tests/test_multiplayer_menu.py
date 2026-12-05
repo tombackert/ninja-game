@@ -235,6 +235,20 @@ class TestHostSetupState:
         state.handle_actions(["menu_quit"])
         assert state.request_back
 
+    def test_a_new_host_starts_in_the_mode_hosted_last(self):
+        from scripts.settings import settings
+
+        old = settings.mp_mode
+        try:
+            state = HostSetupState(initial_level=0, initial_mode="race")
+            state.toggle_mode(1)
+            assert settings.mp_mode == "coop"
+            assert HostSetupState(initial_level=0).selected_mode == "coop"
+            settings.mp_mode = "race"
+            assert HostSetupState(initial_level=0).selected_mode == "race"
+        finally:
+            settings.mp_mode = old
+
     def test_input_router_routes_host_setup_keys(self):
         from scripts.input_router import InputRouter
 

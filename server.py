@@ -112,6 +112,7 @@ def main() -> None:
                 "pid": os.getpid(),
                 "port": args.port,
                 "level": args.level,
+                "mode": args.mode,
                 "max_clients": args.max_clients,
                 "tick_rate": TICK_RATE,
                 "snapshot_interval": GameServer.SNAPSHOT_INTERVAL,
