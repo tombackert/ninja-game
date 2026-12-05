@@ -81,14 +81,19 @@ rules, only Race has friendly fire.
   The first player at the flag wins.
 - **Co-op:** no friendly fire — shots and blades pass teammates, enemies
   still die. The round ends when everybody has reached the flag.
-- Dash kills, stomps and projectile kills on enemies credit a coin to that
-  player; a heart at full lives gives coins.
+- **Coins are your campaign wallet.** Coins you pick up, dash kills,
+  stomps and projectile kills on enemies (a coin each), a heart at full
+  lives and the level-clear bonus when you reach the flag (as in the
+  campaign: by chapter, plus the no-death bonus and the upgraded Lucky
+  Charm; no new-best bonus) go into the same coins as in single player.
+  The HUD shows your wallet; it is saved on every level change and when
+  you leave. Everybody earns into their own save.
 - Falling off the map costs a life and respawns you at your last
   checkpoint with your powerups gone and your blocks closed again (a
   respawn in the campaign restores the level the same way); at 0 lives you
-  respawn with full lives (arena style). Coins (score) persist across deaths.
+  respawn with full lives (arena style). Coins persist across deaths,
+  rounds and levels.
 - A new round closes every block for everybody and clears all powerups.
-- Multiplayer coins are session-only — they never touch your saved wallet.
 
 What a player brings is their **Armory** (`scripts/weapons/armory.py`): the
 client sends its unlocks, upgrade levels and focus once with the connect

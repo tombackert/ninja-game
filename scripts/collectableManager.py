@@ -563,11 +563,14 @@ def level_clear_bonus(
     no_death: bool = False,
     new_best: bool = False,
     cm: Optional[CollectableManager] = None,
+    charm_level: Optional[int] = None,
 ) -> Dict[str, int]:
     """Compute coin bonus awarded on clearing a level.
 
     Scales by chapter so players earn meaningful shop progress every 1-2 levels,
     with skill bonuses for no-death clears, new best times, and upgraded Lucky Charm.
+    The Lucky Charm tier comes from ``cm`` or, without one (a multiplayer
+    server), from ``charm_level`` (0 = not owned).
     """
     from scripts.constants import (
         LEVEL_CLEAR_BASE_COINS,
@@ -586,8 +589,8 @@ def level_clear_bonus(
     nb = LEVEL_CLEAR_NEW_BEST_BONUS if new_best else 0
     subtotal = base + nd + nb
     charm_bonus = 0
-    if cm is not None:
-        lv = cm.get_level("Lucky Charm")
+    lv = cm.get_level("Lucky Charm") if cm is not None else (charm_level or 0)
+    if lv:
         if lv == 2:
             charm_bonus = round(subtotal * 0.15)
         elif lv >= 3:
