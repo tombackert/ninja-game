@@ -139,8 +139,7 @@ class Tilemap:
         self._offgrid_max_w: int = 64
         self._offgrid_max_h: int = 64
         self.save_dir = "data/saves"
-        if not os.path.exists(self.save_dir):
-            os.makedirs(self.save_dir)
+        os.makedirs(self.save_dir, exist_ok=True)  # another process may make it at the same time
 
     def invalidate_spatial_cache(self) -> None:
         """Mark the integer-keyed spatial collision and render caches dirty."""
