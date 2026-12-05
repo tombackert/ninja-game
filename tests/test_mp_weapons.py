@@ -232,7 +232,7 @@ def test_the_grapple_hooks_into_a_wall():
     assert any(point is not None for point in weapon_hits)
 
 
-# --- Every player has their own Item Blocks -------------------------------------------------
+# --- Each Item Block opens once for everybody ------------------------------------------------
 
 
 def test_level_5_has_mystery_blocks():
@@ -250,18 +250,15 @@ def test_the_drop_comes_from_the_openers_own_armory():
     assert {"Gun", "Rifle", "Sword", "Grapple Hook"} <= rich
 
 
-def test_each_player_opens_each_block_for_themselves():
+def test_a_block_opens_once_for_everybody():
     hg = _block_game(Armory(), Armory())
     a, b = hg.players
     block = sorted(hg.item_blocks.blocks)[0]
     _bonk(hg, [a], block)
-    assert hg.item_blocks.opened_by(a.id) == [list(block)]
-    assert hg.item_blocks.opened_by(b.id) == []  # still closed for B
-    _bonk(hg, [b], block)
-    assert hg.item_blocks.opened_by(b.id) == [list(block)]
-    assert len(hg.item_blocks.pickups_of(a.id)) == len(hg.item_blocks.pickups_of(b.id)) == 1
-    _bonk(hg, [a], block)  # opened once per player
-    assert len(hg.item_blocks.pickups_of(a.id)) == 1
+    assert hg.item_blocks.opened_by(a.id) == hg.item_blocks.opened_by(b.id) == [list(block)]
+    _bonk(hg, [b], block)  # spent for B too: nothing drops
+    _bonk(hg, [a], block)
+    assert len(hg.item_blocks.pickups_of(a.id)) == 1 and hg.item_blocks.pickups_of(b.id) == []
 
 
 def test_only_the_opener_can_grab_their_pickup():
@@ -278,17 +275,17 @@ def test_only_the_opener_can_grab_their_pickup():
     assert (a.run_weapon, a.run_gear, a.run_shield) != ("Default", "None", 0)
 
 
-def test_a_respawn_closes_the_own_blocks_and_takes_the_powerups():
-    """As a respawn in the campaign restores the level."""
+def test_a_respawn_takes_the_powerups_but_no_block_opens_again():
+    """A death must not hand the blocks out again: they stay spent for the round."""
     hg = _block_game(Armory(), Armory())
     a, b = hg.players
     block = sorted(hg.item_blocks.blocks)[0]
-    _bonk(hg, [a, b], block)
+    _bonk(hg, [a], block)
     a.grant_run_weapon("Gun")
     hg._respawn(a, lose_life=True)
-    assert hg.item_blocks.opened_by(a.id) == [] and hg.item_blocks.pickups_of(a.id) == []
     assert a.run_weapon == "Default" and a.lives == HeadlessGame.MP_START_LIVES - 1
-    assert hg.item_blocks.opened_by(b.id) == [list(block)]  # B keeps theirs
+    assert hg.item_blocks.opened_by(b.id) == [list(block)]
+    assert len(hg.item_blocks.pickups_of(a.id)) == 1  # the drop still waits for its opener
 
 
 def test_a_new_round_closes_every_block_and_clears_powerups():
@@ -318,12 +315,13 @@ def test_a_heart_drops_only_for_an_injured_player_and_once():
     assert "Heart" not in {choose_drop(block, seq, p, hg) for seq in range(1, 60)}
 
 
-def test_a_leaving_player_takes_their_blocks_along():
+def test_a_leaving_player_leaves_their_blocks_opened():
     hg = _block_game(Armory(), Armory())
-    a, _ = hg.players
-    _bonk(hg, [a], sorted(hg.item_blocks.blocks)[0])
+    a, b = hg.players
+    block = sorted(hg.item_blocks.blocks)[0]
+    _bonk(hg, [a], block)
     hg.remove_player(a.id)
-    assert hg.item_blocks.opened_by(a.id) == [] and a.id not in hg.item_blocks.pickups
+    assert hg.item_blocks.opened_by(b.id) == [list(block)] and a.id not in hg.item_blocks.pickups
 
 
 def test_the_start_weapon_tool_option_arms_everybody():
@@ -348,7 +346,7 @@ def test_snapshots_carry_the_weapon_and_the_grapple():
     assert rebuilt.players[0].weapon == "Grapple Hook"
 
 
-def test_snapshots_carry_powerups_and_each_players_own_blocks():
+def test_snapshots_carry_powerups_the_opened_blocks_and_each_players_pickups():
     hg = _block_game(Armory(), Armory())
     a, b = hg.players
     before = SnapshotService.capture(hg, include_rng=False, network=True)
@@ -362,7 +360,7 @@ def test_snapshots_carry_powerups_and_each_players_own_blocks():
     assert (pa.weapon, pa.ammo, pa.shield_charges) == ("Rifle", a.run_ammo, 1)
     assert pa.star_timer == a.star_timer > 0
     assert pa.blocks == hg.item_blocks.opened_by(a.id) and len(pa.pickups) == 1
-    assert (pb.blocks, pb.pickups, pb.weapon) == ([], [], "")
+    assert (pb.blocks, pb.pickups, pb.weapon) == (pa.blocks, [], "")
 
 
 def test_a_snapshot_survives_the_wire_codec():

@@ -26,7 +26,8 @@ from typing import Callable
 # Sleep until this much before the deadline, then spin (seconds)
 SPIN_MARGIN = 0.0015
 # Further behind than this (a hitch, a level load) restarts the schedule
-# instead of rushing several frames out to catch up (seconds)
+# instead of rushing several frames out to catch up (seconds). A server
+# passes a larger max_lag: its ticks are game time and must be caught up.
 MAX_LAG = 0.05
 # When VSync is active, hand the completed frame to SDL this much before the
 # target 60 Hz deadline so texture upload + present land cleanly before VBlank
@@ -42,8 +43,10 @@ class FramePacer:
         sleep: Callable[[float], None] = time.sleep,
         *,
         vsync_lead: float = 0.0,
+        max_lag: float = MAX_LAG,
     ) -> None:
         self.period = 1.0 / fps
+        self.max_lag = max_lag
         self._clock = clock
         self._sleep = sleep
         self._lead = 0.0
@@ -69,7 +72,7 @@ class FramePacer:
             self._needs_sync = True
         else:
             self._deadline += self.period
-            if now > self._deadline + MAX_LAG:
+            if now > self._deadline + self.max_lag:
                 self._deadline = now
                 self._needs_sync = True
             else:

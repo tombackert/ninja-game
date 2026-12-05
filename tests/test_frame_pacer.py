@@ -100,3 +100,18 @@ def test_vsync_pacing_reanchors_after_hitch_and_reset():
     pacer.reset()
     assert pacer._deadline is None
     assert pacer._needs_sync is False
+
+
+def test_max_lag_catches_up_missed_ticks():
+    # A server pacer: a 100 ms stall (macOS throttling) is caught up at once,
+    # so 1 s still holds 60 ticks instead of dropping the stalled time
+    t = FakeTime()
+    pacer = FramePacer(60, clock=t.clock, sleep=t.sleep, max_lag=1.0)
+    pacer.tick()
+    start = t.now
+    for i in range(60):
+        if i == 10:
+            t.now += 0.1
+        pacer.tick()
+        t.now += 0.001
+    assert t.now - start < 1.0 + 0.01

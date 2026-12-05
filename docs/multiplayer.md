@@ -60,7 +60,10 @@ own-ninja snaps as red marks), and what the server reports about your link.
 ## Rules (multiplayer specific)
 
 Multiplayer plays like the campaign; **Race** and **Co-op** play the same
-rules, only Race has friendly fire.
+rules, only Race has friendly fire and ends at the first player at the flag.
+The host picks the mode on the host setup screen (Space or left/right
+switch it) or in the lobby; the next game hosted starts in the mode hosted
+last. The server log records the mode (`session` line, `host_cmd` events).
 
 - **Weapons and gear come from the Mystery Item Blocks**, as in the
   campaign: everybody starts bare-handed, a head-bonk, dash or sword slash
@@ -68,12 +71,11 @@ rules, only Race has friendly fire.
   with their pickup ammo, sword, grapple hook, shield, Moon Boots, Coin
   Magnet, Super Star, a heart when hurt). A hit knocks the held powerup off
   instead of costing a life (Mario rule); shot empty, the weapon is gone.
-- **Every player has their own blocks.** Each player opens each block once
-  for themselves and rolls the drop from their own save: the items they
-  unlocked in the store (with their upgrade levels) and their Armory focus
-  (3x drop weight). Players do not need the same unlocks, nobody can empty
-  the blocks before the others, and only the opener can grab what pops
-  out. A player sees only their own blocks open.
+- **Each block opens once for everybody.** Whoever opens it first rolls
+  the drop from their own save: the items they unlocked in the store (with
+  their upgrade levels) and their Armory focus (3x drop weight), so players
+  do not need the same unlocks. Only the opener can grab what pops out;
+  for everyone else the block is spent until the next round.
 - The **Lucky Charm** is the one item worn from the start: focused and
   owned, it gives +1 life every round. The Start Pass stays single player.
 - **Race (PvP):** player projectiles and the sword hit **other players**
@@ -81,20 +83,25 @@ rules, only Race has friendly fire.
   The first player at the flag wins.
 - **Co-op:** no friendly fire — shots and blades pass teammates, enemies
   still die. The round ends when everybody has reached the flag.
-- Dash kills, stomps and projectile kills on enemies credit a coin to that
-  player; a heart at full lives gives coins.
+- **Coins are your campaign wallet.** Coins you pick up, dash kills,
+  stomps and projectile kills on enemies (a coin each), a heart at full
+  lives and the level-clear bonus when you reach the flag (as in the
+  campaign: by chapter, plus the no-death bonus and the upgraded Lucky
+  Charm; no new-best bonus) go into the same coins as in single player.
+  The HUD shows your wallet; it is saved on every level change and when
+  you leave. Everybody earns into their own save.
 - Falling off the map costs a life and respawns you at your last
-  checkpoint with your powerups gone and your blocks closed again (a
-  respawn in the campaign restores the level the same way); at 0 lives you
-  respawn with full lives (arena style). Coins (score) persist across deaths.
+  checkpoint with your powerups gone (opened blocks stay opened, and a
+  drop still waiting for you stays there); at 0 lives you
+  respawn with full lives (arena style). Coins persist across deaths,
+  rounds and levels.
 - A new round closes every block for everybody and clears all powerups.
-- Multiplayer coins are session-only — they never touch your saved wallet.
 
 What a player brings is their **Armory** (`scripts/weapons/armory.py`): the
 client sends its unlocks, upgrade levels and focus once with the connect
 request; the server keeps it on the player and rolls their drops from it
 (`PlayerItemBlocks` in `scripts/item_blocks.py`). Snapshots carry each
-player's run powerups and their own opened blocks and waiting pickups.
+player's run powerups, the opened blocks and the pickups waiting for them.
 
 ## Two machines / firewall
 
@@ -201,6 +208,13 @@ Protocol decisions:
 - **Protocol version.** `connect_request` carries `version`
   (`PROTOCOL_VERSION` in `messages.py`); the server rejects another version
   with a clear reason instead of letting it run with a broken state.
+- **The server keeps real time.** A stall of up to 1 s is caught up with
+  back-to-back ticks instead of being dropped, so the server world never
+  runs slower than the clients' prediction. On macOS the server also lifts
+  the "darwin background" state every second: spawned by the packaged app,
+  macOS throttled it to timers every ~100 ms (about 30 ticks/s, the world at
+  half speed, every own ninja snapping back). Each lift is logged as
+  `server_background_lifted`.
 - **The hosted server follows its game.** It gets `--parent-pid` and shuts
   down when the host's game exits; closing the window also leaves the
   session cleanly.
@@ -301,6 +315,7 @@ The older cumulative fields (`interp_underruns`, `remote_frozen_frames`,
 | Field | Meaning |
 | --- | --- |
 | `tick_ms_*`, `tick_interval_ms_*`, `hitches` | Simulation time per tick, time between tick starts; hitches are ticks > 16.7 ms or starting > 33 ms after the previous one |
+| `background_lifts` | Times macOS had put the server into background throttling and the server lifted it (see below) |
 | `full_bytes_*`, `delta_bytes_*` | Sizes of sent snapshot packets |
 | `input_stalls` | Gaps of 100 ms or more between a client's inputs |
 | `peers.<id>` | Per client: `c2s_loss_pct`, `c2s_jitter_ms`, `starved_pct` / `burst_pct` (server ticks in which no / 2+ new inputs arrived), `no_step_pct` / `multi_step_pct` (ticks in which the player made no / 2+ physics steps), `backlog` (inputs waiting), `ticks` (counts, also `filled`, `dropped`, `late_actions`), `link` (rx = client to server, tx = server to client), `client` (the client's own summary from its heartbeats) |
@@ -311,4 +326,4 @@ log alone shows how the session went for every player.
 **Events:** client `connected`, `joined` (with ms since connecting),
 `net_stall`, `correction` (> 8 px), `respawn`, `remote_freeze`, `client_hitch`
 (> 50 ms), `disconnected`; server `client_joined`, `client_left`,
-`input_stall`, `server_hitch`.
+`input_stall`, `server_hitch`, `server_background_lifted`.

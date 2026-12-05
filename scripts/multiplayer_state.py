@@ -11,12 +11,15 @@ sends inputs, receives snapshots, and renders the full game world:
   interpolation clock advances at 60 Hz for fluid motion).
 - Projectiles: authoritative from snapshots, extrapolated linearly between
   snapshots.
-- Collectables: removed by stable ID as the server reports pickups; own
-  coins/ammo are mirrored into the HUD (never persisted).
+- Collectables: removed by stable ID as the server reports pickups.
+- Coins: the server counts what each player earns in the session
+  (``mp_coins``); the client adds it to its own saved wallet, the one the
+  campaign uses, and saves it on every level change and on leaving.
 - Weapons and gear: as in the campaign, from the Mystery Item Blocks (run
-  powerups, lost on hit). Every player has their own blocks and drop pool
-  (their Armory, scripts/weapons/armory.py); snapshots tell what each holds
-  and which of the own blocks are open and what waits in them. The grapple
+  powerups, lost on hit). Each block opens once per round for everybody;
+  its opener rolls from their own drop pool (their Armory,
+  scripts/weapons/armory.py). Snapshots tell what each holds, which blocks
+  are open and what waits for the own player. The grapple
   hook is predicted (it moves the own ninja), the other weapons only give
   local feedback — the server fires them.
 """
@@ -358,6 +361,11 @@ class MultiplayerGameState(State):
         self._metrics_path = os.environ.get("NINJA_MP_METRICS", "")
         self._frame = 0
 
+        # Coins: the saved wallet at the start, plus what the server credited
+        self._wallet_base = 0
+        self._coins_earned = 0
+        self._coins_seen = 0  # own mp_coins in the last snapshot
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -382,6 +390,9 @@ class MultiplayerGameState(State):
         except Exception:
             pass
         self._drop_ghost()
+        self._wallet_base = self._game.cm.coins
+        self._coins_earned = 0
+        self._coins_seen = 0
 
         # Create network client: it brings this save's Armory (the own drop pool)
         self._armory = brought_armory(self._game.cm)
@@ -414,12 +425,29 @@ class MultiplayerGameState(State):
                     audio.set_underwater(False)
         except Exception:
             pass
+        self._save_wallet()
         if self._client:
             if self._client.is_connected:
                 self._client.disconnect()
             self._client.close()
         self._close_session_log()
         self._stop_host_process()
+
+    def _credit_coins(self, mp_coins: int) -> None:
+        """Add what the server newly credited to the wallet (the HUD shows the wallet,
+        as in the campaign). A rejoin starts the server's count at 0 again."""
+        if mp_coins > self._coins_seen:
+            self._coins_earned += mp_coins - self._coins_seen
+        self._coins_seen = mp_coins
+        self._game.cm.coins = self._wallet_base + self._coins_earned
+
+    def _save_wallet(self) -> None:
+        """Persist the coins earned so far (scripted E2E/bench runs never touch the save)."""
+        g = self._game
+        if g is None or self._autopilot or not self._coins_earned:
+            return
+        g.cm.coins = self._wallet_base + self._coins_earned
+        g.cm.save_collectables()
 
     def _stop_host_process(self) -> None:
         if self._host_process is not None:
@@ -511,6 +539,9 @@ class MultiplayerGameState(State):
             next_mode = "coop" if self._mode == "race" else "race"
             if self._send_host_cmd("set_mode", mode=next_mode):
                 ui_sound("menu_move")
+                from scripts.settings import settings
+
+                settings.mp_mode = next_mode  # the next host starts in it
 
     # ------------------------------------------------------------------
     # Input handling
@@ -1194,6 +1225,7 @@ class MultiplayerGameState(State):
             self._set_hand_cursor(False)
 
         if level_changed:
+            self._save_wallet()
             self._setup_level(snapshot.level)
             self._interp_tick = float(server_tick)
             self._last_countdown_sec = None
@@ -1299,8 +1331,7 @@ class MultiplayerGameState(State):
             g.start_lives = SAVE_DEFAULT_LIVES + (1 if self._armory.lucky_charm else 0)
             if level_changed or not had_snapshot:
                 g.snap_camera()
-            # Mirror own score into the HUD (display only, never saved)
-            g.cm.coins = local.mp_coins
+            self._credit_coins(local.mp_coins)
 
         # --- Enemies ---
         self._apply_enemy_snapshots(snapshot.enemies, server_tick)
@@ -1316,9 +1347,9 @@ class MultiplayerGameState(State):
     # --- The own Item Blocks and powerups ---
 
     def _sync_own_blocks(self, p_snap: EntitySnapshot, fresh: bool) -> None:
-        """Show the own Item Blocks as the server has them: the ones this
-        player opened spent (with a bump), the pickups waiting for them.
-        Other players' blocks are theirs alone and not drawn."""
+        """Show the Item Blocks as the server has them: every opened one
+        spent (with a bump), the pickups waiting for this player (only a
+        block's opener can grab what it dropped)."""
         g = self._game
         blocks = getattr(g, "item_blocks", None)
         if blocks is None or blocks.empty:

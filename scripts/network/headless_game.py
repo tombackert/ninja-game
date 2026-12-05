@@ -9,13 +9,16 @@ Multiplayer rules implemented here (server-authoritative), as in the campaign:
 - Everybody starts bare-handed. Weapons and gear come from the Mystery Item
   Blocks as temporary run powerups (``player.run_weapon`` / ``run_ammo`` /
   ``run_gear`` / ``run_shield``, Super Star ``star_timer``), lost on hit
-  (Mario rule). Every player has their own blocks and rolls from their own
-  Armory (``player.armory``, scripts/weapons/armory.py; ``PlayerItemBlocks``
-  in scripts/item_blocks.py), so nobody needs the same unlocks.
+  (Mario rule). Each block opens once per round for everybody; its opener
+  rolls the drop from their own Armory (``player.armory``,
+  scripts/weapons/armory.py; ``PlayerItemBlocks`` in scripts/item_blocks.py),
+  so nobody needs the same unlocks.
 - Race and Co-op play the same rules; only Race has friendly fire
   (``friendly_fire``: projectiles and the sword hit other players).
-- Per-player coins (``player.mp_coins``), captured into snapshots by
-  SnapshotService.
+- Per-player coins (``player.mp_coins``): every coin the player earned in
+  this session (pickups, kills, hearts at full lives, the level-clear bonus
+  at the flag), never reset between rounds. Captured into snapshots by
+  SnapshotService; each client adds them to its own saved wallet.
 - Per-player death & respawn: fatal falls and hits cost a life; a fall
   respawns the player at their last checkpoint with their powerups gone and
   their blocks closed again (as a campaign respawn); at 0 lives the player
@@ -307,17 +310,17 @@ class HeadlessGame:
         return self.MP_START_LIVES + bonus
 
     def _fresh_run(self, player: Player) -> None:
-        """A round start: full lives, no powerups, the Lucky Charm (if worn)
-        and every block closed again, as a fresh level start in single player."""
+        """A round start: full lives, no powerups and the Lucky Charm (if worn),
+        as a fresh level start in single player (the round closes the blocks)."""
         player.clear_run_powerups()
         player.air_jumps = 0
         player.lives = self.start_lives_for(player)
+        player.mp_lost_life = False  # for the no-death clear bonus
         armory = getattr(player, "armory", None)
         if armory is not None and armory.lucky_charm:
             player.grant_run_gear("Lucky Charm")
         if self.start_weapon != "Default":
             player.grant_run_weapon(self.start_weapon)
-        self.item_blocks.restore_player(player.id)
 
     def _reset_players_to_spawn(self) -> None:
         """Place all connected players cleanly on spawn points for a fresh round start."""
@@ -343,7 +346,6 @@ class HeadlessGame:
             player.grapple_frames = 0
             player.rolling = False
             player.roll_angle = 0.0
-            player.mp_coins = 0
             self._fresh_run(player)
         self.item_blocks.reset()
 
@@ -537,14 +539,14 @@ class HeadlessGame:
 
     def _respawn(self, player: Player, lose_life: bool) -> None:
         """Reset a player to their spawn point (or the last checkpoint they
-        reached): powerups gone and their blocks closed again, as a respawn
-        in the campaign (hearts they took stay taken)."""
+        reached) with their powerups gone. Opened blocks stay opened: each
+        opens once per round for everybody."""
         if lose_life:
             player.lives -= 1
+            player.mp_lost_life = True
         if player.lives < 1:
             player.lives = self.start_lives_for(player)  # arena style: always back in
         player.clear_run_powerups()
-        self.item_blocks.restore_player(player.id)
         player.pos = list(player.respawn_pos)
         player.velocity = [0, 0]
         player.air_time = 0
@@ -579,7 +581,19 @@ class HeadlessGame:
             if any(prect.colliderect(flag) for flag in self.flags):
                 self.finished_players.append(p.id)
                 self.finish_times[p.id] = self.round_elapsed
+                self._award_clear_bonus(p)
         self._check_round_complete()
+
+    def _award_clear_bonus(self, player: Player) -> None:
+        """Credit the level-clear bonus at the flag, as single player does on a clear
+        (no new-best bonus: multiplayer keeps no best times)."""
+        from scripts.collectableManager import level_clear_bonus
+
+        armory = getattr(player, "armory", None)
+        charm_level = armory.levels.get("Lucky Charm", 0) if armory is not None else 0
+        no_death = not getattr(player, "mp_lost_life", False)
+        bonus = level_clear_bonus(self.level, no_death=no_death, charm_level=charm_level)
+        player.mp_coins += bonus["total"]
 
     def _check_round_complete(self) -> None:
         """Transition from playing -> finished once the mode's finish condition holds."""
@@ -722,6 +736,8 @@ class HeadlessGame:
 
         # --- Respawn players whose last life a hit took ---
         for player in self.players:
+            if player.lives < self.start_lives_for(player):
+                player.mp_lost_life = True
             if player.lives < 1:
                 self._respawn(player, lose_life=False)
 

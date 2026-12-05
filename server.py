@@ -29,11 +29,15 @@ from scripts.network.game_server import GameServer
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame
 from scripts.network.netstats import SessionLog
 from scripts.network.online import HostOnline, Identity
+from scripts.network.process_priority import leave_background
 
 TICK_RATE = 60
 TICK_INTERVAL = 1.0 / TICK_RATE
 # A tick starting this late after the previous one is a hitch players feel
 HITCH_INTERVAL = 2 * TICK_INTERVAL
+# Ticks missed by a stall up to this long are caught up right away, so the
+# world keeps real time; a longer stall (the machine slept) is skipped
+CATCH_UP_LIMIT = 1.0
 
 
 def main() -> None:
@@ -61,7 +65,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    # Initialize pygame minimally (needed for Rect in physics)
+    # Initialize pygame minimally (needed for Rect in physics). Without a
+    # window system the server never becomes a (windowless, hence napping)
+    # Cocoa app when the macOS game spawns it.
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     pygame.init()
 
     countdown_ticks = max(0, int(round(args.countdown * TICK_RATE)))
@@ -104,6 +112,7 @@ def main() -> None:
                 "pid": os.getpid(),
                 "port": args.port,
                 "level": args.level,
+                "mode": args.mode,
                 "max_clients": args.max_clients,
                 "tick_rate": TICK_RATE,
                 "snapshot_interval": GameServer.SNAPSHOT_INTERVAL,
@@ -112,11 +121,13 @@ def main() -> None:
         )
         print(f"Session log: {log.path}", flush=True)
 
-    # Precision 60 Hz fixed-timestep pacer (eliminates 1-3 ms OS time.sleep overshoot)
-    pacer = FramePacer(TICK_RATE)
+    # Precision 60 Hz fixed-timestep pacer (eliminates 1-3 ms OS time.sleep
+    # overshoot) that catches up missed ticks instead of dropping them
+    pacer = FramePacer(TICK_RATE, max_lag=CATCH_UP_LIMIT)
     ticks_this_second = 0
     last_report = time.perf_counter()
     last_start = 0.0
+    _leave_background(server, game)
 
     try:
         while game.running:
@@ -152,6 +163,7 @@ def main() -> None:
 
             now = time.perf_counter()
             if now - last_report >= 1.0:
+                _leave_background(server, game)
                 _report(server, game, ticks_this_second, log)
                 ticks_this_second = 0
                 last_report = now
@@ -181,6 +193,13 @@ def main() -> None:
             )
             log.close()
         pygame.quit()
+
+
+def _leave_background(server: GameServer, game: HeadlessGame) -> None:
+    """Lift macOS background throttling (~30 instead of 60 ticks/s) and log that it happened."""
+    if leave_background():
+        server.netstats.count("background_lifts")
+        server.netstats.event("server_background_lifted", tick=game.tick)
 
 
 def _open_log(args) -> SessionLog | None:

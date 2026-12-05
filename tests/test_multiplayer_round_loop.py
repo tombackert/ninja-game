@@ -627,8 +627,8 @@ def test_multiplayer_state_host_buttons_vs_guest_view():
     assert "start_round" in {b for b, _, _ in host_st._buttons}
 
 
-def test_multiplayer_state_shows_only_the_own_item_blocks_and_tells_what_was_found():
-    """Weapons as in the campaign: each client sees the blocks it opened and
+def test_multiplayer_state_shows_the_opened_item_blocks_and_tells_what_was_found():
+    """Weapons as in the campaign: each client sees every opened block and
     the pickups waiting for it, and hears what it found or lost."""
     from game import Game
 
@@ -660,23 +660,31 @@ def test_multiplayer_state_shows_only_the_own_item_blocks_and_tells_what_was_fou
     shown = st._game.item_blocks
     assert shown.blocks and not any(e["spent"] for e in shown.blocks.values())
 
-    # The friend opens a block: still closed for me
-    block = sorted(hg.item_blocks.blocks)[0]
+    # The friend opens a block: spent for me too, nothing waits for me
+    blocks = sorted(hg.item_blocks.blocks)
+    block = blocks[0]
     friend.pos = [block[0] * 16 + 4.0, (block[1] + 1) * 16 + 2.0]
     friend.velocity = [0, -3]
     hg.simulate_tick()
     _sync()
-    assert hg.item_blocks.opened_by(2) and not any(e["spent"] for e in shown.blocks.values())
+    entry = shown.blocks[f"{block[0]};{block[1]}"]
+    assert entry["spent"] and entry["bump"] > 0
     assert shown.pickups == []
 
-    # I open it: spent for me, with my pickup rising out of it
+    # I bonk it as well: it opened once, nothing more drops
     me.pos = list(friend.pos)
     me.velocity = [0, -3]
     hg.simulate_tick()
     _sync()
-    entry = shown.blocks[f"{block[0]};{block[1]}"]
-    assert entry["spent"] and entry["bump"] > 0
-    assert [(p.block_pos, p.kind) for p in shown.pickups] == [(block, hg.item_blocks.pickups_of(1)[0][2])]
+    assert hg.item_blocks.pickups_of(1) == [] and shown.pickups == []
+
+    # I open another one: my pickup rises out of it
+    mine = blocks[1]
+    me.pos = [mine[0] * 16 + 4.0, (mine[1] + 1) * 16 + 2.0]
+    me.velocity = [0, -3]
+    hg.simulate_tick()
+    _sync()
+    assert [(p.block_pos, p.kind) for p in shown.pickups] == [(mine, hg.item_blocks.pickups_of(1)[0][2])]
 
     # The server hands me a gun: popup, and the HUD/prediction see it
     me.grant_run_weapon("Gun")
