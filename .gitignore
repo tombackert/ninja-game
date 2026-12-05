@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 .DS_Store
 
+# Local CI environment (tools/ci.sh)
+.venv-ci/
+
 # Packaging (editable install / build artifacts)
 *.egg-info/
 .eggs/

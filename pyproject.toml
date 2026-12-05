@@ -29,6 +29,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest",
+    "pytest-xdist",
     "black",
     "ruff",
     "mypy",
@@ -79,3 +80,4 @@ allow_untyped_calls = true
 
 [tool.pytest.ini_options]
 addopts = "-q"
+testpaths = ["tests"]

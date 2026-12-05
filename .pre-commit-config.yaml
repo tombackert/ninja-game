@@ -16,3 +16,15 @@ repos:
     rev: 25.1.0
     hooks:
       - id: black
+
+  # Opt-in: `pre-commit install --hook-type pre-push` runs the full CI
+  # (tools/ci.sh, the same jobs as GitHub) before every push.
+  - repo: local
+    hooks:
+      - id: ci
+        name: ci (tools/ci.sh)
+        entry: tools/ci.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
