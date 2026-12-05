@@ -124,7 +124,8 @@ def test_broken_block_leaves_rubble():
     debris = [p for p in g.particles if isinstance(p, dust.Debris)]
     assert len(debris) >= 10
     start = debris[0].pos[1]
-    for _ in range(20):
+    # thrown up at most 1.6 px/frame: under gravity 0.15 it is back below its start by frame 21
+    for _ in range(30):
         debris[0].update()
     assert debris[0].pos[1] > start  # it falls
 
