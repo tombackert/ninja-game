@@ -50,6 +50,8 @@ def compute_delta(prev: SimulationSnapshot, curr: SimulationSnapshot) -> Dict[st
         delta["host_id"] = curr.host_id
     if prev.session_wins != curr.session_wins:
         delta["session_wins"] = dict(curr.session_wins)
+    if prev.hazard_clock != curr.hazard_clock:
+        delta["hazard_clock"] = curr.hazard_clock
 
     # 2. Entities (Players) - ID-based matching (MP-02)
     players_delta = compute_entity_list_delta(prev.players, curr.players)
@@ -168,6 +170,7 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
     next_level = delta["next_level"] if "next_level" in delta else base.next_level
     host_id = delta["host_id"] if "host_id" in delta else base.host_id
     session_wins = dict(delta.get("session_wins", base.session_wins))
+    hazard_clock = delta.get("hazard_clock", base.hazard_clock)
 
     # Players - ID-based delta (MP-02)
     players = apply_entity_list_delta(base.players, delta, "players_")
@@ -200,6 +203,7 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
         next_level=next_level,
         host_id=host_id,
         session_wins=session_wins,
+        hazard_clock=hazard_clock,
     )
 
 
