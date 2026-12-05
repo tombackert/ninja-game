@@ -709,6 +709,10 @@ class MultiplayerGameState(State):
             self._action_buffer = []
             return
 
+        if self._client.mode == "duel":
+            self._hand_off_to_duel()
+            return
+
         if not self._level_loaded:
             self._setup_level()
 
@@ -1008,6 +1012,23 @@ class MultiplayerGameState(State):
         # The pause itself is neither a frame hitch nor a remote freeze
         self._last_frame_t = 0.0
         self._freeze_since.clear()
+
+    def _hand_off_to_duel(self) -> None:
+        """The host runs a Shadow Duel: the duel draws it, on our connection (and our server)."""
+        from scripts.duel.net_state import DuelNetGameState
+
+        if self.manager is None:
+            return
+        duel = DuelNetGameState(
+            self._client,
+            host_process=self._host_process,
+            host_ip=self._host_ip,
+            host_code=self._host_code,
+        )
+        # They belong to the duel now: leaving here must not close or stop them
+        self._client = None
+        self._host_process = None
+        self.manager.set(duel)
 
     def _return_to_menu(self) -> None:
         if self.manager:

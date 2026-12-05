@@ -501,6 +501,10 @@ class GameServer:
         """
         if not self.game:
             return
+        net_state = getattr(self.game, "net_state", None)
+        if callable(net_state):
+            self._broadcast_net_state(net_state())
+            return
 
         # Capture current state (without RNG state and with compact enemy
         # coordinates so stationary enemies produce zero delta traffic)
@@ -593,6 +597,24 @@ class GameServer:
         self._sent_snapshots[snapshot.tick] = snapshot
         while len(self._sent_snapshots) > self.SNAPSHOT_HISTORY:
             del self._sent_snapshots[next(iter(self._sent_snapshots))]
+
+    def _broadcast_net_state(self, state: Dict[str, Any]) -> None:
+        """Send a game that draws from one small state (the Shadow Duel, scripts/duel/net_game.py)
+        to everybody, whole every tick: no deltas, a lost packet is replaced by the next."""
+        all_clients = self.clients.get_all_clients()
+        if not all_clients:
+            return
+        now = time.time()
+        state["acks"] = {str(c.player_id): c.ack_tick for c in all_clients}
+        state["holds"] = {
+            str(c.player_id): round(max(0.0, now - c.last_processed_arrival) * 1000.0, 3)
+            for c in all_clients
+            if c.last_processed_arrival
+        }
+        msg = Message(type="duel_state", payload=state)
+        self.stats["snapshots_sent"] += 1
+        for client in all_clients:
+            self._send_snapshot(msg, client.address, "full_bytes")
 
     def _send_snapshot(self, msg: Message, addr: Address, size_metric: str) -> None:
         """Send one snapshot (reusing pre-encoded bytes when available); record its size."""

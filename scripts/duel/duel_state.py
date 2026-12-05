@@ -25,25 +25,13 @@ from scripts.constants import (
     DASH_TRAIL_TICKS,
 )
 from scripts.duel.actions import (
-    ACT_DASH_LEFT,
-    ACT_DASH_RIGHT,
     ACT_IDLE,
-    ACT_JUMP,
-    ACT_JUMP_SLASH,
-    ACT_LEFT,
-    ACT_LEFT_JUMP,
-    ACT_RIGHT,
-    ACT_RIGHT_JUMP,
-    ACT_ROLL_LEFT,
-    ACT_ROLL_RIGHT,
-    ACT_SLASH_LEFT,
-    ACT_SLASH_RIGHT,
-    ACT_STAR_LEFT,
-    ACT_STAR_RIGHT,
 )
 from scripts.duel.arena import ARENAS, ARENA_H_PX, ARENA_W_PX, TILE_SIZE, build_tilemap_dict, get_arena
 from scripts.duel.arena_art import ArenaStage, get_arena_thumbnail
 from scripts.duel.bots import DuelBot, make_bot
+from scripts.duel.intent import DuelIntent
+from scripts.duel.match import DuelMatch
 from scripts.duel.policy import (
     DEFAULT_MODEL_PATH,
     DIFFICULTY_PROFILES,
@@ -55,8 +43,6 @@ from scripts.duel.sim import (
     DUEL_MAX_HP,
     DUEL_SLASH_COOLDOWN,
     DUEL_STAR_COOLDOWN,
-    PW,
-    DuelSim,
     FighterState,
 )
 from scripts.entities import afterimage
@@ -103,6 +89,36 @@ ALL_OPPONENTS: Tuple[DifficultyProfile, ...] = DIFFICULTY_PROFILES + (SCRIPTED_P
 # The duel's keys beyond the campaign's bindings (settings.key_bindings["GameState"])
 BLOCK_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT)  # block / parry
 STAR_KEYS = (pygame.K_c, pygame.K_k)  # shuriken
+# Mouse buttons as in the campaign: the left one shoots (the katana here), the right one dashes
+MOUSE_PRESSES = {1: "slash", 3: "dash"}
+
+
+def duel_key(key: int) -> Tuple[Optional[str], Optional[str]]:
+    """What a key does in the duel: ("left" / "right", None) for held movement,
+    (None, press) for a DuelIntent press, (None, None) for nothing."""
+    bound = settings.key_bindings.get("GameState", {})
+
+    def is_(action: str) -> bool:
+        return key in bound.get(action, ())
+
+    if is_("left"):
+        return "left", None
+    if is_("right"):
+        return "right", None
+    if key in BLOCK_KEYS:
+        return None, "block"
+    if is_("jump"):
+        return None, "jump"
+    if is_("dash"):
+        return None, "dash"
+    if is_("shoot") or key == pygame.K_j:
+        return None, "slash"
+    if key in STAR_KEYS:
+        return None, "star"
+    if is_("roll"):
+        return None, "roll"
+    return None, None
+
 
 VIEW_W = 416
 VIEW_H = 256
@@ -401,26 +417,15 @@ class DuelGameState(State):
         self.arena_id = arena_id % len(ARENAS)
         self.showcase = showcase
         self.best_of = best_of
-        self.wins_needed = best_of // 2 + 1
 
-        self.sim = DuelSim(arena_id=self.arena_id, record_fx=True, max_ticks=3600)
+        # The match (rounds, countdowns, hitstop, score); its first round starts at the end of __init__
+        self.match = DuelMatch(self.arena_id, best_of=best_of, max_ticks=3600)
         self.am = AssetManager.get()
         self.audio = AudioService.get()
 
         # Build visual Tilemap using real Ninja Game tile assets + bespoke ArenaStage aesthetics
-        self.arena = get_arena(self.arena_id)
         self._tile_game = type("_TMHost", (), {"assets": self._load_tile_assets()})()
-        self.tilemap = Tilemap(self._tile_game, tile_size=TILE_SIZE)
-        self.tilemap.tilemap = build_tilemap_dict(self.arena)
-        self.tilemap.autotile()
-        self.tilemap.invalidate_spatial_cache()
-
-        self.stage = ArenaStage(self.arena_id, self.am)
-        self._tile_layer = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
-        ox0 = (ARENA_W_PX - VIEW_W) // 2
-        oy0 = (ARENA_H_PX - VIEW_H) // 2
-        self.tilemap.render(self._tile_layer, offset=(ox0, oy0))
-        self.stage.grade_tiles(self._tile_layer, self.arena)
+        self._build_arena(self.arena_id)
 
         try:
             self.star_img = self.am.get_image("star.png")
@@ -434,14 +439,7 @@ class DuelGameState(State):
         self._outline_cache: Dict[Tuple[int, bool], pygame.Surface] = {}
 
         # Fighter skin animations
-        self.p0_skin = 5 if showcase else settings.selected_skin
-        self.p1_skin = 2 if showcase else self.profile.skin_index
-        self.anims = [
-            _load_skin_anims(self.am, self.p0_skin),
-            _load_skin_anims(self.am, self.p1_skin),
-        ]
-        self.cur_anim = [self.anims[0]["idle"], self.anims[1]["idle"]]
-        self.cur_action = ["idle", "idle"]
+        self._set_skins(5 if showcase else settings.selected_skin, 2 if showcase else self.profile.skin_index)
         self.trails: List[List[Tuple[int, float, float, pygame.Surface, bool]]] = [[], []]
         self.hit_flash = [0, 0]
 
@@ -451,27 +449,23 @@ class DuelGameState(State):
         self.bot1: Optional[DuelBot] = None
         self._init_controllers()
 
-        # Match & Round state
-        self.scores = [0, 0]
-        self.round_num = 1
-        self.phase = "countdown"  # countdown | playing | round_end | match_end
-        self.phase_timer = 90  # 1.5s crisp countdown
-        self.hitstop = 0
+        # The fighter at the keyboard (None: the AI fights both sides)
+        self.me: Optional[int] = None if showcase else 0
+        self.controls_hint = (
+            "SHOWCASE MODE · TAB AI Brain · R Restart · ESC Menu"
+            if showcase
+            else "A/D Move · W Jump · SPACE/RMB Dash · S Roll · X/LMB Katana · SHIFT Block · C Shuriken · TAB AI Brain"
+        )
+        self.end_hint = "ENTER Rematch | R Setup | ESC Menu"
+
         self.screenshake = 0
         self.fx_tick = 0
         self.show_brain_hud = True
         self.request_menu = False
         self.request_setup = False
 
-        # Live input buffers for human player (fighter 0)
-        self._keys_left = False
-        self._keys_right = False
-        self._buf_jump = 0
-        self._buf_dash = 0
-        self._buf_slash = 0
-        self._buf_star = 0
-        self._buf_block = 0
-        self._buf_roll = 0
+        # What the human player (fighter 0) holds and presses
+        self.intent = DuelIntent()
 
         # FX pools
         self.sparks: List[_SparkFX] = []
@@ -480,14 +474,32 @@ class DuelGameState(State):
         self._rng = random.Random(1337)
 
         # Cumulative match stats for end-of-match card
-        self.stats: Dict[str, Any] = {
-            "parries": [0, 0],
-            "clashes": 0,
-            "stomps": [0, 0],
-            "counters": [0, 0],
-            "wall_jumps": [0, 0],
-        }
+        self.match.on_round_start = self._start_round
         self._start_round()
+
+    def _build_arena(self, arena_id: int) -> None:
+        """The arena's tiles and stage art (pre-rendered once: the arena never changes in a fight)."""
+        self.arena_id = arena_id
+        self.arena = get_arena(arena_id)
+        self.tilemap = Tilemap(self._tile_game, tile_size=TILE_SIZE)
+        self.tilemap.tilemap = build_tilemap_dict(self.arena)
+        self.tilemap.autotile()
+        self.tilemap.invalidate_spatial_cache()
+
+        self.stage = ArenaStage(arena_id, self.am)
+        self._tile_layer = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
+        ox0 = (ARENA_W_PX - VIEW_W) // 2
+        oy0 = (ARENA_H_PX - VIEW_H) // 2
+        self.tilemap.render(self._tile_layer, offset=(ox0, oy0))
+        self.stage.grade_tiles(self._tile_layer, self.arena)
+
+    def _set_skins(self, skin0: int, skin1: int) -> None:
+        """Dress the fighters (the animations start over)."""
+        self.p0_skin = skin0
+        self.p1_skin = skin1
+        self.anims = [_load_skin_anims(self.am, skin0), _load_skin_anims(self.am, skin1)]
+        self.cur_anim = [self.anims[0]["idle"], self.anims[1]["idle"]]
+        self.cur_action = ["idle", "idle"]
 
     def _load_tile_assets(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
@@ -535,8 +547,31 @@ class DuelGameState(State):
             else:
                 self.bot1 = make_bot("tactician", seed=random.randint(1, 99999))
 
+    # The match's state, read (and in tests set) as the duel's own
+    sim = property(lambda self: self.match.sim)
+    scores = property(lambda self: self.match.scores)
+    round_num = property(lambda self: self.match.round_num)
+    stats = property(lambda self: self.match.stats)
+    wins_needed = property(lambda self: self.match.wins_needed)
+
+    @property
+    def phase(self) -> str:
+        return self.match.phase
+
+    @phase.setter
+    def phase(self, value: str) -> None:
+        self.match.phase = value
+
+    @property
+    def hitstop(self) -> int:
+        return self.match.hitstop
+
+    @property
+    def phase_timer(self) -> int:
+        return self.match.phase_timer
+
     def _start_round(self) -> None:
-        self.sim.reset(arena_id=self.arena_id, swap_spawns=False, hp=DUEL_MAX_HP)
+        """A round was set up (DuelMatch.start_round): controllers and effects start fresh."""
         if self.agent0 is not None:
             self.agent0.reset(self.sim, 0)
         if self.agent1 is not None:
@@ -547,15 +582,10 @@ class DuelGameState(State):
         self.hit_flash = [0, 0]
         self.sparks.clear()
         self.popups.clear()
-        self.phase = "countdown"
-        self.phase_timer = 75
-        self._buf_jump = self._buf_dash = self._buf_slash = self._buf_star = self._buf_block = self._buf_roll = 0
+        self.intent.clear()
 
     def _restart_match(self) -> None:
-        self.scores = [0, 0]
-        self.round_num = 1
-        self.stats = {"parries": [0, 0], "clashes": 0, "stomps": [0, 0], "counters": [0, 0], "wall_jumps": [0, 0]}
-        self._start_round()
+        self.match.restart()
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         for act in actions:
@@ -581,92 +611,25 @@ class DuelGameState(State):
             elif e.type == pygame.KEYUP and not self.showcase:
                 self._press(e.key, False)
             elif e.type == pygame.MOUSEBUTTONDOWN and not self.showcase:
-                if e.button == 1:  # as in the campaign: left button shoots (the katana here)
-                    self._buf_slash = 6
-                elif e.button == 3:  # and the right button dashes
-                    self._buf_dash = 6
+                press = MOUSE_PRESSES.get(e.button)
+                if press:
+                    self.intent.press(press)
 
     def _press(self, key: int, down: bool) -> None:
         """A key of the human fighter: the campaign's own bindings (settings), so
         moving, jumping, dashing, rolling and shooting work as in every level;
         the duel's extras on top: Shift blocks / parries, C throws a shuriken."""
-        bound = settings.key_bindings.get("GameState", {})
-
-        def is_(action: str) -> bool:
-            return key in bound.get(action, ())
-
-        if is_("left"):
-            self._keys_left = down
-        elif is_("right"):
-            self._keys_right = down
-        elif not down:
-            return
-        elif key in BLOCK_KEYS:
-            self._buf_block = 6
-        elif is_("jump"):
-            self._buf_jump = 6
-        elif is_("dash"):
-            self._buf_dash = 6
-        elif is_("shoot") or key == pygame.K_j:
-            self._buf_slash = 6
-        elif key in STAR_KEYS:
-            self._buf_star = 6
-        elif is_("roll"):
-            self._buf_roll = 6
-
-    def _threat_dir(self, f0: FighterState) -> int:
-        """Where a block faces: the nearest rival shuriken flying at the fighter, else the rival."""
-        cx = f0.x + PW / 2
-        best = None
-        for proj in self.sim.projectiles:
-            if proj.owner == f0.fighter_id or proj.vx == 0 or (proj.x < cx) != (proj.vx > 0):
-                continue  # one of ours, or flying away
-            d = abs(proj.x - cx)
-            if best is None or d < best[0]:
-                best = (d, proj.x)
-        if best is not None:
-            return 1 if best[1] > cx else -1
-        rival = self.sim.fighters[1 - f0.fighter_id]
-        return 1 if rival.x > f0.x else -1
+        held, press = duel_key(key)
+        if held == "left":
+            self.intent.left = down
+        elif held == "right":
+            self.intent.right = down
+        elif down and press:
+            self.intent.press(press)
 
     def _human_action(self) -> Tuple[int, bool]:
-        """Map live keyboard/mouse buffers into DuelSim's exact discrete action space."""
-        f0 = self.sim.fighters[0]
-        move = (1 if self._keys_right else 0) - (1 if self._keys_left else 0)
-        face_dir = move if move != 0 else (-1 if f0.flip else 1)
-
-        if self._buf_dash > 0 and f0.dashing == 0:
-            self._buf_dash = 0
-            return (ACT_DASH_RIGHT if face_dir > 0 else ACT_DASH_LEFT), True
-        if self._buf_block > 0 and f0.slash_cooldown == 0:
-            # a block is the katana's parry swing, turned to the threat
-            self._buf_block = self._buf_slash = 0
-            return (ACT_SLASH_RIGHT if self._threat_dir(f0) > 0 else ACT_SLASH_LEFT), True
-        if self._buf_slash > 0 and f0.slash_cooldown == 0:
-            self._buf_slash = 0
-            if self._buf_jump > 0:
-                self._buf_jump = 0
-                return ACT_JUMP_SLASH, True
-            return (ACT_SLASH_RIGHT if face_dir > 0 else ACT_SLASH_LEFT), True
-        if self._buf_star > 0 and f0.star_cooldown == 0:
-            self._buf_star = 0
-            return (ACT_STAR_RIGHT if face_dir > 0 else ACT_STAR_LEFT), True
-        if self._buf_jump > 0 and (f0.jumps > 0 or f0.wall_slide):
-            self._buf_jump = 0
-            if move < 0:
-                return ACT_LEFT_JUMP, True
-            if move > 0:
-                return ACT_RIGHT_JUMP, True
-            return ACT_JUMP, True
-        if self._buf_roll > 0 and not f0.rolling:
-            self._buf_roll = 0
-            return (ACT_ROLL_RIGHT if face_dir > 0 else ACT_ROLL_LEFT), True
-
-        if move < 0:
-            return ACT_LEFT, False
-        if move > 0:
-            return ACT_RIGHT, False
-        return ACT_IDLE, False
+        """Map the human's held keys and buffered presses onto DuelSim's action space."""
+        return self.intent.action(self.sim, 0)
 
     def _spawn_burst(
         self, x: float, y: float, color: Tuple[int, int, int], count: int = 16, speed: float = 3.2
@@ -680,10 +643,10 @@ class DuelGameState(State):
     def _add_popup(self, text: str, x: float, y: float, color: Tuple[int, int, int], life: int = 42) -> None:
         self.popups.append(_PopupFX(text, x, y, -0.45, color, life, life))
 
-    def _consume_fx(self) -> None:
-        for ev, d in self.sim.fx_events:
+    def _consume_fx(self, events: Sequence[Tuple[str, Dict[str, Any]]]) -> None:
+        """Sound, sparks, popups and shake for the sim's events (DuelMatch sets the hitstop)."""
+        for ev, d in events:
             if ev == "hit":
-                self.hitstop = max(self.hitstop, 5)
                 self.screenshake = max(self.screenshake, 10)
                 self.hit_flash[d["victim"]] = 8
                 self._play("hit")
@@ -698,7 +661,6 @@ class DuelGameState(State):
                 elif cause == "parry_star":
                     self._add_popup("DEFLECT HIT!", d["x"], d["y"] - 14, COIN_GOLD, 52)
             elif ev == "parry":
-                self.hitstop = max(self.hitstop, 6)
                 self.screenshake = max(self.screenshake, 8)
                 self._play("checkpoint")
                 self._spawn_burst(d["x"], d["y"], COIN_GOLD, count=24, speed=4.5)
@@ -706,7 +668,6 @@ class DuelGameState(State):
                 lbl = f"PARRY x{d['parry_count']}!" if d["parry_count"] > 1 else "PARRY!"
                 self._add_popup(lbl, d["x"], d["y"] - 12, COIN_GOLD, 50)
             elif ev == "clash":
-                self.hitstop = max(self.hitstop, 7)
                 self.screenshake = max(self.screenshake, 12)
                 self._play("wall_jump")
                 self._spawn_burst(d["x"], d["y"], (255, 245, 180), count=28, speed=4.8)
@@ -727,10 +688,8 @@ class DuelGameState(State):
             elif ev == "star_wall":
                 self._spawn_burst(d["x"], d["y"], (220, 230, 255), count=6, speed=1.5)
             elif ev == "ko":
-                self.hitstop = max(self.hitstop, 12)
                 self.screenshake = max(self.screenshake, 16)
                 self._play("level_clear")
-        self.sim.fx_events.clear()
 
     def _play(self, sfx: str, volume: float = 1.0) -> None:
         try:
@@ -761,6 +720,21 @@ class DuelGameState(State):
             pass
 
     def update(self, dt: float) -> None:
+        self._update_visuals()
+        self.intent.decay()
+
+        frozen = self.match.hitstop > 0
+        act0 = act1 = (ACT_IDLE, False)
+        if self.match.fighting:
+            act0, act1 = self._decide_actions()
+        events = self.match.advance(act0, act1)
+        if frozen:
+            return
+        self._consume_fx(events)
+        self._advance_animations()
+
+    def _update_visuals(self) -> None:
+        """What runs every frame, the fight frozen or not: audio, stage, shake, sparks, popups, trails."""
         try:
             self.audio.update()
         except Exception:
@@ -797,38 +771,8 @@ class DuelGameState(State):
             if self.trails[i]:
                 self.trails[i] = [e for e in self.trails[i] if self.fx_tick - e[0] < DASH_TRAIL_TICKS][-DASH_TRAIL_LEN:]
 
-        # Decrement human input buffers
-        self._buf_jump = max(0, self._buf_jump - 1)
-        self._buf_dash = max(0, self._buf_dash - 1)
-        self._buf_slash = max(0, self._buf_slash - 1)
-        self._buf_star = max(0, self._buf_star - 1)
-        self._buf_block = max(0, self._buf_block - 1)
-        self._buf_roll = max(0, self._buf_roll - 1)
-
-        if self.hitstop > 0:
-            self.hitstop -= 1
-            return
-
-        if self.phase == "countdown":
-            self.phase_timer -= 1
-            if self.phase_timer <= 0:
-                self.phase = "playing"
-            self._advance_animations()
-            return
-
-        if self.phase == "round_end":
-            self.phase_timer -= 1
-            if self.phase_timer <= 0:
-                self.round_num += 1
-                self._start_round()
-            self._advance_animations()
-            return
-
-        if self.phase == "match_end":
-            self._advance_animations()
-            return
-
-        # --- Active Playing Tick ---
+    def _decide_actions(self) -> Tuple[Tuple[int, bool], Tuple[int, bool]]:
+        """Both fighters' (action, tap) this tick: the human or the showcase AI, and the rival."""
         if self.showcase:
             if self.agent0 is not None:
                 act0, tap0 = self.agent0.decide_tick(self.sim, 0)
@@ -846,52 +790,7 @@ class DuelGameState(State):
             act1 = getattr(self, "_bot1_act", ACT_IDLE)
         else:
             act1, tap1 = ACT_IDLE, False
-
-        # Step simulation (tap inputs fire when either fighter tapped; apply per-fighter tap cleanly)
-        # Note: DuelSim.step_tick applies tap inputs for both when is_tap=True; to preserve exact
-        # per-fighter tap timing when human taps on arbitrary frames, mask non-tapping fighter's tap flags.
-        eff0 = (
-            act0
-            if tap0
-            else (
-                ACT_LEFT
-                if act0 in (ACT_LEFT, ACT_LEFT_JUMP, ACT_ROLL_LEFT)
-                else (ACT_RIGHT if act0 in (ACT_RIGHT, ACT_RIGHT_JUMP, ACT_ROLL_RIGHT) else ACT_IDLE)
-            )
-        )
-        eff1 = (
-            act1
-            if tap1
-            else (
-                ACT_LEFT
-                if act1 in (ACT_LEFT, ACT_LEFT_JUMP, ACT_ROLL_LEFT)
-                else (ACT_RIGHT if act1 in (ACT_RIGHT, ACT_RIGHT_JUMP, ACT_ROLL_RIGHT) else ACT_IDLE)
-            )
-        )
-
-        summary = self.sim.step_tick(eff0, eff1, is_tap=True)
-        self.stats["parries"][0] += summary.parries[0]
-        self.stats["parries"][1] += summary.parries[1]
-        self.stats["clashes"] += summary.clashes
-        self.stats["stomps"][0] += summary.stomps[0]
-        self.stats["stomps"][1] += summary.stomps[1]
-        self.stats["counters"][0] += summary.counters[0]
-        self.stats["counters"][1] += summary.counters[1]
-        self.stats["wall_jumps"][0] += summary.wall_jumps[0]
-        self.stats["wall_jumps"][1] += summary.wall_jumps[1]
-        self._consume_fx()
-        self._advance_animations()
-
-        if self.sim.done:
-            if self.sim.winner == 0:
-                self.scores[0] += 1
-            elif self.sim.winner == 1:
-                self.scores[1] += 1
-            if self.scores[0] >= self.wins_needed or self.scores[1] >= self.wins_needed:
-                self.phase = "match_end"
-            else:
-                self.phase = "round_end"
-                self.phase_timer = 110
+        return (act0, tap0), (act1, tap1)
 
     def _advance_animations(self) -> None:
         for i, f in enumerate(self.sim.fighters):
@@ -1044,7 +943,8 @@ class DuelGameState(State):
                 if self.sim.winner == 0
                 else (f"{self.p1_label} TAKES ROUND {self.round_num}!" if self.sim.winner == 1 else "DOUBLE KO!")
             )
-            self._render_center_banner(surface, win_lbl, SUCCESS_GREEN if self.sim.winner == 0 else WARN_RED)
+            mine = self.sim.winner == (0 if self.me is None else self.me)
+            self._render_center_banner(surface, win_lbl, SUCCESS_GREEN if mine else WARN_RED)
         elif self.phase == "match_end":
             self._render_match_end_card(surface)
 
@@ -1127,12 +1027,9 @@ class DuelGameState(State):
         surface.blit(tlbl, tlbl.get_rect(centerx=mid.centerx, y=mid.y + 24))
 
         # Compact bottom control bar
-        hint = (
-            "SHOWCASE MODE · TAB AI Brain · R Restart · ESC Menu"
-            if self.showcase
-            else "A/D Move · W Jump · SPACE/RMB Dash · S Roll · X/LMB Katana · SHIFT Block · C Shuriken · TAB AI Brain"
-        )
-        ht = _render_text(hint, 11, TEXT_MUTED)
+        ht = _render_text(self.controls_hint, 11, TEXT_MUTED)
+        if ht.get_width() > w - 60:  # a small window: the smaller font still fits it
+            ht = _render_text(self.controls_hint, 9, TEXT_MUTED)
         bar = pygame.Rect((w - ht.get_width() - 28) // 2, h - 28, ht.get_width() + 28, 22)
         draw_pill(surface, bar, bg=(8, 12, 24, 175), border=(90, 118, 148, 120))
         surface.blit(ht, ht.get_rect(center=bar.center))
@@ -1178,15 +1075,15 @@ class DuelGameState(State):
         surface.blit(scrim, (0, 0))
 
         card = pygame.Rect(w // 2 - 230, h // 2 - 145, 460, 290)
-        p0_won = self.scores[0] > self.scores[1]
-        col = SUCCESS_GREEN if p0_won else WARN_RED
+        winner = 0 if self.scores[0] > self.scores[1] else 1
+        won = winner == (0 if self.me is None else self.me)
+        col = SUCCESS_GREEN if won else WARN_RED
         draw_card(surface, card, bg=PANEL_BG_DEEP, rim=(*col, 220))
 
-        headline = (
-            f"{self.p0_label} WINS!"
-            if self.showcase and p0_won
-            else (f"{self.p1_label} WINS!" if self.showcase else ("VICTORY!" if p0_won else "DEFEATED"))
-        )
+        if self.me is None:
+            headline = f"{self.p0_label if winner == 0 else self.p1_label} WINS!"
+        else:
+            headline = "VICTORY!" if won else "DEFEATED"
         ht = _render_text(headline, 34, col)
         surface.blit(ht, ht.get_rect(centerx=card.centerx, y=card.y + 22))
         sc = _render_text(f"{self.p0_label}  {self.scores[0]}  -  {self.scores[1]}  {self.p1_label}", 18, TEXT_PRIMARY)
@@ -1209,5 +1106,5 @@ class DuelGameState(State):
             y += 24
 
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 52)
-        foot = _render_text("ENTER Rematch | R Setup | ESC Menu", 12, READY_CYAN)
+        foot = _render_text(self.end_hint, 12, READY_CYAN)
         surface.blit(foot, foot.get_rect(centerx=card.centerx, y=card.bottom - 34))

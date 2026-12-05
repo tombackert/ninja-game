@@ -225,7 +225,7 @@ def test_duel_dash_through_hit_clash_ko_no_crash():
     st.sim.fighters[0].x = st.sim.fighters[1].x - 20
     st.sim.fighters[0].y = st.sim.fighters[1].y
     st.sim.fighters[0].flip = False
-    st._buf_dash = 5
+    st.intent.press("dash")
     for _ in range(30):
         st.update(1 / 60)
         st.render(screen)
@@ -238,7 +238,7 @@ def test_duel_dash_through_hit_clash_ko_no_crash():
     st.sim.fighters[0].x = st.sim.fighters[1].x - 16
     st.sim.fighters[0].y = st.sim.fighters[1].y
     st.sim.fighters[0].flip = False
-    st._buf_dash = 5
+    st.intent.press("dash")
     for _ in range(30):
         st.update(1 / 60)
         st.render(screen)

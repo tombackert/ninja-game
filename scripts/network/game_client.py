@@ -152,6 +152,9 @@ class GameClient:
         }
         self._last_snap_recv_tick: int | None = None
         self._snaps_this_update = 0
+        # A duel server (mode "duel") sends its whole state every tick instead
+        # of snapshots: the newest ones, oldest first (scripts/duel/net_state.py)
+        self.duel_states: List[Dict[str, Any]] = []
 
         # Timing
         self._last_heartbeat_time = 0.0
@@ -447,6 +450,8 @@ class GameClient:
             self._handle_connect_reject(payload)
         elif msg_type == "snapshot":
             self._handle_snapshot(payload)
+        elif msg_type == "duel_state":
+            self._handle_duel_state(payload)
         elif msg_type == "heartbeat_ack":
             self._handle_heartbeat_ack(payload)
         elif msg_type == "player_joined":
@@ -562,6 +567,31 @@ class GameClient:
             snapshot = SnapshotService.deserialize(data)
 
         self._accept_snapshot(tick, snapshot, ack)
+
+    def _handle_duel_state(self, payload: Dict[str, Any]) -> None:
+        """Keep a duel server's state; an older one arriving late is dropped."""
+        self._last_server_message_time = time.time()
+        tick = payload.get("tick")
+        if not isinstance(tick, int) or (self.duel_states and tick <= self.duel_states[-1]["tick"]):
+            return
+        self._server_tick = tick
+        self._level = payload.get("arena", self._level)
+        self._mode = "duel"
+        self._host_id = payload.get("host", self._host_id)
+        self.newest_snapshot_arrival = self.transport.last_arrival or time.time()
+        ack = (payload.get("acks") or {}).get(str(self._player_id))
+        if isinstance(ack, int):
+            self._input_ack_tick = max(self._input_ack_tick, ack)
+        if not self._joined and self._connect_started:
+            self._joined = True
+            self.netstats.event(
+                "joined", tick=tick, ms=round((time.perf_counter() - self._connect_started) * 1000.0, 1)
+            )
+        self.net_stats["snapshots_recv"] += 1
+        self._snaps_this_update += 1
+        self.duel_states.append(payload)
+        if len(self.duel_states) > 60:
+            del self.duel_states[0]
 
     def _resolve_delta_base(self, base_tick: Any) -> SimulationSnapshot | None:
         """Find the snapshot a delta must be applied to."""
