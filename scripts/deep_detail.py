@@ -204,6 +204,8 @@ def strata_tile(kind: str, x: int, y: int) -> Optional[pygame.Surface]:
 # Fade masks by their corners' opacities (in FADE_STEPS steps): few, so kept
 _FADES: Dict[tuple, pygame.Surface] = {}
 FADE_STEPS = 16
+# Opacities by corner shades: as few as dressing.gradient's gradients, and asked for every tile
+_ALPHAS: Dict[tuple, tuple] = {}
 
 
 def fade_alphas(corners: tuple) -> tuple:
@@ -211,11 +213,14 @@ def fade_alphas(corners: tuple) -> tuple:
     with these corner shades (dressing.Dresser corners, hundredths): none where a
     corner is unshaded, FADE_FLOOR where it is shaded at all, full from FADE_SPAN
     below."""
-    step = 255 / (FADE_STEPS - 1)
-    return tuple(
-        0 if c >= 100 else round(min(255, FADE_FLOOR + (255 - FADE_FLOOR) * (100 - c) / FADE_SPAN) / step) * step
-        for c in corners
-    )
+    alphas = _ALPHAS.get(corners)
+    if alphas is None:
+        step = 255 / (FADE_STEPS - 1)
+        alphas = _ALPHAS[corners] = tuple(
+            0 if c >= 100 else round(min(255, FADE_FLOOR + (255 - FADE_FLOOR) * (100 - c) / FADE_SPAN) / step) * step
+            for c in corners
+        )
+    return alphas
 
 
 def _fade_mask(alphas: tuple, size: int) -> pygame.Surface:
