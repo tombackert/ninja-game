@@ -268,7 +268,7 @@ def test_route_mode_draws_selects_orders_and_deletes_waypoints(layer):
     assert not layer.handle_event(_event(key, key=pygame.K_a, mod=0), None)  # scrolling stays the editor's
 
 
-def test_route_mode_drafts_plans_and_saves_the_plan(layer):
+def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     import pygame
 
     surf = pygame.Surface((640, 360), pygame.SRCALPHA)
@@ -288,5 +288,7 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer):
     layer.render(surf, (0, 200), font, (5, 19))  # with the planned path
     layer.add((5, 22), (5, 22))  # inside the rock of the first ledge: nobody gets there
     layer.move(-1)
+    # Failing takes every search from every arrival; one arrival is enough to show the report
+    monkeypatch.setattr(route, "ARRIVALS", 1)
     layer.plan(wait=True)
     assert layer.status.startswith("UNREACHED") and layer.failed_at is not None
