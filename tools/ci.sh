@@ -34,7 +34,7 @@ job_lint() {
 }
 
 job_test() {
-    pytest -n auto --durations=10
+    pytest -n auto --durations=10 -rfE
 }
 
 base_python() {
