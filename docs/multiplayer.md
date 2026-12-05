@@ -201,6 +201,13 @@ Protocol decisions:
 - **Protocol version.** `connect_request` carries `version`
   (`PROTOCOL_VERSION` in `messages.py`); the server rejects another version
   with a clear reason instead of letting it run with a broken state.
+- **The server keeps real time.** A stall of up to 1 s is caught up with
+  back-to-back ticks instead of being dropped, so the server world never
+  runs slower than the clients' prediction. On macOS the server also lifts
+  the "darwin background" state every second: spawned by the packaged app,
+  macOS throttled it to timers every ~100 ms (about 30 ticks/s, the world at
+  half speed, every own ninja snapping back). Each lift is logged as
+  `server_background_lifted`.
 - **The hosted server follows its game.** It gets `--parent-pid` and shuts
   down when the host's game exits; closing the window also leaves the
   session cleanly.
@@ -301,6 +308,7 @@ The older cumulative fields (`interp_underruns`, `remote_frozen_frames`,
 | Field | Meaning |
 | --- | --- |
 | `tick_ms_*`, `tick_interval_ms_*`, `hitches` | Simulation time per tick, time between tick starts; hitches are ticks > 16.7 ms or starting > 33 ms after the previous one |
+| `background_lifts` | Times macOS had put the server into background throttling and the server lifted it (see below) |
 | `full_bytes_*`, `delta_bytes_*` | Sizes of sent snapshot packets |
 | `input_stalls` | Gaps of 100 ms or more between a client's inputs |
 | `peers.<id>` | Per client: `c2s_loss_pct`, `c2s_jitter_ms`, `starved_pct` / `burst_pct` (server ticks in which no / 2+ new inputs arrived), `no_step_pct` / `multi_step_pct` (ticks in which the player made no / 2+ physics steps), `backlog` (inputs waiting), `ticks` (counts, also `filled`, `dropped`, `late_actions`), `link` (rx = client to server, tx = server to client), `client` (the client's own summary from its heartbeats) |
@@ -311,4 +319,4 @@ log alone shows how the session went for every player.
 **Events:** client `connected`, `joined` (with ms since connecting),
 `net_stall`, `correction` (> 8 px), `respawn`, `remote_freeze`, `client_hitch`
 (> 50 ms), `disconnected`; server `client_joined`, `client_left`,
-`input_stall`, `server_hitch`.
+`input_stall`, `server_hitch`, `server_background_lifted`.
