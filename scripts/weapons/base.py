@@ -37,15 +37,16 @@ class NoneWeapon(Weapon):
 
 
 # --- Who holds which weapon -------------------------------------------------
-# Single player: temporary run powerup picked up from Item Blocks (or Start Pass),
-# stored on `player.run_weapon` / `player.run_ammo` / `player.run_gear` / `player.run_shield`
-# and lost on hit (Mario rule). Multiplayer: each player carries a Loadout
-# (scripts/weapons/loadout.py) with their own weapon and ammo.
+# Single player and multiplayer alike: a temporary run powerup picked up from
+# Item Blocks (or the Start Pass, single player only), stored on
+# `player.run_weapon` / `player.run_ammo` / `player.run_gear` / `player.run_shield`
+# and lost on hit (Mario rule). A multiplayer player also carries an Armory
+# (`player.armory`, scripts/weapons/armory.py): their unlocks and upgrade levels.
 
 
 class RunInventory:
     """Adapter exposing a single-player `Player`'s temporary run powerup state
-    with the same attribute interface as `Loadout` and `CollectableManager`."""
+    with the same attribute interface as `CollectableManager`."""
 
     __slots__ = ("player",)
 
@@ -110,24 +111,20 @@ class RunInventory:
 
 def equipped_weapon(player) -> str:
     """Display name of the weapon `player` holds (CollectableManager.WEAPONS)."""
-    loadout = getattr(player, "loadout", None)
-    if loadout is not None:
-        return loadout.weapon
     return getattr(player, "run_weapon", "Default")
 
 
 def inventory(player):
     """What `player`'s weapons own and spend (ammo, stars, ownership counts)."""
-    loadout = getattr(player, "loadout", None)
-    if loadout is not None:
-        return loadout
     return RunInventory(player)
 
 
 def upgrade_level(player, name: str) -> int:
-    """Upgrade tier (1..3) of `name` for `player` (defaults to 1 in multiplayer/tests)."""
-    if getattr(player, "loadout", None) is not None:
-        return 1
+    """Upgrade tier (1..3) of `name` for `player`: from their Armory in
+    multiplayer, from the saved game in single player (1 without either)."""
+    armory = getattr(player, "armory", None)
+    if armory is not None:
+        return armory.level(name)
     cm = getattr(getattr(player, "game", None), "cm", None)
     get_lv = getattr(cm, "get_level", None)
     if callable(get_lv):
@@ -136,9 +133,7 @@ def upgrade_level(player, name: str) -> int:
 
 
 def clear_if_empty(player) -> None:
-    """In single player, clear a consumable run weapon once its pickup charges run out."""
-    if getattr(player, "loadout", None) is not None:
-        return
+    """Clear a consumable run weapon once its pickup charges run out."""
     if getattr(player, "run_ammo", 0) <= 0 and getattr(player, "run_weapon", "Default") in (
         "Gun",
         "Rifle",
@@ -154,6 +149,6 @@ def clear_if_empty(player) -> None:
 def spawn_kwargs(player) -> dict:
     """Extra projectile spawn arguments: in multiplayer the shooter's ID
     (PvP hits and kill credit; single-player shots have no owner)."""
-    if getattr(player, "loadout", None) is None:
+    if getattr(player, "armory", None) is None:
         return {}
     return {"owner_id": player.id}

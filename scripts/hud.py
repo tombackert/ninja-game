@@ -593,18 +593,6 @@ class GameHUD:
                 )
             dirty = _union(dirty, w_pill)
             y += pill_h + gap_y
-        elif ammo_total > 0 and getattr(player, "loadout", None) is not None:
-            a_icon = _load_icon("weapons/ammo.png", 11, 9, "normal")
-            a_ic_w = a_icon.get_width() if a_icon is not None else 10
-            a_str = str(ammo_total)
-            tw, th = measure_glyph_text(a_str, 8)
-            a_pill = pygame.Rect(x, y, pad_x * 2 + a_ic_w + 3 + tw, pill_h)
-            _draw_card(surface, a_pill)
-            if a_icon is not None:
-                surface.blit(a_icon, (a_pill.x + pad_x, a_pill.y + (pill_h - a_icon.get_height()) // 2))
-            draw_glyph_text(surface, a_str, a_pill.x + pad_x + a_ic_w + 3, a_pill.y + (pill_h - th) // 2, TEXT_MUTED, 8)
-            dirty = _union(dirty, a_pill)
-            y += pill_h + gap_y
 
         # --- 5. Active Gear pill ---
         owned_gear = player._owned_gear() if hasattr(player, "_owned_gear") else "None"
@@ -613,11 +601,7 @@ class GameHUD:
             g_ic_w = g_icon.get_width() if g_icon is not None else 9
 
             if owned_gear == "Shield":
-                loadout = getattr(player, "loadout", None)
-                if loadout is not None:
-                    charges = int(getattr(loadout, "shield", 0))
-                else:
-                    charges = int(getattr(player, "run_shield", 0))
+                charges = int(getattr(player, "run_shield", 0))
                 ready = bool(getattr(player, "shield_ready", False))
                 rearm = int(getattr(player, "shield_rearm", 0))
                 c_str = str(charges)
@@ -673,7 +657,7 @@ class GameHUD:
             y += pill_h + gap_y
 
         # Extra Shield indicator when Shield coexists with another run gear (e.g. Moon Boots + Shield)
-        if getattr(player, "loadout", None) is None and owned_gear != "Shield" and getattr(player, "run_shield", 0) > 0:
+        if owned_gear != "Shield" and getattr(player, "run_shield", 0) > 0:
             s_icon = _load_icon(ITEM_ICONS["Shield"], 10, 10, "normal")
             s_ic_w = s_icon.get_width() if s_icon is not None else 9
             c_str = str(int(player.run_shield))

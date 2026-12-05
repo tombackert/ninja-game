@@ -5,14 +5,20 @@ projectiles and collectables — without pygame display or assets. Uses stub
 classes for rendering/audio dependencies so entity physics and the Tilemap
 work correctly without a display.
 
-Multiplayer rules implemented here (server-authoritative):
-- Per-player coins/ammo (``player.mp_coins`` / ``player.mp_ammo``), captured
-  into snapshots by SnapshotService.
-- Per-player weapon: the one the player equipped in single player, if they
-  own it (``player.loadout``, scripts/weapons/loadout.py); without one they
-  cannot shoot. Projectile weapons spend the player's ammo.
-- Per-player death & respawn: fatal falls and projectile hits cost a life
-  and respawn the player at their spawn point; at 0 lives the player
+Multiplayer rules implemented here (server-authoritative), as in the campaign:
+- Everybody starts bare-handed. Weapons and gear come from the Mystery Item
+  Blocks as temporary run powerups (``player.run_weapon`` / ``run_ammo`` /
+  ``run_gear`` / ``run_shield``, Super Star ``star_timer``), lost on hit
+  (Mario rule). Every player has their own blocks and rolls from their own
+  Armory (``player.armory``, scripts/weapons/armory.py; ``PlayerItemBlocks``
+  in scripts/item_blocks.py), so nobody needs the same unlocks.
+- Race and Co-op play the same rules; only Race has friendly fire
+  (``friendly_fire``: projectiles and the sword hit other players).
+- Per-player coins (``player.mp_coins``), captured into snapshots by
+  SnapshotService.
+- Per-player death & respawn: fatal falls and hits cost a life; a fall
+  respawns the player at their last checkpoint with their powerups gone and
+  their blocks closed again (as a campaign respawn); at 0 lives the player
   respawns with full lives (arena style).
 - Collectables (coins/ammo pickups) are tracked by stable IDs derived from
   tilemap extraction order — identical on client and server because both
@@ -49,11 +55,12 @@ from scripts.entities import Enemy, Player
 from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
 from scripts.input_buffer import InputBuffer
+from scripts.item_blocks import PlayerItemBlocks
 from scripts.level_cache import list_levels
 from scripts.projectile_system import ProjectileSystem
 from scripts.safe_start import start_zones
 from scripts.tilemap import Tilemap
-from scripts.weapons.loadout import Loadout
+from scripts.weapons.armory import ARMORY_WEAPONS, Armory
 
 # Multiplayer modes
 MODE_RACE = "race"  # PvP enabled; first player to touch the finish flag wins
@@ -149,9 +156,7 @@ class HeadlessGame:
     """
 
     MP_START_LIVES = 3
-    MP_START_AMMO = 15
-    MP_START_SHIELD = 3
-    AMMO_PICKUP_AMOUNT = 5
+    AMMO_PICKUP_AMOUNT = 5  # extra shots for a held gun, rifle or stars (ammo pickups)
 
     def __init__(
         self,
@@ -161,6 +166,7 @@ class HeadlessGame:
         finish_ticks: int = DEFAULT_FINISH_TICKS,
         auto_advance: bool = True,
         host_controlled: bool = False,
+        start_weapon: str = "Default",
     ) -> None:
         if mode not in VALID_MODES:
             mode = MODE_RACE
@@ -177,6 +183,8 @@ class HeadlessGame:
         self.level: int = level
         self.mode: str = mode
         self.friendly_fire: bool = mode == MODE_RACE
+        # Tools and tests only (server.py --start-weapon): everybody starts holding it
+        self.start_weapon: str = start_weapon if start_weapon in ARMORY_WEAPONS else "Default"
 
         # Authoritative round loop state
         self.countdown_ticks: int = max(0, int(countdown_ticks))
@@ -245,6 +253,9 @@ class HeadlessGame:
         # The start is safe from enemies (scripts/safe_start.py)
         self.safe_zones = start_zones(self.tilemap, self._spawn_points)
 
+        # Mystery Item Blocks: every player has their own
+        self.item_blocks = PlayerItemBlocks(self.tilemap)
+
         # Spikes, crumbling blocks, flame jets and moving elements.
         # Clock is locked to round_elapsed so server & clients stay in exact lockstep.
         self.hazards = HazardSystem(self.tilemap)
@@ -289,22 +300,24 @@ class HeadlessGame:
         except ValueError:
             return levels[0]
 
-    def _start_lives_for(self, player: Player) -> int:
-        """Starting lives for a player (Lucky Charm grants +1 life, matching single player)."""
-        bonus = 1 if player.gear_name() == "Lucky Charm" else 0
+    def start_lives_for(self, player: Player) -> int:
+        """Starting lives for a player (a worn Lucky Charm grants +1 life, as in single player)."""
+        armory = getattr(player, "armory", None)
+        bonus = 1 if armory is not None and armory.lucky_charm else 0
         return self.MP_START_LIVES + bonus
 
-    def _reset_gear_state(self, player: Player) -> None:
-        """Reset per-round/respawn gear state (Shield charges, Moon Boots air jump)."""
-        player.air_jumps = 1
-        if player.gear_name() == "Shield":
-            player.mp_shield = self.MP_START_SHIELD
-            player.shield_ready = True
-            player.shield_rearm = 0
-        else:
-            player.mp_shield = 0
-            player.shield_ready = False
-            player.shield_rearm = 0
+    def _fresh_run(self, player: Player) -> None:
+        """A round start: full lives, no powerups, the Lucky Charm (if worn)
+        and every block closed again, as a fresh level start in single player."""
+        player.clear_run_powerups()
+        player.air_jumps = 0
+        player.lives = self.start_lives_for(player)
+        armory = getattr(player, "armory", None)
+        if armory is not None and armory.lucky_charm:
+            player.grant_run_gear("Lucky Charm")
+        if self.start_weapon != "Default":
+            player.grant_run_weapon(self.start_weapon)
+        self.item_blocks.restore_player(player.id)
 
     def _reset_players_to_spawn(self) -> None:
         """Place all connected players cleanly on spawn points for a fresh round start."""
@@ -318,7 +331,7 @@ class HeadlessGame:
             player.pos = list(pos)
             player.respawn_pos = list(pos)
             player.velocity = [0, 0]
-            player.lives = self._start_lives_for(player)
+            player.lives = self.start_lives_for(player)
             player.air_time = 0
             player.dashing = 0
             player.jumps = 1
@@ -331,8 +344,8 @@ class HeadlessGame:
             player.rolling = False
             player.roll_angle = 0.0
             player.mp_coins = 0
-            player.mp_ammo = self.MP_START_AMMO
-            self._reset_gear_state(player)
+            self._fresh_run(player)
+        self.item_blocks.reset()
 
     def start_round(self) -> bool:
         """Host starts the round from lobby -> countdown (or directly playing if 0s)."""
@@ -375,21 +388,15 @@ class HeadlessGame:
         return False
 
     def advance_level(self, next_level: Optional[int] = None, *, increment_round: bool = True) -> int:
-        """Load the next level while preserving all connected players and their loadouts."""
+        """Load the next level while preserving all connected players and their Armories."""
         target = self.next_level_id() if next_level is None else next_level
         roster = [
-            (
-                p.id,
-                getattr(getattr(p, "loadout", None), "weapon", "Default"),
-                getattr(p, "mp_name", f"P{p.id}"),
-                getattr(p, "skin", 0),
-                getattr(getattr(p, "loadout", None), "gear", "None"),
-            )
+            (p.id, getattr(p, "armory", None), getattr(p, "mp_name", f"P{p.id}"), getattr(p, "skin", 0))
             for p in self.players
         ]
         self._load_level(target)
-        for pid, weapon, pname, skin, gear in roster:
-            self.add_player(pid, weapon=weapon, name=pname, skin=skin, gear=gear)
+        for pid, armory, pname, skin in roster:
+            self.add_player(pid, armory=armory, name=pname, skin=skin)
         self._pending_steps.clear()
         self._pending_inputs.clear()
         if increment_round:
@@ -437,13 +444,13 @@ class HeadlessGame:
     def add_player(
         self,
         player_id: int,
-        weapon: str = "Default",
+        armory: Optional[Armory] = None,
         name: str = "",
         skin: int = 0,
-        gear: str = "None",
     ) -> Player:
-        """Create a new player at the next available spawn point, holding
-        `weapon`, `gear` and `skin` from their single-player Armory."""
+        """Create a new player at the next available spawn point, bare-handed,
+        with the `armory` (unlocks, upgrade levels, focus) and `skin` of their
+        single-player save."""
         if self._spawn_points:
             pos = list(self._spawn_points[self._spawn_index % len(self._spawn_points)])
             self._spawn_index += 1
@@ -461,11 +468,9 @@ class HeadlessGame:
         player.skin = skin if isinstance(skin, int) and skin >= 0 else 0
         player.air_time = 0
         player.mp_coins = 0
-        player.mp_ammo = self.MP_START_AMMO
         player.mp_name = name or f"P{player_id}"
-        player.loadout = Loadout(player, weapon, gear=gear)
-        player.lives = self._start_lives_for(player)
-        self._reset_gear_state(player)
+        player.armory = armory if isinstance(armory, Armory) else Armory()
+        self._fresh_run(player)
         self.players.append(player)
         self._input_buffers[player_id] = InputBuffer()
         self.session_wins.setdefault(player_id, 0)
@@ -483,6 +488,7 @@ class HeadlessGame:
             if p.id == player_id:
                 removed = self.players.pop(i)
                 self._input_buffers.pop(player_id, None)
+                self.item_blocks.remove_player(player_id)
                 if self.players:
                     self.player = self.players[0]
                 if self.host_id == player_id:
@@ -499,10 +505,9 @@ class HeadlessGame:
         return None
 
     def player_shoot(self, player: Player) -> bool:
-        """Multiplayer shoot: the player's own weapon (player.loadout) and
-        ammo. True if the weapon was used."""
-        loadout = getattr(player, "loadout", None)
-        if loadout is None or loadout.weapon == "Default":
+        """Multiplayer shoot: the weapon the player found (run powerup) and
+        its ammo. True if the weapon was used."""
+        if getattr(player, "run_weapon", "Default") == "Default":
             return False
         result = player.shoot()
         return result is not None
@@ -531,18 +536,21 @@ class HeadlessGame:
                 return
 
     def _respawn(self, player: Player, lose_life: bool) -> None:
-        """Reset a player to their spawn point (or the last checkpoint they reached)."""
+        """Reset a player to their spawn point (or the last checkpoint they
+        reached): powerups gone and their blocks closed again, as a respawn
+        in the campaign (hearts they took stay taken)."""
         if lose_life:
             player.lives -= 1
         if player.lives < 1:
-            player.lives = self._start_lives_for(player)  # arena style: always back in
-            self._reset_gear_state(player)
+            player.lives = self.start_lives_for(player)  # arena style: always back in
+        player.clear_run_powerups()
+        self.item_blocks.restore_player(player.id)
         player.pos = list(player.respawn_pos)
         player.velocity = [0, 0]
         player.air_time = 0
         player.dashing = 0
         player.jumps = 1
-        player.air_jumps = 1
+        player.air_jumps = 0
         player.rolling = False
         player.roll_angle = 0.0
         player.breath = BREATH_FRAMES
@@ -679,6 +687,8 @@ class HeadlessGame:
                         ib.reset()
                 else:
                     touch_checkpoint(self.checkpoints, player)
+                    # head-bonk / dash into this player's own Item Blocks
+                    self.item_blocks.check(player, self)
         self._pending_steps.clear()
         self._pending_inputs.clear()
         # The global death counter is meaningless with per-player respawn.
@@ -715,6 +725,9 @@ class HeadlessGame:
             if player.lives < 1:
                 self._respawn(player, lose_life=False)
 
+        # --- Item Block pickups (each player grabs only their own) ---
+        self.item_blocks.update(self.players, self)
+
         # --- Collectable pickups (Coin Magnet pull + first player to touch wins) ---
         magnet_players = [p for p in self.players if p.gear_name() == "Coin Magnet"]
         for cid, item in list(self.collectables.items()):
@@ -741,8 +754,8 @@ class HeadlessGame:
                 if rect.colliderect(p.rect()):
                     if item["kind"] == "coin":
                         p.mp_coins += 1
-                    else:
-                        p.mp_ammo += self.AMMO_PICKUP_AMOUNT
+                    elif p.run_weapon in ("Gun", "Rifle", "Ninja Stars"):
+                        p.run_ammo += self.AMMO_PICKUP_AMOUNT
                     del self.collectables[cid]
                     self.collected_ids.append(cid)
                     break

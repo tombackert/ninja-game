@@ -319,6 +319,9 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         shield_ready=e.shield_ready,
         shield_rearm=e.shield_rearm,
         shield_charges=e.shield_charges,
+        star_timer=e.star_timer,
+        blocks=[list(b) for b in e.blocks],
+        pickups=[list(b) for b in e.pickups],
     )
 
 
@@ -394,6 +397,12 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["shield_rearm"] = b.shield_rearm
     if a.shield_charges != b.shield_charges:
         d["shield_charges"] = b.shield_charges
+    if a.star_timer != b.star_timer:
+        d["star_timer"] = b.star_timer
+    if a.blocks != b.blocks:
+        d["blocks"] = [list(x) for x in b.blocks]
+    if a.pickups != b.pickups:
+        d["pickups"] = [list(x) for x in b.pickups]
     return d
 
 

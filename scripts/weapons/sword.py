@@ -87,7 +87,7 @@ class SwordWeapon(Weapon):
             item_blocks.hit_rect(hit_rect, player, game)
 
         # Multiplayer: the blade hits other players in Race mode (Co-op disables friendly fire)
-        if getattr(player, "loadout", None) is not None and getattr(game, "friendly_fire", True):
+        if getattr(player, "armory", None) is not None and getattr(game, "friendly_fire", True):
             for other in getattr(game, "players", []):
                 if other is not player and other.rect().colliderect(hit_rect):
                     other.take_hit("sword", source_x=player.rect().centerx)

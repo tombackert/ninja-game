@@ -42,7 +42,7 @@ GUN_PICKUP_AMMO = 8  # bullets granted per item-block pickup (base Lv 1)
 # Rifle (store item): fast sniper shot, limited range & charges per pickup
 RIFLE_PROJECTILE_SPEED = 6.5  # rifle bullet speed
 RIFLE_COOLDOWN_FRAMES = 25  # frames between rifle shots
-RIFLE_AMMO_COST = 2  # ammo consumed per rifle shot (multiplayer / legacy pool)
+RIFLE_AMMO_COST = 2  # ammo consumed per rifle shot from the legacy wallet pool (tools/items_e2e_bot.py)
 RIFLE_MAX_RANGE = 195  # px (~12 tiles: safe long-range, visibly ends inside viewport)
 RIFLE_PICKUP_AMMO = 4  # shots granted per item-block pickup (base Lv 1)
 

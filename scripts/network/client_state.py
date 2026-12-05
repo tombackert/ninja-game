@@ -96,8 +96,8 @@ class ClientState:
         server_view: Compact link summary for this client, echoed in heartbeat acks
         snapshot_ack: Newest snapshot tick the client has reconstructed (its
             delta base; None until the first one)
-        weapon: The weapon the player brought (equipped and owned in single
-            player; "Default" = none)
+        armory: What the player brought from their single-player save
+            (unlocks, upgrade levels, focus; scripts/weapons/armory.py)
     """
 
     player_id: int
@@ -123,9 +123,8 @@ class ClientState:
     report: Dict[str, Any] = field(default_factory=dict)
     server_view: Dict[str, Any] = field(default_factory=dict)
     snapshot_ack: Optional[int] = None
-    weapon: str = "Default"
+    armory: Any = None
     skin: int = 0
-    gear: str = "None"
     last_host_cmd_seq: int = 0
     # Adaptive 0..2-tick input jitter cushion: keeps 1-2 queued inputs on jittery
     # links so bursts do not immediately drain to 0 and starve the next tick.

@@ -16,6 +16,7 @@ from scripts.entities import Enemy  # noqa: E402
 from scripts.multiplayer_state import MultiplayerGameState  # noqa: E402
 from scripts.network.delta import apply_delta, compute_delta  # noqa: E402
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame  # noqa: E402
+from scripts.weapons.armory import Armory  # noqa: E402
 from scripts.network.messages import Message  # noqa: E402
 from scripts.network.netstats import NetStats  # noqa: E402
 from scripts.network.udp_transport import Packet, PacketHeader  # noqa: E402
@@ -104,41 +105,54 @@ def test_countdown_holds_players_until_zero_then_starts():
 # --- Race vs Co-op modes & Friendly Fire ------------------------------------
 
 
+def _armed(hg: HeadlessGame, player_id: int, weapon: str, name: str):
+    """A player holding `weapon` as if they had found it in an Item Block."""
+    player = hg.add_player(player_id, name=name)
+    player.grant_run_weapon(weapon)
+    return player
+
+
+def _shoot_until_done(hg: HeadlessGame, shooter) -> None:
+    shooter.shoot_cooldown = 0
+    assert hg.player_shoot(shooter)
+    for _ in range(10):
+        hg.projectiles.update(hg.tilemap, hg.players, hg.enemies)
+
+
 def test_race_mode_allows_friendly_fire_for_projectiles_and_sword():
     hg = HeadlessGame(level=0, mode=MODE_RACE)
     assert hg.friendly_fire is True
     hg.enemies = []
     hg.collectables = {}
-    a = hg.add_player(1, weapon="Sword", name="A")
-    b = hg.add_player(2, weapon="Gun", name="B")
+    a = _armed(hg, 1, "Sword", "A")
+    b = _armed(hg, 2, "Gun", "B")
+
+    # A bullet hits A: the sword in hand takes the hit (Mario rule) ...
+    a.pos = [b.pos[0] + 16, b.pos[1]]
+    b.flip = False
+    _shoot_until_done(hg, b)
+    assert a.run_weapon == "Default" and a.lives == HeadlessGame.MP_START_LIVES
+    # ... the next one, once A stops blinking, a life
+    a.invulnerable = 0
+    _shoot_until_done(hg, b)
+    assert a.lives == HeadlessGame.MP_START_LIVES - 1
+
+    # The sword hits a bare-handed player in reach: a life
+    a.grant_run_weapon("Sword")
     a.shoot_cooldown = 0
-    b.shoot_cooldown = 0
+    b.run_weapon, b.run_ammo = "Default", 0
     b.pos = [a.pos[0] + 10, a.pos[1]]
     a.flip = False
-    b.invulnerable = 0
-
-    lives_before = b.lives
     assert hg.player_shoot(a)
-    assert b.lives == lives_before - 1
-
-    # Also test projectile PvP hit
-    a.pos = [b.pos[0] + 16, b.pos[1]]
-    a.invulnerable = 0
-    b.flip = False
-    b.shoot_cooldown = 0
-    a_lives_before = a.lives
-    assert hg.player_shoot(b)
-    for _ in range(10):
-        hg.projectiles.update(hg.tilemap, hg.players, hg.enemies)
-    assert a.lives == a_lives_before - 1
+    assert b.lives == HeadlessGame.MP_START_LIVES - 1
 
 
 def test_coop_mode_disables_friendly_fire_while_still_hitting_enemies():
     hg = HeadlessGame(level=0, mode=MODE_COOP)
     assert hg.friendly_fire is False
     hg.collectables = {}
-    a = hg.add_player(1, weapon="Sword", name="A")
-    b = hg.add_player(2, weapon="Gun", name="B")
+    a = _armed(hg, 1, "Sword", "A")
+    b = _armed(hg, 2, "Gun", "B")
     a.shoot_cooldown = 0
     b.shoot_cooldown = 0
     b.pos = [a.pos[0] + 10, a.pos[1]]
@@ -150,7 +164,7 @@ def test_coop_mode_disables_friendly_fire_while_still_hitting_enemies():
     b_lives = b.lives
     assert hg.player_shoot(a)
     assert e not in hg.enemies  # enemy was defeated
-    assert b.lives == b_lives  # teammate unharmed by sword
+    assert b.lives == b_lives and b.run_weapon == "Gun"  # teammate unharmed by sword
 
     # Bullet also passes teammate without damage
     a.pos = [b.pos[0] + 16, b.pos[1]]
@@ -161,7 +175,7 @@ def test_coop_mode_disables_friendly_fire_while_still_hitting_enemies():
     assert hg.player_shoot(b)
     for _ in range(10):
         hg.projectiles.update(hg.tilemap, hg.players, hg.enemies)
-    assert a.lives == a_lives
+    assert a.lives == a_lives and a.run_weapon == "Sword"
 
 
 # --- Goal flag evaluation & automatic level advance -------------------------
@@ -176,8 +190,8 @@ def _place_on_flag(hg: HeadlessGame, player) -> None:
 
 def test_race_mode_first_player_to_flag_wins_and_advances():
     hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=4, finish_ticks=3)
-    hg.add_player(1, weapon="Gun", name="Tom")
-    p2 = hg.add_player(2, weapon="Sword", name="Max")
+    hg.add_player(1, armory=Armory({"Gun": 1}, "Gun"), name="Tom")
+    p2 = hg.add_player(2, armory=Armory({"Sword": 1}, "Sword"), name="Max")
     # Finish countdown
     for _ in range(4):
         hg.simulate_tick()
@@ -202,9 +216,10 @@ def test_race_mode_first_player_to_flag_wins_and_advances():
     assert hg.round_timer == 4
     assert hg.winner_id is None
     assert hg.finished_players == []
-    assert [(p.id, p.mp_name, p.loadout.weapon) for p in hg.players] == [
-        (1, "Tom", "Gun"),
-        (2, "Max", "Sword"),
+    # Everybody keeps their Armory and starts the new level bare-handed
+    assert [(p.id, p.mp_name, p.run_weapon, p.armory.focus_weapon) for p in hg.players] == [
+        (1, "Tom", "Default", "Gun"),
+        (2, "Max", "Default", "Sword"),
     ]
 
 
@@ -408,8 +423,8 @@ def test_host_controlled_round_loop_lobby_countdown_play_finish_next_lobby():
     assert hg.phase == "lobby"
     assert hg.auto_advance is False
 
-    p1 = hg.add_player(1, weapon="Gun", name="Tom")
-    p2 = hg.add_player(2, weapon="Sword", name="Max")
+    p1 = hg.add_player(1, armory=Armory({"Gun": 1}, "Gun"), name="Tom")
+    p2 = hg.add_player(2, armory=Armory({"Sword": 1}, "Sword"), name="Max")
     hg.host_id = 1
     spawn1 = list(p1.pos)
 
@@ -450,9 +465,10 @@ def test_host_controlled_round_loop_lobby_countdown_play_finish_next_lobby():
     assert hg.phase == "lobby"
     assert hg.round_timer == 0
     assert hg.session_wins[1] == 1
-    assert [(p.id, p.mp_name, p.loadout.weapon) for p in hg.players] == [
-        (1, "Tom", "Gun"),
-        (2, "Max", "Sword"),
+    # Everybody keeps their Armory and starts the new level bare-handed
+    assert [(p.id, p.mp_name, p.run_weapon, p.armory.focus_weapon) for p in hg.players] == [
+        (1, "Tom", "Default", "Gun"),
+        (2, "Max", "Default", "Sword"),
     ]
 
     # Host starts next round -> countdown -> playing
@@ -526,8 +542,8 @@ def test_multiplayer_state_host_buttons_vs_guest_view():
     from game import Game
 
     hg = HeadlessGame(level=0, mode=MODE_RACE, countdown_ticks=2, host_controlled=True)
-    p1 = hg.add_player(1, weapon="Sword", name="Tom")
-    hg.add_player(2, weapon="Gun", name="Max")
+    p1 = hg.add_player(1, armory=Armory({"Sword": 1}, "Sword"), name="Tom")
+    hg.add_player(2, armory=Armory({"Gun": 1}, "Gun"), name="Max")
     hg.host_id = 1
 
     def _make_state(pid: int, name: str) -> MultiplayerGameState:
@@ -609,3 +625,74 @@ def test_multiplayer_state_host_buttons_vs_guest_view():
     assert host_st._phase == "lobby" and guest_st._phase == "lobby"
     assert host_st._round_number == 2 and guest_st._round_number == 2
     assert "start_round" in {b for b, _, _ in host_st._buttons}
+
+
+def test_multiplayer_state_shows_only_the_own_item_blocks_and_tells_what_was_found():
+    """Weapons as in the campaign: each client sees the blocks it opened and
+    the pickups waiting for it, and hears what it found or lost."""
+    from game import Game
+
+    from scripts.multiplayer_state import MPPlayer
+
+    hg = HeadlessGame(level=5, mode=MODE_COOP, countdown_ticks=0)
+    hg.enemies = []
+    hg.collectables = {}
+    me = hg.add_player(1, armory=Armory({"Gun": 1}, "Gun"), name="Tom")
+    friend = hg.add_player(2, name="Max")
+
+    st = MultiplayerGameState(player_name="Tom")
+    st._armory = Armory({"Gun": 1}, "Gun")  # what on_enter brings from the save
+    st._game = Game(fullscreen=False, level=5)
+    st._game.predicting = True
+    st._client = _FakeClient(level=5, mode=MODE_COOP, player_id=1)
+    st._my_player_id = 1
+    st._connected = True
+    st._setup_level(5)
+    surf = pygame.Surface((1280, 720))
+
+    def _sync() -> None:
+        st._client.push_snapshot(SnapshotService.capture(hg, include_rng=False, network=True))
+        st.update(1 / 60)
+        st.render(surf)
+
+    hg.simulate_tick()
+    _sync()
+    shown = st._game.item_blocks
+    assert shown.blocks and not any(e["spent"] for e in shown.blocks.values())
+
+    # The friend opens a block: still closed for me
+    block = sorted(hg.item_blocks.blocks)[0]
+    friend.pos = [block[0] * 16 + 4.0, (block[1] + 1) * 16 + 2.0]
+    friend.velocity = [0, -3]
+    hg.simulate_tick()
+    _sync()
+    assert hg.item_blocks.opened_by(2) and not any(e["spent"] for e in shown.blocks.values())
+    assert shown.pickups == []
+
+    # I open it: spent for me, with my pickup rising out of it
+    me.pos = list(friend.pos)
+    me.velocity = [0, -3]
+    hg.simulate_tick()
+    _sync()
+    entry = shown.blocks[f"{block[0]};{block[1]}"]
+    assert entry["spent"] and entry["bump"] > 0
+    assert [(p.block_pos, p.kind) for p in shown.pickups] == [(block, hg.item_blocks.pickups_of(1)[0][2])]
+
+    # The server hands me a gun: popup, and the HUD/prediction see it
+    me.grant_run_weapon("Gun")
+    hg.simulate_tick()
+    _sync()
+    local = st._find_local_player()
+    assert isinstance(local, MPPlayer) and local.run_weapon == "Gun" and local.run_ammo == me.run_ammo
+    assert local.armory.owns("Gun")
+    texts = [p.text for p in st._game.popups.items]
+    assert any("GUN" in t for t in texts), texts
+
+    # A hit knocks it off: LOST popup and the shatter ring
+    me.invulnerable = 0
+    me.take_hit("spikes")
+    hg.simulate_tick()
+    _sync()
+    assert local.run_weapon == "Default" and local.lives == me.lives
+    texts = [p.text for p in st._game.popups.items]
+    assert any("LOST" in t for t in texts), texts

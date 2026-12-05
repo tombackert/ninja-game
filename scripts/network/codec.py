@@ -222,6 +222,12 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     "2",
     "3",
     "4",
+    # Protocol 7: run powerups and each player's own Item Blocks
+    "star_timer",
+    "blocks",
+    "pickups",
+    "Super Star",
+    "Heart",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

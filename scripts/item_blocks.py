@@ -12,6 +12,12 @@ with the sword:
 Everything runs deterministically from tile coordinates and a tick counter
 (never consuming the simulation RNG), so replays, headless checks, and
 multiplayer stay bit-for-bit reproducible.
+
+Multiplayer (``PlayerItemBlocks``) plays the same blocks, but every player
+has their own: each player opens each block once for themselves, rolls the
+drop from their own Armory (their unlocks and focus, scripts/weapons/armory.py)
+and only they can grab what pops out. Nobody needs the same unlocks, and
+nobody takes the blocks away from the others.
 """
 
 from __future__ import annotations
@@ -78,16 +84,20 @@ class PowerupPickup:
     def rect(self) -> pygame.Rect:
         return pygame.Rect(int(self.pos[0]) - 7, int(self.pos[1]) - 7, 14, 14)
 
-    def update(self, players: Iterable, game) -> bool:
-        """Advance rise/bob animation and check pickup collision. Returns True if collected."""
-        if self.collected:
-            return True
+    def animate(self) -> None:
+        """Advance the rise out of the block by one frame."""
         self.age += 1
         t = min(1.0, self.age / ITEM_PICKUP_RISE_FRAMES)
         # Smooth ease-out rise of 16 px out of the block
         ease = 1.0 - (1.0 - t) ** 2
         self.pos[0] = self.origin[0]
         self.pos[1] = self.origin[1] + self.rise_dir * 16.0 * ease
+
+    def update(self, players: Iterable, game) -> bool:
+        """Advance rise/bob animation and check pickup collision. Returns True if collected."""
+        if self.collected:
+            return True
+        self.animate()
         if self.age < ITEM_PICKUP_GRAB_DELAY:
             return False
         prect = self.rect()
@@ -127,6 +137,14 @@ class PowerupPickup:
             item_fx.sparkle(surf, (cx + 5, cy - 5), 1, item_fx.GOLD, 220)
 
 
+def _start_lives(player, game) -> int:
+    """Lives `player` started the run with (hearts heal up to these)."""
+    per_player = getattr(game, "start_lives_for", None)
+    if callable(per_player):  # multiplayer: Lucky Charm is per player
+        return int(per_player(player))
+    return int(getattr(game, "start_lives", getattr(player, "lives", 3)))
+
+
 def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0, 0)) -> None:
     """Grant the collected Item-Block powerup to `player` with popup & SFX feedback."""
     from scripts.world_feedback import BIG_LIFE, CYAN, GOLD, HEART_RED, emit_popup
@@ -136,13 +154,15 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
         hearts_taken = getattr(game, "hearts_taken", None)
         if isinstance(hearts_taken, set):
             hearts_taken.add(block_pos)
-        start_lives = getattr(game, "start_lives", player.lives)
-        if player.lives < start_lives:
+        if player.lives < _start_lives(player, game):
             player.lives += 1
             emit_popup(game, "+1 LIFE", (pos[0], pos[1] - 4), HEART_RED, life=BIG_LIFE)
         else:
+            award = getattr(game, "award_coin", None)
             cm = getattr(game, "cm", None)
-            if cm is not None:
+            if award is not None:  # multiplayer: the player's own score
+                award(getattr(player, "id", None), HEART_COINS)
+            elif cm is not None:
                 cm.coins += HEART_COINS
             emit_popup(game, f"+{HEART_COINS}", (pos[0], pos[1] - 4), GOLD, life=BIG_LIFE)
         if audio is not None:
@@ -208,6 +228,64 @@ def _block_glow_surface(step: int, ts: int = 16) -> pygame.Surface:
     return surf
 
 
+def _owned_and_focus(player, game) -> tuple:
+    """(owns(name) -> bool, focus weapon, focus gear) of `player`: their
+    Armory in multiplayer, the saved game and settings in single player."""
+    armory = getattr(player, "armory", None)
+    if armory is not None:
+        return armory.owns, armory.focus_weapon, armory.focus_gear
+
+    from scripts.collectableManager import CollectableManager
+    from scripts.settings import settings
+
+    focus_weapon = "Default"
+    focus_gear = "None"
+    try:
+        focus_weapon = CollectableManager.WEAPONS[settings.selected_weapon]
+        focus_gear = CollectableManager.GEAR[settings.selected_gear]
+    except (IndexError, TypeError):
+        pass
+    cm = getattr(game, "cm", None)
+    if cm is None:
+        return (lambda name: False), focus_weapon, focus_gear
+    return (lambda name: cm.get_amount(name) > 0), focus_weapon, focus_gear
+
+
+def choose_drop(block_pos: tuple[int, int], seq: int, player, game, heart_ok: bool = True) -> str:
+    """Deterministically choose the powerup a Mystery Block at tile
+    `block_pos` drops for `player` (`seq`: blocks this player opened before)."""
+    tx, ty = block_pos
+    injured = getattr(player, "lives", 3) < _start_lives(player, game)
+
+    # Unified Mystery pool: base items + Heart (if injured) + all unlocked Armory items
+    owns, focus_weapon, focus_gear = _owned_and_focus(player, game)
+    weights: dict[str, int] = {name: 2 for name in BASE_DROP_POOL}
+    if injured and heart_ok:
+        weights["Heart"] = 4
+    for w in POOL_WEAPONS:
+        if owns(w):
+            weights[w] = 6 if w == focus_weapon else 2
+    for g in POOL_GEAR:
+        if owns(g):
+            weights[g] = 6 if g == focus_gear else 2
+
+    # Prefer variety over dropping a non-ammo weapon the player already holds
+    held = getattr(player, "run_weapon", "Default")
+    if held in ("Sword", "Grapple Hook") and len(weights) > 1 and held in weights:
+        weights[held] = max(1, weights[held] // 3)
+
+    items = list(weights.items())
+    total = sum(w for _, w in items)
+    level_num = int(getattr(game, "level", 0)) if str(getattr(game, "level", 0)).isdigit() else 0
+    pick = _det_hash(level_num + 1, tx + 1000, ty + 1000, seq) % max(1, total)
+    acc = 0
+    for name, weight in items:
+        acc += weight
+        if pick < acc:
+            return name
+    return items[0][0]
+
+
 class ItemBlockSystem:
     """Manages all `item_block` tiles and emerging powerup pickups in a loaded level."""
 
@@ -242,52 +320,8 @@ class ItemBlockSystem:
 
     def _choose_drop(self, entry: dict, player, game) -> str:
         """Deterministically choose which powerup emerges from this Mystery Block."""
-        from scripts.collectableManager import CollectableManager
-        from scripts.settings import settings
-
-        tx, ty = entry["pos"]
-        cm = getattr(game, "cm", None)
         hearts_taken: set = getattr(game, "hearts_taken", set())
-        start_lives = getattr(game, "start_lives", getattr(player, "lives", 3))
-        injured = getattr(player, "lives", 3) < start_lives
-        heart_ok = entry["pos"] not in hearts_taken
-
-        # Unified Mystery pool: base items + Heart (if injured) + all unlocked Armory items
-        focus_weapon = "Default"
-        focus_gear = "None"
-        try:
-            focus_weapon = CollectableManager.WEAPONS[settings.selected_weapon]
-            focus_gear = CollectableManager.GEAR[settings.selected_gear]
-        except (IndexError, TypeError):
-            pass
-
-        weights: dict[str, int] = {name: 2 for name in BASE_DROP_POOL}
-        if injured and heart_ok:
-            weights["Heart"] = 4
-
-        if cm is not None:
-            for w in POOL_WEAPONS:
-                if cm.get_amount(w) > 0:
-                    weights[w] = 6 if w == focus_weapon else 2
-            for g in POOL_GEAR:
-                if cm.get_amount(g) > 0:
-                    weights[g] = 6 if g == focus_gear else 2
-
-        # Prefer variety over dropping a non-ammo weapon the player already holds
-        held = getattr(player, "run_weapon", "Default")
-        if held in ("Sword", "Grapple Hook") and len(weights) > 1 and held in weights:
-            weights[held] = max(1, weights[held] // 3)
-
-        items = list(weights.items())
-        total = sum(w for _, w in items)
-        level_num = int(getattr(game, "level", 0)) if str(getattr(game, "level", 0)).isdigit() else 0
-        pick = _det_hash(level_num + 1, tx + 1000, ty + 1000, self._hit_seq) % max(1, total)
-        acc = 0
-        for name, weight in items:
-            acc += weight
-            if pick < acc:
-                return name
-        return items[0][0]
+        return choose_drop(entry["pos"], self._hit_seq, player, game, heart_ok=entry["pos"] not in hearts_taken)
 
     def _trigger(self, key: str, player, game) -> Optional[PowerupPickup]:
         entry = self.blocks.get(key)
@@ -362,6 +396,60 @@ class ItemBlockSystem:
             if pickup.update(player_list, game):
                 self.pickups.remove(pickup)
 
+    def animate(self) -> None:
+        """Looks only (multiplayer client): glow, bumps and rising pickups move
+        on; the server decides what opens and who grabs what."""
+        self.clock += 1
+        for entry in self.blocks.values():
+            if entry["bump"] > 0:
+                entry["bump"] -= 1
+        for pickup in self.pickups:
+            pickup.animate()
+
+    def show_opened(self, opened: set, bump: bool = True) -> list:
+        """Multiplayer client: show exactly the blocks in `opened` (tile
+        positions) spent, the rest unopened. Returns the newly opened ones;
+        they bump when `bump` is set."""
+        newly = []
+        for entry in self.blocks.values():
+            spent = entry["pos"] in opened or entry["orig_variant"] == VARIANT_SPENT
+            if spent == entry["spent"]:
+                continue
+            entry["spent"] = spent
+            entry["tile"]["variant"] = VARIANT_SPENT if spent else entry["orig_variant"]
+            tx, ty = entry["pos"]
+            if hasattr(self.tilemap, "_invalidate_chunks_for_tile"):
+                self.tilemap._invalidate_chunks_for_tile(tx, ty)
+            if spent:
+                newly.append(entry["pos"])
+                if bump:
+                    entry["bump"] = ITEM_BLOCK_BUMP_FRAMES
+        return newly
+
+    def show_pickups(self, waiting: list, rising: bool = True) -> None:
+        """Multiplayer client: the pickups waiting for the own player
+        ([tx, ty, kind]); new ones rise out of their block when `rising`."""
+        current = {(pk.block_pos[0], pk.block_pos[1], pk.kind): pk for pk in self.pickups}
+        ts = self.ts
+        shown = []
+        for item in waiting:
+            try:
+                key = (int(item[0]), int(item[1]), str(item[2]))
+            except (IndexError, TypeError, ValueError):
+                continue
+            pickup = current.get(key)
+            if pickup is None:
+                tx, ty, kind = key
+                cx = (tx + 0.5) * ts
+                cy = (ty + 0.5) * ts
+                blocked_above = bool(self.tilemap.solid_check((cx, (ty - 0.5) * ts)))
+                pickup = PowerupPickup((cx, cy), kind, rise_dir=1 if blocked_above else -1, block_pos=(tx, ty))
+                if not rising:
+                    for _ in range(ITEM_PICKUP_RISE_FRAMES):
+                        pickup.animate()
+            shown.append(pickup)
+        self.pickups = shown
+
     def restore(self) -> None:
         """Restore all blocks to their original unopened variants (respawn / reload)."""
         for entry in self.blocks.values():
@@ -411,11 +499,133 @@ class ItemBlockSystem:
             pickup.render(surf, offset=offset, tick=self.clock)
 
 
+class PlayerItemBlocks:
+    """Multiplayer Item Blocks (server side): every player has their own.
+
+    Each player opens each Mystery Block once for themselves (head-bonk, dash
+    or sword, as in single player), the drop comes from their own Armory
+    (``choose_drop`` reads ``player.armory``) and only they can grab it. The
+    tiles stay solid for everyone, so physics never depends on who opened
+    what. A player who dies gets their blocks back (hearts excepted), as a
+    respawn in the campaign restores the level.
+
+    Snapshots carry each player's opened blocks and waiting pickups
+    (``opened_by`` / ``pickups_of``); the client draws its own.
+    """
+
+    def __init__(self, tilemap) -> None:
+        self.tilemap = tilemap
+        self.ts = tilemap.tile_size
+        tiles_iter = (
+            tilemap.tiles_of_type(ITEM_BLOCK)
+            if hasattr(tilemap, "tiles_of_type")
+            else (t for t in tilemap.tilemap.values() if t.get("type") == ITEM_BLOCK)
+        )
+        # Blocks that can be opened (a block placed spent stays spent)
+        self.blocks: set[tuple[int, int]] = {
+            (int(t["pos"][0]), int(t["pos"][1]))
+            for t in tiles_iter
+            if int(t.get("variant", VARIANT_MYSTERY)) != VARIANT_SPENT
+        }
+        self.opened: dict[int, list[tuple[int, int]]] = {}
+        self.pickups: dict[int, list[PowerupPickup]] = {}
+        self.hearts_taken: dict[int, set] = {}
+        self._seq: dict[int, int] = {}
+
+    @property
+    def empty(self) -> bool:
+        return not self.blocks
+
+    def _open(self, pos: tuple[int, int], player, game) -> Optional[PowerupPickup]:
+        pid = getattr(player, "id", 0)
+        opened = self.opened.setdefault(pid, [])
+        if pos not in self.blocks or pos in opened:
+            return None
+        opened.append(pos)
+        seq = self._seq.get(pid, 0) + 1
+        self._seq[pid] = seq
+        kind = choose_drop(pos, seq, player, game, heart_ok=pos not in self.hearts_taken.get(pid, ()))
+        tx, ty = pos
+        ts = self.ts
+        cx = (tx + 0.5) * ts
+        cy = (ty + 0.5) * ts
+        blocked_above = bool(self.tilemap.solid_check((cx, (ty - 0.5) * ts)))
+        pickup = PowerupPickup((cx, cy), kind, rise_dir=1 if blocked_above else -1, block_pos=pos)
+        self.pickups.setdefault(pid, []).append(pickup)
+        if hasattr(game, "sparks"):
+            spawn_hit_sparks(game, (cx, cy), count=8)
+        return pickup
+
+    def hit_rect(self, rect: pygame.Rect, player, game) -> int:
+        """Open `player`'s unopened blocks overlapping `rect` (sword slash, dash)."""
+        if not self.blocks:
+            return 0
+        ts = self.ts
+        hits = 0
+        for tx in range(rect.left // ts, (rect.right - 1) // ts + 1):
+            for ty in range(rect.top // ts, (rect.bottom - 1) // ts + 1):
+                if self._open((tx, ty), player, game) is not None:
+                    hits += 1
+        return hits
+
+    def check(self, player, game) -> None:
+        """After a physics step of `player`: a head-bonk or a dash opens blocks."""
+        if not self.blocks or getattr(player, "lives", 1) <= 0:
+            return
+        r = player.rect()
+        ts = self.ts
+        if player.collisions.get("up"):
+            ty = (r.top - 1) // ts
+            for tx in range(r.left // ts, (r.right - 1) // ts + 1):
+                self._open((tx, ty), player, game)
+        if hasattr(player, "dash_active") and player.dash_active():
+            self.hit_rect(r.inflate(4, 0), player, game)
+
+    def update(self, players: Iterable, game) -> None:
+        """Let each player's pickups rise; only their owner can grab them."""
+        if not self.pickups:
+            return
+        by_id = {getattr(p, "id", None): p for p in players}
+        for pid, pickups in self.pickups.items():
+            owner = by_id.get(pid)
+            owners = [owner] if owner is not None else []
+            for pickup in pickups[:]:
+                if pickup.update(owners, game):
+                    pickups.remove(pickup)
+                    if pickup.kind == "Heart":
+                        self.hearts_taken.setdefault(pid, set()).add(pickup.block_pos)
+
+    def restore_player(self, player_id: int) -> None:
+        """A respawn: the player's blocks close again, their waiting pickups vanish."""
+        self.opened.pop(player_id, None)
+        self.pickups.pop(player_id, None)
+        self._seq.pop(player_id, None)
+
+    def remove_player(self, player_id: int) -> None:
+        self.restore_player(player_id)
+        self.hearts_taken.pop(player_id, None)
+
+    def reset(self) -> None:
+        """A new round: every block closed for everybody."""
+        self.opened.clear()
+        self.pickups.clear()
+        self.hearts_taken.clear()
+        self._seq.clear()
+
+    def opened_by(self, player_id: int) -> list[list[int]]:
+        return [[tx, ty] for tx, ty in self.opened.get(player_id, ())]
+
+    def pickups_of(self, player_id: int) -> list[list]:
+        return [[p.block_pos[0], p.block_pos[1], p.kind] for p in self.pickups.get(player_id, ())]
+
+
 __all__ = [
     "ITEM_BLOCK",
     "VARIANT_MYSTERY",
     "VARIANT_SPENT",
     "PowerupPickup",
     "ItemBlockSystem",
+    "PlayerItemBlocks",
     "apply_powerup",
+    "choose_drop",
 ]

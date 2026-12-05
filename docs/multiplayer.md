@@ -44,7 +44,8 @@ python app.py --multiplayer --host <ip> --port 7777 --name Tom
 
 ### Controls
 
-Same as single player (arrows/WASD move, W/Up jump, Space dash, X shoot). ESC pauses
+Same as single player (arrows/WASD move, W/Up jump, Space dash, X shoot the
+weapon you found). ESC pauses
 locally — the connection stays alive while paused.
 
 **F2** cycles the network HUD (top right): off → status line → status line
@@ -58,16 +59,42 @@ own-ninja snaps as red marks), and what the server reports about your link.
 
 ## Rules (multiplayer specific)
 
-- Every player brings the weapon equipped in single player, if they own it
-  (unlock weapons in the store first; without one you cannot attack). Each
-  player starts with 15 ammo; ammo pickups give +5. Gun and rifle (2 per
-  shot) shoot it, ninja stars are thrown from it; sword and grapple hook
-  need none. The sword hits other players in reach too.
-- Player projectiles hit **other players** (never the shooter): 1 life per hit.
-- Dash kills and projectile kills on enemies credit a coin to that player.
-- Falling off the map costs a life and respawns you; at 0 lives you respawn
-  with full lives (arena style). Coins (score) persist across deaths.
-- Multiplayer coins/ammo are session-only — they never touch your saved wallet.
+Multiplayer plays like the campaign; **Race** and **Co-op** play the same
+rules, only Race has friendly fire.
+
+- **Weapons and gear come from the Mystery Item Blocks**, as in the
+  campaign: everybody starts bare-handed, a head-bonk, dash or sword slash
+  opens a block, and what pops out is a run powerup (gun, rifle and stars
+  with their pickup ammo, sword, grapple hook, shield, Moon Boots, Coin
+  Magnet, Super Star, a heart when hurt). A hit knocks the held powerup off
+  instead of costing a life (Mario rule); shot empty, the weapon is gone.
+- **Every player has their own blocks.** Each player opens each block once
+  for themselves and rolls the drop from their own save: the items they
+  unlocked in the store (with their upgrade levels) and their Armory focus
+  (3x drop weight). Players do not need the same unlocks, nobody can empty
+  the blocks before the others, and only the opener can grab what pops
+  out. A player sees only their own blocks open.
+- The **Lucky Charm** is the one item worn from the start: focused and
+  owned, it gives +1 life every round. The Start Pass stays single player.
+- **Race (PvP):** player projectiles and the sword hit **other players**
+  (never the shooter): the hit takes the held powerup, without one a life.
+  The first player at the flag wins.
+- **Co-op:** no friendly fire — shots and blades pass teammates, enemies
+  still die. The round ends when everybody has reached the flag.
+- Dash kills, stomps and projectile kills on enemies credit a coin to that
+  player; a heart at full lives gives coins.
+- Falling off the map costs a life and respawns you at your last
+  checkpoint with your powerups gone and your blocks closed again (a
+  respawn in the campaign restores the level the same way); at 0 lives you
+  respawn with full lives (arena style). Coins (score) persist across deaths.
+- A new round closes every block for everybody and clears all powerups.
+- Multiplayer coins are session-only — they never touch your saved wallet.
+
+What a player brings is their **Armory** (`scripts/weapons/armory.py`): the
+client sends its unlocks, upgrade levels and focus once with the connect
+request; the server keeps it on the player and rolls their drops from it
+(`PlayerItemBlocks` in `scripts/item_blocks.py`). Snapshots carry each
+player's run powerups and their own opened blocks and waiting pickups.
 
 ## Two machines / firewall
 
@@ -196,6 +223,8 @@ NINJA_MP_AUTOPILOT=runner NINJA_MP_METRICS=/tmp/a.jsonl python app.py --multipla
 ```
 
 Patterns: `runner` (moves/jumps/dashes), `shooter` (jumps/shoots).
+`mp_e2e.py` starts its server with `--start-weapon Gun` so the shooter bot
+has a weapon without finding one first (a tool option, not a game rule).
 `NINJA_MP_METRICS` writes the client's session log to that file.
 
 To test against an emulated bad network, put `tools/mp_netem.py` between a

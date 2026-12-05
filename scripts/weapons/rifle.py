@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.constants import RIFLE_AMMO_COST, RIFLE_COOLDOWN_FRAMES, RIFLE_MAX_RANGE, RIFLE_PROJECTILE_SPEED
+from scripts.constants import RIFLE_COOLDOWN_FRAMES, RIFLE_MAX_RANGE, RIFLE_PROJECTILE_SPEED
 
 from .base import FireResult, Weapon, clear_if_empty, equipped_weapon, inventory, spawn_kwargs, upgrade_level
 
@@ -12,9 +12,8 @@ class RifleWeapon(Weapon):
 
     @staticmethod
     def _shot_cost(player) -> int:
-        # Multiplayer draws from shared mp_ammo pool (2 per shot); single-player run
-        # pickup carries an explicit shot magazine (1 per shot).
-        return RIFLE_AMMO_COST if getattr(player, "loadout", None) is not None else 1
+        # The run pickup carries an explicit shot magazine (1 per shot)
+        return 1
 
     def can_fire(self, player) -> bool:
         inv = inventory(player)

@@ -56,7 +56,6 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7777)
     parser.add_argument("--name", default="Bot")
-    parser.add_argument("--weapon", default="Default")
     parser.add_argument("--pattern", default="runner")
     parser.add_argument("--duration", type=float, default=10.0)
     parser.add_argument("--report", required=True)
@@ -66,7 +65,6 @@ def main() -> int:
         server_host=args.host,
         server_port=args.port,
         player_name=args.name,
-        weapon=args.weapon,
     )
     events: list[str] = []
     client.on_disconnected(lambda r: events.append(f"disconnected:{r}"))
