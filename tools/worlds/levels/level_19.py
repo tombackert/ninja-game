@@ -18,10 +18,6 @@ def build() -> Level:
     lv.rect(0, 60, 30, 63, "grass")
     lv.rect(0, 64, 30, BOTTOM)
     lv.spawn(3, 59)
-    for x, v in [(6, 0), (14, 1), (22, 2)]:
-        lv.decor(x, 59, v)
-    for x in (9, 18, 26):
-        lv.big_decor(x, 59, 2)
     for x in (13, 25):
         lv.enemy(x, 59)
     lv.coins(4, 57, 28, 3)
@@ -34,7 +30,6 @@ def build() -> Level:
     lv.wp(60, 54, 62, 54, ground=True, label="swamp island")
     for x in (64, 72):
         lv.enemy(x, 54)
-    lv.big_decor(66, 54, 2)
     lv.coins(61, 52, 71, 2)
     # Giant tree: a holed chimney between two trunks, then crates through the canopy
     lv.rect(73, 55, 80, 58, "grass")
@@ -42,7 +37,6 @@ def build() -> Level:
     canopy = [(84, 33, 1), (88, 34, 1), (93, 36, 1), (97, 38, 1), (102, 40, 1), (106, 42, 1)]
     crate_chain(lv, canopy, t="grass", label="canopy crate")
     lv.crumble(97, 38)  # a rotten one
-    lv.big_decor(76, 31, 2)
 
     # --- Stepped temple, climbed via single blocks ------------------------------
     base, x0, x1, steps, sw, sh = 56, 98, 176, 7, 5, 4
@@ -68,7 +62,6 @@ def build() -> Level:
     lv.spikes(116, base - sh * 4 - 1, 117)  # the temple's traps: spikes under the jump to step 4
     for k in range(1, steps):  # coins over the steps, once every block stands
         lv.coins(x0 + sw * k + 1, base - sh * (k + 1) - 3, x0 + sw * k + 2)
-    lv.big_decor(x0 + sw * steps + 4, apex - 1, 1)
 
     # --- Labyrinth inside the temple --------------------------------------------
     mz = Maze(lv, 118, 40, 8, 3, seed=2121, dx=5, dy=5, cw=3, ch=3, border=0, extra_edges=2, start=(4, 0))
@@ -114,17 +107,14 @@ def build() -> Level:
     top = ledges[-1] - 2
     lv.rect(cliff, top, cliff + 31, BOTTOM)
     lv.wp(cliff, top - 1, cliff + 2, top - 1, ground=True, label="cliff top")
-    for x in (7, 15):  # not where the bounce ladder ends
-        lv.enemy(cliff + x, top - 1)
+    lv.enemy(cliff + 15, top - 1)  # not where the bounce ladder ends
     lv.coins(cliff + 4, top - 3, cliff + 14, 2)
-    lv.decor(cliff + 7, top - 1, 2)
 
     # --- Holed chimney up to the high altar ------------------------------------------
     holed_chimney(lv, cliff + 16, 3, top - 16, top, rests=[(1, top - 8)], label="altar chimney", top=False)
     altar = top - 16
     lv.rect(cliff + 23, altar, cliff + 30, altar + 1)  # altar slab, two tiles off the chimney
     lv.wp(cliff + 23, altar - 1, cliff + 25, altar - 1, ground=True, label="altar")
-    lv.big_decor(cliff + 27, altar - 1, 2)
     lv.coins(cliff + 24, altar - 3, cliff + 28, 2)
     lv.flag(cliff + 29, altar - 1)
     lv.wp(cliff + 29, altar - 1, label="flag")

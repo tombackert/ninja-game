@@ -113,10 +113,6 @@ def build() -> Level:
 
     # --- The west end of the bridge -----------------------------------------------------
     lv.spawn(4, TOP - 1)
-    lv.decor(2, TOP - 1, 3)
-    lv.decor(7, TOP - 1, 3)
-    lv.decor(10, TOP - 1, 6)
-    lv.big_decor(14, TOP - 1, 5)
     lv.coins(6, TOP - 3, 26, 3)
     crags(lv, 0, [(19, 1, 2)])
     lv.wp(26, TOP - 1, 28, TOP - 1, ground=True, label="bridge")
@@ -129,7 +125,6 @@ def build() -> Level:
     x = c + 5
     crags(lv, x, [(4, 2, 2), (11, 1, 3), (17, 2, 2)])
     lv.enemy(x + 9, TOP - 1)
-    lv.decor(x + 14, TOP - 1, 6)
     lv.coins(x, TOP - 4, x + 20, 2)
     lv.wp(x + 6, TOP - 1, x + 8, TOP - 1, ground=True, label="span 1 a")
     lv.wp(x + 14, TOP - 1, x + 16, TOP - 1, ground=True, label="span 1 b")
@@ -144,7 +139,6 @@ def build() -> Level:
     x = c + 5
     crags(lv, x, [(5, 2, 2), (12, 2, 2)])
     lv.enemy(x + 9, TOP - 1)
-    lv.big_decor(x + 17, TOP - 1, 5)
     lv.coins(x, TOP - 4, x + 18, 2)
     lv.wp(x + 7, TOP - 1, x + 10, TOP - 1, ground=True, label="span 2 a")
     lv.wp(x + 15, TOP - 1, x + 17, TOP - 1, ground=True, label="span 2 b")
@@ -158,9 +152,6 @@ def build() -> Level:
     # --- The crown of the bridge (banner) ----------------------------------------------
     x = c + 5
     lv.checkpoint(x + 2, TOP - 1)
-    lv.decor(x + 6, TOP - 1, 7)
-    lv.decor(x + 7, TOP - 1, 7)
-    lv.big_decor(x + 10, TOP - 1, 0)
     crags(lv, x, [(13, 2, 3), (20, 1, 2)])
     lv.enemy(x + 18, TOP - 1)
     lv.coins(x + 4, TOP - 4, x + 24, 2)
@@ -175,7 +166,6 @@ def build() -> Level:
     x = c + 5
     crags(lv, x, [(4, 1, 2), (10, 2, 3), (17, 1, 2)])
     lv.enemy(x + 13, TOP - 1)
-    lv.decor(x + 8, TOP - 1, 5)
     lv.coins(x, TOP - 4, x + 20, 2)
     lv.wp(x + 6, TOP - 1, x + 8, TOP - 1, ground=True, label="span 4 a")
     lv.flamejet(x + 7, TOP, "up", on=40, phase=112)
@@ -192,7 +182,6 @@ def build() -> Level:
     x6 = EAST - 12 - sum(gaps6) - 4 * (len(gaps6) - 1)
     crags(lv, x, [(5, 2, 2), (12, 1, 2)])
     lv.enemy(x + 9, TOP - 1)
-    lv.decor(x + 15, TOP - 1, 6)
     lv.coins(x, TOP - 4, x6 - 5, 2)
     lv.wp(x + 7, TOP - 1, x + 10, TOP - 1, ground=True, label="span 5 a")
     lv.wp(x6 - 5, TOP - 1, x6 - 3, TOP - 1, ground=True, label="span 5 b")
@@ -202,8 +191,6 @@ def build() -> Level:
     rests = ((1, 43), (-1, 38), (1, 33), (-1, 28), (1, 23), (-1, 18))
     c = underpass(lv, x6, gaps6, "u6", rests=rests, rim=RIM)
     lv.crumble(c + 2, 23)  # high up the long climb, a rest breaks off
-    lv.big_decor(EAST + 9, RIM - 1, 5)
-    lv.decor(EAST + 13, RIM - 1, 6)
     lv.flag(EAST + 11, RIM - 1)
     lv.wp(EAST + 11, RIM - 1, label="flag")
     # Bridge span & under-bridge pier guards

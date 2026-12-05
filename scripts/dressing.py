@@ -14,11 +14,12 @@ straight lines. Two things break them up, with no map placing anything:
   crystals on Mars, weed and coral on the reef); under some of those with
   air below, one hangs (roots and vines, stalactites, kelp). The sprites
   come from tools/gen_dressing.py (data/images/dressing/) and from the
-  hand-placed decor (data/images/tiles/decor/), picked by a hash of the
-  tile's position, so a level looks the same on every start and machine.
+  decor sprites (data/images/tiles/decor/), picked by a hash of the tile's
+  position, so a level looks the same on every start and machine. Maps
+  place no decor of their own: this is the only decor there is.
 
-Dressing is drawn only in air cells that hold no other tile (no spike, flag
-or decor), and never changes the level: it is not solid and not in the
+Dressing is drawn only in air cells that hold no other tile (no spike or
+flag), and never changes the level: it is not solid and not in the
 physics. A `Dresser` works it out per tile the first time the render loop
 draws that tile and keeps it (a new one after an edit in the editor).
 """
@@ -42,10 +43,10 @@ SHADE_STEP = 4  # corner shades are rounded to this many hundredths: fewer disti
 # Share (of 256) of the edge tiles that get a sprite on top / hanging below
 TOP_SHARE = 96
 UNDER_SHARE = 72
-# Share (of 256) of the top sprites taken from the hand-placed decor instead
+# Share (of 256) of the top sprites taken from the decor sprites instead
 DECOR_SHARE = 40
 
-# Hand-placed decor (tiles/decor/<variant>.png) that suits each tileset's top
+# Decor sprites (tiles/decor/<variant>.png) that suit each tileset's top
 DECOR_TOP = {
     "grass": (0, 1, 2),
     "stone": (),
@@ -91,7 +92,7 @@ class Dresser:
     - `top` / `under` are -1 for no sprite, else a hash the renderer turns
       into a sprite of the tile's set: set only for tiles of a dressed
       tileset whose cell above / below is not in the tilemap (spikes, flags
-      and decor block it; coins and spawners have left the tilemap by then,
+      block it; coins and spawners have left the tilemap by then,
       so dressing may stand behind them)."""
 
     def __init__(

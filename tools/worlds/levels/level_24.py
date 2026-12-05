@@ -19,7 +19,6 @@ def build() -> Level:
     # --- Dry cave ------------------------------------------------------------------------
     lv.carve(1, 9, 40, 14)
     lv.spawn(3, 14)
-    lv.decor(8, 14, 11)
     lv.enemy(12, 14)
     lv.carve(16, 15, 29, 44)  # dry pit in the cave floor
     pillar_run(lv, [(19, 14), (22, 16), (25, 15)], 44, label="cave pillar")
@@ -108,7 +107,6 @@ def build() -> Level:
     pillar_run(lv, [(gx + 12, exit_floor), (gx + 15, exit_floor - 2)], exit_floor + 12, label="exit pillar")
     lv.crumble(gx + 12, exit_floor)
     lv.wp(gx + 19, exit_floor - 1, gx + 20, exit_floor - 1, ground=True, label="past the last pit")
-    lv.decor(gx + 7, exit_floor - 1, 8)
     # A notched shaft up to the flag cave
     lv.rect(gx - 2, exit_floor - 30, gx + 34, 4)
     lv.carve(gx + 21, exit_floor - 22, gx + 23, exit_floor - 6)

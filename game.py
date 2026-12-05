@@ -28,7 +28,6 @@ from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
 from scripts.item_blocks import ItemBlockSystem
 from scripts.keyboardManager import KeyboardManager
-from scripts.particle import Particle
 from scripts.particle_system import ParticleSystem
 from scripts.projectile_system import ProjectileSystem
 from scripts.replay import ReplayManager
@@ -51,9 +50,7 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
     image/animation loads only when first requested (or warmed by menu preload).
     """
     loaders: Dict[str, Callable[[], Any]] = {
-        "decor": partial(am.get_image_frames, "tiles/decor"),
         "grass": partial(am.get_image_frames, "tiles/grass"),
-        "large_decor": partial(am.get_image_frames, "tiles/large_decor"),
         "stone": partial(am.get_image_frames, "tiles/stone"),
         "sand": partial(am.get_image_frames, "tiles/sand"),
         "mars": partial(am.get_image_frames, "tiles/mars"),
@@ -163,7 +160,6 @@ class Game:
         self.movement = [False, False]
 
         # Initialize RNG service to ensure it's ready for gameplay
-        from scripts.rng_service import RNGService
 
         RNGService.get()
 
@@ -259,10 +255,6 @@ class Game:
         # Checkpoints (their banners stay hoisted through a respawn: the tiles are kept)
         self.checkpoints = find_checkpoints(self.tilemap)
 
-        self.leaf_spawners = []
-        for tree in self.tilemap.extract([("large_decor", 2)], keep=True):
-            self.leaf_spawners.append(pygame.Rect(4 + tree["pos"][0], 4 + tree["pos"][1], 23, 13))
-
         # START LOAD LEVEL
         self.enemies = []
         # Only clear players if this is a fresh load, not a respawn
@@ -270,7 +262,6 @@ class Game:
             self.players = []
 
         # RNG Determinism (Issue 48)
-        from scripts.rng_service import RNGService
 
         rng = RNGService.get()
         id_gen = EntityIDGenerator.get()
@@ -476,7 +467,6 @@ class Game:
             item_blocks.update(self.players, self)
 
         self.particle_system.update()
-        self.spawn_leaves()
         self.cm.update(self.player.rect())
 
         for flag_rect in self.flags:
@@ -548,21 +538,3 @@ class Game:
                 self.scroll[axis] = target
             else:
                 self.scroll[axis] += gap / CALM_CAMERA_EASE_FRAMES
-
-    def spawn_leaves(self):
-        rng = RNGService.get()
-        for rect in self.leaf_spawners:
-            if rng.random() * 49999 < rect.width * rect.height:
-                pos = (
-                    rect.x + rng.random() * rect.width,
-                    rect.y + rng.random() * rect.height,
-                )
-                self.particles.append(
-                    Particle(
-                        self,
-                        "leaf",
-                        pos,
-                        velocity=[-0.1, 0.3],
-                        frame=rng.randint(0, 20),
-                    )
-                )

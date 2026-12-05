@@ -10,7 +10,7 @@ Render-only layer that plugs into the existing Atmosphere pipeline
   projectiles, dash afterimages (skin-accented), checkpoints & goal flags,
   coins & hearts, and world decor/fixtures.
 - **World fixtures** (`WorldFixtures`): deterministic, lazily chunk-cached
-  glowing decor lights (Mars crystals, deep-sea anemones/corals/chests) plus
+  glowing dressing lights (Mars crystals, deep-sea anemones/corals) plus
   procedural pixel-art cave torches & crystals (Caves) and bioluminescent
   crystals (Deep Sea). Drawn onto the level surface before entities so they
   receive the standard silhouette outline and stay behind the ninja.
@@ -309,7 +309,7 @@ def fixture_sprites() -> Dict[str, Tuple[pygame.Surface, ...]]:
 
 
 # ---------------------------------------------------------------------------
-# Lazily chunk-cached ambient world fixtures & glowing decor
+# Lazily chunk-cached ambient world fixtures & glowing dressing
 # ---------------------------------------------------------------------------
 
 # Fixture entry: (kind, wx_sprite, wy_sprite, light_wx, light_wy, radius, color, mul_boost, add_strength, phase)
@@ -330,7 +330,6 @@ class WorldFixtures:
         self.tile_count = len(tilemap.tilemap)
         self.offgrid_count = len(getattr(tilemap, "offgrid_tiles", ()))
         self._chunks: Dict[Tuple[int, int], List[_FixtureEntry]] = {}
-        self._offgrid_lights: Optional[List[_FixtureEntry]] = None
 
     def stale(self, tilemap, world: str) -> bool:
         return (
@@ -339,31 +338,6 @@ class WorldFixtures:
             or len(tilemap.tilemap) != self.tile_count
             or len(getattr(tilemap, "offgrid_tiles", ())) != self.offgrid_count
         )
-
-    def _build_offgrid(self) -> List[_FixtureEntry]:
-        if self._offgrid_lights is not None:
-            return self._offgrid_lights
-        out: List[_FixtureEntry] = []
-        world = self.world
-        for tile in getattr(self.tilemap, "offgrid_tiles", ()):
-            kind = tile.get("type")
-            v = tile.get("variant")
-            x, y = tile["pos"]
-            phase = (x * 0.07 + y * 0.05) % math.tau
-            if kind == "decor" and v == 7:
-                out.append(("", 0, 0, x + 8, y + 10, 42, (72, 232, 255), 0.68, 0.34, phase))
-            elif kind == "decor" and v == 11 and world in ("deep", "lagoon"):
-                mul, add = (0.58, 0.22) if world == "deep" else (0.0, 0.14)
-                out.append(("", 0, 0, x + 8, y + 10, 32, (236, 132, 186), mul, add, phase))
-            elif kind == "decor" and v == 9 and world == "deep":
-                out.append(("", 0, 0, x + 8, y + 10, 28, (240, 122, 168), 0.44, 0.16, phase))
-            elif kind == "large_decor" and v == 7 and world == "deep":
-                out.append(("", 0, 0, x + 13, y + 9, 36, (244, 128, 174), 0.50, 0.18, phase))
-            elif kind == "large_decor" and v == 9 and world in ("deep", "lagoon"):
-                mul, add = (0.72, 0.26) if world == "deep" else (0.0, 0.18)
-                out.append(("", 0, 0, x + 10, y + 7, 40, (255, 214, 88), mul, add, phase))
-        self._offgrid_lights = out
-        return out
 
     def _build_chunk(self, cx: int, cy: int) -> List[_FixtureEntry]:
         tilemap = self.tilemap
@@ -393,21 +367,9 @@ class WorldFixtures:
                 if tile is None:
                     continue
                 ttype = tile["type"]
-                v = tile.get("variant", 0)
                 phase = (tx * 1.13 + ty * 0.71) % math.tau
 
-                # 1. Hand-placed glowing grid decor tiles
-                if ttype == "decor":
-                    if v == 7:  # Mars cyan crystal
-                        entries.append(("", 0, 0, tx * ts + 8, ty * ts + 10, 42, (72, 232, 255), 0.68, 0.34, phase))
-                    elif v == 11 and world in ("deep", "lagoon"):  # Sea anemone
-                        mul, add = (0.58, 0.22) if world == "deep" else (0.0, 0.14)
-                        entries.append(("", 0, 0, tx * ts + 8, ty * ts + 10, 32, (236, 132, 186), mul, add, phase))
-                    elif v == 9 and world == "deep":  # Pink coral
-                        entries.append(("", 0, 0, tx * ts + 8, ty * ts + 10, 28, (240, 122, 168), 0.44, 0.16, phase))
-                    continue
-
-                # 2. Dresser-placed glowing decor (matches scripts/dressing.py)
+                # 1. Glowing dressing (matches scripts/dressing.py)
                 top_pick = -1
                 if dress_top_pick is not None:
                     top_pick = dress_top_pick(tx, ty)
@@ -445,7 +407,7 @@ class WorldFixtures:
                             )
                             continue
 
-                # 3. Procedural Cave torches & crystals on open stone ledges
+                # 2. Procedural Cave torches & crystals on open stone ledges
                 if world == "cave" and ttype == "stone" and top_pick < 0:
                     if grid is not None:
                         if (tx, ty - 1) in grid or (tx, ty - 2) in grid:
@@ -477,7 +439,7 @@ class WorldFixtures:
                             ("cave_amethyst", sx, sy, sx + 8, sy + 10, 46, (186, 124, 255), 0.70, 0.24, phase)
                         )
 
-                # 4. Procedural Deep-Sea bioluminescent crystals on underwater reef/stone ledges
+                # 3. Procedural Deep-Sea bioluminescent crystals on underwater reef/stone ledges
                 elif world == "deep" and ttype in ("reef", "stone") and top_pick < 0:
                     if grid is not None:
                         if (tx, ty - 1) in grid:
@@ -527,9 +489,6 @@ class WorldFixtures:
                 for entry in chunk:
                     if x0 <= entry[3] <= x1 and y0 <= entry[4] <= y1:
                         out.append(entry)
-        for entry in self._build_offgrid():
-            if x0 <= entry[3] <= x1 and y0 <= entry[4] <= y1:
-                out.append(entry)
         return out
 
     def render_sprites(self, surf: pygame.Surface, offset: Tuple[int, int], frame: int) -> None:

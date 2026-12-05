@@ -18,7 +18,7 @@ then wall to wall up its chimney and out on to the headland with the flag.
 """
 
 from tools.worlds.builder import DOWN, LEFT, STILL, UP, Level, holed_chimney
-from tools.worlds.kits.water import ANEMONE, CORAL, FAN_CORAL, KELP, SEAWEED, STARFISH, basin, dress, pocket
+from tools.worlds.kits.water import basin, pocket
 
 BOTTOM = 64
 SURF = 31  # the sea's surface at the beach and in the clearing
@@ -37,8 +37,6 @@ def trunks(lv: Level, x0: int, top: int, floor: int, spec, label: str):
         for g0, g1 in gaps:
             lv.carve(x + 3, g0, x + 3, g1)
             lv.water(x + 3, g0, x + 3, g1)
-        if i % 2 == 0:
-            lv.big_decor(x + 1, floor - 1, KELP)
         x += 4
     return x
 
@@ -50,7 +48,6 @@ def build() -> Level:
     lv.rect(-4, SURF, 14, BOTTOM, "sand")
     lv.rect(-4, SURF + 3, 14, BOTTOM)
     lv.spawn(2, SURF - 1)
-    lv.decor(5, SURF - 1, STARFISH)
     lv.coins(4, SURF - 3, 10, 2)
     lv.wp(10, SURF - 1, 14, SURF - 1, ground=True, label="beach")
     lv.rect(15, SURF + 15, 100, BOTTOM)  # the sea floor under the forest
@@ -93,7 +90,6 @@ def build() -> Level:
             lv.wp(x + 3, g0, x + 3, g1, label=f"trunk {i}")
     for k, x in enumerate(range(18, x_end, 4)):
         lv.coin(x, top + 6 + (3 if k % 2 else -3))
-    dress(lv, range(18, x_end, 2), top, (SEAWEED, ANEMONE, CORAL), seed=38)
 
     # --- The clearing: the last lane up to the light, wall to wall up two trunks -------------------------
     cx = x_end  # the last lane, x cx..cx+3, between trunk cx-1 and trunk cx+4
@@ -110,7 +106,6 @@ def build() -> Level:
     lv.checkpoint(cx + 7, cliff - 1)  # halfway
     lv.coins(cx + 1, top - 5, cx + 2)
     lv.coins(cx + 1, top - 11, cx + 2)
-    lv.big_decor(cx + 11, cliff - 1, FAN_CORAL)
     lv.enemy(cx + 14, cliff - 1)
 
     # --- Down the sinkhole into the deep wood --------------------------------------------------------------
@@ -153,7 +148,6 @@ def build() -> Level:
             lv.wp(x + 3, g0, x + 3, g1, label=f"deep trunk {i}")
     for k, x in enumerate(range(d0 + 1, xd, 4)):
         lv.coin(x, dtop + 6 + (3 if k % 2 else -3))
-    dress(lv, range(d0 + 1, xd, 2), dtop, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=381)
 
     # --- Up the last lane into the old sea cave, up its chimney to the headland -----------------------------
     sc = xd  # the last lane
@@ -162,7 +156,6 @@ def build() -> Level:
     lv.water(sc, cave_floor, sc + 2, dfloor - 1, UP)
     lv.carve(sc, cave_floor - 8, sc + 14, cave_floor - 1)
     lv.wp(sc + 3, cave_floor - 1, sc + 5, cave_floor - 1, ground=True, label="sea cave")
-    lv.decor(sc + 7, cave_floor - 1, ANEMONE)
     lv.enemy(sc + 9, cave_floor - 1)
     head = cliff - 6  # the headland's top
     ch = sc + 11  # the chimney's west wall
@@ -184,7 +177,6 @@ def build() -> Level:
     lv.coins(ch + 2, cave_floor - 6, ch + 3)
     lv.coins(ch + 2, cave_floor - 13, ch + 3)
     lv.enemy(ch + 14, head - 1)
-    lv.decor(ch + 11, head - 1, STARFISH)
     lv.coins(ch + 9, head - 3, ch + 17, 2)
     lv.flag(ch + 20, head - 1)
     lv.wp(ch + 20, head - 1, label="flag")

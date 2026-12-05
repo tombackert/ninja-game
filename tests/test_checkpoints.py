@@ -28,7 +28,6 @@ def _build() -> Level:
     lv.spawn(2, GROUND - 1)
     lv.checkpoint(20, GROUND - 1)
     lv.checkpoint(35, GROUND - 1)
-    lv.decor(5, GROUND + 9, 0)  # far below: decor does not hold anyone
     lv.flag(48, GROUND - 1)
     return lv
 

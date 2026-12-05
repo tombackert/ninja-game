@@ -18,9 +18,6 @@ def build() -> Level:
     # --- Landing site and crater field (dash across each crater) ---------------
     lv.rect(0, ground, 81, BOTTOM)
     lv.spawn(3, ground - 1)
-    lv.big_decor(8, ground - 1, 5)
-    lv.decor(12, ground - 1, 6)
-    lv.decor(15, ground - 1, 7)
     for x in (12, 23):
         lv.enemy(x, ground - 1)
     lv.coins(5, ground - 3, 13, 2)
@@ -34,11 +31,8 @@ def build() -> Level:
         lv.wp(cx + w + 1, ground - 1, cx + w + 3, ground - 1, ground=True, label=f"crater {cx} far rim")
     lv.flamejet(55, ground, "up", on=40)  # a fumarole right behind the far rim of the second crater
     lv.flamejet(61, ground - 1, "up", on=40, phase=57)  # a vent in the third crater's rim
-    for x in (42, 59, 76):  # one per stretch, away from the landing spots
+    for x in (59, 76):  # away from the landing spots
         lv.enemy(x, ground - 1)
-    lv.decor(42, ground - 1, 7)
-    lv.decor(58, ground - 1, 6)
-    lv.big_decor(75, ground - 1, 5)
 
     # --- Mesa: 5-wide chimney between a rock needle and the mesa face ----------
     lv.rect(82, 16, 84, ground - 4)  # needle (crawl under it)
@@ -58,7 +52,6 @@ def build() -> Level:
     lv.coins(87, 24, 87)
     for x in (102, 107):  # not right at the chimney exit
         lv.enemy(x, 17)
-    lv.big_decor(101, 17, 5)
 
     # --- Floating rocks over the chasm ------------------------------------------
     rocks = [(114, 19), (118, 18), (123, 20), (127, 19), (132, 21)]  # gaps of 3 and 4
@@ -87,8 +80,6 @@ def build() -> Level:
     lv.wp(156, top - 1, 159, top - 1, ground=True, label="plateau edge (dash)")
     for x in (162, 172):
         lv.enemy(x, top - 1)
-    lv.decor(158, top - 1, 7)
-    lv.big_decor(176, top - 1, 5)
     lv.coins(160, top - 3, 172, 3)
 
     # Crawlway (2 tall, rows 33..34) over pits into a lower tube
@@ -146,7 +137,6 @@ def build() -> Level:
 
     # Launch pad
     lv.rect(zx - 7, top - 1, zx - 6, top - 1)
-    lv.decor(zx - 10, top - 1, 7)
     lv.enemy(zx - 10, top - 1)  # away from the shaft exit
     lv.coins(zx - 1, top - 4, zx + 5, 2)
     lv.rect(zx + 7, top - 1, zx + 9, top - 1)  # flag pedestal

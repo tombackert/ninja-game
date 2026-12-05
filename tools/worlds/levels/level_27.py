@@ -48,10 +48,6 @@ def build() -> Level:
     # --- The valley rim -------------------------------------------------------------------
     lv.rect(0, 50, 14, BOTTOM)
     lv.spawn(3, 49)
-    lv.big_decor(1, 49, 4)
-    lv.decor(6, 49, 4)
-    lv.big_decor(9, 49, 3)
-    lv.decor(12, 49, 5)
     lv.enemy(11, 49)
     lv.coins(4, 47, 10, 2)
     lv.wp(11, 49, 14, 49, ground=True, label="valley rim")
@@ -70,8 +66,6 @@ def build() -> Level:
         "low cap",
     )
     lv.enemy(30, 55)
-    lv.decor(39, 52, 4)
-    lv.big_decor(19, 52, 4)
 
     # --- The Twin Stems: through the rock they stand on, up the slot, out round the cap ------------------
     x = 70  # the rock the twins stand on: x .. x+18
@@ -88,9 +82,6 @@ def build() -> Level:
     lv.coins(x + 6, 46, x + 6)
     lv.coin(x + 5, 39)
     lv.wp(x + 8, 40, x + 14, 40, ground=True, label="east twin cap")
-    lv.big_decor(x + 12, 40, 4)
-    lv.decor(x + 1, ped - 1, 5)
-    lv.big_decor(x + 15, ped - 1, 3)
     x += 14  # the east twin cap's last column
 
     # --- The balanced rocks ------------------------------------------------------------------------
@@ -140,7 +131,6 @@ def build() -> Level:
     hoodoo(lv, x + 4, x + 15, 41, (x + 8, x + 11), BOTTOM, cap_h=3)
     lv.wp(x + 4, 40, x + 7, 40, ground=True, label="the Anvil")
     lv.checkpoint(x + 6, 40)
-    lv.decor(x + 10, 40, 4)
     lv.enemy(x + 13, 40)
     lv.coins(x + 8, 38, x + 14, 2)
     x += 15
@@ -156,7 +146,6 @@ def build() -> Level:
     lv.coins(nx + 3, 35, nx + 3)
     lv.coins(nx + 3, 24, nx + 3)
     lv.wp(nx + 4, 17, nx + 10, 17, ground=True, label="Chimney Rock")
-    lv.decor(nx + 9, 17, 5)
     x = nx + 11
 
     # --- Down over the toadstools ----------------------------------------------------------------------
@@ -171,7 +160,6 @@ def build() -> Level:
         "toadstool",
     )
     lv.enemy(x + 26, 28)
-    lv.big_decor(x + 7, 21, 4)
     x += 37
 
     # --- The Fallen Giant: a hoodoo that toppled across the quicksand and broke --------------------------
@@ -186,7 +174,6 @@ def build() -> Level:
     lv.wp(x + 21, 30, x + 22, 30, ground=True, label="fallen giant cap")
     lv.coins(x + 10, 31, x + 12)
     lv.enemy(x + 17, 33)
-    lv.decor(x + 5, 33, 5)
     x += 23
 
     # --- The Organ Pipes: two worn pipes on a shelf of rock, a tunnel under them into the slot ------------
@@ -201,8 +188,6 @@ def build() -> Level:
     lv.coins(x + 8, 31, x + 8)
     lv.coin(x + 7, 21)
     lv.wp(x + 10, 22, x + 15, 22, ground=True, label="east pipe")
-    lv.decor(x + 13, 35, 5)
-    lv.big_decor(x + 13, 22, 4)
     x += 15
 
     # --- The pins: pebbles balanced on the thinnest needles ----------------------------------------------
@@ -235,7 +220,6 @@ def build() -> Level:
     lv.coins(wx + 3, 8, wx + 3)
     lv.wp(sx - 1, 3, sx + 2, 3, ground=True, label="the Sentinel")
     lv.coins(sx + 1, 1, sx + 9, 2)
-    lv.big_decor(sx + 5, 3, 3)
     lv.flag(sx + 11, 3)
     lv.wp(sx + 11, 3, label="flag")
     # Mushroom-cap, twin-stem, arch & Chimney Rock guards

@@ -61,6 +61,20 @@ def detail_hash(x: int, y: int) -> int:
     return (h >> 13) & 0xFFFF
 
 
+# Decor that maps used to place by hand (tiles/decor, tiles/large_decor). The
+# ground dresses itself now (scripts/dressing.py, deep_detail.py, foliage.py),
+# so a map that still holds some (an old save) loads without it.
+HAND_DECOR = ("decor", "large_decor")
+
+
+def drop_hand_decor(tilemap: dict, offgrid: list) -> None:
+    """Take the hand-placed decor out of a map's tiles, in place."""
+    for key in [k for k, t in tilemap.items() if t.get("type") in HAND_DECOR]:
+        del tilemap[key]
+    if any(t.get("type") in HAND_DECOR for t in offgrid):
+        offgrid[:] = [t for t in offgrid if t.get("type") not in HAND_DECOR]
+
+
 class Tilemap:
     # Safe class defaults so tests creating Tilemap.__new__(Tilemap) work cleanly
     _spatial_valid: bool = False
@@ -503,6 +517,7 @@ class Tilemap:
             self.tilemap = map_data["tilemap"]
             self.tile_size = map_data["tile_size"]
             self.offgrid_tiles = map_data["offgrid"]
+            drop_hand_decor(self.tilemap, self.offgrid_tiles)
             self.water = water_from_rows(map_data.get("water", []))
             self.route = map_data.get("route", [])
             self.hints = map_data.get("hints", [])

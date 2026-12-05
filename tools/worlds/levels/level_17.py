@@ -19,8 +19,6 @@ def build() -> Level:
     for i in range(6):
         lv.rect(0 + i, 70 + i, 14 - i, 70 + i, "grass")
     lv.spawn(3, 69)
-    lv.decor(6, 69, 0)
-    lv.big_decor(10, 69, 2)
     lv.enemy(9, 69)
     lv.coins(4, 67, 10, 2)
     lv.wp(12, 69, 14, 69, ground=True, label="island edge")
@@ -103,7 +101,6 @@ def build() -> Level:
     lv.wp(keep_x, 9, keep_x + 2, 9, ground=True, label="keep")
     lv.enemy(keep_x + 7, 9)  # not where the sky bridge lands
     lv.coins(keep_x + 1, 7, keep_x + 11, 2)
-    lv.big_decor(keep_x + 6, 9, 2)
     lv.flag(keep_x + 12, 9)
     lv.wp(keep_x + 12, 9, label="flag")
     return lv

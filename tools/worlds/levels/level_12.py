@@ -20,10 +20,6 @@ def build() -> Level:
 
     # --- Surface start -------------------------------------------------------
     lv.spawn(4, 9)
-    lv.decor(2, 9, 0)
-    lv.decor(9, 9, 1)
-    lv.big_decor(12, 9, 2)
-    lv.big_decor(20, 9, 0)
     lv.coins(6, 7, 12, 2)
     for x in (15, 25):
         lv.enemy(x, 9)

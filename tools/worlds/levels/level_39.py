@@ -15,7 +15,7 @@ belfry and out on to its roof, high over the sea, with the flag.
 """
 
 from tools.worlds.builder import DOWN, LEFT, STILL, UP, Level
-from tools.worlds.kits.water import ANEMONE, CHEST, CORAL, SEAWEED, STARFISH, dress, pocket
+from tools.worlds.kits.water import pocket
 
 BOTTOM = 80
 CEIL = 35  # the cave's ceiling: its lowest row of rock
@@ -41,7 +41,6 @@ def house(lv: Level, x0: int, x1: int, attic: int = 2, flow: int = STILL, plates
         x = x0 if side < 0 else x1
         lv.carve(x, r0, x, r1)
         lv.water(x, r0, x, r1, STILL)
-    lv.decor(x0 + 2, FLOOR - 1, CORAL)
 
 
 def alley(lv: Level, x0: int, x1: int, flow: int, top: int = CEIL + 1):
@@ -56,8 +55,6 @@ def build() -> Level:
     # --- The quay and the harbour ---------------------------------------------------------------------------
     lv.carve(-36, 20, -5, 29)
     lv.spawn(-32, 29)
-    lv.decor(-28, 29, STARFISH)
-    lv.big_decor(-24, 29, 8)  # an anchor on the quay
     lv.coins(-26, 27, -8, 3)
     lv.enemy(-14, 29)
     lv.wp(-9, 29, -6, 29, ground=True, label="the quay's edge")
@@ -110,7 +107,6 @@ def build() -> Level:
     lv.wp(p0 + 9, 49, p0 + 12, 49, ground=True, label="the great hall")
     lv.checkpoint(p0 + 13, 49)
     lv.enemy(p0 + 17, 49)
-    lv.big_decor(p0 + 20, 49, CHEST)
     lv.coins(p0 + 10, 46, p1 - 10, 3)
     lv.spikes(p1 - 12, 49, p1 - 11)  # the hall's fallen iron chandelier
     lv.wp(p1 - 8, 50, p1 - 2, 54, label="the great hall's east pool")
@@ -162,7 +158,6 @@ def build() -> Level:
     lv.flag(t1 + 3, 1)
     lv.wp(t1 + 3, 1, label="flag")
 
-    dress(lv, range(12, 120, 3), CEIL + 2, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=39)
     # Quay, great-hall & sunken-street turret sentries
     for ex, ey in ((-22, 29), (3, 40), (13, 47), (26, 65), (46, 65), (71, 49), (101, 45)):
         lv.enemy(ex, ey)

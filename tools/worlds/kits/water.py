@@ -11,16 +11,8 @@ leaks.
 from __future__ import annotations
 
 import math
-import random
 
 from tools.worlds.builder import DOWN, LEFT, RIGHT, STILL, UP, Level
-
-# Small decor (tiles/decor): seaweed, coral, starfish and shell, anemone
-SEAWEED, CORAL, STARFISH, ANEMONE = 8, 9, 10, 11
-# Large decor (tiles/large_decor): kelp, fan coral, anchor, treasure chest
-KELP, FAN_CORAL, ANCHOR, CHEST = 6, 7, 8, 9
-SEA_DECOR = (SEAWEED, CORAL, STARFISH, ANEMONE)
-
 
 # --- water --------------------------------------------------------------------------
 
@@ -199,65 +191,19 @@ def arc(lv: Level, cx: float, cy: float, r: float, a0: float, a1: float, thick: 
     return tiles
 
 
-# --- decor --------------------------------------------------------------------------------
-
-
-def floor_at(lv: Level, x: int, y_from: int, y_to: int = 400):
-    """Row of the first solid tile at or below `y_from` in column x (None if none)."""
-    for y in range(y_from, y_to):
-        if lv.is_solid(x, y):
-            return y
-    return None
-
-
-def free(lv: Level, x: int, y: int) -> bool:
-    return not lv.is_solid(x, y) and (x, y) not in lv.objects
-
-
-def dress(lv: Level, xs, y_from: int, variants=SEA_DECOR, seed: int = 0):
-    """Small decor on the floor under row `y_from` at each column of `xs`
-    (where the tile over the floor is free)."""
-    rng = random.Random(seed)
-    for x in xs:
-        fy = floor_at(lv, x, y_from)
-        if fy is not None and free(lv, x, fy - 1):
-            lv.decor(x, fy - 1, rng.choice(variants))
-
-
-def kelp(lv: Level, xs, y_from: int):
-    """Kelp (large decor) on the floor under row `y_from` at each column of `xs`."""
-    for x in xs:
-        fy = floor_at(lv, x, y_from)
-        if fy is not None and free(lv, x, fy - 1):
-            lv.big_decor(x, fy - 1, KELP)
-
-
 __all__ = [
-    "ANCHOR",
-    "ANEMONE",
-    "CHEST",
-    "CORAL",
     "DOWN",
-    "FAN_CORAL",
-    "KELP",
     "LEFT",
     "RIGHT",
-    "SEAWEED",
-    "SEA_DECOR",
-    "STARFISH",
     "STILL",
     "UP",
     "arc",
     "basin",
     "blob",
-    "dress",
     "ellipse_in",
-    "floor_at",
     "flow_of",
-    "free",
     "gears",
     "hollow",
-    "kelp",
     "pocket",
     "ring",
     "ring_flow",

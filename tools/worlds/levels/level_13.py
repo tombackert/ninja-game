@@ -26,8 +26,6 @@ def build() -> Level:
 
     # --- Storey 1: box stairs to a 4-wide chimney --------------------------------
     lv.spawn(3, 140)
-    lv.decor(2, 140, 0)
-    lv.big_decor(10, 140, 1)
     for bx, by in [(7, 139), (12, 137), (17, 135), (22, 133), (27, 131)]:
         box(lv, bx, by)
         lv.coin(bx, by - 2)
@@ -142,8 +140,6 @@ def build() -> Level:
         lv.enemy(x, 7)
     lv.coins(20, 5, 54, 3)
     lv.spikes(41, 7, 42)
-    lv.big_decor(24, 7, 2)
-    lv.decor(50, 7, 2)
     lv.flag(58, 7)
     lv.wp(58, 7, label="flag")
     return lv

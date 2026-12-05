@@ -27,15 +27,7 @@ to the flag.
 
 from tools.worlds.builder import LEFT, Level, holed_chimney, perforate
 from tools.worlds.kits.water import (
-    ANCHOR,
-    ANEMONE,
-    CHEST,
-    CORAL,
-    KELP,
-    SEAWEED,
-    STARFISH,
     basin,
-    dress,
     gears,
     pocket,
     ring,
@@ -59,9 +51,7 @@ def build() -> Level:
     lv.carve(-44, SURF + 10, -41, SURF + 12)  # a hollow at its foot
     lv.rect(-46, SURF + 13, -36, SURF + 13)
     lv.spawn(-39, SURF + 12)
-    lv.decor(-37, SURF + 12, STARFISH)
     lv.coins(-38, SURF + 7, -37)
-    lv.decor(-28, SURF - 1, STARFISH)
     lv.rect(-26, SURF - 3, -24, SURF - 1, "wreck")  # a crate stack
     lv.rect(-25, SURF - 5, -24, SURF - 4, "wreck")
     lv.crumble(-25, SURF - 5, -24)  # the top crate has rotted
@@ -79,7 +69,6 @@ def build() -> Level:
     lv.water(-4, SURF + 2, 0, SURF + 5)
     lv.wp(1, SURF - 1, 2, SURF - 1, ground=True, label="past the second rift")
     lv.coins(-27, SURF - 8, -15, 3)
-    lv.decor(2, SURF - 1, STARFISH)
     lv.rect(4, SURF - 2, 5, SURF - 1, "wreck")  # crates
     lv.spikes(6, SURF - 1, 7)  # broken iron sticking out of the wreckage
     lv.rect(9, SURF - 4, 9, SURF - 1, "wreck")  # a broken mast
@@ -110,7 +99,6 @@ def build() -> Level:
     basin(lv, 36, 39, hull_y, hull_y)
     basin(lv, 37, 38, hull_y + 1, SURF + 3)  # the shaft up from the second eddy
     lv.wp(40, hull_y - 1, 42, hull_y - 1, ground=True, label="hull deck")
-    lv.big_decor(32, hull_y - 1, CHEST)
     lv.coins(40, hull_y - 3, 43, 1)
     # The breach, out over the bay
     lv.carve(h1, hull_y - 2, h1 + 3, hull_y - 1)
@@ -134,13 +122,9 @@ def build() -> Level:
             lv.crumble(mx, hull_y + top + 3)
         lv.wp(mx, hull_y + top + 2, ground=True, label=f"mast {i}")
         lv.coin(mx, hull_y + top + 1)
-    for kx in range(b0 + 3, b1 - 2, 6):
-        lv.big_decor(kx, bs + 5, KELP)
-    dress(lv, range(b0 + 4, b1, 4), bs, (SEAWEED, CORAL, ANEMONE), seed=371)
     isl = b1 + 1  # a rock island at the funnel
     lv.rect(isl, hull_y + 1, isl + 5, BOTTOM)
     lv.wp(isl, hull_y, isl + 2, hull_y, ground=True, label="funnel rock")
-    lv.decor(isl + 1, hull_y, STARFISH)
 
     # --- The triplet eddies: down the funnel, keep east where they mesh ------------------------------------
     d0 = isl + 7
@@ -175,7 +159,6 @@ def build() -> Level:
     lv.rect(bx + 4, by, bx + 9, by + 1)
     lv.wp(bx + 5, by - 1, bx + 7, by - 1, ground=True, label="the bell")
     lv.checkpoint(bx + 6, by - 1)  # halfway
-    lv.decor(bx + 8, by - 1, ANEMONE)
 
     # --- Down the bell's eddy and the one under it into the great eddy round the eye --------------------------
     s1 = (bx + 11, by, bx + 20, by + 13)  # its top runs under the bell's air
@@ -204,8 +187,6 @@ def build() -> Level:
     lv.wp(cx0 + 3, ey + 3, cx0 + 5, ey + 4, label="the gap into the eye")
     lv.wp(e0, ey - 2, e1, ey - 1, label="the eye")
     lv.coins(e0 + 1, ey - 2, e1 - 1, 2)
-    lv.decor(e0 + 1, ey + 4, ANEMONE)
-    lv.decor(e1 - 1, ey + 4, CORAL)
 
     # --- The graveyard of ships ----------------------------------------------------------------------------
     gx = cx0 + 21  # the cave's west wall
@@ -218,7 +199,6 @@ def build() -> Level:
     # A hull on its side to climb out on to, a capsized boat, masts sticking up out of the water
     lv.rect(gx + 5, gy - 2, gx + 12, gy + 3, "wreck")
     lv.wp(gx + 5, gy - 3, gx + 8, gy - 3, ground=True, label="first wreck")
-    lv.big_decor(gx + 11, gy - 3, ANCHOR)
     lv.spikes(gx + 9, gy - 3, gx + 10)  # its broken ribs
     lv.rect(gx + 17, gy - 3, gx + 21, gy - 1, "wreck")
     lv.rect(gx + 18, gy, gx + 20, gy + 3, "wreck")
@@ -261,11 +241,8 @@ def build() -> Level:
         lv.coins(r0 + 1, top - 3, r1 - 1, 2)
     lv.rect(w0 + 30, top - 1, w0 + 30, top + 5, "wreck")
     lv.enemy(w0 + 22, top - 1)
-    lv.decor(w0 + 10, top - 1, STARFISH)
-    lv.decor(w0 + 24, top - 1, CORAL)
     lv.flag(w0 + 40, top - 1)
     lv.wp(w0 + 40, top - 1, label="flag")
-    dress(lv, range(gx + 2, g1, 3), gy, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=37)
     shift(lv, 46)
     # Cliff, hull-deck, mast, bell & upper-ledge guards
     for ex, ey in ((15, 21), (58, 21), (89, 17), (161, 18), (204, 37), (266, 59), (315, 37), (324, 19), (363, 19)):

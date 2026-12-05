@@ -26,9 +26,6 @@ def build() -> Level:
     # --- Start island and pillar run -----------------------------------
     island(lv, 2, 16, 90)
     lv.spawn(5, 89)
-    lv.decor(3, 89, 0)
-    lv.decor(10, 89, 2)
-    lv.big_decor(13, 89, 2)
     lv.coins(8, 88, 11)
     lv.wp(13, 89, 15, 89, ground=True, label="start edge")
 
@@ -52,10 +49,6 @@ def build() -> Level:
     for x in (71, 80, 90):
         lv.enemy(x, 83)
     lv.coins(67, 81, 85, 2)
-    lv.decor(72, 83, 1)
-    lv.decor(77, 83, 0)
-    lv.big_decor(81, 83, 2)
-    lv.big_decor(66, 83, 1)
 
     # --- Ruined tower: 4-wide chimney (x 91..94) from y=83 up to y=56 ---
     # Both walls are 1 thick and full of holes above the rest ledge
@@ -124,7 +117,6 @@ def build() -> Level:
     for x in (cx0 + 6, cx0 + 15):
         lv.enemy(x, ey + 11)
     lv.coins(cx0 + 4, ey + 9, cx0 + 12, 2)
-    lv.big_decor(cx0 + 2, ey + 11, 1)
     # Spires stand on island C: inner shaft 5 wide, 24 tall, door on the left
     sx = cx0 + 14
     lv.rect(sx, ey - 16, sx + 1, ey + 8)  # left spire
@@ -166,8 +158,6 @@ def build() -> Level:
     for x in (gx + 4, gx + 10):
         lv.enemy(x, fy + 3)
     lv.coins(gx + 1, fy + 1, gx + 13, 2)
-    lv.big_decor(gx + 6, fy + 3, 2)
-    lv.decor(gx + 2, fy + 3, 2)
     lv.flag(gx + 12, fy + 3)
     lv.wp(gx + 12, fy + 3, label="flag")
     return lv

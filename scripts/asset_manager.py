@@ -356,11 +356,11 @@ def schedule_menu_preload(
 
     # 6. Core tile sets + detail/dressing for the selected world first, then the rest
     world_tiles = {
-        "sky": ("grass", "stone", "decor", "large_decor"),
-        "cave": ("stone", "grass", "decor", "large_decor"),
-        "desert": ("sand", "stone", "decor", "large_decor"),
-        "mars": ("mars", "stone", "decor", "large_decor"),
-        "sea": ("reef", "wreck", "water/surface", "decor", "large_decor"),
+        "sky": ("grass", "stone", "decor"),
+        "cave": ("stone", "grass", "decor"),
+        "desert": ("sand", "stone", "decor"),
+        "mars": ("mars", "stone", "decor"),
+        "sea": ("reef", "wreck", "water/surface", "decor"),
     }
     ordered_tiles: List[str] = []
     for t in (
@@ -368,7 +368,6 @@ def schedule_menu_preload(
         "grass",
         "stone",
         "decor",
-        "large_decor",
         "spikes",
         "crumble",
         "flamejet",

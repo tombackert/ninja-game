@@ -775,7 +775,6 @@ class MultiplayerGameState(State):
             g.clouds.update()
         if hasattr(g, "particle_system"):
             g.particle_system.update()
-        g.spawn_leaves()
         g.screenshake = max(0, g.screenshake - 1)
         g.hitstop = 0  # server never pauses for hitstop; keep popups/foliage/water running
         g.dead = 0  # global death fade is meaningless in multiplayer

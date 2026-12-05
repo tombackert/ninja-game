@@ -51,20 +51,6 @@ AUTOTILE_MAP = {
     tuple(sorted([(1, 0), (-1, 0), (0, 1), (0, -1)])): 8,
 }
 
-# Pixel sizes of tiles/large_decor/<variant>.png (offgrid decor sits on the ground)
-LARGE_DECOR_SIZE = {
-    0: (31, 9),
-    1: (25, 12),
-    2: (33, 44),
-    3: (19, 22),
-    4: (21, 7),
-    5: (26, 10),
-    6: (13, 42),
-    7: (26, 18),
-    8: (17, 22),
-    9: (19, 13),
-}
-
 FACINGS = {"up": UP, "down": DOWN, "left": LEFT, "right": RIGHT}
 CAST = -1  # spawner variant of an enemy whose kind the level's cast picks on save
 
@@ -263,16 +249,6 @@ class Level:
             if t in self.solid:
                 raise ValueError(f"level {self.map_id}: checkpoint at {(x, y)} overlaps solid tile {t}")
         self.offgrid.append({"type": "checkpoint", "variant": 0, "pos": [x * 16, (y - 1) * 16]})
-
-    def decor(self, x, y, variant):
-        self._obj(x, y, "decor", variant)
-
-    def big_decor(self, x, y, variant):
-        """Offgrid decor standing on the ground tile row below air tile (x, y)."""
-        w, h = LARGE_DECOR_SIZE[variant]
-        self.offgrid.append(
-            {"type": "large_decor", "variant": variant, "pos": [x * 16 + (16 - w) / 2, (y + 1) * 16 - h]}
-        )
 
     def hint(self, x0, y0, x1, y1, text: str):
         """A control hint (scripts/hints.py): while the player is in tiles
