@@ -55,6 +55,7 @@ from scripts.duel.sim import (
     DUEL_MAX_HP,
     DUEL_SLASH_COOLDOWN,
     DUEL_STAR_COOLDOWN,
+    PW,
     DuelSim,
     FighterState,
 )
@@ -99,6 +100,10 @@ SCRIPTED_PROFILE = DifficultyProfile(
 ALL_OPPONENTS: Tuple[DifficultyProfile, ...] = DIFFICULTY_PROFILES + (SCRIPTED_PROFILE,)
 
 # World viewport matching close-camera pixel-art clarity (exact 16:9 around 384x240 arena)
+# The duel's keys beyond the campaign's bindings (settings.key_bindings["GameState"])
+BLOCK_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT)  # block / parry
+STAR_KEYS = (pygame.K_c, pygame.K_k)  # shuriken
+
 VIEW_W = 416
 VIEW_H = 256
 
@@ -366,12 +371,12 @@ class DuelSetupState(State):
         # Controls legend bar at bottom
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 66)
         ctrl1 = _render_text(
-            "A/D Move | W Jump | SPACE Dash | X/LMB Katana & Parry | C/RMB Star",
+            "A/D Move | W Jump | SPACE/RMB Dash | S Roll | X/LMB Katana | C Star",
             10,
             READY_CYAN,
         )
         ctrl2 = _render_text(
-            "S Roll | TAB AI Brain HUD | R Rematch | ESC Back",
+            "SHIFT Block & Parry | TAB AI Brain HUD | R Rematch | ESC Back",
             10,
             TEXT_MUTED,
         )
@@ -465,6 +470,7 @@ class DuelGameState(State):
         self._buf_dash = 0
         self._buf_slash = 0
         self._buf_star = 0
+        self._buf_block = 0
         self._buf_roll = 0
 
         # FX pools
@@ -543,7 +549,7 @@ class DuelGameState(State):
         self.popups.clear()
         self.phase = "countdown"
         self.phase_timer = 75
-        self._buf_jump = self._buf_dash = self._buf_slash = self._buf_star = self._buf_roll = 0
+        self._buf_jump = self._buf_dash = self._buf_slash = self._buf_star = self._buf_block = self._buf_roll = 0
 
     def _restart_match(self) -> None:
         self.scores = [0, 0]
@@ -571,30 +577,57 @@ class DuelGameState(State):
                 elif e.key == pygame.K_RETURN and self.phase == "match_end":
                     self._restart_match()
                 elif not self.showcase:
-                    if e.key in (pygame.K_a, pygame.K_LEFT):
-                        self._keys_left = True
-                    elif e.key in (pygame.K_d, pygame.K_RIGHT):
-                        self._keys_right = True
-                    elif e.key in (pygame.K_w, pygame.K_UP):
-                        self._buf_jump = 6
-                    elif e.key == pygame.K_SPACE:
-                        self._buf_dash = 6
-                    elif e.key in (pygame.K_x, pygame.K_j):
-                        self._buf_slash = 6
-                    elif e.key in (pygame.K_c, pygame.K_k, pygame.K_LSHIFT, pygame.K_RSHIFT):
-                        self._buf_star = 6
-                    elif e.key in (pygame.K_s, pygame.K_DOWN):
-                        self._buf_roll = 6
+                    self._press(e.key, True)
             elif e.type == pygame.KEYUP and not self.showcase:
-                if e.key in (pygame.K_a, pygame.K_LEFT):
-                    self._keys_left = False
-                elif e.key in (pygame.K_d, pygame.K_RIGHT):
-                    self._keys_right = False
+                self._press(e.key, False)
             elif e.type == pygame.MOUSEBUTTONDOWN and not self.showcase:
-                if e.button == 1:
+                if e.button == 1:  # as in the campaign: left button shoots (the katana here)
                     self._buf_slash = 6
-                elif e.button == 3:
-                    self._buf_star = 6
+                elif e.button == 3:  # and the right button dashes
+                    self._buf_dash = 6
+
+    def _press(self, key: int, down: bool) -> None:
+        """A key of the human fighter: the campaign's own bindings (settings), so
+        moving, jumping, dashing, rolling and shooting work as in every level;
+        the duel's extras on top: Shift blocks / parries, C throws a shuriken."""
+        bound = settings.key_bindings.get("GameState", {})
+
+        def is_(action: str) -> bool:
+            return key in bound.get(action, ())
+
+        if is_("left"):
+            self._keys_left = down
+        elif is_("right"):
+            self._keys_right = down
+        elif not down:
+            return
+        elif key in BLOCK_KEYS:
+            self._buf_block = 6
+        elif is_("jump"):
+            self._buf_jump = 6
+        elif is_("dash"):
+            self._buf_dash = 6
+        elif is_("shoot") or key == pygame.K_j:
+            self._buf_slash = 6
+        elif key in STAR_KEYS:
+            self._buf_star = 6
+        elif is_("roll"):
+            self._buf_roll = 6
+
+    def _threat_dir(self, f0: FighterState) -> int:
+        """Where a block faces: the nearest rival shuriken flying at the fighter, else the rival."""
+        cx = f0.x + PW / 2
+        best = None
+        for proj in self.sim.projectiles:
+            if proj.owner == f0.fighter_id or proj.vx == 0 or (proj.x < cx) != (proj.vx > 0):
+                continue  # one of ours, or flying away
+            d = abs(proj.x - cx)
+            if best is None or d < best[0]:
+                best = (d, proj.x)
+        if best is not None:
+            return 1 if best[1] > cx else -1
+        rival = self.sim.fighters[1 - f0.fighter_id]
+        return 1 if rival.x > f0.x else -1
 
     def _human_action(self) -> Tuple[int, bool]:
         """Map live keyboard/mouse buffers into DuelSim's exact discrete action space."""
@@ -605,6 +638,10 @@ class DuelGameState(State):
         if self._buf_dash > 0 and f0.dashing == 0:
             self._buf_dash = 0
             return (ACT_DASH_RIGHT if face_dir > 0 else ACT_DASH_LEFT), True
+        if self._buf_block > 0 and f0.slash_cooldown == 0:
+            # a block is the katana's parry swing, turned to the threat
+            self._buf_block = self._buf_slash = 0
+            return (ACT_SLASH_RIGHT if self._threat_dir(f0) > 0 else ACT_SLASH_LEFT), True
         if self._buf_slash > 0 and f0.slash_cooldown == 0:
             self._buf_slash = 0
             if self._buf_jump > 0:
@@ -765,6 +802,7 @@ class DuelGameState(State):
         self._buf_dash = max(0, self._buf_dash - 1)
         self._buf_slash = max(0, self._buf_slash - 1)
         self._buf_star = max(0, self._buf_star - 1)
+        self._buf_block = max(0, self._buf_block - 1)
         self._buf_roll = max(0, self._buf_roll - 1)
 
         if self.hitstop > 0:
@@ -1092,7 +1130,7 @@ class DuelGameState(State):
         hint = (
             "SHOWCASE MODE · TAB AI Brain · R Restart · ESC Menu"
             if self.showcase
-            else "A/D Move · W Jump · SPACE Dash · X/LMB Katana & Parry · C/RMB Shuriken · S Roll · TAB AI Brain"
+            else "A/D Move · W Jump · SPACE/RMB Dash · S Roll · X/LMB Katana · SHIFT Block · C Shuriken · TAB AI Brain"
         )
         ht = _render_text(hint, 11, TEXT_MUTED)
         bar = pygame.Rect((w - ht.get_width() - 28) // 2, h - 28, ht.get_width() + 28, 22)

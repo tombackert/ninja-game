@@ -243,3 +243,49 @@ def test_duel_dash_through_hit_clash_ko_no_crash():
         st.update(1 / 60)
         st.render(screen)
     assert st.sim.done
+
+
+def test_duel_keys_follow_the_campaign_and_shift_blocks():
+    """The duel reads the campaign's key bindings (right mouse dashes there too) and
+    blocks on Shift: the katana's parry swing, turned to the shuriken flying in."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((960, 540))
+
+    from scripts.duel.actions import ACT_DASH_RIGHT, ACT_SLASH_LEFT, ACT_SLASH_RIGHT
+    from scripts.duel.duel_state import SCRIPTED_PROFILE, DuelGameState
+    from scripts.settings import settings
+
+    st = DuelGameState(profile=SCRIPTED_PROFILE, arena_id=0, showcase=False)
+    f0, f1 = st.sim.fighters
+    f0.x, f1.x = 100.0, 200.0
+    f0.flip = False
+
+    def key(k):
+        st.handle([pygame.event.Event(pygame.KEYDOWN, key=k)])
+
+    # Right mouse button dashes, as in every level
+    st.handle([pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(0, 0))])
+    assert st._human_action() == (ACT_DASH_RIGHT, True)
+
+    # A rebound campaign key moves the duel too
+    bindings = settings.key_bindings["GameState"]
+    old = bindings["dash"]
+    try:
+        bindings["dash"] = [pygame.K_f]
+        key(pygame.K_f)
+        assert st._human_action() == (ACT_DASH_RIGHT, True)
+    finally:
+        bindings["dash"] = old
+
+    # Shift with nothing flying: the block faces the rival
+    f0.flip = True  # looking away from the rival
+    key(pygame.K_LSHIFT)
+    assert st._human_action() == (ACT_SLASH_RIGHT, True)
+
+    # A shuriken coming in from the left: the block turns to it
+    f0.slash_cooldown = 0
+    st.sim.projectiles = [DuelProjectile(owner=1, x=60.0, y=f0.y + 6, vx=3.0, vy=0.0)]
+    key(pygame.K_RSHIFT)
+    assert st._human_action() == (ACT_SLASH_LEFT, True)
