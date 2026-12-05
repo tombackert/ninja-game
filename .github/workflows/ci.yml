@@ -18,7 +18,8 @@ concurrency:
 jobs:
   ci:
     name: ${{ matrix.job }}
-    runs-on: ubuntu-latest
+    # A fixed image: ubuntu-latest moves on (26.04 has no Python 3.12.8 build)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
