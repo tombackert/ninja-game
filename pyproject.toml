@@ -77,6 +77,8 @@ warn_unused_configs = false
 # Allow gradual typing adoption
 allow_untyped_defs = true
 allow_untyped_calls = true
+# Untyped bodies are not checked (above); do not print a note for each annotation in one
+disable_error_code = ["annotation-unchecked"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
