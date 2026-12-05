@@ -186,7 +186,7 @@ pip install -e ".[dev]"
 Alternatively, run directly without installing:
 
 ```bash
-pip install pygame-ce
+pip install pygame-ce numpy
 python app.py
 ```
 

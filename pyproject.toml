@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "pygame-ce>=2.5.2",
     "certifi",
+    "numpy",  # Shadow Duel's opponents (scripts/duel/policy.py)
 ]
 
 [project.optional-dependencies]
