@@ -386,8 +386,12 @@ def schedule_menu_preload(
         rel_dir = t if "/" in t else f"tiles/{t}"
         am.enqueue_preload(f"frames:{rel_dir}", partial(am.get_image_frames, rel_dir))
 
-    from scripts import deep_detail, dressing
+    from scripts import deep_detail, dressing, living_decor
     from scripts.tilemap import AUTOTILE_TILES, Tilemap
+
+    for world in worlds_to_warm:
+        for name, task in living_decor.preload_tasks(world):
+            am.enqueue_preload(name, task)
 
     for t in ordered_tiles:
         if t in AUTOTILE_TILES:

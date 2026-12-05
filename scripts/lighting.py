@@ -27,11 +27,10 @@ changes, zero cost in headless runs.
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import dressing
 from scripts.constants import DASH_TRAIL_TICKS, PROJECTILE_SPEED
 from scripts.hazards import FACING, FLAME_REACH, UP
 
@@ -150,18 +149,6 @@ _FIXTURE_PALETTE: Dict[str, Tuple[int, int, int]] = {
     # Stone base
     "s": (48, 48, 72),
     "S": (72, 76, 104),
-    # Cyan cave/sea crystal
-    "C": (48, 134, 172),
-    "c": (106, 214, 238),
-    "q": (224, 252, 255),
-    # Amethyst cave crystal
-    "P": (106, 62, 158),
-    "p": (176, 118, 232),
-    "v": (240, 216, 255),
-    # Deep-sea teal bioluminescent crystal
-    "T": (32, 128, 132),
-    "t": (80, 224, 212),
-    "e": (214, 255, 248),
 }
 
 _TORCH_GRIDS: Tuple[List[str], ...] = (
@@ -221,63 +208,6 @@ _TORCH_GRIDS: Tuple[List[str], ...] = (
     ],
 )
 
-_CRYSTAL_CYAN_GRID: List[str] = [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    ".......q........",
-    "......qcC.......",
-    "......ccC.......",
-    "...q..ccC..q....",
-    "..qcC.ccC.qcC...",
-    "..ccC.ccC.ccC...",
-    "..ccCcccCcccC...",
-    "..CCcCCCcCCCc...",
-    "...sSSSSSSSs....",
-    "..sSSSSSSSSSs...",
-]
-
-_CRYSTAL_AMETHYST_GRID: List[str] = [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "........v.......",
-    ".......vpP......",
-    ".......ppP......",
-    "....v..ppP..v...",
-    "...vpP.ppP.vpP..",
-    "...ppP.ppP.ppP..",
-    "...ppPpppPpppP..",
-    "...PPpPPPpPPPp..",
-    "...sSSSSSSSs....",
-    "..sSSSSSSSSSs...",
-]
-
-_CRYSTAL_DEEP_GRID: List[str] = [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    ".......e........",
-    "......etT.......",
-    "......ttT..e....",
-    "...e..ttT.etT...",
-    "..etT.ttT.ttT...",
-    "..ttT.ttT.ttT...",
-    "..ttTtttTtttT...",
-    "..TTtTTTtTTTt...",
-    "...sSSSSSSSs....",
-    "..sSSSSSSSSSs...",
-]
-
 _FIXTURE_SPRITES: Optional[Dict[str, Tuple[pygame.Surface, ...]]] = None
 
 
@@ -296,14 +226,11 @@ def _grid_surface(grid: List[str]) -> pygame.Surface:
 
 
 def fixture_sprites() -> Dict[str, Tuple[pygame.Surface, ...]]:
-    """Lazy-built procedural pixel-art sprites for cave torches and crystals."""
+    """Lazy-built procedural pixel-art frames of the cave torch."""
     global _FIXTURE_SPRITES
     if _FIXTURE_SPRITES is None:
         _FIXTURE_SPRITES = {
             "torch": tuple(_grid_surface(g) for g in _TORCH_GRIDS),
-            "cave_cyan": (_grid_surface(_CRYSTAL_CYAN_GRID),),
-            "cave_amethyst": (_grid_surface(_CRYSTAL_AMETHYST_GRID),),
-            "deep_teal": (_grid_surface(_CRYSTAL_DEEP_GRID),),
         }
     return _FIXTURE_SPRITES
 
@@ -312,8 +239,8 @@ def fixture_sprites() -> Dict[str, Tuple[pygame.Surface, ...]]:
 # Lazily chunk-cached ambient world fixtures & glowing dressing
 # ---------------------------------------------------------------------------
 
-# Fixture entry: (kind, wx_sprite, wy_sprite, light_wx, light_wy, radius, color, mul_boost, add_strength, phase)
-# kind == "" means light-only (sprite already drawn by tilemap/dressing).
+# Fixture entry: (kind, tile_x, tile_y, light_wx, light_wy, radius, color, mul_boost, add_strength, phase):
+# a lit prop of the decor plan (scripts/decor.py) on ground tile (tile_x, tile_y)
 _FixtureEntry = Tuple[str, int, int, float, float, int, Tuple[int, int, int], float, float, float]
 
 
@@ -330,6 +257,7 @@ class WorldFixtures:
         self.tile_count = len(tilemap.tilemap)
         self.offgrid_count = len(getattr(tilemap, "offgrid_tiles", ()))
         self._chunks: Dict[Tuple[int, int], List[_FixtureEntry]] = {}
+        self.live: Any = None  # the LivingDecor whose flashes and flares brighten the lights
 
     def stale(self, tilemap, world: str) -> bool:
         return (
@@ -340,130 +268,15 @@ class WorldFixtures:
         )
 
     def _build_chunk(self, cx: int, cy: int) -> List[_FixtureEntry]:
-        tilemap = self.tilemap
-        tm = tilemap.tilemap
-        if hasattr(tilemap, "_ensure_spatial_cache"):
-            tilemap._ensure_spatial_cache()
-            grid = tilemap._tile_grid
-        else:
-            grid = None
-        ts = tilemap.tile_size
-        water = getattr(tilemap, "water", None) or {}
-        dress = getattr(tilemap, "_dress", None)
-        dress_top_pick = getattr(dress, "top_pick", None) if dress is not None else None
-        world = self.world
+        """The lit decor of chunk (cx, cy), as the decor plan has it (scripts/decor.py)."""
+        from scripts.decor import plan_for
 
-        x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
         entries: List[_FixtureEntry] = []
-        placed_proc: List[Tuple[int, int]] = []  # spacing guard for procedural fixtures
-        decor_top = dressing.DECOR_TOP
-        top_share = dressing.TOP_SHARE
-        decor_share = dressing.DECOR_SHARE
-        dress_hash = dressing.dress_hash
-
-        for ty in range(y0, y0 + CHUNK_TILES):
-            for tx in range(x0, x0 + CHUNK_TILES):
-                tile = grid.get((tx, ty)) if grid is not None else tm.get(f"{tx};{ty}")
-                if tile is None:
-                    continue
-                ttype = tile["type"]
-                phase = (tx * 1.13 + ty * 0.71) % math.tau
-
-                # 1. Glowing dressing (matches scripts/dressing.py)
-                top_pick = -1
-                if dress_top_pick is not None:
-                    top_pick = dress_top_pick(tx, ty)
-                elif dress is not None:
-                    d = dress.get(tx, ty)
-                    if d is not None:
-                        top_pick = d[1]
-                elif ttype in decor_top and (
-                    (tx, ty - 1) not in grid if grid is not None else f"{tx};{ty - 1}" not in tm
-                ):
-                    h = dress_hash(tx, ty, 1)
-                    if h & 0xFF < top_share:
-                        top_pick = h >> 8
-
-                if top_pick >= 0 and ttype == "mars":
-                    decor_ids = decor_top["mars"]
-                    if (top_pick * 7) & 0xFF < decor_share and decor_ids[top_pick % len(decor_ids)] == 7:
-                        entries.append(
-                            ("", 0, 0, tx * ts + 8, (ty - 1) * ts + 10, 42, (72, 232, 255), 0.66, 0.32, phase)
-                        )
-                        continue
-                elif top_pick >= 0 and ttype == "reef" and world in ("deep", "lagoon"):
-                    decor_ids = decor_top["reef"]
-                    if (top_pick * 7) & 0xFF < decor_share:
-                        dv = decor_ids[top_pick % len(decor_ids)]
-                        if dv == 11:
-                            mul, add = (0.55, 0.20) if world == "deep" else (0.0, 0.12)
-                            entries.append(
-                                ("", 0, 0, tx * ts + 8, (ty - 1) * ts + 10, 30, (236, 132, 186), mul, add, phase)
-                            )
-                            continue
-                        if dv == 9 and world == "deep":
-                            entries.append(
-                                ("", 0, 0, tx * ts + 8, (ty - 1) * ts + 10, 26, (240, 122, 168), 0.42, 0.15, phase)
-                            )
-                            continue
-
-                # 2. Procedural Cave torches & crystals on open stone ledges
-                if world == "cave" and ttype == "stone" and top_pick < 0:
-                    if grid is not None:
-                        if (tx, ty - 1) in grid or (tx, ty - 2) in grid:
-                            continue
-                        if (tx - 1, ty) not in grid and (tx + 1, ty) not in grid:
-                            continue
-                    else:
-                        if f"{tx};{ty - 1}" in tm or f"{tx};{ty - 2}" in tm:
-                            continue
-                        # Needs a solid neighbor so it sits on a real ledge, not a 1-tile spike
-                        if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
-                            continue
-                    h = _tile_hash(tx, ty, 31)
-                    if (h & 0xFF) >= 34:
-                        continue
-                    if any(abs(tx - px) < 5 and abs(ty - py) < 4 for px, py in placed_proc):
-                        continue
-                    placed_proc.append((tx, ty))
-                    sx, sy = tx * ts, (ty - 1) * ts + 1
-                    if (h >> 8) % 3 != 0:
-                        # Warm flickering cave torch
-                        entries.append(("torch", sx, sy, sx + 8, sy + 5, 68, (255, 162, 68), 0.92, 0.30, phase))
-                    elif (h >> 10) & 1:
-                        # Cyan cave crystal
-                        entries.append(("cave_cyan", sx, sy, sx + 8, sy + 10, 48, (104, 212, 248), 0.74, 0.25, phase))
-                    else:
-                        # Amethyst cave crystal
-                        entries.append(
-                            ("cave_amethyst", sx, sy, sx + 8, sy + 10, 46, (186, 124, 255), 0.70, 0.24, phase)
-                        )
-
-                # 3. Procedural Deep-Sea bioluminescent crystals on underwater reef/stone ledges
-                elif world == "deep" and ttype in ("reef", "stone") and top_pick < 0:
-                    if grid is not None:
-                        if (tx, ty - 1) in grid:
-                            continue
-                        if water and (tx, ty - 1) not in water:
-                            continue
-                        if (tx - 1, ty) not in grid and (tx + 1, ty) not in grid:
-                            continue
-                    else:
-                        if f"{tx};{ty - 1}" in tm:
-                            continue
-                        if water and (tx, ty - 1) not in water:
-                            continue
-                        if f"{tx - 1};{ty}" not in tm and f"{tx + 1};{ty}" not in tm:
-                            continue
-                    h = _tile_hash(tx, ty, 47)
-                    if (h & 0xFF) >= 28:
-                        continue
-                    if any(abs(tx - px) < 6 and abs(ty - py) < 4 for px, py in placed_proc):
-                        continue
-                    placed_proc.append((tx, ty))
-                    sx, sy = tx * ts, (ty - 1) * ts + 1
-                    entries.append(("deep_teal", sx, sy, sx + 8, sy + 10, 48, (76, 228, 220), 0.74, 0.26, phase))
-
+        for prop in plan_for(self.tilemap, self.world).chunk(cx, cy):
+            if prop.light is None:
+                continue
+            lx, ly, radius, color, mul, add, phase = prop.light
+            entries.append((prop.kind, prop.tx, prop.ty, lx, ly, radius, color, mul, add, phase))
         return entries
 
     def visible_entries(self, scroll: Tuple[float, float], margin: int = CULL_MARGIN) -> List[_FixtureEntry]:
@@ -491,34 +304,21 @@ class WorldFixtures:
                         out.append(entry)
         return out
 
-    def render_sprites(self, surf: pygame.Surface, offset: Tuple[int, int], frame: int) -> None:
-        """Draw procedural cave torches and crystals onto the level layer."""
-        if self.world not in ("cave", "deep"):
-            return
-        sprites = fixture_sprites()
-        ox, oy = offset
-        for entry in self.visible_entries((float(ox), float(oy)), margin=24):
-            kind = entry[0]
-            if not kind:
-                continue
-            frames = sprites[kind]
-            if len(frames) > 1:
-                idx = (frame // 6 + int(entry[9] * 5)) % len(frames)
-                img = frames[idx]
-            else:
-                img = frames[0]
-            surf.blit(img, (entry[1] - ox, entry[2] - oy))
-
-    def append_lights(self, out: List[Light], scroll: Tuple[float, float], frame: int) -> None:
-        """Append animated local lights for visible decor, torches and crystals."""
+    def append_lights(self, out: List[Light], scroll: Tuple[float, float], frame: int, live=None) -> None:
+        """Append animated local lights for visible decor: torches and lanterns flicker,
+        crystals and glowing coral breathe; `live` (LivingDecor) adds their flashes and flares."""
         for entry in self.visible_entries(scroll):
-            kind, _sx, _sy, lx, ly, radius, color, mul_b, add_s, phase = entry
-            if kind == "torch":
+            kind, tx, ty, lx, ly, radius, color, mul_b, add_s, phase = entry
+            if kind in ("torch", "lantern"):
                 # Lively warm fire flicker
                 mod = 0.88 + 0.08 * math.sin(frame * 0.24 + phase) + 0.04 * math.sin(frame * 0.57 + phase * 2.3)
             else:
                 # Slow crystalline / bioluminescent breath
                 mod = 0.86 + 0.14 * math.sin(frame * 0.055 + phase)
+            if live is not None:
+                grow, boost = live.light_boost(tx, ty)
+                radius = round(radius * grow)
+                mod *= boost
             out.append((lx, ly, radius, color, mul_b * mod, add_s * mod))
 
 
@@ -848,7 +648,7 @@ def collect_lights(
             cx, cy = coin.pos[0] + 6, coin.pos[1] + 8
             if x0 <= cx <= x1 and y0 <= cy <= y1:
                 shimmer = 0.82 + 0.18 * math.sin(frame * 0.10 + cx * 0.13 + cy * 0.07)
-                lights.append((cx, cy, 20, (255, 210, 76), 0.36 * shimmer, 0.18 * shimmer))
+                lights.append((cx, cy, 14, (255, 210, 76), 0.2 * shimmer, 0.05 * shimmer))  # a hint, no halo
         for heart in getattr(cm, "hearts", None) or ():
             cx, cy = heart.pos[0] + 8, heart.pos[1] + 8
             if x0 <= cx <= x1 and y0 <= cy <= y1:
@@ -857,7 +657,7 @@ def collect_lights(
 
     # 6. Ambient world fixtures & glowing decor (torches, crystals, coral/anemones)
     if fixtures is not None:
-        fixtures.append_lights(lights, scroll, frame)
+        fixtures.append_lights(lights, scroll, frame, getattr(fixtures, "live", None))
 
     # 7. Deep-sea sunlit surface pools from open-air godrays
     if godrays is not None and world == "deep":
