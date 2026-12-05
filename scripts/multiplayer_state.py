@@ -16,9 +16,10 @@ sends inputs, receives snapshots, and renders the full game world:
   (``mp_coins``); the client adds it to its own saved wallet, the one the
   campaign uses, and saves it on every level change and on leaving.
 - Weapons and gear: as in the campaign, from the Mystery Item Blocks (run
-  powerups, lost on hit). Every player has their own blocks and drop pool
-  (their Armory, scripts/weapons/armory.py); snapshots tell what each holds
-  and which of the own blocks are open and what waits in them. The grapple
+  powerups, lost on hit). Each block opens once per round for everybody;
+  its opener rolls from their own drop pool (their Armory,
+  scripts/weapons/armory.py). Snapshots tell what each holds, which blocks
+  are open and what waits for the own player. The grapple
   hook is predicted (it moves the own ninja), the other weapons only give
   local feedback — the server fires them.
 """
@@ -1343,9 +1344,9 @@ class MultiplayerGameState(State):
     # --- The own Item Blocks and powerups ---
 
     def _sync_own_blocks(self, p_snap: EntitySnapshot, fresh: bool) -> None:
-        """Show the own Item Blocks as the server has them: the ones this
-        player opened spent (with a bump), the pickups waiting for them.
-        Other players' blocks are theirs alone and not drawn."""
+        """Show the Item Blocks as the server has them: every opened one
+        spent (with a bump), the pickups waiting for this player (only a
+        block's opener can grab what it dropped)."""
         g = self._game
         blocks = getattr(g, "item_blocks", None)
         if blocks is None or blocks.empty:

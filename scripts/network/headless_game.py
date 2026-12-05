@@ -9,9 +9,10 @@ Multiplayer rules implemented here (server-authoritative), as in the campaign:
 - Everybody starts bare-handed. Weapons and gear come from the Mystery Item
   Blocks as temporary run powerups (``player.run_weapon`` / ``run_ammo`` /
   ``run_gear`` / ``run_shield``, Super Star ``star_timer``), lost on hit
-  (Mario rule). Every player has their own blocks and rolls from their own
-  Armory (``player.armory``, scripts/weapons/armory.py; ``PlayerItemBlocks``
-  in scripts/item_blocks.py), so nobody needs the same unlocks.
+  (Mario rule). Each block opens once per round for everybody; its opener
+  rolls the drop from their own Armory (``player.armory``,
+  scripts/weapons/armory.py; ``PlayerItemBlocks`` in scripts/item_blocks.py),
+  so nobody needs the same unlocks.
 - Race and Co-op play the same rules; only Race has friendly fire
   (``friendly_fire``: projectiles and the sword hit other players).
 - Per-player coins (``player.mp_coins``): every coin the player earned in
@@ -309,8 +310,8 @@ class HeadlessGame:
         return self.MP_START_LIVES + bonus
 
     def _fresh_run(self, player: Player) -> None:
-        """A round start: full lives, no powerups, the Lucky Charm (if worn)
-        and every block closed again, as a fresh level start in single player."""
+        """A round start: full lives, no powerups and the Lucky Charm (if worn),
+        as a fresh level start in single player (the round closes the blocks)."""
         player.clear_run_powerups()
         player.air_jumps = 0
         player.lives = self.start_lives_for(player)
@@ -320,7 +321,6 @@ class HeadlessGame:
             player.grant_run_gear("Lucky Charm")
         if self.start_weapon != "Default":
             player.grant_run_weapon(self.start_weapon)
-        self.item_blocks.restore_player(player.id)
 
     def _reset_players_to_spawn(self) -> None:
         """Place all connected players cleanly on spawn points for a fresh round start."""
@@ -539,15 +539,14 @@ class HeadlessGame:
 
     def _respawn(self, player: Player, lose_life: bool) -> None:
         """Reset a player to their spawn point (or the last checkpoint they
-        reached): powerups gone and their blocks closed again, as a respawn
-        in the campaign (hearts they took stay taken)."""
+        reached) with their powerups gone. Opened blocks stay opened: each
+        opens once per round for everybody."""
         if lose_life:
             player.lives -= 1
             player.mp_lost_life = True
         if player.lives < 1:
             player.lives = self.start_lives_for(player)  # arena style: always back in
         player.clear_run_powerups()
-        self.item_blocks.restore_player(player.id)
         player.pos = list(player.respawn_pos)
         player.velocity = [0, 0]
         player.air_time = 0

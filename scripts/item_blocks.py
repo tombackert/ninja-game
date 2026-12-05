@@ -13,11 +13,10 @@ Everything runs deterministically from tile coordinates and a tick counter
 (never consuming the simulation RNG), so replays, headless checks, and
 multiplayer stay bit-for-bit reproducible.
 
-Multiplayer (``PlayerItemBlocks``) plays the same blocks, but every player
-has their own: each player opens each block once for themselves, rolls the
-drop from their own Armory (their unlocks and focus, scripts/weapons/armory.py)
-and only they can grab what pops out. Nobody needs the same unlocks, and
-nobody takes the blocks away from the others.
+Multiplayer (``PlayerItemBlocks``) plays the same blocks, and each opens
+once for everybody: whoever opens it first rolls the drop from their own
+Armory (their unlocks and focus, scripts/weapons/armory.py) and only they
+can grab what pops out. Nobody needs the same unlocks.
 """
 
 from __future__ import annotations
@@ -500,17 +499,18 @@ class ItemBlockSystem:
 
 
 class PlayerItemBlocks:
-    """Multiplayer Item Blocks (server side): every player has their own.
+    """Multiplayer Item Blocks (server side): each block opens once for everybody.
 
-    Each player opens each Mystery Block once for themselves (head-bonk, dash
-    or sword, as in single player), the drop comes from their own Armory
-    (``choose_drop`` reads ``player.armory``) and only they can grab it. The
-    tiles stay solid for everyone, so physics never depends on who opened
-    what. A player who dies gets their blocks back (hearts excepted), as a
-    respawn in the campaign restores the level.
+    Whoever opens a Mystery Block first (head-bonk, dash or sword, as in
+    single player) rolls the drop from their own Armory (``choose_drop``
+    reads ``player.armory``), and only they can grab it; for everyone else
+    the block is spent. Blocks stay spent until the next round, also when
+    a player dies (a respawn must not hand out the blocks again), and a
+    waiting pickup stays for its opener. The tiles stay solid for everyone,
+    so physics never depends on who opened what.
 
-    Snapshots carry each player's opened blocks and waiting pickups
-    (``opened_by`` / ``pickups_of``); the client draws its own.
+    Snapshots carry the opened blocks (``opened_by``: the same for every
+    player) and each player's waiting pickups (``pickups_of``).
     """
 
     def __init__(self, tilemap) -> None:
@@ -527,24 +527,21 @@ class PlayerItemBlocks:
             for t in tiles_iter
             if int(t.get("variant", VARIANT_MYSTERY)) != VARIANT_SPENT
         }
-        self.opened: dict[int, list[tuple[int, int]]] = {}
+        self.opened: list[tuple[int, int]] = []
         self.pickups: dict[int, list[PowerupPickup]] = {}
-        self.hearts_taken: dict[int, set] = {}
-        self._seq: dict[int, int] = {}
+        self._seq = 0
 
     @property
     def empty(self) -> bool:
         return not self.blocks
 
     def _open(self, pos: tuple[int, int], player, game) -> Optional[PowerupPickup]:
-        pid = getattr(player, "id", 0)
-        opened = self.opened.setdefault(pid, [])
-        if pos not in self.blocks or pos in opened:
+        if pos not in self.blocks or pos in self.opened:
             return None
-        opened.append(pos)
-        seq = self._seq.get(pid, 0) + 1
-        self._seq[pid] = seq
-        kind = choose_drop(pos, seq, player, game, heart_ok=pos not in self.hearts_taken.get(pid, ()))
+        pid = getattr(player, "id", 0)
+        self.opened.append(pos)
+        self._seq += 1
+        kind = choose_drop(pos, self._seq, player, game)
         tx, ty = pos
         ts = self.ts
         cx = (tx + 0.5) * ts
@@ -557,7 +554,7 @@ class PlayerItemBlocks:
         return pickup
 
     def hit_rect(self, rect: pygame.Rect, player, game) -> int:
-        """Open `player`'s unopened blocks overlapping `rect` (sword slash, dash)."""
+        """Open the unopened blocks overlapping `rect` (sword slash, dash)."""
         if not self.blocks:
             return 0
         ts = self.ts
@@ -582,7 +579,7 @@ class PlayerItemBlocks:
             self.hit_rect(r.inflate(4, 0), player, game)
 
     def update(self, players: Iterable, game) -> None:
-        """Let each player's pickups rise; only their owner can grab them."""
+        """Let the pickups rise; only the player who opened the block can grab one."""
         if not self.pickups:
             return
         by_id = {getattr(p, "id", None): p for p in players}
@@ -592,28 +589,20 @@ class PlayerItemBlocks:
             for pickup in pickups[:]:
                 if pickup.update(owners, game):
                     pickups.remove(pickup)
-                    if pickup.kind == "Heart":
-                        self.hearts_taken.setdefault(pid, set()).add(pickup.block_pos)
-
-    def restore_player(self, player_id: int) -> None:
-        """A respawn: the player's blocks close again, their waiting pickups vanish."""
-        self.opened.pop(player_id, None)
-        self.pickups.pop(player_id, None)
-        self._seq.pop(player_id, None)
 
     def remove_player(self, player_id: int) -> None:
-        self.restore_player(player_id)
-        self.hearts_taken.pop(player_id, None)
+        """A player left: what waited for them is gone, their blocks stay opened."""
+        self.pickups.pop(player_id, None)
 
     def reset(self) -> None:
-        """A new round: every block closed for everybody."""
+        """A new round: every block closed again."""
         self.opened.clear()
         self.pickups.clear()
-        self.hearts_taken.clear()
-        self._seq.clear()
+        self._seq = 0
 
     def opened_by(self, player_id: int) -> list[list[int]]:
-        return [[tx, ty] for tx, ty in self.opened.get(player_id, ())]
+        """The spent blocks as `player_id` sees them: every opened one."""
+        return [[tx, ty] for tx, ty in self.opened]
 
     def pickups_of(self, player_id: int) -> list[list]:
         return [[p.block_pos[0], p.block_pos[1], p.kind] for p in self.pickups.get(player_id, ())]

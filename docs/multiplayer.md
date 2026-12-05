@@ -68,12 +68,11 @@ rules, only Race has friendly fire.
   with their pickup ammo, sword, grapple hook, shield, Moon Boots, Coin
   Magnet, Super Star, a heart when hurt). A hit knocks the held powerup off
   instead of costing a life (Mario rule); shot empty, the weapon is gone.
-- **Every player has their own blocks.** Each player opens each block once
-  for themselves and rolls the drop from their own save: the items they
-  unlocked in the store (with their upgrade levels) and their Armory focus
-  (3x drop weight). Players do not need the same unlocks, nobody can empty
-  the blocks before the others, and only the opener can grab what pops
-  out. A player sees only their own blocks open.
+- **Each block opens once for everybody.** Whoever opens it first rolls
+  the drop from their own save: the items they unlocked in the store (with
+  their upgrade levels) and their Armory focus (3x drop weight), so players
+  do not need the same unlocks. Only the opener can grab what pops out;
+  for everyone else the block is spent until the next round.
 - The **Lucky Charm** is the one item worn from the start: focused and
   owned, it gives +1 life every round. The Start Pass stays single player.
 - **Race (PvP):** player projectiles and the sword hit **other players**
@@ -89,8 +88,8 @@ rules, only Race has friendly fire.
   The HUD shows your wallet; it is saved on every level change and when
   you leave. Everybody earns into their own save.
 - Falling off the map costs a life and respawns you at your last
-  checkpoint with your powerups gone and your blocks closed again (a
-  respawn in the campaign restores the level the same way); at 0 lives you
+  checkpoint with your powerups gone (opened blocks stay opened, and a
+  drop still waiting for you stays there); at 0 lives you
   respawn with full lives (arena style). Coins persist across deaths,
   rounds and levels.
 - A new round closes every block for everybody and clears all powerups.
@@ -99,7 +98,7 @@ What a player brings is their **Armory** (`scripts/weapons/armory.py`): the
 client sends its unlocks, upgrade levels and focus once with the connect
 request; the server keeps it on the player and rolls their drops from it
 (`PlayerItemBlocks` in `scripts/item_blocks.py`). Snapshots carry each
-player's run powerups and their own opened blocks and waiting pickups.
+player's run powerups, the opened blocks and the pickups waiting for them.
 
 ## Two machines / firewall
 
