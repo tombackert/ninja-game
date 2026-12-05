@@ -19,17 +19,26 @@ def _bool_attr(obj: Any, name: str, default: bool = False) -> bool:
 
 
 def _weapon_of(player: Any) -> str:
-    """The multiplayer weapon a player holds ("" in single player or without one)."""
-    loadout = getattr(player, "loadout", None)
-    weapon = getattr(loadout, "weapon", "")
+    """The weapon a player holds (run powerup; "" without one)."""
+    weapon = getattr(player, "run_weapon", "")
     return weapon if isinstance(weapon, str) and weapon != "Default" else ""
 
 
 def _gear_of(player: Any) -> str:
-    """The multiplayer passive gear a player wears ("None" if unset)."""
-    loadout = getattr(player, "loadout", None)
-    gear = getattr(loadout, "gear", "None")
+    """The gear a player wears (run powerup; "None" if unset)."""
+    gear = getattr(player, "run_gear", "None")
     return gear if isinstance(gear, str) and gear else "None"
+
+
+def _blocks_of(game: Any, player_id: int) -> Tuple[List[List[int]], List[List[Any]]]:
+    """A multiplayer player's own Item Blocks: the ones they opened and the
+    pickups waiting for them (scripts/item_blocks.py, PlayerItemBlocks)."""
+    blocks = getattr(game, "item_blocks", None)
+    opened_by = getattr(blocks, "opened_by", None)
+    pickups_of = getattr(blocks, "pickups_of", None)
+    if not callable(opened_by) or not callable(pickups_of):
+        return [], []
+    return opened_by(player_id), pickups_of(player_id)
 
 
 def _grapple_of(player: Any) -> List[float] | None:
@@ -55,20 +64,23 @@ class EntitySnapshot:
     walking: int = 0  # Enemy specific
     kind: str = ""  # Enemy specific: its kind (scripts/enemy_kinds.py)
     coins: int = 0  # Player specific (multiplayer score)
-    ammo: int = 0  # Player specific (multiplayer)
+    ammo: int = 0  # Player specific: shots / stars left of the held run weapon
     breath: int = BREATH_FRAMES  # Player specific (water world)
     swim_cooldown: int = 0  # Player specific (water world)
     invulnerable: int = 0  # Player specific: frames left blinking after a hit
-    weapon: str = ""  # Player specific (multiplayer): the weapon they hold ("" = none)
+    weapon: str = ""  # Player specific: the run weapon they hold ("" = none)
     grapple_point: List[float] | None = None  # Player specific: active grapple anchor
     grapple_frames: int = 0  # Player specific: frames spent in the current pull
     name: str = ""  # Player specific (multiplayer): display name
     skin: int = 0  # Player specific (multiplayer): equipped skin index
-    gear: str = "None"  # Player specific (multiplayer): equipped passive gear
+    gear: str = "None"  # Player specific: the run gear they wear
     air_jumps: int = 0  # Player specific: Moon Boots mid-air jumps remaining
     shield_ready: bool = False  # Player specific: Shield bubble currently armed
     shield_rearm: int = 0  # Player specific: frames until Shield re-arms
-    shield_charges: int = 0  # Player specific (multiplayer): remaining shield charges
+    shield_charges: int = 0  # Player specific: remaining shield charges (run powerup)
+    star_timer: int = 0  # Player specific: frames of Super Star left
+    blocks: List[List[int]] = field(default_factory=list)  # Player specific (multiplayer): own opened Item Blocks
+    pickups: List[List[Any]] = field(default_factory=list)  # Player specific (multiplayer): own [tx, ty, kind] waiting
 
 
 @dataclass
@@ -138,6 +150,7 @@ class SnapshotService:
         for p in game.players:
             # Handle both property and direct attribute for lives during migration
             lives_val = getattr(p, "lives", getattr(p, "lifes", 0))
+            opened, waiting = _blocks_of(game, p.id)
             player_snap = EntitySnapshot(
                 type="player",
                 id=p.id,
@@ -153,7 +166,7 @@ class SnapshotService:
                 dashing=p.dashing,
                 shoot_cooldown=p.shoot_cooldown,
                 coins=_int_attr(p, "mp_coins"),
-                ammo=_int_attr(p, "mp_ammo"),
+                ammo=_int_attr(p, "run_ammo"),
                 breath=_int_attr(p, "breath", BREATH_FRAMES),
                 swim_cooldown=_int_attr(p, "swim_cooldown"),
                 invulnerable=_int_attr(p, "invulnerable"),
@@ -166,7 +179,10 @@ class SnapshotService:
                 air_jumps=_int_attr(p, "air_jumps"),
                 shield_ready=_bool_attr(p, "shield_ready"),
                 shield_rearm=_int_attr(p, "shield_rearm"),
-                shield_charges=_int_attr(p, "mp_shield"),
+                shield_charges=_int_attr(p, "run_shield"),
+                star_timer=_int_attr(p, "star_timer"),
+                blocks=opened,
+                pickups=waiting,
             )
             players.append(player_snap)
 
@@ -388,6 +404,9 @@ class SnapshotService:
                     "shield_ready": e.shield_ready,
                     "shield_rearm": e.shield_rearm,
                     "shield_charges": e.shield_charges,
+                    "star_timer": e.star_timer,
+                    "blocks": [list(b) for b in e.blocks],
+                    "pickups": [list(b) for b in e.pickups],
                 }
                 for e in snapshot.players
             ],

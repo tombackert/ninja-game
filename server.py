@@ -50,6 +50,11 @@ def main() -> None:
     parser.add_argument("--name", default="Host", help="Host name friends see (with --online)")
     parser.add_argument("--host-token", default="", help="Secret token identifying the hosting player")
     parser.add_argument(
+        "--start-weapon",
+        default="Default",
+        help="Tools and tests: every player starts each round holding this weapon (default: none, as in the campaign)",
+    )
+    parser.add_argument(
         "--auto-start",
         action="store_true",
         help="Skip host-led lobby/results pauses (for automated E2E harnesses)",
@@ -65,6 +70,7 @@ def main() -> None:
         mode=args.mode,
         countdown_ticks=countdown_ticks,
         host_controlled=not args.auto_start,
+        start_weapon=args.start_weapon,
     )
 
     # SDL swallows SIGTERM (it queues an SDL_QUIT event the headless loop
@@ -215,11 +221,10 @@ def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: Session
 
 def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) -> None:
     client = server.clients.get_client_by_id(player_id)
-    weapon = client.weapon if client is not None else "Default"
+    armory = client.armory if client is not None else None
     skin = client.skin if client is not None else 0
-    gear = client.gear if client is not None else "None"
-    player = game.add_player(player_id, weapon=weapon, name=name, skin=skin, gear=gear)
-    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {weapon} / {gear} (skin {skin})", flush=True)
+    player = game.add_player(player_id, armory=armory, name=name, skin=skin)
+    print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {player.armory!r} (skin {skin})", flush=True)
 
 
 def _on_leave(game: HeadlessGame, player_id: int, reason: str) -> None:

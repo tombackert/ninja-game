@@ -60,8 +60,8 @@ class TestBinaryCodec:
 
     def test_large_snapshot_compresses_and_stays_under_mtu(self):
         g = HeadlessGame(level=9, countdown_ticks=0)
-        g.add_player(1, weapon="Gun", name="Host", skin=1)
-        g.add_player(2, weapon="Rifle", name="Friend", skin=2)
+        g.add_player(1, name="Host", skin=1).grant_run_weapon("Gun")
+        g.add_player(2, name="Friend", skin=2).grant_run_weapon("Rifle")
         g.simulate_tick()
         snap = SnapshotService.capture(g, include_rng=False, network=True)
         msg = Message(
@@ -321,36 +321,21 @@ class TestMultiplayerSPParityBugs:
         state.handle_actions(["debug_toggle"])
         assert state.perf_enabled is True
 
-    def test_brought_skin_and_gear_check_real_ownership(self):
-        """brought_skin and brought_gear read real CollectableManager attributes."""
+    def test_brought_skin_checks_real_ownership(self):
+        """brought_skin reads real CollectableManager attributes."""
         from types import SimpleNamespace
 
-        from scripts.collectableManager import CollectableManager
         from scripts.settings import settings
-        from scripts.weapons.loadout import brought_gear, brought_skin
+        from scripts.weapons.armory import brought_skin
 
         old_skin = settings.selected_skin
-        old_gear = settings.selected_gear
         try:
             # Skin index 1 -> SKIN_DEFS[1].attr ("red_ninja")
             settings.selected_skin = 1
-            cm_empty = SimpleNamespace(red_ninja=0, moon_boots=0, shield=0)
-            cm_owned = SimpleNamespace(red_ninja=1, moon_boots=1, shield=3)
-            assert brought_skin(cm_empty) == 0
-            assert brought_skin(cm_owned) == 1
-
-            # Gear "Moon Boots"
-            settings.selected_gear = CollectableManager.GEAR.index("Moon Boots")
-            assert brought_gear(cm_empty) == "None"
-            assert brought_gear(cm_owned) == "Moon Boots"
-
-            # Gear "Shield"
-            settings.selected_gear = CollectableManager.GEAR.index("Shield")
-            assert brought_gear(cm_empty) == "None"
-            assert brought_gear(cm_owned) == "Shield"
+            assert brought_skin(SimpleNamespace(red_ninja=0)) == 0
+            assert brought_skin(SimpleNamespace(red_ninja=1)) == 1
         finally:
             settings.selected_skin = old_skin
-            settings.selected_gear = old_gear
 
     def test_server_gears_and_snapshot_codec_roundtrip(self):
         """Lucky Charm, Shield, Moon Boots, Coin Magnet work server-side and survive snapshot/delta/codec."""
@@ -361,22 +346,28 @@ class TestMultiplayerSPParityBugs:
         from scripts.network.messages import Message
         from scripts.snapshot import SnapshotService
 
-        hg = HeadlessGame(level=0)
-        p_charm = hg.add_player(1, gear="Lucky Charm", skin=2)
-        p_shield = hg.add_player(2, gear="Shield", skin=3)
-        p_boots = hg.add_player(3, gear="Moon Boots", skin=4)
-        p_magnet = hg.add_player(4, gear="Coin Magnet", skin=5)
+        from scripts.weapons.armory import Armory
 
-        # Lucky Charm grants +1 starting life
+        hg = HeadlessGame(level=0)
+        p_charm = hg.add_player(1, armory=Armory({"Lucky Charm": 1}, "Default", "Lucky Charm"), skin=2)
+        p_shield = hg.add_player(2, skin=3)
+        p_boots = hg.add_player(3, skin=4)
+        p_magnet = hg.add_player(4, skin=5)
+        # The others found theirs in Item Blocks
+        p_shield.grant_run_gear("Shield")
+        p_boots.grant_run_gear("Moon Boots")
+        p_magnet.grant_run_gear("Coin Magnet")
+
+        # A worn Lucky Charm grants +1 starting life
         assert p_charm.lives == HeadlessGame.MP_START_LIVES + 1
         assert p_shield.lives == HeadlessGame.MP_START_LIVES
 
         # Shield absorbs hit, decrements charge, and re-arms after SHIELD_REARM_FRAMES
         assert p_shield.shield_ready is True
-        assert p_shield.mp_shield == HeadlessGame.MP_START_SHIELD
+        assert p_shield.run_shield == 1
         assert p_shield.take_hit("spikes") is True
         assert p_shield.lives == HeadlessGame.MP_START_LIVES
-        assert p_shield.mp_shield == HeadlessGame.MP_START_SHIELD - 1
+        assert p_shield.run_shield == 0
         assert p_shield.shield_ready is False
         assert p_shield.shield_rearm == SHIELD_REARM_FRAMES
 
@@ -406,7 +397,7 @@ class TestMultiplayerSPParityBugs:
         snap_rt = SnapshotService.deserialize(decoded[4].payload["data"])
         by_id = {p.id: p for p in snap_rt.players}
         assert by_id[1].gear == "Lucky Charm" and by_id[1].skin == 2
-        assert by_id[2].gear == "Shield" and by_id[2].shield_charges == HeadlessGame.MP_START_SHIELD - 1
+        assert by_id[2].gear == "None" and by_id[2].shield_charges == 0  # the one charge is spent
         assert by_id[3].gear == "Moon Boots" and by_id[3].air_jumps == 0
         assert by_id[4].gear == "Coin Magnet" and by_id[4].skin == 5
 
@@ -425,8 +416,8 @@ class TestMultiplayerSPParityBugs:
         for skin_idx, gear_name in ((1, "Shield"), (2, "Moon Boots"), (3, "Coin Magnet"), (4, "Lucky Charm")):
             p = MPPlayer(g, [60.0, 60.0], (8, 15), 1, lives=3, respawn_pos=[60.0, 60.0])
             p.set_skin(skin_idx)
-            p.set_gear(gear_name)
-            p.mp_shield = 3
+            p.run_gear = gear_name
+            p.run_shield = 3
             p.shield_ready = True
             p.air_jumps = 1
             p.dashing = 55  # active dash must still render

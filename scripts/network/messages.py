@@ -12,7 +12,10 @@ import json
 # 5: host-led multiplayer round director (lobby phase, host_id, session_wins,
 #    reliable host_command / host_command_ack control messages)
 # 6: compact binary wire codec, 60 Hz snapshots, player skins, and input buffer parity
-PROTOCOL_VERSION = 6
+# 7: weapons from Item Blocks as in the campaign: ``armory`` in connect (unlocks,
+#    upgrade levels, focus) replaces ``weapon`` / ``gear``; player snapshots carry
+#    run powerups (``star_timer``) and each player's own blocks and pickups
+PROTOCOL_VERSION = 7
 
 
 @dataclass
@@ -35,7 +38,7 @@ class ConnectionRequest:
     """Client requests to join the game."""
 
     player_name: str = "Player"
-    weapon: str = "Default"  # the weapon equipped in single player, if owned
+    armory: Dict[str, Any] | None = None  # unlocks, upgrade levels and focus from single player
 
 
 @dataclass

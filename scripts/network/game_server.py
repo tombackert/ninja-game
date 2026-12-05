@@ -25,6 +25,7 @@ from scripts.network.delta import compute_delta
 from scripts.network.messages import PROTOCOL_VERSION, Message
 from scripts.network.netstats import NetStats
 from scripts.network.udp_transport import UDPTransport
+from scripts.weapons.armory import Armory
 from scripts.snapshot import SimulationSnapshot, SnapshotService
 
 # Type alias
@@ -229,14 +230,11 @@ class GameServer:
         # Accept connection
         try:
             client = self.clients.add_client(addr, player_name)
-            weapon = payload.get("weapon", "Default")
-            client.weapon = weapon if isinstance(weapon, str) else "Default"
+            client.armory = Armory.from_payload(payload.get("armory"))
             raw_skin = payload.get("skin", 0)
             client.skin = (
                 raw_skin if isinstance(raw_skin, int) and not isinstance(raw_skin, bool) and raw_skin >= 0 else 0
             )
-            gear = payload.get("gear", "None")
-            client.gear = gear if isinstance(gear, str) and gear else "None"
             token = payload.get("host_token", "")
             if self._host_token:
                 if isinstance(token, str) and token == self._host_token:

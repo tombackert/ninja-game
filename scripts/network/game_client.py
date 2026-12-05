@@ -75,18 +75,17 @@ class GameClient:
         server_port: int = 7777,
         player_name: str = "Player",
         transport: UDPTransport | None = None,
-        weapon: str = "Default",
+        armory: Any = None,
         host_token: str = "",
         skin: int = 0,
-        gear: str = "None",
     ):
         self.transport = transport if transport is not None else UDPTransport(port=0)
         self._server_addr: Address = resolve_address(server_host, server_port)
         self._player_name = player_name
-        # The weapon, gear, and skin this player brings (equipped and owned in single player)
-        self._weapon = weapon
+        # What this player brings from single player: their Armory (unlocks,
+        # upgrade levels, focus; scripts/weapons/armory.py) and equipped skin
+        self._armory = armory
         self._skin = skin if isinstance(skin, int) and skin >= 0 else 0
-        self._gear = gear if isinstance(gear, str) and gear else "None"
         self._host_token = host_token
 
         # Connection state
@@ -407,10 +406,10 @@ class GameClient:
         payload: Dict[str, Any] = {
             "player_name": self._player_name,
             "version": PROTOCOL_VERSION,
-            "weapon": self._weapon,
             "skin": self._skin,
-            "gear": self._gear,
         }
+        if self._armory is not None:
+            payload["armory"] = self._armory.to_payload()
         if self._host_token:
             payload["host_token"] = self._host_token
         msg = Message(type="connect_request", payload=payload)

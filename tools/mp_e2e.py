@@ -51,6 +51,9 @@ def run(duration: float, port: int, keep_logs: bool, level: int = 3) -> int:
             "--countdown",
             "0",
             "--auto-start",
+            # Weapons come from Item Blocks; the shooter bot needs one at once
+            "--start-weapon",
+            "Gun",
             "--metrics-file",
             server_metrics,
         ],
@@ -65,9 +68,9 @@ def run(duration: float, port: int, keep_logs: bool, level: int = 3) -> int:
             return 1
 
         bots = []
-        for name, pattern, weapon, report in (
-            ("BotA", "runner", "Default", report_a),
-            ("BotB", "shooter", "Gun", report_b),
+        for name, pattern, report in (
+            ("BotA", "runner", report_a),
+            ("BotB", "shooter", report_b),
         ):
             bots.append(
                 subprocess.Popen(
@@ -78,8 +81,6 @@ def run(duration: float, port: int, keep_logs: bool, level: int = 3) -> int:
                         str(port),
                         "--name",
                         name,
-                        "--weapon",
-                        weapon,
                         "--pattern",
                         pattern,
                         "--duration",

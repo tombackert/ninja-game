@@ -615,10 +615,10 @@ class Player(PhysicsEntity):
         self._lives = lives
         self.respawn_pos = respawn_pos
         self.shoot_cooldown = 10
-        # Multiplayer: this player's own weapon and ammo (scripts/weapons/loadout.py);
-        # None in single player, where Item Blocks / Start Pass grant temporary run powerups.
-        self.loadout = None
-        # Single-player temporary run powerups (Mario rule: lost on hit)
+        # Multiplayer: this player's unlocks and upgrade levels (scripts/weapons/armory.py);
+        # None in single player, where the saved game's CollectableManager holds them.
+        self.armory = None
+        # Temporary run powerups from Item Blocks / Start Pass (Mario rule: lost on hit)
         self.run_weapon: str = "Default"
         self.run_ammo: int = 0
         self.run_gear: str = "None"
@@ -845,8 +845,9 @@ class Player(PhysicsEntity):
 
     # --- Run powerup & gear helpers ------------------------------------------
     def _upgrade_level(self, name: str) -> int:
-        if getattr(self, "loadout", None) is not None:
-            return 1
+        armory = getattr(self, "armory", None)
+        if armory is not None:
+            return armory.level(name)
         cm_obj = getattr(self.game, "cm", None)
         get_lv = getattr(cm_obj, "get_level", None)
         if callable(get_lv):
@@ -915,18 +916,12 @@ class Player(PhysicsEntity):
         return 2 if self._upgrade_level("Moon Boots") >= 3 else 1
 
     def _gear_inventory(self):
-        """Per-player loadout in multiplayer, else the single-player run powerup adapter."""
-        loadout = getattr(self, "loadout", None)
-        if loadout is not None:
-            return loadout
+        """The run powerup adapter (what gear the player holds right now)."""
         from scripts.weapons.base import RunInventory
 
         return RunInventory(self)
 
     def gear_name(self) -> str:
-        loadout = getattr(self, "loadout", None)
-        if loadout is not None:
-            return getattr(loadout, "gear", "None")
         if self.run_shield > 0 and self.run_gear == "None":
             return "Shield"
         return self.run_gear
@@ -941,7 +936,7 @@ class Player(PhysicsEntity):
         lv = self._upgrade_level("Shield")
         rearm_frames = 360 if lv >= 2 else SHIELD_REARM_FRAMES
         self.shield_rearm = rearm_frames
-        if getattr(self, "loadout", None) is None and self.run_shield <= 0 and self.run_gear == "Shield":
+        if self.run_shield <= 0 and self.run_gear == "Shield":
             self.run_gear = "None"
         self.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
         spawn_hit_sparks(self.game, self.rect().center)
@@ -953,8 +948,6 @@ class Player(PhysicsEntity):
     def _lose_run_powerup(self) -> str | None:
         """Mario lose-on-hit rule: taking damage strips an active run weapon
         (or utility gear) instead of costing a life. Returns what was lost, or None."""
-        if getattr(self, "loadout", None) is not None:
-            return None
         from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
 
         if self.run_weapon != "Default":
@@ -1146,10 +1139,14 @@ class Player(PhysicsEntity):
                             enemy.stomped = True
                         else:
                             enemy.die(self, sound="hit")
-                            if bonus_coin and getattr(self, "loadout", None) is None:
-                                cm_obj = getattr(self.game, "cm", None)
-                                if cm_obj is not None:
-                                    cm_obj.coins += 1
+                            if bonus_coin:
+                                award = getattr(self.game, "award_coin", None)
+                                if award is not None:  # multiplayer: the player's own score
+                                    award(self.id)
+                                else:
+                                    cm_obj = getattr(self.game, "cm", None)
+                                    if cm_obj is not None:
+                                        cm_obj.coins += 1
                             try:
                                 enemies.remove(enemy)
                             except ValueError:
@@ -1157,11 +1154,7 @@ class Player(PhysicsEntity):
 
         # Shield gear: arm a charge after the re-arm delay
         gear_inv = self._gear_inventory()
-        has_shield = (
-            gear_inv is not None
-            and getattr(gear_inv, "shield", 0) > 0
-            and (getattr(self, "loadout", None) is None or self.gear_name() == "Shield")
-        )
+        has_shield = gear_inv is not None and getattr(gear_inv, "shield", 0) > 0
         if has_shield:
             if not self.shield_ready:
                 if self.shield_rearm > 0:
@@ -1417,7 +1410,7 @@ class Player(PhysicsEntity):
         if not self.sprite_angle() and not self.rolling:  # it would hang beside a turning body
             self._render_held_weapon(surf, rect, tick, ox, oy)
 
-        if gear == "Shield" or (getattr(self, "loadout", None) is None and self.run_shield > 0):
+        if gear == "Shield" or self.run_shield > 0:
             gear_inv = self._gear_inventory()
             rearm = 0.0
             lv = self._upgrade_level("Shield")

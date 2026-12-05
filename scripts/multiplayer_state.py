@@ -13,10 +13,12 @@ sends inputs, receives snapshots, and renders the full game world:
   snapshots.
 - Collectables: removed by stable ID as the server reports pickups; own
   coins/ammo are mirrored into the HUD (never persisted).
-- Weapons: every player brings the weapon equipped in single player, if they
-  own it (scripts/weapons/loadout.py); snapshots tell which one each holds.
-  The grapple hook is predicted (it moves the own ninja), the other weapons
-  only give local feedback — the server fires them.
+- Weapons and gear: as in the campaign, from the Mystery Item Blocks (run
+  powerups, lost on hit). Every player has their own blocks and drop pool
+  (their Armory, scripts/weapons/armory.py); snapshots tell what each holds
+  and which of the own blocks are open and what waits in them. The grapple
+  hook is predicted (it moves the own ninja), the other weapons only give
+  local feedback — the server fires them.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ import pygame
 from scripts.constants import (
     MAGNET_PULL_SPEED,
     MAGNET_RADIUS,
+    POWERUP_LOST_FX_FRAMES,
     RIFLE_COOLDOWN_FRAMES,
     SAVE_DEFAULT_LIVES,
     STAR_COOLDOWN_FRAMES,
@@ -47,7 +50,7 @@ from scripts.perf_hud import HITCH_MS
 from scripts.snapshot import EntitySnapshot, SimulationSnapshot
 from scripts.state_manager import State
 from scripts.weapons import WEAPON_KEYS, equipped_weapon, get_weapon
-from scripts.weapons.loadout import Loadout, brought_gear, brought_skin, brought_weapon
+from scripts.weapons.armory import Armory, brought_armory, brought_skin
 
 # Tuning constants
 INTERP_DELAY = 3  # Minimum ticks the remote-entity clock trails the newest snapshot (~50ms at 60Hz)
@@ -84,6 +87,32 @@ def _player_color(player_id: int) -> Tuple[int, int, int]:
     return PLAYER_COLORS[(max(1, player_id) - 1) % len(PLAYER_COLORS)]
 
 
+_AMMO_WEAPONS = ("Gun", "Rifle", "Ninja Stars")
+
+
+def _powerups_of(player: Any) -> Tuple[Any, ...]:
+    """(weapon, ammo, gear, shield charges, star frames, lives) of a player."""
+    return (
+        player.run_weapon,
+        player.run_ammo,
+        player.run_gear,
+        player.run_shield,
+        player.star_timer,
+        player.lives,
+    )
+
+
+def _knocked_out(before: Tuple[Any, ...], after: Tuple[Any, ...]) -> bool:
+    """A hit took the weapon or utility gear (not: shot empty, or a respawn)."""
+    w0, ammo0, gear0, _, _, lives0 = before
+    w1, _, gear1, _, _, lives1 = after
+    if lives1 != lives0:
+        return False
+    if w0 != "Default" and w1 == "Default":
+        return not (w0 in _AMMO_WEAPONS and ammo0 <= 1)
+    return gear0 in ("Moon Boots", "Coin Magnet") and gear1 == "None"
+
+
 # Netcode health metrics
 TICK_MS = 1000.0 / 60.0
 MISPREDICT_PX = 0.5  # reconciliation moved the local player at all
@@ -117,26 +146,37 @@ def _autopilot_input(pattern: str, frame: int) -> Tuple[Tuple[bool, bool], List[
 class MPPlayer(Player):
     """Player entity for multiplayer rendering.
 
-    Holds the weapon the server reports for this player (``loadout``), not
-    the local user's persisted weapon selection.
+    Holds the run powerups the server reports for this player, not the
+    local user's persisted selection; the own player also carries the
+    local Armory (upgrade levels shape grapple reach, Moon Boots jumps).
     """
 
     # Set by Player; declared for mypy, which sees Player as Any (follow_imports=skip)
     skin: int
     action: str
+    run_weapon: str
+    run_ammo: int
+    run_gear: str
+    run_shield: int
+    star_timer: int
+    star_max: int
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.mp_shield = 0
-        self.loadout = Loadout(self, "Default", "None")
+        self.armory = Armory()
         self._seen_cooldown = 0  # shoot cooldown in the last snapshot (remote fire animation)
         self.visual_offset: List[float] = [0.0, 0.0]  # visual-only reconciliation smoothing
 
-    def set_weapon(self, weapon: str) -> None:
-        self.loadout.weapon = weapon if weapon else "Default"
-
-    def set_gear(self, gear: str) -> None:
-        self.loadout.gear = gear if gear else "None"
+    def set_powerups(self, p_snap: EntitySnapshot) -> None:
+        """The run powerups the server reports (weapon, ammo, gear, shield, star)."""
+        self.run_weapon = p_snap.weapon or "Default"
+        self.run_ammo = p_snap.ammo
+        self.run_gear = getattr(p_snap, "gear", "None") or "None"
+        self.run_shield = getattr(p_snap, "shield_charges", 0)
+        star = getattr(p_snap, "star_timer", 0)
+        if star > self.star_timer + 1:  # a new star: its bar runs from here
+            self.star_max = star
+        self.star_timer = star
 
     def set_skin(self, skin: int) -> None:
         from scripts.collectableManager import CollectableManager
@@ -153,7 +193,7 @@ class MPPlayer(Player):
         means they fired; play the weapon's animation."""
         from scripts import item_fx
 
-        name = self.loadout.weapon
+        name = self.run_weapon
         if cooldown > self._seen_cooldown and name in item_fx.FIRE_FRAMES:
             self.fire_fx_kind = name
             self.fire_fx = item_fx.FIRE_FRAMES[name]
@@ -223,6 +263,7 @@ class MultiplayerGameState(State):
         # Joined by friend code: the socket the path was punched with, and its kind
         self._transport = transport
         self._via = via
+        self._armory = Armory()
         self._game: Any = None
         self._client: Any = None
         self._my_player_id: int | None = None
@@ -261,6 +302,10 @@ class MultiplayerGameState(State):
         self._known_projectile_ids: set[int] = set()
         self._removed_collectables: set[int] = set()
         self._collectable_registry: List[Tuple[int, str, Any]] = []
+        # The own Item Blocks (opened tile positions) and the own run powerups
+        # in the last snapshot (popups when they change)
+        self._own_opened: set[Tuple[int, int]] = set()
+        self._own_powerups: Optional[Tuple[Any, ...]] = None
 
         # Authoritative round loop state (synced from snapshots)
         self._mode: str = "race"
@@ -338,16 +383,16 @@ class MultiplayerGameState(State):
             pass
         self._drop_ghost()
 
-        # Create network client
+        # Create network client: it brings this save's Armory (the own drop pool)
+        self._armory = brought_armory(self._game.cm)
         self._client = GameClient(
             server_host=self._host,
             server_port=self._port,
             player_name=self._player_name,
             transport=self._transport,
-            weapon=brought_weapon(self._game.cm),
+            armory=self._armory,
             host_token=self._host_token,
             skin=brought_skin(self._game.cm),
-            gear=brought_gear(self._game.cm),
         )
 
         self._client.on_connected(self._on_connected)
@@ -577,6 +622,8 @@ class MultiplayerGameState(State):
             self._collectable_registry.append((cid, "ammo", ammo))
             cid += 1
         self._removed_collectables = set()
+        self._own_opened = set()
+        self._own_powerups = None
         self._input_buffer.reset()
         # Start world music & stereo ambient soundscape for multiplayer level
         if os.environ.get("NINJA_GAME_TESTING") != "1" and hasattr(g, "audio"):
@@ -719,6 +766,9 @@ class MultiplayerGameState(State):
             g.audio.update()
         for _, _, obj in self._collectable_registry:
             obj.animation.update()
+        item_blocks = getattr(g, "item_blocks", None)
+        if item_blocks is not None and not item_blocks.empty:
+            item_blocks.animate()
         # Visual Coin Magnet pull (mirrors server's authoritative pull)
         if self._phase == "playing" and getattr(g, "cm", None) and getattr(g.cm, "coin_list", None):
             magnet_players = [p for p in g.players if hasattr(p, "gear_name") and p.gear_name() == "Coin Magnet"]
@@ -1195,18 +1245,19 @@ class MultiplayerGameState(State):
                 )
                 player.skin = 0
                 player.mp_coins = 0
-                player.mp_ammo = 0
                 player.mp_name = p_snap.name or f"P{p_snap.id}"
+                if p_snap.id == self._my_player_id:
+                    player.armory = self._armory
             if p_snap.name:
                 player.mp_name = p_snap.name
             if isinstance(player, MPPlayer):
-                player.set_weapon(p_snap.weapon)
-                player.set_gear(getattr(p_snap, "gear", "None"))
                 player.set_skin(getattr(p_snap, "skin", 0))
             prev_coins = getattr(player, "mp_coins", 0)
-            prev_ammo = getattr(player, "mp_ammo", 0)
             if p_snap.id == self._my_player_id:
                 self._reconcile_local_player(player, p_snap)
+                fresh = level_changed or not had_snapshot
+                self._sync_own_blocks(p_snap, fresh=fresh)
+                now = _powerups_of(player)
                 if had_snapshot and not level_changed and hasattr(g, "popups") and g.popups is not None:
                     if p_snap.coins > prev_coins:
                         from scripts.world_feedback import GOLD
@@ -1214,12 +1265,9 @@ class MultiplayerGameState(State):
                         g.popups.spawn(
                             f"+${p_snap.coins - prev_coins}", (player.rect().centerx, player.rect().top - 4), GOLD
                         )
-                    if p_snap.ammo > prev_ammo:
-                        from scripts.world_feedback import CYAN
-
-                        g.popups.spawn(
-                            f"+{p_snap.ammo - prev_ammo} AMMO", (player.rect().centerx, player.rect().top - 4), CYAN
-                        )
+                    if prev_phase == "playing" and self._phase == "playing" and self._own_powerups is not None:
+                        self._powerup_feedback(player, self._own_powerups, now)
+                self._own_powerups = now
             else:
                 was_shield_ready = getattr(player, "shield_ready", False) is True
                 self._buffer_remote_player(p_snap, server_tick)
@@ -1230,15 +1278,17 @@ class MultiplayerGameState(State):
                 player.air_jumps = getattr(p_snap, "air_jumps", 0)
                 player.shield_ready = getattr(p_snap, "shield_ready", False)
                 player.shield_rearm = getattr(p_snap, "shield_rearm", 0)
-                player.mp_shield = getattr(p_snap, "shield_charges", 0)
                 if was_shield_ready and not player.shield_ready and player.shield_rearm > 0:
                     from scripts import item_fx
 
                     player.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
                 if isinstance(player, MPPlayer):
+                    before = _powerups_of(player)
+                    player.set_powerups(p_snap)
+                    if _knocked_out(before, _powerups_of(player)):
+                        player.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
                     player.note_cooldown(p_snap.shoot_cooldown)
             player.mp_coins = p_snap.coins
-            player.mp_ammo = p_snap.ammo
             new_players.append(player)
         g.players = new_players
 
@@ -1246,15 +1296,11 @@ class MultiplayerGameState(State):
         local = self._find_local_player()
         if local is not None:
             g.player = local
-            g.start_lives = SAVE_DEFAULT_LIVES + (
-                1 if hasattr(local, "gear_name") and local.gear_name() == "Lucky Charm" else 0
-            )
+            g.start_lives = SAVE_DEFAULT_LIVES + (1 if self._armory.lucky_charm else 0)
             if level_changed or not had_snapshot:
                 g.snap_camera()
             # Mirror own score into the HUD (display only, never saved)
             g.cm.coins = local.mp_coins
-            g.cm.ammo = local.mp_ammo
-            g.cm.ninja_stars = local.mp_ammo  # stars draw from the ammo too (HUD "Stars")
 
         # --- Enemies ---
         self._apply_enemy_snapshots(snapshot.enemies, server_tick)
@@ -1266,6 +1312,75 @@ class MultiplayerGameState(State):
         self._apply_collected(snapshot.collected)
 
         g.tick = snapshot.tick
+
+    # --- The own Item Blocks and powerups ---
+
+    def _sync_own_blocks(self, p_snap: EntitySnapshot, fresh: bool) -> None:
+        """Show the own Item Blocks as the server has them: the ones this
+        player opened spent (with a bump), the pickups waiting for them.
+        Other players' blocks are theirs alone and not drawn."""
+        g = self._game
+        blocks = getattr(g, "item_blocks", None)
+        if blocks is None or blocks.empty:
+            return
+        opened: set[Tuple[int, int]] = set()
+        for b in p_snap.blocks:
+            try:
+                opened.add((int(b[0]), int(b[1])))
+            except (IndexError, TypeError, ValueError):
+                continue
+        if opened != self._own_opened:
+            newly = blocks.show_opened(opened, bump=not fresh)
+            self._own_opened = opened
+            if newly and not fresh:
+                from scripts.effects_util import spawn_hit_sparks
+
+                ts = blocks.ts
+                for tx, ty in newly:
+                    spawn_hit_sparks(g, ((tx + 0.5) * ts, (ty + 0.5) * ts), count=8)
+                g.audio.play("collect")
+        blocks.show_pickups(p_snap.pickups, rising=not fresh)
+
+    def _powerup_feedback(self, player: Any, before: Tuple[Any, ...], after: Tuple[Any, ...]) -> None:
+        """Popups and sounds for what the server changed on the own powerups
+        (the client never runs the pickups, and its predicted hits show none)."""
+        from scripts import item_fx
+        from scripts.world_feedback import AMBER, BIG_LIFE, CYAN, GOLD, HEART_RED, WHITE
+
+        g = self._game
+        w0, ammo0, gear0, shield0, star0, lives0 = before
+        w1, ammo1, gear1, shield1, star1, lives1 = after
+        spot = (player.rect().centerx, player.rect().top - 4)
+        popups = g.popups
+        respawned = lives1 != lives0 and lives1 != lives0 + 1
+        if w1 != "Default" and (w1 != w0 or ammo1 > ammo0 + 1):
+            popups.spawn(f"{w1.upper()} x{ammo1}!" if ammo1 > 0 else f"{w1.upper()}!", spot, CYAN, life=BIG_LIFE)
+            g.audio.play("collect")
+        elif w0 != "Default" and w1 == "Default" and not respawned:
+            if w0 in _AMMO_WEAPONS and ammo0 <= 1:
+                popups.spawn("EMPTY", spot, WHITE)
+            else:
+                popups.spawn(f"{w0.upper()} LOST!", spot, AMBER, life=BIG_LIFE)
+                if not player.powerup_lost_fx:
+                    player.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+        if gear1 != gear0 and gear1 in ("Moon Boots", "Coin Magnet", "Lucky Charm"):
+            popups.spawn(f"{gear1.upper()}!", spot, CYAN, life=BIG_LIFE)
+            g.audio.play("collect")
+        elif gear0 in ("Moon Boots", "Coin Magnet") and gear1 == "None" and w0 == w1 and not respawned:
+            popups.spawn(f"{gear0.upper()} LOST!", spot, AMBER, life=BIG_LIFE)
+            if not player.powerup_lost_fx:
+                player.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
+        if shield1 > shield0:
+            popups.spawn("SHIELD!", spot, CYAN, life=BIG_LIFE)
+            g.audio.play("collect")
+        elif shield1 < shield0 and not player.shield_break_fx and not respawned:
+            player.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
+        if star1 > star0 + 1:
+            popups.spawn(f"SUPER STAR! {max(1, round(star1 / 60))}s", spot, GOLD, life=BIG_LIFE)
+            g.audio.play("checkpoint")
+        if lives1 == lives0 + 1:
+            popups.spawn("+1 LIFE", spot, HEART_RED, life=BIG_LIFE)
+            g.audio.play("heart")
 
     # --- Local player reconciliation (rewind + replay) ---
 
@@ -1303,6 +1418,7 @@ class MultiplayerGameState(State):
                 player.grapple_whiff,
                 getattr(player, "shield_break_fx", 0),
                 getattr(player, "moon_fx", 0),
+                getattr(player, "powerup_lost_fx", 0),
             )
             grapple = equipped_weapon(player) == "Grapple Hook"
             hazards = getattr(g, "hazards", None)
@@ -1343,6 +1459,7 @@ class MultiplayerGameState(State):
                     player.grapple_whiff,
                     player.shield_break_fx,
                     player.moon_fx,
+                    player.powerup_lost_fx,
                 ) = looks
 
         # Diagnostics: how far prediction was off
@@ -1407,7 +1524,8 @@ class MultiplayerGameState(State):
         player.air_jumps = getattr(p_snap, "air_jumps", 0)
         player.shield_ready = getattr(p_snap, "shield_ready", False)
         player.shield_rearm = getattr(p_snap, "shield_rearm", 0)
-        player.mp_shield = getattr(p_snap, "shield_charges", 0)
+        if isinstance(player, MPPlayer):
+            player.set_powerups(p_snap)
         if was_shield_ready and not player.shield_ready and player.shield_rearm > 0:
             from scripts import item_fx
             from scripts.world_feedback import BIG_LIFE, CYAN
@@ -2103,7 +2221,7 @@ class MultiplayerGameState(State):
                 UI.draw_text_with_outline(surface, tag_f, wtxt, wr.centerx, wr.centery, COIN_GOLD, center=True, scale=1)
                 rx = wr.left - 8
 
-            weapon = getattr(getattr(p, "loadout", None), "weapon", "Default")
+            weapon = getattr(p, "run_weapon", "Default")
             if weapon and weapon != "Default":
                 wpw = tag_f.size(weapon)[0] + 14
                 wpr = pygame.Rect(rx - wpw, row_r.centery - 10, wpw, 20)
@@ -2113,7 +2231,7 @@ class MultiplayerGameState(State):
                 )
                 rx = wpr.left - 8
 
-            gear = getattr(getattr(p, "loadout", None), "gear", "None")
+            gear = getattr(p, "run_gear", "None")
             if gear and gear != "None":
                 gw = tag_f.size(gear)[0] + 14
                 gr = pygame.Rect(rx - gw, row_r.centery - 10, gw, 20)
