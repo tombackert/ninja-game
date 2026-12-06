@@ -39,6 +39,7 @@ Two windows on one machine work the same way: host in the first window, join
 
 ```bash
 python server.py --port 7777 --level 0        # dedicated server only
+python server.py --port 7777 --level 1 --mode duel   # a Shadow Duel in arena 2
 python app.py --multiplayer --host <ip> --port 7777 --name Tom
 ```
 
@@ -102,6 +103,35 @@ client sends its unlocks, upgrade levels and focus once with the connect
 request; the server keeps it on the player and rolls their drops from it
 (`PlayerItemBlocks` in `scripts/item_blocks.py`). Snapshots carry each
 player's run powerups, the opened blocks and the pickups waiting for them.
+
+## Shadow Duel (1 vs 1)
+
+**Duel** is the third mode on the host setup screen: a Shadow Duel between
+two players in one of the duel arenas, no AI. The list on the left shows
+the arenas instead of the levels. The host waits on the arena with their
+friend code and LAN address on screen until the second player joins; the
+match then starts with a countdown, best of 3. A third player cannot join
+(the server takes two).
+
+- **Keys** are the duel's against the AI, which are the campaign's: move,
+  jump, dash (Space / right mouse), roll, katana (X / left mouse), **Shift**
+  block and parry, **C** shuriken. ESC leaves the duel.
+- **The host** picks another arena with left / right while waiting or after
+  a match, and starts the rematch with Enter.
+- When a player leaves, the other waits for a new opponent; the score
+  starts again at 0 : 0.
+
+The server runs the duel (`scripts/duel/net_game.py`, `server.py --mode
+duel`, `--level` is the arena): the same match (`scripts/duel/match.py`)
+and the same rules for turning keys into duel actions
+(`scripts/duel/intent.py`) as the duel against the AI, with each player's
+inputs in place of the keyboard. Every tick it sends the whole duel to both
+clients as `duel_state` (fighters, shuriken, score, phase and the last 8
+ticks of events, so a lost packet loses no hit sound). The clients predict
+nothing: `scripts/duel/net_state.py` draws the newest states with the duel's
+renderer, a few frames late, and sends the keys. A client joins through the
+usual multiplayer screen, which hands its connection to the duel once the
+server says it runs one.
 
 ## Two machines / firewall
 

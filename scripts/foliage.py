@@ -24,6 +24,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts import plants
 from scripts.tilemap import PHYSICS_TILES
 
 # Game view size in base pixels (matches atmosphere.VIEW_W / VIEW_H)
@@ -133,7 +134,25 @@ _GRASS_VARIANTS: Tuple[Tuple[_BladeSpec, ...], ...] = (
         (0, 9, 0.2, True, 2),
         (3, 7, 1.1, False, 1),
     ),
+    # Tall wild grass (heights 7..13)
+    (
+        (-5, 7, -1.4, False, 0),
+        (-3, 10, -0.7, True, 1),
+        (-1, 13, -0.2, True, 2),
+        (1, 12, 0.4, True, 2),
+        (3, 9, 0.9, True, 1),
+        (5, 7, 1.5, False, 0),
+    ),
+    # Short tuft in flower (heights 4..7)
+    (
+        (-3, 4, -1.1, False, 0),
+        (-1, 6, -0.4, True, 2),
+        (1, 7, 0.4, True, 2),
+        (3, 5, 1.2, False, 1),
+    ),
 )
+# Grass variants in flower, and the colors of their blossoms
+_FLOWERING = {5: ((246, 240, 222), (250, 210, 104))}
 
 _SAND_VARIANTS: Tuple[Tuple[_BladeSpec, ...], ...] = (
     ((-2, 5, -1.0, False, 0), (0, 7, 0.3, False, 1), (2, 4, 1.2, False, 0)),
@@ -195,6 +214,7 @@ def _bake_tuft_sprite(
     kind: str,
     blades: Sequence[_BladeSpec],
     bend_step: int,
+    flowers: Optional[Tuple[_RGB, _RGB]] = None,
 ) -> _SpriteEntry:
     """Pre-render a crisp pixel-art grass/reed/moss/seagrass tuft for one bend state."""
     pal = _palette_for(world, kind)
@@ -244,6 +264,11 @@ def _bake_tuft_sprite(
             # Tiny alien bulb tip accent on Mars tendrils
             if kind == "mars" and i == bh - 1 and shade_bias == 2:
                 _set_px(surf, px, py - 1, (250, 192, 112, 230))
+            # A blossom on the tallest blades
+            if flowers is not None and i == bh - 1 and shade_bias == 2:
+                for fx, fy in ((px - 1, py), (px + 1, py), (px, py - 1)):
+                    _set_px(surf, fx, fy, (*flowers[0], 255))
+                _set_px(surf, px, py, (*flowers[1], 255))
 
     return (surf, ax, ay)
 
@@ -345,7 +370,16 @@ def foliage_sprite(
         return hit
 
     if kind == "grass":
-        entry = _bake_tuft_sprite(world, kind, _GRASS_VARIANTS[variant % len(_GRASS_VARIANTS)], step)
+        v = variant % len(_GRASS_VARIANTS)
+        entry = _bake_tuft_sprite(world, kind, _GRASS_VARIANTS[v], step, _FLOWERING.get(v))
+    elif kind == "vine":
+        entry = plants.bake_vine(world, variant, step)
+    elif kind == "ivy":
+        entry = plants.bake_ivy(world, variant, step)
+    elif kind == "bush":
+        entry = plants.bake_bush(world, variant, step)
+    elif kind == "sea":
+        entry = plants.bake_sea(world, variant, step)
     elif kind == "sand":
         entry = _bake_tuft_sprite(world, kind, _SAND_VARIANTS[variant % len(_SAND_VARIANTS)], step)
     elif kind == "stone":
@@ -380,6 +414,8 @@ class _FoliageItem:
         "phase",
         "bend",
         "vel",
+        "hang",
+        "reach",
     )
 
     def __init__(
@@ -394,7 +430,11 @@ class _FoliageItem:
         underwater: bool,
         flow: int,
         phase: float,
+        hang: bool = False,
+        reach: float = 7.0,
     ) -> None:
+        self.hang = hang  # hangs down from (wx, wy) instead of standing on it
+        self.reach = reach  # half its width: how near a passer-by brushes it
         self.tx = tx
         self.ty = ty
         self.kind = kind
@@ -451,6 +491,188 @@ def _entity_box(entity) -> Optional[Tuple[float, float, float, float, float, flo
     return (x0, y0, x1, y1, (x0 + x1) * 0.5, vx, vy)
 
 
+# Plants (scripts/plants.py): the ground they grow from, and how often (of 256)
+_PLANT_GROUND = ("grass", "stone", "sand", "mars")
+_VINE_SHARE = {"cave": 70, "sky": 46, "lagoon": 52, "deep": 52, "desert": 16, "mars": 34}  # under a ledge
+_VINE_CORNER = 70  # more where the ceiling meets a wall
+_IVY_SHARE = {"cave": 90, "sky": 80, "lagoon": 76, "deep": 60, "desert": 30, "mars": 50}  # out of a corner down a wall
+_SEA_WORLDS = ("lagoon", "deep")
+_BUSH_SHARE = {"grass": 26, "stone": 40, "sand": 16, "mars": 22, "reef": 52}  # on open ground (corners: 150)
+
+
+def _hanging_plants(items: List["_FoliageItem"], world: str, tx: int, ty: int, ts: int, air, solid, occupied) -> None:
+    """The vine hanging under ground tile (tx, ty) and the ivy growing down its walls, if any."""
+    phase = ((_tile_hash(tx, ty, 97) & 0xFF) / 256.0) * math.tau
+    if air(tx, ty + 1):
+        corner = solid(tx - 1, ty + 1) or solid(tx + 1, ty + 1)
+        hv = _tile_hash(tx, ty, 137)
+        if hv & 0xFF < _VINE_SHARE[world] + (_VINE_CORNER if corner else 0):
+            free = 1 + (air(tx, ty + 2) and 1) + (air(tx, ty + 2) and air(tx, ty + 3) and 1)
+            choices = plants.vine_variants(free * ts - 6)
+            if choices:
+                v = choices[(hv >> 8) % len(choices)]
+                wx = float(tx * ts + ts // 2 + ((hv >> 4) % 9) - 4)
+                length = plants.VINE_SPECS[v][0]
+                items.append(
+                    _FoliageItem(
+                        tx, ty, "vine", v, wx, float((ty + 1) * ts), length + 3, False, FLOW_STILL, phase, True, 4.0
+                    )
+                )
+    for side in (-1, 1):
+        if not air(tx + side, ty):
+            continue
+        if occupied(tx, ty - 1) and not solid(tx + side, ty - 1):
+            continue  # neither the lip of a ledge nor the corner under an overhang
+        hi = _tile_hash(tx, ty, 139 + side)
+        if hi & 0xFF >= _IVY_SHARE[world]:
+            continue
+        wall = 1
+        while wall < 3 and solid(tx, ty + wall) and air(tx + side, ty + wall):
+            wall += 1
+        choices = plants.ivy_variants(wall * ts - 2)
+        if not choices:
+            continue
+        v = choices[(hi >> 8) % len(choices)]
+        wx = float((tx + 1) * ts if side > 0 else tx * ts - 1)
+        length = plants.IVY_SPECS[v][0]
+        items.append(
+            _FoliageItem(
+                tx, ty, "ivy", v * 2 + (side < 0), wx, float(ty * ts), length + 3, False, FLOW_STILL, phase, True, 5.0
+            )
+        )
+
+
+def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageItem]:
+    """The grass, reeds, moss and kelp growing on the ground tiles of 16x16-tile chunk (cx, cy).
+
+    The rules of where foliage grows; scripts/decor.py asks them for its plan."""
+    tm = tilemap.tilemap
+    if hasattr(tilemap, "_ensure_spatial_cache"):
+        tilemap._ensure_spatial_cache()
+        grid = tilemap._tile_grid
+        solid_tiles = tilemap._solid_tiles
+    else:
+        grid = None
+        solid_tiles = None
+    ts = tilemap.tile_size
+    water = getattr(tilemap, "water", None) or {}
+
+    x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
+    items: List[_FoliageItem] = []
+
+    def occupied(x: int, y: int) -> bool:
+        return (x, y) in grid if grid is not None else f"{x};{y}" in tm
+
+    def solid(x: int, y: int) -> bool:
+        return (x, y) in solid_tiles if solid_tiles is not None else _is_solid(tilemap, x, y)
+
+    def air(x: int, y: int) -> bool:
+        return not occupied(x, y) and (x, y) not in water
+
+    plants_here = world in _VINE_SHARE
+
+    for ty in range(y0, y0 + CHUNK_TILES):
+        for tx in range(x0, x0 + CHUNK_TILES):
+            if solid_tiles is not None:
+                tile = solid_tiles.get((tx, ty))
+                if tile is None:
+                    continue
+                ttype = tile["type"]
+            else:
+                tile = tm.get(f"{tx};{ty}")
+                if tile is None:
+                    continue
+                ttype = tile.get("type")
+                if ttype not in PHYSICS_TILES:
+                    continue
+
+            if plants_here and (ttype in _PLANT_GROUND or (ttype in ("reef", "wreck") and world in _SEA_WORLDS)):
+                # (in the sea worlds seaweed hangs into the water too)
+                hang_air = (lambda x, y: not occupied(x, y)) if world in _SEA_WORLDS else air
+                _hanging_plants(items, world, tx, ty, ts, hang_air, solid, occupied)
+
+            if occupied(tx, ty - 1):
+                continue
+
+            # (the deep sea is under water everywhere: its dry ground too is sea floor)
+            above_water = (tx, ty - 1) in water or world == "deep"
+            h = _tile_hash(tx, ty, 53)
+            roll = h & 0xFF
+            sub = (h >> 8) & 0xFF
+            jitter = (sub % 5) - 2  # -2..+2 px horizontal variation
+            wx = float(tx * ts + ts // 2 + jitter)
+            wy = float(ty * ts)
+            phase = ((_tile_hash(tx, ty, 89) & 0xFF) / 256.0) * math.tau
+
+            if above_water:
+                # Underwater kelp & sea-grass on submerged solid ground
+                if ttype not in ("reef", "stone", "sand", "wreck", "grass"):
+                    continue
+                threshold = 210 if ttype == "reef" else 150  # ~82% reef, ~59% others
+                if roll >= threshold:
+                    continue
+
+                flow = int(water.get((tx, ty - 1), FLOW_STILL))
+                # Tall kelp only when at least 2 open water cells sit above the anchor
+                can_tall = ((tx, ty - 2) in water or world == "deep") and not occupied(tx, ty - 2)
+                pick = (sub >> 2) % 16
+                if pick >= 8:  # coral fans, anemones, tube sponges, sea lettuce
+                    size = (sub >> 6) % plants.SEA_SIZES if can_tall else (sub >> 6) % 2
+                    variant = plants.sea_variant(pick + (sub >> 8), size)
+                    reach = 4.0 + 2.0 * size
+                    items.append(_FoliageItem(tx, ty, "sea", variant, wx, wy, 26, True, flow, phase, reach=reach))
+                elif can_tall and pick < 5:
+                    variant = (sub >> 2) % len(_KELP_VARIANTS)
+                    height = _KELP_VARIANTS[variant][0]
+                    items.append(_FoliageItem(tx, ty, "kelp", variant, wx, wy, height, True, flow, phase))
+                else:
+                    variant = (sub >> 2) % len(_SEAGRASS_VARIANTS)
+                    height = max(b[1] for b in _SEAGRASS_VARIANTS[variant])
+                    items.append(_FoliageItem(tx, ty, "seagrass", variant, wx, wy, height, True, flow, phase))
+            else:
+                # Dry open-air surface foliage: a bush (mostly where a wall rises beside), else grass
+                if plants_here and (ttype in _PLANT_GROUND or ttype == "reef"):
+                    corner = solid(tx - 1, ty - 1) or solid(tx + 1, ty - 1)
+                    hb = _tile_hash(tx, ty, 131)
+                    share = 150 if corner else _BUSH_SHARE.get(ttype, 24)
+                    if hb & 0xFF < share:
+                        size = (1 + (hb >> 8) % 2) if corner else (hb >> 8) % 2
+                        if not air(tx, ty - 2):
+                            size = 0
+                        variant = plants.bush_variant(world, hb >> 10, size)
+                        reach = float(plants.bush_reach(world, variant))
+                        items.append(
+                            _FoliageItem(tx, ty, "bush", variant, wx, wy, 26, False, FLOW_STILL, phase, reach=reach)
+                        )
+                        continue
+                if ttype == "grass" or (ttype == "reef" and world == "lagoon"):  # (the lagoon's reef: its beach)
+                    if roll >= (156 if ttype == "grass" else 170):  # ~61% lush coverage, ~66% on the beach
+                        continue
+                    variant = sub % len(_GRASS_VARIANTS)
+                    height = max(b[1] for b in _GRASS_VARIANTS[variant])
+                    items.append(_FoliageItem(tx, ty, "grass", variant, wx, wy, height, False, FLOW_STILL, phase))
+                elif ttype == "sand":
+                    if roll >= 56:  # ~22% sparse desert grass
+                        continue
+                    variant = sub % len(_SAND_VARIANTS)
+                    height = max(b[1] for b in _SAND_VARIANTS[variant])
+                    items.append(_FoliageItem(tx, ty, "sand", variant, wx, wy, height, False, FLOW_STILL, phase))
+                elif ttype == "stone" and world in ("sky", "cave"):
+                    if roll >= (88 if world == "cave" else 64):  # ~34% cave, ~25% sky moss/fern wisps
+                        continue
+                    variant = sub % len(_STONE_VARIANTS)
+                    height = max(b[1] for b in _STONE_VARIANTS[variant])
+                    items.append(_FoliageItem(tx, ty, "stone", variant, wx, wy, height, False, FLOW_STILL, phase))
+                elif ttype == "mars":
+                    if roll >= 51:  # ~20% alien tendrils
+                        continue
+                    variant = sub % len(_MARS_VARIANTS)
+                    height = max(b[1] for b in _MARS_VARIANTS[variant])
+                    items.append(_FoliageItem(tx, ty, "mars", variant, wx, wy, height, False, FLOW_STILL, phase))
+
+    return items
+
+
 class FoliageSystem:
     """Chunked reactive grass & underwater kelp system for one tilemap.
 
@@ -485,102 +707,9 @@ class FoliageSystem:
         return chunk
 
     def _build_chunk(self, cx: int, cy: int) -> List[_FoliageItem]:
-        tilemap = self.tilemap
-        tm = tilemap.tilemap
-        if hasattr(tilemap, "_ensure_spatial_cache"):
-            tilemap._ensure_spatial_cache()
-            grid = tilemap._tile_grid
-            solid_tiles = tilemap._solid_tiles
-        else:
-            grid = None
-            solid_tiles = None
-        ts = tilemap.tile_size
-        water = getattr(tilemap, "water", None) or {}
-        world = self.world
+        from scripts.decor import plan_for
 
-        x0, y0 = cx * CHUNK_TILES, cy * CHUNK_TILES
-        items: List[_FoliageItem] = []
-
-        for ty in range(y0, y0 + CHUNK_TILES):
-            for tx in range(x0, x0 + CHUNK_TILES):
-                if solid_tiles is not None:
-                    tile = solid_tiles.get((tx, ty))
-                    if tile is None:
-                        continue
-                    if (tx, ty - 1) in grid:
-                        continue
-                    ttype = tile["type"]
-                else:
-                    tile = tm.get(f"{tx};{ty}")
-                    if tile is None:
-                        continue
-                    ttype = tile.get("type")
-                    if ttype not in PHYSICS_TILES:
-                        continue
-                    above_key = f"{tx};{ty - 1}"
-                    if above_key in tm or _is_solid(tilemap, tx, ty - 1):
-                        continue
-
-                above_water = (tx, ty - 1) in water
-                h = _tile_hash(tx, ty, 53)
-                roll = h & 0xFF
-                sub = (h >> 8) & 0xFF
-                jitter = (sub % 5) - 2  # -2..+2 px horizontal variation
-                wx = float(tx * ts + ts // 2 + jitter)
-                wy = float(ty * ts)
-                phase = ((_tile_hash(tx, ty, 89) & 0xFF) / 256.0) * math.tau
-
-                if above_water:
-                    # Underwater kelp & sea-grass on submerged solid ground
-                    if ttype not in ("reef", "stone", "sand", "wreck", "grass"):
-                        continue
-                    threshold = 116 if ttype == "reef" else 72  # ~45% reef, ~28% others
-                    if roll >= threshold:
-                        continue
-
-                    flow = int(water.get((tx, ty - 1), FLOW_STILL))
-                    # Tall kelp only when at least 2 open water cells sit above the anchor
-                    can_tall = (tx, ty - 2) in water and (
-                        (tx, ty - 2) not in grid
-                        if grid is not None
-                        else (f"{tx};{ty - 2}" not in tm and not _is_solid(tilemap, tx, ty - 2))
-                    )
-                    if can_tall and (sub & 0x3) != 0:
-                        variant = (sub >> 2) % len(_KELP_VARIANTS)
-                        height = _KELP_VARIANTS[variant][0]
-                        items.append(_FoliageItem(tx, ty, "kelp", variant, wx, wy, height, True, flow, phase))
-                    else:
-                        variant = (sub >> 2) % len(_SEAGRASS_VARIANTS)
-                        height = max(b[1] for b in _SEAGRASS_VARIANTS[variant])
-                        items.append(_FoliageItem(tx, ty, "seagrass", variant, wx, wy, height, True, flow, phase))
-                else:
-                    # Dry open-air surface foliage
-                    if ttype == "grass":
-                        if roll >= 156:  # ~61% lush coverage
-                            continue
-                        variant = sub % len(_GRASS_VARIANTS)
-                        height = max(b[1] for b in _GRASS_VARIANTS[variant])
-                        items.append(_FoliageItem(tx, ty, "grass", variant, wx, wy, height, False, FLOW_STILL, phase))
-                    elif ttype == "sand":
-                        if roll >= 56:  # ~22% sparse desert grass
-                            continue
-                        variant = sub % len(_SAND_VARIANTS)
-                        height = max(b[1] for b in _SAND_VARIANTS[variant])
-                        items.append(_FoliageItem(tx, ty, "sand", variant, wx, wy, height, False, FLOW_STILL, phase))
-                    elif ttype == "stone" and world in ("sky", "cave"):
-                        if roll >= 46:  # ~18% moss/fern wisps
-                            continue
-                        variant = sub % len(_STONE_VARIANTS)
-                        height = max(b[1] for b in _STONE_VARIANTS[variant])
-                        items.append(_FoliageItem(tx, ty, "stone", variant, wx, wy, height, False, FLOW_STILL, phase))
-                    elif ttype == "mars":
-                        if roll >= 51:  # ~20% alien tendrils
-                            continue
-                        variant = sub % len(_MARS_VARIANTS)
-                        height = max(b[1] for b in _MARS_VARIANTS[variant])
-                        items.append(_FoliageItem(tx, ty, "mars", variant, wx, wy, height, False, FLOW_STILL, phase))
-
-        return items
+        return plan_for(self.tilemap, self.world).foliage(cx, cy)
 
     def visible_items(self, scroll: Tuple[float, float], margin: int = RENDER_MARGIN) -> List[_FoliageItem]:
         """Return all foliage items inside the view box expanded by ``margin``."""
@@ -599,7 +728,8 @@ class FoliageSystem:
         for cy in range(cy0, cy1 + 1):
             for cx in range(cx0, cx1 + 1):
                 for item in self._get_chunk(cx, cy):
-                    if x0 <= item.wx <= x1 and y0 <= item.wy <= y1 + item.height:
+                    top = item.wy if item.hang else item.wy - item.height
+                    if x0 <= item.wx <= x1 and top <= y1 and top + item.height >= y0:
                         out.append(item)
         return out
 
@@ -702,17 +832,32 @@ class FoliageSystem:
                             0.72 * sin(phase_092 - wx * 0.018 + iphase * 0.3)
                             + 0.28 * sin(phase_185 - wx * 0.043 + iphase)
                         )
-                        stiffness = 0.14
-                        damping = 0.22
-                        fluid_scale = 1.0
+                        kind = item.kind
+                        if kind == "vine":  # a pendulum: slow, swinging long after a touch
+                            stiffness, damping, fluid_scale = 0.05, 0.06, 1.3
+                        elif kind == "ivy":  # held by the wall
+                            target *= 0.6
+                            stiffness, damping, fluid_scale = 0.16, 0.24, 0.6
+                        elif kind == "bush":  # stiff, rustles
+                            target *= 0.5
+                            stiffness, damping, fluid_scale = 0.18, 0.2, 0.8
+                        else:
+                            stiffness = 0.14
+                            damping = 0.22
+                            fluid_scale = 1.0
 
                     # 2. Entity overlap / brush impulses
                     vel = item.vel
                     if has_movers:
-                        ix0 = wx - 7.0
-                        ix1 = wx + 7.0
-                        iy0 = wy - h - 2.0
-                        iy1 = wy + 2.0
+                        reach = item.reach
+                        ix0 = wx - reach
+                        ix1 = wx + reach
+                        if item.hang:
+                            iy0 = wy - 2.0
+                            iy1 = wy + h + 2.0
+                        else:
+                            iy0 = wy - h - 2.0
+                            iy1 = wy + 2.0
                         for ex0, ey0, ex1, ey1, ecx, vx, vy, scale in movers:
                             if ex1 >= ix0 and ex0 <= ix1 and ey1 >= iy0 and ey0 <= iy1:
                                 if vx >= 0.35 or vx <= -0.35:
@@ -776,7 +921,8 @@ class FoliageSystem:
                 for item in chunk:
                     wx = item.wx
                     wy = item.wy
-                    if wx < x0 or wx > x1 or wy < y0 or wy - item.height > y1:
+                    top = wy if item.hang else wy - item.height
+                    if wx < x0 or wx > x1 or top > y1 or top + item.height < y0:
                         continue
                     step = max(-BEND_HALF_STEPS, min(BEND_HALF_STEPS, round(item.bend * BEND_HALF_STEPS)))
                     if item.kind == "kelp":

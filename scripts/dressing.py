@@ -10,15 +10,19 @@ straight lines. Two things break them up, with no map placing anything:
   tile seams.
 - **Edge dressing**: on some of the ground tiles with open air above, a
   small sprite stands on the ground (grass tufts and flowers on the sky
-  islands, pebbles on stone, cacti and bones in the desert, rocks and
-  crystals on Mars, weed and coral on the reef); under some of those with
-  air below, one hangs (roots and vines, stalactites, kelp). The sprites
-  come from tools/gen_dressing.py (data/images/dressing/) and from the
-  hand-placed decor (data/images/tiles/decor/), picked by a hash of the
-  tile's position, so a level looks the same on every start and machine.
+  islands, pebbles on stone, cacti and bones in the desert, rocks on Mars,
+  weed and coral on the reef); under some of those with air below, one
+  hangs (roots and vines, stalactites, kelp). The sprites come from
+  tools/gen_dressing.py (data/images/dressing/) and from the decor sprites
+  (data/images/tiles/decor/), picked by a hash of the tile's position, so
+  a level looks the same on every start and machine. This module says
+  which sprite a tile would get (`top_pick_at`, `under_pick_at`,
+  `top_choice`); the decor plan (scripts/decor.py) decides what really
+  stands there, next to trees, crystals and torches. Maps place no decor
+  of their own.
 
-Dressing is drawn only in air cells that hold no other tile (no spike, flag
-or decor), and never changes the level: it is not solid and not in the
+Dressing is drawn only in air cells that hold no other tile (no spike or
+flag), and never changes the level: it is not solid and not in the
 physics. A `Dresser` works it out per tile the first time the render loop
 draws that tile and keeps it (a new one after an edit in the editor).
 """
@@ -42,15 +46,15 @@ SHADE_STEP = 4  # corner shades are rounded to this many hundredths: fewer disti
 # Share (of 256) of the edge tiles that get a sprite on top / hanging below
 TOP_SHARE = 96
 UNDER_SHARE = 72
-# Share (of 256) of the top sprites taken from the hand-placed decor instead
+# Share (of 256) of the top sprites taken from the decor sprites instead
 DECOR_SHARE = 40
 
-# Hand-placed decor (tiles/decor/<variant>.png) that suits each tileset's top
+# Decor sprites (tiles/decor/<variant>.png) that suit each tileset's top
 DECOR_TOP = {
     "grass": (0, 1, 2),
     "stone": (),
     "sand": (4, 4, 5),
-    "mars": (6, 6, 7),
+    "mars": (6,),  # its crystals (decor 7) are props of their own (scripts/decor.py)
     "reef": (8, 9, 10, 11),
 }
 TILESETS = tuple(DECOR_TOP)
@@ -91,7 +95,7 @@ class Dresser:
     - `top` / `under` are -1 for no sprite, else a hash the renderer turns
       into a sprite of the tile's set: set only for tiles of a dressed
       tileset whose cell above / below is not in the tilemap (spikes, flags
-      and decor block it; coins and spawners have left the tilemap by then,
+      block it; coins and spawners have left the tilemap by then,
       so dressing may stand behind them)."""
 
     def __init__(
@@ -313,11 +317,50 @@ def sprites() -> Dict[str, Tuple[list, list, list]]:
     return _SPRITES
 
 
-def top_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
-    tops, _unders, decor = sprites_for(kind)
-    if decor and (pick * 7) & 0xFF < DECOR_SHARE:
-        return decor[pick % len(decor)]
+def top_pick_at(kind: str, above_free: bool, x: int, y: int) -> int:
+    """The top pick of a `kind` tile at (x, y) (-1: no sprite on it), as Dresser picks it."""
+    if not above_free or kind not in DECOR_TOP:
+        return -1
+    h = dress_hash(x, y, 1)
+    return h >> 8 if h & 0xFF < TOP_SHARE else -1
+
+
+def under_pick_at(kind: str, below_free: bool, x: int, y: int) -> int:
+    """The under pick of a `kind` tile at (x, y) (-1: nothing hangs under it)."""
+    if not below_free or kind not in DECOR_TOP:
+        return -1
+    h = dress_hash(x, y, 2)
+    return h >> 8 if h & 0xFF < UNDER_SHARE else -1
+
+
+def top_choice(kind: str, pick: int) -> tuple:
+    """Which sprite a top pick shows: ("decor", variant) or ("top", kind, pick)."""
+    ids = DECOR_TOP.get(kind, ())
+    if ids and (pick * 7) & 0xFF < DECOR_SHARE:
+        return ("decor", ids[pick % len(ids)])
+    return ("top", kind, pick)
+
+
+def top_frame(kind: str, pick: int) -> Optional[pygame.Surface]:
+    """The generated top sprite (data/images/dressing/<kind>-top.png) for a pick."""
+    tops = sprites_for(kind)[0]
     return tops[pick % len(tops)] if tops else None
+
+
+def decor_sprite(variant: int) -> Optional[pygame.Surface]:
+    from scripts.asset_manager import AssetManager
+
+    try:
+        return AssetManager.get().get_image(f"tiles/decor/{variant}.png")
+    except (FileNotFoundError, OSError, pygame.error):
+        return None
+
+
+def top_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
+    art = top_choice(kind, pick)
+    if art[0] == "decor":
+        return decor_sprite(art[1])
+    return top_frame(kind, pick)
 
 
 def under_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:

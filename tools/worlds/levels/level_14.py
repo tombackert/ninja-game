@@ -39,11 +39,6 @@ def build() -> Level:
     tops = dunes(lv, 0, 50, 60, 1.6, 5.0)
     lv.spawn(3, tops[3] - 1)
     quicksand(lv, tops, [(17, 4), (30, 5), (42, 4)])
-    for x, v in [(6, 4), (11, 5), (24, 4), (38, 5), (47, 4)]:
-        lv.decor(x, tops[x] - 1, v)
-    lv.big_decor(14, tops[14] - 1, 3)
-    lv.big_decor(27, tops[27] - 1, 4)
-    lv.big_decor(36, tops[36] - 1, 3)
     for x in (11, 24, 37, 48):
         lv.enemy(x, tops[x] - 1)
     lv.coins(5, tops[5] - 3, 9, 2)
@@ -84,8 +79,6 @@ def build() -> Level:
     lv.rect(89, plateau, 204, BOTTOM)
     lv.wp(89, plateau - 1, 92, plateau - 1, ground=True, label="plateau edge")
     lv.coins(83, 34, 87, 2)
-    for x in (92, 94):
-        lv.decor(x, plateau - 1, 5 if x == 92 else 4)
     lv.enemy(92, plateau - 1)
 
     px0, steps, sw, sh = 96, 8, 5, 4
@@ -149,10 +142,6 @@ def build() -> Level:
                 pillar(lv, x, base + dy, BOTTOM)
             lv.coin(x, base + dy - 2)
             lv.wp(x, base + dy - 1, ground=True, label=f"oasis pillar {x}")
-    for x, v in [(207, 4), (229, 5)]:
-        lv.decor(x, otops[x] - 1, v)
-    for x in (210, 231):
-        lv.big_decor(x, otops[x] - 1, 2)
     for x in (207, 212, 229):
         lv.enemy(x, otops[x] - 1)
     lv.coins(206, otops[206] - 3, 212, 2)
@@ -179,8 +168,6 @@ def build() -> Level:
     lv.rect(255, mesa, 266, BOTTOM)  # flag mesa, two tiles off the right obelisk
     lv.wp(255, mesa - 1, 257, mesa - 1, ground=True, label="flag mesa")
     lv.enemy(262, mesa - 1)  # not where the obelisk jump lands
-    lv.decor(256, mesa - 1, 4)
-    lv.big_decor(260, mesa - 1, 3)
     lv.coins(256, mesa - 4, 262, 2)
     lv.flag(264, mesa - 1)
     lv.wp(264, mesa - 1, label="flag")

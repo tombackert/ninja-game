@@ -52,8 +52,6 @@ def build() -> Level:
 
     # --- The foot of the cap; storey 1: stalagmites ----------------------------------------------------------
     lv.spawn(-20, FLOOR - 1)
-    lv.decor(-16, FLOOR - 1, 3)
-    lv.big_decor(-10, FLOOR - 1, 5)
     lv.coins(-14, FLOOR - 3, -2, 3)
     lv.carve(W - 6, FLOOR - 4, W, FLOOR - 1)  # the way in
     f = FLOOR - 1
@@ -132,8 +130,6 @@ def build() -> Level:
         lv.rect(x, t - h, x + 1, t - 1, ICE)
     lv.enemy(28, t - 1)
     lv.enemy(52, t - 1)
-    lv.decor(42, t - 1, 3)
-    lv.big_decor(60, t - 1, 5)
     lv.coins(10, t - 4, 56, 4)
     lv.flag(64, t - 1)
     lv.wp(64, t - 1, label="flag")

@@ -24,15 +24,7 @@ import math
 
 from tools.worlds.builder import LEFT, UP, Level, holed_chimney
 from tools.worlds.kits.water import (
-    ANCHOR,
-    ANEMONE,
-    CORAL,
-    FAN_CORAL,
-    KELP,
-    SEAWEED,
-    STARFISH,
     basin,
-    dress,
     pocket,
     shift,
 )
@@ -54,8 +46,6 @@ def undercut_pool(lv: Level, x: int, surface: int, w: int, rise: int, lip: int, 
     lv.rect(x + w - lip, rim, x + w - 1, rim)  # the lip
     lv.wp(x, surface, x + w - 1 - lip, surface + depth - 1, label=f"{label} water")
     lv.wp(x + w - lip, rim - 1, x + w + rim_w - 1, rim - 1, ground=True, label=f"{label} rim")
-    lv.decor(x + 1, surface + depth - 1, SEAWEED)
-    lv.decor(x + w - lip - 1, surface + depth - 1, ANEMONE)
     return x + w + rim_w, rim
 
 
@@ -71,7 +61,6 @@ def knife_ridges(lv: Level, x0: int, x1: int, surface: int, ridges, label="ridge
         lv.rect(x, top, x, surface + 5)
         lv.coin(x, top - 2)
         lv.wp(x, top - 1, ground=True, label=f"{label} {x}")
-    dress(lv, range(x0 + 3, x1, 3), surface, (SEAWEED, CORAL, ANEMONE, STARFISH), seed=x0)
 
 
 def build() -> Level:
@@ -88,9 +77,6 @@ def build() -> Level:
         lv.rect(x, t, x, t + 3, "sand")
     beach = SEA - 4  # its top at the gully
     lv.spawn(14, SEA - 2)
-    lv.big_decor(19, SEA - 4, ANCHOR)  # washed up
-    lv.decor(17, SEA - 3, STARFISH)
-    lv.decor(23, SEA - 5, STARFISH)
     lv.coins(15, SEA - 6, 23, 2)
     lv.wp(20, beach - 1, 23, beach - 1, ground=True, label="beach")
 
@@ -105,8 +91,6 @@ def build() -> Level:
     lv.rect(g0, SEA - 3, g0, SEA + 3)  # a step back out of it
     lv.coins(g0 + 1, beach - 4, g1 - 1, 2)
     lv.wp(g1 + 2, flats - 1, g1 + 4, flats - 1, ground=True, label="over the gully")
-    lv.decor(g0 + 3, SEA + 3, SEAWEED)
-    lv.decor(g1 - 1, SEA + 3, CORAL)
 
     # --- The flats: three pools, the first crabs ----------------------------------------------------------
     f0 = g1 + 1
@@ -116,11 +100,9 @@ def build() -> Level:
         if i < 2:  # into the last pool the planner finds its own way
             lv.wp(f0 + p0, flats + 1, f0 + p1, flats + d, label=f"flats pool {i}")
         lv.wp(f0 + p1 + 1, flats - 1, f0 + p1 + 3, flats - 1, ground=True, label=f"flats {i}")
-        dress(lv, (f0 + p0 + 1, f0 + p1 - 1), flats, (SEAWEED, ANEMONE, CORAL), seed=36 + i)
         lv.coins(f0 + p0 + 1, flats - 2, f0 + p1 - 1, 2)
     for x in (f0 + 4, f0 + 14, f0 + 25):
         lv.enemy(x, flats - 1)
-    lv.decor(f0 + 2, flats - 1, STARFISH)
 
     # --- The rock garden: boulders standing in a shallow pool ---------------------------------------------
     r0 = f0 + 36
@@ -139,7 +121,6 @@ def build() -> Level:
         if i == 4:  # a loose stone on the last boulder
             lv.crumble(bx, btop)
     lv.wp(c0 - 3, flats - 2, c0 - 1, flats - 2, ground=True, label="garden bank")
-    dress(lv, range(r0 + 1, c0 - 4, 2), flats, (SEAWEED, ANEMONE, STARFISH, CORAL), seed=365)
 
     # --- The comb: knife-edge ridges out of a deep channel ------------------------------------------------
     surf = flats + 2
@@ -150,8 +131,6 @@ def build() -> Level:
         ridges.append((x, flats - up))
     c1 = x + 3
     knife_ridges(lv, c0, c1, surf, ridges)
-    for kx in range(c0 + 7, c1 - 2, 12):
-        lv.big_decor(kx, surf + 5, KELP)
     bank = flats - 7
     lv.rect(c1 + 1, bank, c1 + 12, BOTTOM)
     lv.wp(c1 + 1, bank - 1, c1 + 3, bank - 1, ground=True, label="comb bank")
@@ -165,7 +144,6 @@ def build() -> Level:
     lv.wp(face + 1, top_t - 1, face + 3, top_t - 1, ground=True, label="terrace top")
     lv.coins(c1 + 8, bank - 5, c1 + 10)
     face += 1
-    lv.decor(c1 + 4, bank - 1, STARFISH)
     lv.coins(c1 + 2, bank - 3, c1 + 5, 1)
 
     # --- The terrace steps: undercut pools ---------------------------------------------------------------
@@ -176,7 +154,6 @@ def build() -> Level:
         lv.coins(x - rim_w - lip - 2, rim - 2, x - rim_w - 1)
         if i in (1, 4):
             lv.enemy(x - 2, rim - 1)
-    lv.big_decor(x - 1, rim - 1, FAN_CORAL)
 
     # --- The deep pool and the sea cave: the ebb runs out against the swimmer ------------------------------
     dp = x  # the deep pool, three wide, at the foot of the cliff
@@ -196,7 +173,6 @@ def build() -> Level:
     lv.water(dp + 8, cave_y, dp + 18, cave_y + 3, LEFT)  # the ebb
     lv.wp(dp + 10, cave_y, dp + 12, cave_y + 3, label="the ebb")
     lv.wp(dp + 20, cave_y, dp + 22, cave_y + 3, label="past the ebb")
-    dress(lv, range(dp + 4, cv1, 3), cave_y, (ANEMONE, CORAL, STARFISH), seed=363)
     lv.coins(dp + 9, cave_y + 2, dp + 17, 2)
     # Up into the grotto inside the cliff, at the foot of the cleft
     gw = top + 4  # the grotto pool's surface
@@ -206,14 +182,12 @@ def build() -> Level:
     pocket(lv, g0, gw - 4, n0 - 1, gw - 1)
     ledge = gw - 1
     lv.wp(n0 + 1, ledge - 1, n0 + 3, ledge - 1, ground=True, label="grotto ledge")
-    lv.decor(g0 + 1, gw + 1, ANEMONE)
 
     # --- The cleft: a crack up the cliff, wall to wall -----------------------------------------------------
     lv.carve(n0, cl_top, n0 + 5, ledge - 1)
     holed_chimney(lv, n0, 4, cl_top + 2, ledge, rests=[(1, ledge - 9), (-1, ledge - 17)], label="cleft")
     lv.crumble(n0 + 4, ledge - 9)
     lv.checkpoint(n0 + 2, ledge - 1)  # halfway
-    lv.decor(n0 + 4, ledge - 1, STARFISH)
     lv.wp(n0 + 6, cl_top - 1, n0 + 8, cl_top - 1, ground=True, label="cliff top")
     lv.coins(n0 + 7, cl_top - 3, n0 + 9)
 
@@ -235,7 +209,6 @@ def build() -> Level:
     lv.carve(bh, up - 3, bh + 1, up - 1)
     lv.wp(hole + 7, rim + 9, hole + 9, rim + 12, label="blowhole cave")
     lv.wp(bh + 2, up - 1, bh + 4, up - 1, ground=True, label="upper terrace")
-    dress(lv, range(hole + 4, hole + 12, 3), rim + 9, (ANEMONE, SEAWEED, CORAL), seed=364)
     lv.coins(bh, up - 2, bh + 1)
     lv.coins(hole + 5, rim + 11, hole + 10, 1)
 
@@ -262,9 +235,6 @@ def build() -> Level:
     crown_foot = rim - 5
     lv.rect(lg1 + 1, crown_foot, lg1 + 40, BOTTOM)
     lv.wp(lg1 + 1, crown_foot - 1, lg1 + 3, crown_foot - 1, ground=True, label="crown foot")
-    dress(lv, range(lg0 + 3, lg1, 4), lsurf, (SEAWEED, CORAL, ANEMONE), seed=362)
-    for kx in (lg0 + 8, lg0 + 23, lg0 + 37):
-        lv.big_decor(kx, lsurf + 4, KELP)
     lv.enemy(lg1 + 2, crown_foot - 1)
 
     # --- The crown: its pools up to the cairn -------------------------------------------------------------
@@ -282,7 +252,6 @@ def build() -> Level:
     lv.coins(x, rim - 5, x + 3, 1)
     lv.flag(x + 7, rim - 3)
     lv.wp(x + 7, rim - 3, label="flag")
-    lv.decor(x + 1, rim - 3, STARFISH)
     shift(lv, 0, 16)  # keep every row on the positive side
     # Tide-pool rim, terrace & grotto guards
     for ex, ey in ((69, 69), (183, 45), (227, 40), (274, 42), (288, 18), (336, 7)):

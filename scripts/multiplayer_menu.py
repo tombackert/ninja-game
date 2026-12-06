@@ -798,12 +798,12 @@ def _friend_label(friend: Dict[str, str]) -> str:
 
 
 class HostSetupState(_MenuScreen):
-    """Host lobby setup: pick a campaign level and mode (Race vs Co-op) inside Cards."""
+    """Host lobby setup: pick the mode (Race, Co-op or Duel) and a campaign level, for a duel an arena."""
 
     name = "HostSetupState"
     VISIBLE_ROWS = 10
     ROW_SPACING = 42
-    MODES = ("race", "coop")
+    MODES = ("race", "coop", "duel")
 
     def __init__(self, initial_level: Optional[int] = None, initial_mode: Optional[str] = None) -> None:
         super().__init__()
@@ -816,16 +816,27 @@ class HostSetupState(_MenuScreen):
         # Starts in the mode hosted last time, so a re-host keeps Race or Co-op
         mode = settings.mp_mode if initial_mode is None else initial_mode
         self.mode_index = self.MODES.index(mode) if mode in self.MODES else 0
-        self.widget = ScrollableListWidget(
+        self.level_widget = ScrollableListWidget(
             [level_name(lvl) for lvl in self.levels],
             visible_rows=self.VISIBLE_ROWS,
             spacing=self.ROW_SPACING,
             font_size=19,
         )
-        self.widget.selected_index = self.index
-        self.widget._ensure_visible()
+        self.level_widget.selected_index = self.index
+        self.level_widget._ensure_visible()
+        # A duel is fought in one of the Shadow Duel arenas instead of a level
+        from scripts.duel.arena import ARENAS
+
+        self.arenas: List[int] = list(range(len(ARENAS)))
+        self.arena_widget = ScrollableListWidget(
+            [a.name for a in ARENAS],
+            visible_rows=self.VISIBLE_ROWS,
+            spacing=self.ROW_SPACING,
+            font_size=19,
+        )
         self._thumbs: Dict[Tuple[int, Tuple[int, int]], pygame.Surface] = {}
         self._mode_rect: Optional[pygame.Rect] = None
+        self._mode_pills: List[pygame.Rect] = []  # one per mode, as last drawn
         self._host_rect: Optional[pygame.Rect] = None
         self._host_hovered = False
         self._bar_y: Optional[float] = None
@@ -833,8 +844,22 @@ class HostSetupState(_MenuScreen):
         self.host_request: Optional[Tuple[int, str]] = None
 
     @property
+    def duel(self) -> bool:
+        return self.selected_mode == "duel"
+
+    @property
+    def widget(self) -> ScrollableListWidget:
+        """The list on the left: the levels, or in a duel the arenas."""
+        return self.arena_widget if self.duel else self.level_widget
+
+    @property
+    def items(self) -> List[int]:
+        return self.arenas if self.duel else self.levels
+
+    @property
     def selected_level(self) -> int:
-        return self.levels[self.widget.selected_index]
+        """The level to host, or in a duel the arena."""
+        return self.items[self.widget.selected_index]
 
     @property
     def selected_mode(self) -> str:
@@ -857,7 +882,9 @@ class HostSetupState(_MenuScreen):
                 self._host_hovered = bool(self._host_rect is not None and self._host_rect.collidepoint(e.pos))
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
                 if self._mode_rect is not None and self._mode_rect.collidepoint(e.pos):
-                    self.toggle_mode(1)
+                    # a mode's pill picks it, the rest of the box steps to the next one
+                    hit = [i for i, r in enumerate(self._mode_pills) if r.collidepoint(e.pos)]
+                    self.toggle_mode(hit[0] - self.mode_index if hit else 1)
                 elif self._host_rect is not None and self._host_rect.collidepoint(e.pos):
                     self.host_request = (self.selected_level, self.selected_mode)
 
@@ -877,6 +904,11 @@ class HostSetupState(_MenuScreen):
                 self.request_back = True
 
     def _thumbnail(self, level: int, size: Tuple[int, int]) -> pygame.Surface:
+        if self.duel:
+            from scripts.asset_manager import AssetManager
+            from scripts.duel.arena_art import get_arena_thumbnail
+
+            return get_arena_thumbnail(level, AssetManager.get(), size)
         key = (level, size)
         if key not in self._thumbs:
             from scripts.level_info import thumbnail_path
@@ -936,11 +968,13 @@ class HostSetupState(_MenuScreen):
         draw_card(surface, left_card)
         draw_card(surface, right_card)
 
-        # --- Left Card: Campaign Level Selector ---
+        # --- Left Card: Campaign Level (or Duel Arena) Selector ---
+        items = self.items
+        heading = "SELECT ARENA" if self.duel else "SELECT LEVEL"
         UI.draw_text_with_outline(
-            surface, UI.get_font(16), "SELECT LEVEL", left_card.left + 18, left_card.top + 14, READY_CYAN, scale=2
+            surface, UI.get_font(16), heading, left_card.left + 18, left_card.top + 14, READY_CYAN, scale=2
         )
-        cnt_str = f"{self.widget.selected_index + 1}/{len(self.levels)}"
+        cnt_str = f"{self.widget.selected_index + 1}/{len(items)}"
         cnt_f = UI.get_font(14)
         UI.draw_text_with_outline(
             surface,
@@ -959,7 +993,7 @@ class HostSetupState(_MenuScreen):
         self.widget._ensure_visible()
 
         local_sel = self.widget.visible_selected_local_index()
-        if 0 <= local_sel < self.widget.visible_rows and self.levels:
+        if 0 <= local_sel < self.widget.visible_rows and items:
             target_y = list_top + local_sel * self.ROW_SPACING + self.ROW_SPACING // 2
             self._bar_y = glide(self._bar_y, target_y)
             bar_r = pygame.Rect(left_card.left + 14, 0, left_card.w - 28, self.ROW_SPACING - 6)
@@ -971,15 +1005,18 @@ class HostSetupState(_MenuScreen):
         self.widget.clear_hit_rects()
         for i in range(self.widget.visible_rows):
             idx = self.widget._scroll_offset + i
-            if idx >= len(self.levels):
+            if idx >= len(items):
                 break
-            lvl = self.levels[idx]
-            info = level_info(lvl)
-            num = level_number(lvl)
+            lvl = items[idx]
             ry = list_top + i * self.ROW_SPACING + self.ROW_SPACING // 2
             is_sel = idx == self.widget.selected_index
 
-            code = f"{info.chapter}-{num}" if info.chapter and num else f"#{lvl}"
+            if self.duel:
+                code = f"A{lvl + 1}"
+            else:
+                info = level_info(lvl)
+                num = level_number(lvl)
+                code = f"{info.chapter}-{num}" if info.chapter and num else f"#{lvl}"
             UI.draw_text_with_outline(
                 surface,
                 code_f,
@@ -1010,7 +1047,7 @@ class HostSetupState(_MenuScreen):
             UI.draw_text_with_outline(
                 surface, ind_f, "^ more", left_card.centerx, left_card.top + 49, TEXT_MUTED, center=True, scale=1
             )
-        if self.widget._scroll_offset + self.widget.visible_rows < len(self.levels):
+        if self.widget._scroll_offset + self.widget.visible_rows < len(items):
             UI.draw_text_with_outline(
                 surface, ind_f, "v more", left_card.centerx, left_card.bottom - 12, TEXT_MUTED, center=True, scale=1
             )
@@ -1028,19 +1065,24 @@ class HostSetupState(_MenuScreen):
         draw_media_frame(surface, thumb_r, border_color=BAR_ACCENT)
         surface.blit(self._thumbnail(lvl, (tw, th)), thumb_r.topleft)
 
-        # Level title & chapter subtitle
+        # Level title & chapter subtitle (an arena's name and what a duel is)
         cy = thumb_r.bottom + 18
-        num = level_number(lvl)
-        title_line = f"{info.chapter}-{num}  {level_name(lvl)}" if info.chapter and num else level_name(lvl)
+        if self.duel:
+            title_line = self.widget.options[self.widget.selected_index]
+            subtitle = "Shadow Duel · 1 vs 1 · no AI"
+        else:
+            num = level_number(lvl)
+            title_line = f"{info.chapter}-{num}  {level_name(lvl)}" if info.chapter and num else level_name(lvl)
+            subtitle = f"Chapter {info.chapter}: {info.chapter_name}" if info.chapter_name else ""
         UI.draw_text_with_outline(
             surface, UI.get_font(22), title_line, right_card.centerx, cy, TEXT_PRIMARY, center=True, scale=2
         )
         cy += 24
-        if info.chapter_name:
+        if subtitle:
             UI.draw_text_with_outline(
                 surface,
                 UI.get_font(14),
-                f"Chapter {info.chapter}: {info.chapter_name}",
+                subtitle,
                 right_card.centerx,
                 cy,
                 TEXT_MUTED,
@@ -1058,13 +1100,15 @@ class HostSetupState(_MenuScreen):
         self._mode_rect = mode_rect
         draw_pill(surface, mode_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=5, outer_border=False)
 
-        # Segmented pills: Race vs Co-op
+        # Segmented pills: Race vs Co-op vs Duel
         seg_gap = 10
-        seg_w = (mode_rect.w - 28 - seg_gap) // 2
+        seg_w = (mode_rect.w - 28 - seg_gap * (len(self.MODES) - 1)) // len(self.MODES)
         seg_h = 34
         seg_y = mode_rect.top + 12
+        self._mode_pills = []
         for mi, m in enumerate(self.MODES):
             sr = pygame.Rect(mode_rect.left + 14 + mi * (seg_w + seg_gap), seg_y, seg_w, seg_h)
+            self._mode_pills.append(sr)
             active = mi == self.mode_index
             draw_pill(
                 surface,

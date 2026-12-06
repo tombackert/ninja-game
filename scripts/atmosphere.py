@@ -49,6 +49,8 @@ import pygame
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
+# The most the emissive glows may add to a channel, all lights together (of 255)
+ADD_CAP = 84
 # Vertical parallax never moves a layer further than this (game px)
 MAX_SHIFT_Y = 60
 
@@ -340,11 +342,13 @@ class Atmosphere:
         self._scaled: Optional[tuple] = None
         # Local lighting / ambient fixtures / water godrays (lazy, render-only)
         self._lightmap: Optional[pygame.Surface] = None
+        self._addmap: Optional[pygame.Surface] = None
         self._lit_bg_cache: Dict[tuple, pygame.Surface] = {}
         self._fixtures = None
         self._godrays = None
         self._arch = None
         self._foliage = None
+        self._living = None
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 
@@ -487,12 +491,27 @@ class Atmosphere:
         if godrays is not None:
             godrays.render(surf, render_scroll, self.world, self.frame)
 
+    def _living_for(self, tilemap):
+        """Trees, crystals, torches, lanterns and leaves (scripts/living_decor.py), rebuilt on map change."""
+        if tilemap is None or not getattr(tilemap, "tilemap", None):
+            return None
+        from scripts.living_decor import living_for
+
+        self._living = living_for(tilemap, self.world, self._living)
+        return self._living
+
+    def render_trees(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
+        """The trees, onto the level surface before the tiles (the ground hides their roots)."""
+        living = self._living_for(tilemap)
+        if living is not None:
+            living.render_back(surf, render_scroll)
+
     def render_fixtures(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
-        """Cave torches/crystals & deep-sea bioluminescent crystals onto the
-        level surface before entities (so they get outlines and stay behind)."""
-        fixtures = self._fixtures_for(tilemap)
-        if fixtures is not None:
-            fixtures.render_sprites(surf, render_scroll, self.frame)
+        """Crystals, torches and lanterns onto the level surface before entities
+        (so they get outlines and stay behind)."""
+        living = self._living_for(tilemap)
+        if living is not None:
+            living.render_front(surf, render_scroll)
 
     def _arch_for(self, tilemap):
         """Background architecture behind solid tiles, rebuilt only on map change."""
@@ -526,12 +545,18 @@ class Atmosphere:
         foliage = self._foliage_for(tilemap)
         if foliage is not None:
             foliage.update(game)
+        living = self._living_for(tilemap)
+        if living is not None:
+            living.update(game)
 
     def render_foliage(self, surf: pygame.Surface, tilemap, render_scroll: Tuple[int, int]) -> None:
         """Draw swaying grass tufts and underwater kelp onto display behind entities."""
         foliage = self._foliage_for(tilemap)
         if foliage is not None:
             foliage.render(surf, render_scroll)
+        living = self._living_for(tilemap)
+        if living is not None:
+            living.render_leaves(surf, render_scroll)
 
     def collect_lights(self, game) -> list:
         """Gather visible local lights and emissive glows for the current frame."""
@@ -541,6 +566,8 @@ class Atmosphere:
 
         tilemap = getattr(game, "tilemap", None)
         fixtures = self._fixtures_for(tilemap)
+        if fixtures is not None:
+            fixtures.live = self._living_for(tilemap)  # flashes and flares
         godrays = self._godrays_for(tilemap) if self.world == "deep" else None
         return collect_lights(game, self, fixtures=fixtures, godrays=godrays)
 
@@ -575,7 +602,26 @@ class Atmosphere:
                 gy = round((wy - scroll_y) * sy) - ry
                 blits.append((img, (gx, gy)))
         if blits:
-            frame.fblits(blits, pygame.BLEND_RGB_ADD)
+            self._add_capped(frame, blits)
+
+    def _add_capped(self, target: pygame.Surface, blits) -> None:
+        """Add the emissive glows `blits` onto `target`, their sum capped at ADD_CAP a channel:
+        where many lights meet (torches, crystals, coins, a dash) they glow, but never bleach
+        the ninja or the ground to white."""
+        area = None
+        for img, (x, y) in blits:
+            r = pygame.Rect(x, y, img.get_width(), img.get_height())
+            area = r if area is None else area.union(r)
+        area = area.clip(target.get_rect()) if area is not None else None
+        if not area:
+            return
+        buf = self._addmap
+        if buf is None or buf.get_size() != target.get_size():
+            buf = self._addmap = pygame.Surface(target.get_size())
+        buf.fill((0, 0, 0), area)
+        buf.fblits(blits, pygame.BLEND_RGB_ADD)
+        buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), area, special_flags=pygame.BLEND_RGB_MIN)
+        target.blit(buf, area.topleft, area, special_flags=pygame.BLEND_RGB_ADD)
 
     def compose_lit(
         self,
@@ -663,7 +709,7 @@ class Atmosphere:
             out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
 
         if add_blits:
-            out.fblits(add_blits, pygame.BLEND_RGB_ADD)
+            self._add_capped(out, add_blits)
 
         self.apply_vignette(out)
 

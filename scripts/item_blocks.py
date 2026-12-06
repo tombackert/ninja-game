@@ -187,12 +187,13 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
         spawn_hit_sparks(game, (pos[0], pos[1]), count=10)
 
 
-# Cached subtle pulsing golden glow surfaces for unopened Mystery Blocks.
-# All alphas stay strictly below 127 so they never cast a black silhouette outline
-# on game.display (scripts/ui.py).
+# Cached soft golden glows breathing around unopened Mystery Blocks: a haze that
+# fades smoothly from the block's edge to nothing. All alphas stay strictly below
+# 127 so they never cast a black silhouette outline on game.display (scripts/ui.py).
 _GLOW_CACHE: dict[tuple[int, int], pygame.Surface] = {}
-_GLOW_PAD = 7
+_GLOW_PAD = 9
 _GLOW_STEPS = 8
+_GLOW_COLOR = (255, 214, 120)
 
 
 def _block_glow_surface(step: int, ts: int = 16) -> pygame.Surface:
@@ -204,25 +205,21 @@ def _block_glow_surface(step: int, ts: int = 16) -> pygame.Surface:
     size = ts + pad * 2
     surf = pygame.Surface((size, size), pygame.SRCALPHA)
     pulse = 0.5 + 0.5 * math.cos(step * math.tau / _GLOW_STEPS)  # 0..1 smooth breath
-    base = pygame.Rect(pad, pad, ts, ts)
-    # 3 soft concentric rounded rings radiating around the block
-    layers = (
-        (6, (255, 206, 78), int(14 + 12 * pulse), 5),
-        (4, (255, 222, 104), int(26 + 18 * pulse), 4),
-        (2, (255, 238, 156), int(48 + 34 * pulse), 3),
-    )
-    for grow, rgb, alpha, rad in layers:
-        pygame.draw.rect(surf, rgb + (alpha,), base.inflate(grow * 2, grow * 2), border_radius=rad)
-    # Crisp soft rim hugging the outside of the block (alpha <= 100 < 127)
-    pygame.draw.rect(
-        surf,
-        (255, 246, 190, int(62 + 38 * pulse)),
-        base.inflate(2, 2),
-        width=1,
-        border_radius=2,
-    )
-    # Keep the interior of the 16x16 tile clean so the ? art stays sharp
-    surf.fill((0, 0, 0, 0), base)
+    peak = 34 + 16 * pulse
+    reach = pad - 1.5 + 1.5 * pulse
+    lo, hi = pad - 0.5, pad + ts - 0.5
+    for y in range(size):
+        for x in range(size):
+            # distance from the block's (rounded) edge
+            dx = max(lo - x, 0.0, x - hi)
+            dy = max(lo - y, 0.0, y - hi)
+            d = math.hypot(dx, dy)
+            if d <= 0.0 or d >= reach:
+                continue
+            t = 1.0 - d / reach
+            a = round(peak * t * t * t)  # a soft haze, gone well before the edge
+            if a > 0:
+                surf.set_at((x, y), (*_GLOW_COLOR, a))
     _GLOW_CACHE[key] = surf
     return surf
 

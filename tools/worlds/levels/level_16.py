@@ -18,8 +18,6 @@ def build() -> Level:
     # --- Start mesa and a pillar run down into the canyon ----------------------
     lv.rect(0, 40, 18, BOTTOM)
     lv.spawn(3, 39)
-    lv.decor(7, 39, 4)
-    lv.big_decor(12, 39, 3)
     for x in (10, 15):
         lv.enemy(x, 39)
     lv.coins(4, 37, 8, 2)
@@ -33,7 +31,6 @@ def build() -> Level:
     lv.wp(52, 53, 54, 53, ground=True, label="canyon ledge")
     for x in (56, 64):
         lv.enemy(x, 53)
-    lv.decor(58, 53, 5)
     lv.coins(55, 51, 63, 2)
     holed_chimney(lv, 66, 4, 24, 54, rests=[(1, 44), (-1, 34)], label="canyon chimney", top=False)
     lv.crumble(70, 44)  # the lower rest ledge is crumbling
@@ -43,8 +40,6 @@ def build() -> Level:
     lv.wp(74, 23, 76, 23, ground=True, label="plateau B")
     for x in (81, 92):
         lv.enemy(x, 23)
-    lv.big_decor(83, 23, 4)
-    lv.decor(93, 23, 4)
     lv.coins(78, 21, 98, 2)
     # Plateau C's west face is the bounce wall; neither ledge can be reached
     # by a plain jump (4 rows up), only by a wall jump off the opposite wall
@@ -61,8 +56,6 @@ def build() -> Level:
     lv.coins(101, 14, 103)
     for x in (110, 120, 132):
         lv.enemy(x, 14)
-    lv.decor(122, 14, 5)
-    lv.big_decor(130, 14, 3)
     lv.coins(116, 12, 140, 3)
     mz = Maze(lv, 112, 17, 7, 4, seed=1707, dx=5, dy=5, cw=3, ch=3, border=0, extra_edges=3, start=(0, 0))
     lv.carve(112, 15, 114, 16)  # shaft down into cell (0,0)
@@ -110,8 +103,6 @@ def build() -> Level:
     lv.wp(cliff, top - 1, cliff + 2, top - 1, ground=True, label="cliff F")
     for x in (199, 207):  # not where the bounce ladder ends
         lv.enemy(x, top - 1)
-    lv.decor(198, top - 1, 5)
-    lv.big_decor(202, top - 1, 3)
     lv.coins(194, top - 3, 204, 2)
 
     # --- Holed chimney up to the flag -----------------------------------------------

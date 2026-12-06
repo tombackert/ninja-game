@@ -227,8 +227,13 @@ class TestHostSetupState:
         state.handle([pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_SPACE, "unicode": " "})])
         assert state.selected_mode == "coop"
 
-        # Clicking the mode box toggles back to race
-        click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": state._mode_rect.center})
+        # Clicking a mode's pill picks it
+        state.render(surf)
+        click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": state._mode_pills[2].center})
+        state.handle([click])
+        assert state.selected_mode == "duel"
+        state.render(surf)
+        click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": state._mode_pills[0].center})
         state.handle([click])
         assert state.selected_mode == "race"
 
@@ -246,6 +251,25 @@ class TestHostSetupState:
             assert HostSetupState(initial_level=0).selected_mode == "coop"
             settings.mp_mode = "race"
             assert HostSetupState(initial_level=0).selected_mode == "race"
+        finally:
+            settings.mp_mode = old
+
+    def test_duel_mode_lists_the_arenas_and_hosts_one(self):
+        from scripts.duel.arena import ARENAS
+        from scripts.settings import settings
+
+        old = settings.mp_mode
+        try:
+            state = HostSetupState(initial_level=7, initial_mode="duel")
+            assert state.selected_mode == "duel"
+            assert state.widget is state.arena_widget
+            assert state.widget.options == [a.name for a in ARENAS]
+            state.render(pygame.Surface((1280, 720)))
+            state.handle_actions(["menu_down", "menu_select"])
+            assert state.host_request == (1, "duel")
+            # The level picked for Race / Co-op stays as it was
+            state.toggle_mode(1)
+            assert state.selected_mode == "race" and state.selected_level == 7
         finally:
             settings.mp_mode = old
 

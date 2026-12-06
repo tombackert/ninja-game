@@ -41,8 +41,6 @@ def build() -> Level:
 
     # --- The edge of the field ----------------------------------------------------------------------------
     lv.spawn(-24, G - 1)
-    lv.decor(-20, G - 1, 3)
-    lv.big_decor(-14, G - 1, 5)
     lv.coins(-18, G - 3, 0, 3)
     lv.enemy(-6, G - 1)
     lv.flamejet(-11, G, "up", on=40, phase=110)  # fumaroles in the plain
@@ -77,7 +75,6 @@ def build() -> Level:
     lv.wp(52, G - 1, 54, G - 1, ground=True, label="the valley")
     lv.checkpoint(53, G - 1)
     lv.enemy(58, G - 1)
-    lv.decor(48, G - 1, 3)
     lv.flamejet(47, G, "up", on=40)
 
     # --- Up between the tallest hovering slab and its twin ----------------------------------------------------------

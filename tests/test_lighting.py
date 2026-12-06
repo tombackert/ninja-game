@@ -159,12 +159,9 @@ def test_collect_lights_covers_flame_jets_projectiles_dash_checkpoints_and_coins
 
 
 def test_world_fixtures_are_deterministic_and_populate_cave_mars_and_deep():
-    sprites = fixture_sprites()
-    assert len(sprites["torch"]) == 3
-    for key in ("cave_cyan", "cave_amethyst", "deep_teal"):
-        assert len(sprites[key]) == 1
+    assert len(fixture_sprites()["torch"]) == 3
 
-    # Cave level 10 (pure stone): procedural torches and crystals spawn deterministically
+    # Cave level 10 (pure stone): torches and crystals of the decor plan, deterministic
     g_cave = Game(fullscreen=False, level=10)
     f1 = WorldFixtures(g_cave.tilemap, "cave")
     f2 = WorldFixtures(g_cave.tilemap, "cave")
@@ -173,7 +170,7 @@ def test_world_fixtures_are_deterministic_and_populate_cave_mars_and_deep():
     assert e1 == e2
     kinds = {e[0] for e in e1}
     assert "torch" in kinds
-    assert kinds & {"cave_cyan", "cave_amethyst"}
+    assert "crystal" in kinds
 
     # Mars level 15: cyan Mars crystals emit lights
     g_mars = Game(fullscreen=False, level=15)
@@ -185,7 +182,23 @@ def test_world_fixtures_are_deterministic_and_populate_cave_mars_and_deep():
     g_deep = Game(fullscreen=False, level=25)
     fd = WorldFixtures(g_deep.tilemap, "deep")
     deep_entries = fd.visible_entries((0.0, 0.0), margin=2000)
-    assert any(e[0] == "deep_teal" for e in deep_entries)
+    assert any(e[0] == "crystal" for e in deep_entries)
+
+
+def test_many_glows_together_never_bleach_to_white():
+    from scripts.atmosphere import ADD_CAP
+    from scripts.lighting import radial_glow
+
+    atmo = Atmosphere(None)
+    out = pygame.Surface((200, 120))
+    out.fill((60, 60, 60))
+    glow = radial_glow(30, 30, (255, 220, 160), 0.6)
+    assert glow is not None
+    atmo._add_capped(out, [(glow, (70, 30))] * 12)  # torches, crystals, coins, a dash on one spot
+    r, g, b, _a = out.get_at((100, 60))
+    assert max(r, g, b) <= 60 + ADD_CAP
+    assert r > 60 + ADD_CAP // 2  # it still glows
+    assert out.get_at((5, 5))[:3] == (60, 60, 60)  # and only where the lights are
 
 
 def test_water_godrays_exclude_pockets_and_clip_to_water_alpha():

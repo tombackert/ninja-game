@@ -17,8 +17,6 @@ def build() -> Level:
 
     # --- Surface and the crater shaft ------------------------------------------
     lv.spawn(3, 11)
-    lv.big_decor(8, 11, 5)
-    lv.decor(12, 11, 7)
     for x in (15, 21):
         lv.enemy(x, 11)
     lv.coins(5, 9, 13, 2)
@@ -98,7 +96,6 @@ def build() -> Level:
     lv.flamejet(206, cy - 7, "left", on=36)  # across the second piece of the zigzag
     lv.carve(201, 12, 203, cy - 35)  # out through the surface
     lv.wp(196, 11, 200, 11, ground=True, label="base station")
-    lv.decor(190, 11, 6)
     lv.rect(186, 11, 187, 11)
     for x in (184, 193):
         lv.enemy(x, 11)

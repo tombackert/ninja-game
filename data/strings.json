@@ -119,6 +119,8 @@
   "mp.mode_coop": "Co-op",
   "mp.mode_race_desc": "First to the flag wins. PvP enabled!",
   "mp.mode_coop_desc": "Reach the flag together. No friendly fire.",
+  "mp.mode_duel": "Duel",
+  "mp.mode_duel_desc": "Shadow Duel 1v1 in the arena. Best of 3.",
   "mp.countdown_go": "GO!",
   "mp.countdown_wait": "Waiting for players...",
   "mp.flag_progress": "Flag: {done}/{total}",

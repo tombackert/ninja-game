@@ -20,9 +20,6 @@ def build() -> Level:
 
     # --- Floor of the crater and a holed chimney on the right -------------------
     lv.spawn(4, GROUND - 1)
-    lv.big_decor(10, GROUND - 1, 5)
-    lv.decor(20, GROUND - 1, 7)
-    lv.decor(33, GROUND - 1, 6)
     for x in (14, 26, 38, 48):
         lv.enemy(x, GROUND - 1)
     lv.coins(6, GROUND - 3, 50, 4)
@@ -98,7 +95,6 @@ def build() -> Level:
     lv.wp(13, 21, 16, 21, ground=True, label="west rim")
     lv.enemy(7, 21)
     lv.coins(5, 19, 14, 3)
-    lv.decor(9, 21, 7)
     lv.flag(3, 21)
     lv.wp(3, 21, label="flag")
     return lv

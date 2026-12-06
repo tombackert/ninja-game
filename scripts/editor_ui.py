@@ -138,7 +138,7 @@ def key_chip(surf, fonts: Fonts, label: str, pos) -> pygame.Rect:
 
 
 class WorldView:
-    """The map (tiles, offgrid decor, water) drawn in chunks at a zoom.
+    """The map (tiles, offgrid objects, water) drawn in chunks at a zoom.
 
     `assets` maps a tile type to its images; `skip` names tile types drawn
     elsewhere (the spawners, as their characters); `water_icons[flow]` is the

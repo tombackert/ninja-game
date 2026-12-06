@@ -34,7 +34,7 @@ class Settings:
         self._music_volume = 0.0
         self._sound_volume = 0.0
         self._selected_level = 0
-        self._mp_mode = "race"  # last multiplayer mode hosted: "race" or "coop"
+        self._mp_mode = "race"  # last multiplayer mode hosted: "race", "coop" or "duel"
         self.selected_editor_level = 0
         self.selected_weapon = 0
         self.selected_gear = 0
@@ -142,7 +142,7 @@ class Settings:
 
     @mp_mode.setter
     def mp_mode(self, value: str) -> None:
-        if value in ("race", "coop") and value != self._mp_mode:
+        if value in ("race", "coop", "duel") and value != self._mp_mode:
             self._mp_mode = value
             self._dirty = True
             self.flush()
@@ -267,7 +267,7 @@ class Settings:
                     self._music_volume = data.get("music_volume", self._music_volume)
                     self._sound_volume = data.get("sound_volume", self._sound_volume)
                     self._selected_level = data.get("selected_level", self._selected_level)
-                    if data.get("mp_mode") in ("race", "coop"):
+                    if data.get("mp_mode") in ("race", "coop", "duel"):
                         self._mp_mode = data["mp_mode"]
                     self.selected_editor_level = data.get("selected_editor_level", self.selected_editor_level)
                     self.selected_weapon = data.get("selected_weapon", self.selected_weapon)

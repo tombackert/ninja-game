@@ -69,8 +69,6 @@ GROUP_NAMES = {
     "item_block": "Item block",
     "checkpoint": "Checkpoint",
     "flag": "Flag",
-    "decor": "Decor",
-    "large_decor": "Large decor",
     "water": "Water",
 }
 FACING = ["up", "down", "left", "right"]
@@ -92,8 +90,6 @@ SECTIONS = [
     ("Moving elements", ["moving_platform", "sawblade", "spring"]),
     ("Pickups & goal", ["coin", "heart", "item_block", "checkpoint", "flag"]),
     ("Water", ["water"]),
-    ("Decor", ["decor"]),
-    ("Large decor", ["large_decor"]),
 ]
 
 TILE_KEYS = [
@@ -211,8 +207,6 @@ class Editor:
             "sand": load_images("tiles/sand"),
             "mars": load_images("tiles/mars"),
             "spawners": load_images("tiles/spawners"),
-            "large_decor": load_images("tiles/large_decor"),
-            "decor": load_images("tiles/decor"),
             "coin": load_images("tiles/collectables/coin"),
             "heart": load_images("tiles/collectables/heart"),
             "flag": load_images("tiles/collectables/flag"),
@@ -1116,7 +1110,7 @@ class Editor:
             "Snap to grid  G",
             lambda: setattr(self, "ongrid", not self.ongrid),
             active=self.ongrid,
-            tip="Off: place freely (decor, offgrid)",
+            tip="Off: place freely (offgrid)",
         )
         self.button(
             s,

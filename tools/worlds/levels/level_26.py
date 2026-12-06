@@ -77,9 +77,6 @@ def build() -> Level:
     # --- The outskirts ----------------------------------------------------------------
     tops = dunes(lv, 0, 22, 58, 1.0, 4.5, BOTTOM, t="sand")
     lv.spawn(3, tops[3] - 1)
-    lv.decor(7, tops[7] - 1, 4)
-    lv.big_decor(13, tops[13] - 1, 3)
-    lv.decor(18, tops[18] - 1, 5)
     for x in (10, 16):
         lv.enemy(x, tops[x] - 1)
     lv.coins(4, tops[4] - 3, 12, 2)
@@ -95,8 +92,6 @@ def build() -> Level:
         lv.coin((x0 + x1) // 2, roof - 3)
     for x, roof in ((38, 54), (55, 52)):
         lv.enemy(x, roof - 1)
-    lv.decor(66, 53, 4)  # a cactus took root on the roof
-    lv.decor(28, 55, 5)
 
     # --- The aqueduct: across the broken spans to the tower quarter -----------------------------
     # The city's aqueduct still crosses the quicksand on its arches, but its deck
@@ -133,8 +128,6 @@ def build() -> Level:
     lv.carve(a1 - 1, deck + 5, a1 - 1, deck + 7)  # only a sliver of it stands
     lv.wp(a1, deck + 4, ground=True, label="broken pier")
     lv.coins(107, deck - 2, 110)
-    lv.decor(a0 + 5, deck - 1, 4)
-    lv.decor(94, deck - 4, 5)
 
     # --- Tower houses: dash in through the window -------------------------------------------
     # (gap from the last edge, floor change, window bottom over the floor, tower height)
@@ -182,8 +175,6 @@ def build() -> Level:
     windows(lv, q, q + 13, roof_q + 3)
     for xe in (q + 6, q + 11):
         lv.enemy(xe, roof_q - 1)
-    lv.decor(q + 9, roof_q - 1, 3)
-    lv.big_decor(q + 3, roof_q - 1, 2)  # a roof garden
     lv.coins(q + 2, roof_q - 3, q + 12, 2)
     r2, r3 = roof_q - 2, roof_q + 1
     lv.rect(q + 19, r2, q + 25, BOTTOM, CITY)
@@ -194,8 +185,6 @@ def build() -> Level:
     lv.wp(q + 29, r3 - 1, q + 31, r3 - 1, ground=True, label="high roof 3")
     windows(lv, q + 29, q + 38, r3 + 3)
     lv.coins(q + 30, r3 - 3, q + 36, 3)
-    lv.decor(q + 35, r3 - 1, 3)
-    lv.big_decor(q + 33, r3 - 1, 1)
 
     # --- Inside the bell tower, from beam to beam ---------------------------------------------------
     bl = q + 39  # outer west wall; walls two thick, inside bl+2 .. bl+6
@@ -236,7 +225,6 @@ def build() -> Level:
     for xe in (dome_c + 13, dome_c + 16):
         lv.enemy(xe, proof - 1)
     lv.coins(dome_c + 8, proof - 3, dome_c + 16, 2)
-    lv.big_decor(dome_c - 10, proof - 1, 2)
 
     # --- The great hall bars the roofs: down the courtyard well ------------------------------------
     w1 = dome_c + 19  # the courtyard well, w1..w1+2
@@ -249,7 +237,6 @@ def build() -> Level:
         lv.rect(x, proof - 11, x, proof - 11, CITY)
     lv.rect(w1 - 1, proof - 1, w1 - 1, proof - 1, CITY)  # the well's curb
     lv.rect(w1 + 3, proof - 1, w1 + 3, proof - 1, CITY)
-    lv.big_decor(w1 - 4, proof - 1, 2)
 
     # --- The cistern under the palace: column to column over the dark ----------------------------
     ceil_c = proof + 5  # the cistern's ceiling (lowest rock row)
@@ -286,7 +273,6 @@ def build() -> Level:
     perforate(lv, wl + 2, proof + 1, ceil_c - 1, solid=2, gap=1)
     lv.coin(wl, ceil_c - 2)
     lv.coin(wl + 1, proof + 1)
-    lv.decor(wl + 3, ceil_c + 2, 5)
 
     # --- Up between the minarets to the flag -----------------------------------------------------
     mtop = proof - 24
@@ -306,7 +292,6 @@ def build() -> Level:
     lv.wp(m - 2, mtop - 2, m + 7, mtop - 2, label="minaret tops")
     lv.flag(m + 7, mtop - 2)
     lv.wp(m + 7, mtop - 2, label="flag")
-    lv.big_decor(p1 - 2, proof - 1, 2)
     # Aqueduct, tower-room, roof & cistern guards
     for ex, ey in ((97, 46), (157, 55), (237, 32), (394, 47)):
         lv.enemy(ex, ey)

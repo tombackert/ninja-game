@@ -314,6 +314,8 @@ class UI:
             atmosphere.render_background_arch(game.display_2, game.tilemap, render_scroll)
         if getattr(game.tilemap, "water", None) and atmosphere is not None:
             atmosphere.render_water_godrays(game.display_2, game.tilemap, render_scroll)
+        if atmosphere is not None:
+            atmosphere.render_trees(game.display, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_rock(game.display, render_scroll)

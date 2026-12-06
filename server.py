@@ -1,7 +1,8 @@
 """Dedicated Multiplayer Server (MP-06).
 
-Entry point for the authoritative game server. Runs a HeadlessGame
-with GameServer networking at a fixed 60 Hz tick rate.
+Entry point for the authoritative game server. Runs a HeadlessGame (the
+campaign's levels, Race and Co-op) or a DuelNetGame (Shadow Duel, --mode
+duel) with GameServer networking at a fixed 60 Hz tick rate.
 
 Every run writes a session log (JSONL) to data/netlogs/: a session line,
 one sample per second (tick timing, snapshot sizes, per-client netcode
@@ -26,6 +27,7 @@ import pygame
 
 from scripts.frame_pacer import FramePacer
 from scripts.network.game_server import GameServer
+from scripts.duel.net_game import MODE_DUEL, DuelNetGame
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame
 from scripts.network.netstats import SessionLog
 from scripts.network.online import HostOnline, Identity
@@ -43,8 +45,10 @@ CATCH_UP_LIMIT = 1.0
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ninja Game Multiplayer Server")
     parser.add_argument("--port", type=int, default=7777, help="Server port")
-    parser.add_argument("--level", type=int, default=0, help="Level to load")
-    parser.add_argument("--mode", choices=(MODE_RACE, MODE_COOP), default=MODE_RACE, help="Game mode (race or coop)")
+    parser.add_argument("--level", type=int, default=0, help="Level to load (in a duel: the arena)")
+    parser.add_argument(
+        "--mode", choices=(MODE_RACE, MODE_COOP, MODE_DUEL), default=MODE_RACE, help="Game mode (race, coop or duel)"
+    )
     parser.add_argument("--countdown", type=float, default=3.0, help="Round start countdown in seconds (0 = instant)")
     parser.add_argument("--max-clients", type=int, default=4, help="Max players")
     parser.add_argument("--metrics-file", default=None, help="Write the session log (JSONL) to this file")
@@ -73,13 +77,19 @@ def main() -> None:
     pygame.init()
 
     countdown_ticks = max(0, int(round(args.countdown * TICK_RATE)))
-    game = HeadlessGame(
-        level=args.level,
-        mode=args.mode,
-        countdown_ticks=countdown_ticks,
-        host_controlled=not args.auto_start,
-        start_weapon=args.start_weapon,
-    )
+    game: HeadlessGame | DuelNetGame
+    if args.mode == MODE_DUEL:
+        # Two players, one arena (a third could only watch)
+        game = DuelNetGame(arena=args.level)
+        args.max_clients = min(args.max_clients, 2)
+    else:
+        game = HeadlessGame(
+            level=args.level,
+            mode=args.mode,
+            countdown_ticks=countdown_ticks,
+            host_controlled=not args.auto_start,
+            start_weapon=args.start_weapon,
+        )
 
     # SDL swallows SIGTERM (it queues an SDL_QUIT event the headless loop
     # never polls), so a host calling Popen.terminate() would leave a zombie
@@ -195,7 +205,7 @@ def main() -> None:
         pygame.quit()
 
 
-def _leave_background(server: GameServer, game: HeadlessGame) -> None:
+def _leave_background(server: GameServer, game: HeadlessGame | DuelNetGame) -> None:
     """Lift macOS background throttling (~30 instead of 60 ticks/s) and log that it happened."""
     if leave_background():
         server.netstats.count("background_lifts")
@@ -210,7 +220,7 @@ def _open_log(args) -> SessionLog | None:
     return SessionLog.create("server")
 
 
-def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: SessionLog | None) -> None:
+def _report(server: GameServer, game: HeadlessGame | DuelNetGame, tick_rate: int, log: SessionLog | None) -> None:
     """Emit one per-second sample: tick timing, snapshot sizes, per-client health."""
     stats = server.netstats.take_sample()
     peers = server.client_reports()
@@ -238,15 +248,18 @@ def _report(server: GameServer, game: HeadlessGame, tick_rate: int, log: Session
         print(f"[perf] tick_rate={tick_rate} p95={p95:.1f}ms max={stats.get('tick_ms_max', 0.0):.1f}ms", flush=True)
 
 
-def _on_join(game: HeadlessGame, server: GameServer, player_id: int, name: str) -> None:
+def _on_join(game: HeadlessGame | DuelNetGame, server: GameServer, player_id: int, name: str) -> None:
     client = server.clients.get_client_by_id(player_id)
     armory = client.armory if client is not None else None
     skin = client.skin if client is not None else 0
     player = game.add_player(player_id, armory=armory, name=name, skin=skin)
+    if isinstance(game, DuelNetGame):
+        print(f"Player '{name}' (ID {player_id}) joined the duel as fighter {player.fighter}", flush=True)
+        return
     print(f"Player '{name}' (ID {player_id}) joined at {player.pos} with {player.armory!r} (skin {skin})", flush=True)
 
 
-def _on_leave(game: HeadlessGame, player_id: int, reason: str) -> None:
+def _on_leave(game: HeadlessGame | DuelNetGame, player_id: int, reason: str) -> None:
     game.remove_player(player_id)
     print(f"Player ID {player_id} left ({reason})", flush=True)
 

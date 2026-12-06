@@ -91,7 +91,8 @@ def main():
         from scripts.settings import settings
 
         chosen_level = settings.selected_level if level is None else level
-        settings.selected_level = chosen_level
+        if mode != "duel":  # a duel's "level" is its arena
+            settings.selected_level = chosen_level
         name = default_player_name()
         host_token = secrets.token_hex(12)
         proc = start_host_server(
@@ -298,11 +299,13 @@ def main():
     # Graceful shutdown. Closing the window skips the states' on_exit, but a
     # multiplayer session still has to leave the server, stop the server it
     # hosts and close its session log.
+    from scripts.duel.net_state import DuelNetGameState
     from scripts.multiplayer_state import MultiplayerGameState
 
-    mp_state = sm.find(MultiplayerGameState)
-    if mp_state is not None:
-        mp_state.on_exit(None)
+    for state_type in (MultiplayerGameState, DuelNetGameState):
+        mp_state = sm.find(state_type)
+        if mp_state is not None:
+            mp_state.on_exit(None)
     pygame.quit()
 
 

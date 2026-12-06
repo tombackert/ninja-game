@@ -47,16 +47,9 @@ def build() -> Level:
     lv.rect(32, 14, 74, 19)  # the far rim: a rocky ridge
     lv.rect(36, 12, 66, 13)
     lv.spawn(3, 19)
-    lv.big_decor(1, 19, 4)
-    lv.decor(7, 19, 3)  # the caravan's lost cargo
-    lv.decor(8, 19, 3)
-    lv.decor(12, 19, 5)
-    lv.big_decor(15, 19, 3)
     lv.enemy(10, 19)
     lv.coins(4, 17, 12, 2)
     lv.wp(16, 19, 19, 19, ground=True, label="the lip")
-    lv.big_decor(50, 11, 3)
-    lv.decor(42, 11, 5)
 
     # --- The throat: from side to side, each ledge tucked under the rock above -------------------
     n = 14  # ledges down the throat, six rows apart
@@ -82,7 +75,6 @@ def build() -> Level:
     lv.rect(13, b0 + 10, 17, b0 + 10)
     lv.carve(13, b0 + 11, 16, b0 + 12)
     lv.wp(13, b0 + 12, 16, b0 + 12, ground=True, label="the swallows' cave")
-    lv.decor(13, b0 + 12, 5)
     # the hanging stair under the cave: each ledge one further in
     for i, (row, x0, x1) in enumerate(
         ((17, 14, 16), (22, 14, 14), (27, 13, 14), (32, 13, 13), (37, 13, 14), (42, 13, 13))
@@ -137,10 +129,6 @@ def build() -> Level:
         lv.carve(x0 - 2, top, x0 - 1, BOTTOM)  # a pool of quicksand before each rock
         lv.rect(x0, top - h, x1, top - 1)
         lv.wp(x0, top - h - 1, x1, top - h - 1, ground=True, label=f"wadi rock {i}")
-    lv.big_decor(sx + 5, top - 1, 2)
-    lv.big_decor(sx + 23, top - 1, 2)
-    lv.decor(sx + 16, top - 1, 1)
-    lv.decor(sx + 21, top - 1, 0)
     lv.enemy(sx + 22, top - 1)
     lv.coins(sx + 4, top - 3, sx + 20, 3)
     lv.flag(sx + 25, top - 1)

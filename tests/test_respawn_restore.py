@@ -10,7 +10,7 @@ import pygame  # noqa: E402
 
 from game import Game  # noqa: E402
 
-LEVEL = 3  # coins, enemies and offgrid decor
+LEVEL = 6  # coins, enemies, and coins and spawners placed offgrid
 
 
 def _state(g):

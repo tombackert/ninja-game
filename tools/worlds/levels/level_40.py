@@ -19,7 +19,7 @@ the sea stack with the flag.
 import math
 
 from tools.worlds.builder import DOWN, LEFT, STILL, UP, Level
-from tools.worlds.kits.water import ANEMONE, CORAL, KELP, SEAWEED, STARFISH, dress, pocket
+from tools.worlds.kits.water import pocket
 
 BOTTOM = 80
 SURF = 24  # the sea's surface where it is open
@@ -47,7 +47,6 @@ def build() -> Level:
     # --- The cliff and the open water over the trench ------------------------------------------------------------
     lv.carve(-34, 20, 10, 23)
     lv.spawn(-30, 23)
-    lv.decor(-26, 23, STARFISH)
     lv.coins(-24, 21, 6, 3)
     lv.wp(4, 23, 8, 23, ground=True, label="the cliff's edge")
     lv.carve(11, 20, 30, FLOOR - 1)
@@ -170,10 +169,6 @@ def build() -> Level:
     lv.flag(st + 7, SURF - 5)
     lv.wp(st + 7, SURF - 5, label="flag")
 
-    dress(lv, range(32, m0, 3), CEIL + 2, (SEAWEED, ANEMONE, CORAL, STARFISH), seed=40)
-    for x in (13, 29, 222, 228):
-        if lv.is_solid(x, FLOOR) and not lv.is_solid(x, FLOOR - 1) and (x, FLOOR - 1) not in lv.objects:
-            lv.big_decor(x, FLOOR - 1, KELP)
     # Cliff approach, sea stack & submerged ribcage bone-floor sentries (clear of vents in bays 3 & 8)
     for ex, ey in ((-12, 23), (50, 69), (66, 69), (82, 69), (106, 69), (122, 69), (138, 69), (st + 3, SURF - 5)):
         lv.enemy(ex, ey)

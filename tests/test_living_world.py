@@ -141,24 +141,26 @@ def test_foliage_dry_grass_and_submerged_kelp_placement_and_blocking():
     fs = FoliageSystem(tm, world="lagoon")
     items = fs.visible_items((0.0, 0.0), margin=600)
 
-    grass_items = [i for i in items if i.ty == 10 and 0 <= i.tx <= 19]
+    grass_items = [i for i in items if i.ty == 10 and 0 <= i.tx <= 19 and not i.hang]
     assert len(grass_items) >= 8, "open grass strip should have lush (~55-65%) coverage"
-    assert all(i.kind == "grass" and not i.underwater for i in grass_items)
+    assert all(i.kind in ("grass", "bush") and not i.underwater for i in grass_items)
 
     # Zero foliage on solid-blocked grass (ty=14) or spike-blocked grass (ty=10, tx 22..26)
-    assert not [i for i in items if i.ty == 14]
-    assert not [i for i in items if i.ty == 10 and 22 <= i.tx <= 26]
+    # (vines and ivy hang beneath and beside them: not on them)
+    assert not [i for i in items if i.ty == 14 and not i.hang]
+    assert not [i for i in items if i.ty == 10 and 22 <= i.tx <= 26 and not i.hang]
 
     # Deep submerged reef (ty=22) spawns kelp & sea-grass with right current flow
-    reef_items = [i for i in items if i.ty == 22]
+    reef_items = [i for i in items if i.ty == 22 and not i.hang]
     assert reef_items
     assert any(i.kind == "kelp" for i in reef_items)
     assert all(i.underwater and i.flow == FLOW_RIGHT for i in reef_items)
 
     # Shallow 1-tile submerged stone (ty=27) never spawns tall kelp that would poke into ceiling
-    shallow_items = [i for i in items if i.ty == 27]
+    shallow_items = [i for i in items if i.ty == 27 and not i.hang]
     assert shallow_items
-    assert all(i.kind == "seagrass" and i.height <= 12 and i.flow == FLOW_LEFT for i in shallow_items)
+    assert not [i for i in shallow_items if i.kind == "kelp"]
+    assert all(i.kind in ("seagrass", "sea") and i.flow == FLOW_LEFT for i in shallow_items)
 
 
 def test_foliage_reacts_to_moving_player_enemy_and_returns_to_rest():

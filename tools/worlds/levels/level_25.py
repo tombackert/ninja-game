@@ -24,7 +24,6 @@ def build() -> Level:
     lv.spawn(3, 9)
     lv.enemy(10, 9)
     lv.coins(4, 7, 9, 1)
-    lv.decor(7, 9, 11)
     lv.wp(11, 9, 14, 9, ground=True, label="cliff edge")
     lv.rect(15, SHELF, 44, BOTTOM)
     pillar_run(
@@ -32,9 +31,6 @@ def build() -> Level:
     )
     lv.coins(20, SHELF - 3, 36, 4)
     lv.crumble(28, SEA - 1)  # a loose top on the lowest stack
-    for x in (21, 31):
-        lv.big_decor(x, SHELF - 1, 6)
-    lv.decor(26, SHELF - 1, 9)
     lv.rect(41, SEA - 2, 44, SHELF)  # last stack, the trench's rim
     lv.wp(41, SEA - 3, 44, SEA - 3, ground=True, label="rim")
 
@@ -46,14 +42,10 @@ def build() -> Level:
     lv.wp(45, DEEP - 5, 50, DEEP - 1, label="trench bottom")
     lv.carve(51, DEEP - 12, 55, DEEP - 9)  # air dome under the wall
     lv.drain(51, DEEP - 12, 55, DEEP - 10)
-    lv.big_decor(53, DEEP - 1, 8)
-    lv.decor(57, DEEP - 1, 11)
 
     # --- The floor run: carried by the current, then against it ------------------------------
     lv.water(56, DEEP - 8, 85, DEEP - 1, RIGHT)
     lv.coins(60, DEEP - 3, 84, 3)
-    for x in (64, 72, 80):
-        lv.big_decor(x, DEEP - 1, 6)
     lv.wp(70, DEEP - 6, 73, DEEP - 1, label="carried")
     for x in (68, 82):
         lv.enemy(x, DEEP - 1)
@@ -75,7 +67,6 @@ def build() -> Level:
     lv.wp(102, DEEP - 10, 106, DEEP - 9, label="third air")
     lv.wp(110, DEEP - 6, 111, DEEP - 1, label="lee 3")
     lv.enemy(108, DEEP - 1)
-    lv.decor(115, DEEP - 1, 9)
     lv.wp(113, DEEP - 6, 116, DEEP - 1, label="end of the run")
 
     # --- The geyser up the whole depth ------------------------------------------------------------

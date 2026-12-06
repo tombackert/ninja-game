@@ -15,7 +15,9 @@ import json
 # 7: weapons from Item Blocks as in the campaign: ``armory`` in connect (unlocks,
 #    upgrade levels, focus) replaces ``weapon`` / ``gear``; player snapshots carry
 #    run powerups (``star_timer``) and each player's own blocks and pickups
-PROTOCOL_VERSION = 7
+# 8: Shadow Duel as a multiplayer mode (``mode`` "duel"): the server sends the whole
+#    duel every tick as ``duel_state`` (scripts/duel/net_game.py)
+PROTOCOL_VERSION = 8
 
 
 @dataclass

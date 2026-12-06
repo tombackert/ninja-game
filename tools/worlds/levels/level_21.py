@@ -20,8 +20,6 @@ def build() -> Level:
     # --- Beach ------------------------------------------------------------------
     lv.rect(0, 36, 22, BOTTOM)
     lv.spawn(3, 35)
-    lv.decor(7, 35, 10)
-    lv.decor(14, 35, 8)
     lv.enemy(17, 35)
     lv.coins(5, 33, 13, 2)
     lv.wp(19, 35, 22, 35, ground=True, label="beach edge")
@@ -35,10 +33,6 @@ def build() -> Level:
     lv.coins(25, 43, 31, 2)
     lv.coins(38, 43, 44, 2)
     lv.coins(51, 43, 57, 2)
-    lv.decor(28, 44, 9)
-    lv.decor(41, 44, 8)
-    lv.decor(54, 44, 11)
-    lv.decor(60, 44, 9)
     lv.enemy(34, SEA - 2)
 
     # --- The arch: a rock wall to dive under -------------------------------------------
@@ -49,14 +43,11 @@ def build() -> Level:
     lv.wp(64, 48, 66, 51, label="under the arch")
     lv.wp(70, 47, 73, 51, label="arch exit")
     lv.coins(64, 50, 70, 2)
-    lv.big_decor(78, 51, 7)
-    lv.decor(73, 51, 8)
     # Far side: a low ledge to leap out on
     lv.rect(76, SEA - 1, 104, 51)
     lv.wp(76, SEA - 2, 79, SEA - 2, ground=True, label="arch ledge")
     for x in (86, 95):
         lv.enemy(x, SEA - 2)
-    lv.big_decor(91, SEA - 2, 9)
     lv.coins(82, SEA - 4, 100, 3)
 
     # --- Pillar hop over open water -------------------------------------------------
@@ -66,7 +57,6 @@ def build() -> Level:
         lv.crumble(x, SEA - 1 if x == 116 else SEA - 2)
     lv.rect(128, SEA - 2, 133, 55)  # reef table
     lv.wp(128, SEA - 3, 131, SEA - 3, ground=True, label="reef table")
-    lv.decor(132, SEA - 3, 10)
     lv.coins(110, 50, 124, 2)  # under the pillars, for whoever falls in
 
     # --- Reef tunnel under a rock shelf, one breathing hole halfway ---------------------
@@ -76,11 +66,7 @@ def build() -> Level:
     lv.carve(152, 30, 154, SEA + 1)  # breathing hole
     lv.drain(152, 30, 154, SEA - 1)
     lv.coins(140, 47, 150, 2)
-    lv.decor(144, 49, 9)
-    lv.decor(149, 49, 11)
     lv.coins(156, 47, 168, 2)
-    lv.decor(160, 49, 8)
-    lv.decor(166, 49, 9)
     lv.enemy(158, 49)
     lv.wp(170, SEA + 2, 172, 49, label="tunnel end")
 

@@ -71,8 +71,6 @@ def build() -> Level:
 
     # --- The dry canal before the tower ---------------------------------------------------------------------
     lv.spawn(-40, G - 1)
-    lv.decor(-36, G - 1, 3)
-    lv.big_decor(-31, G - 1, 5)
     lv.coins(-34, G - 3, -26, 2)
     lv.carve(-24, G, -14, BOTTOM)  # the canal
     lv.rect(-20, G - 1, -19, BOTTOM, TOWER)  # a pier of the old bridge
@@ -109,7 +107,6 @@ def build() -> Level:
         lv.coins(x0, f - 2, x1, 2)
     lv.rect(50, f - 4, 51, f - 4, TOWER)  # a cog wheel's axle
     lv.flamejet(51, top(1), "up", on=40, phase=8)  # the machines still vent
-    lv.decor(58, f, 6)
     hatch(lv, 2, west=True)
 
     # --- Storey 3: under the hanging cables, out on to the balcony --------------------------------------------------

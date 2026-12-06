@@ -20,7 +20,6 @@ def build() -> Level:
     # --- Start cliff and the kelp sea --------------------------------------------------
     lv.rect(0, 25, 16, BOTTOM)
     lv.spawn(3, 24)
-    lv.decor(7, 24, 8)
     lv.enemy(11, 24)
     lv.coins(4, 22, 12, 2)
     lv.wp(13, 24, 16, 24, ground=True, label="cliff edge")
@@ -34,10 +33,6 @@ def build() -> Level:
     lv.enemy(29, SEA - 2)
     lv.wp(41, SEA - 2, 43, SEA - 2, ground=True, label="island 2")
     lv.wp(57, SEA - 2, 60, SEA - 2, ground=True, label="island 3")
-    for x in (20, 24, 34, 38, 51, 54, 65):
-        lv.big_decor(x, 43, 6)  # kelp
-    for x, v in ((22, 8), (36, 9), (49, 11), (63, 9)):
-        lv.decor(x, 43, v)
     lv.coins(20, 40, 25, 1)
     lv.coins(33, 38, 38, 1)
     lv.coins(50, 40, 55, 1)
@@ -68,7 +63,6 @@ def build() -> Level:
     lv.crumble(134, 23)  # a loose rock on the middle pillar
     lv.wp(139, 23, 141, 23, ground=True, label="past the pit")
     lv.enemy(143, 23)
-    lv.big_decor(141, 23, 7)
     lv.coins(140, 21, 145, 2)
 
     # --- Drain into the flooded cave ------------------------------------------------------
@@ -97,7 +91,6 @@ def build() -> Level:
     lv.rect(177, 16, 197, BOTTOM)  # flag rock
     lv.wp(177, 15, 180, 15, ground=True, label="flag rock")
     lv.coins(178, 13, 181, 3)
-    lv.decor(180, 15, 8)
     holed_chimney(lv, 182, 3, 0, 16, rests=[(1, 8)], label="flag chimney")
     lv.crumble(185, 8)  # the rest is a loose stone
     lv.rect(189, 0, 197, 1)  # flag slab, two tiles off the chimney

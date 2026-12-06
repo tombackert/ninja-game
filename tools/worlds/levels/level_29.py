@@ -59,8 +59,6 @@ def build() -> Level:
     # --- The dunes before the monument -----------------------------------------------------------
     lv.rect(-80, G, 96, BOTTOM)
     lv.spawn(-76, G - 1)
-    lv.decor(-73, G - 1, 1)
-    lv.big_decor(-70, G - 1, 2)
     # quicksand between the broken columns of older hourglasses: (pit width, column top, column width)
     x = -66
     for i, (pit, top, w) in enumerate(
@@ -74,8 +72,6 @@ def build() -> Level:
         x += w
     lv.enemy(-14, G - 1)
     lv.rect(-5, G - 1, -3, G - 1)  # a dune
-    lv.big_decor(-1, G - 1, 2)
-    lv.decor(1, G - 1, 1)
     lv.coins(-2, G - 3, 4, 2)
 
     # --- The monument: plinth, body and crown ---------------------------------------------------------
@@ -91,8 +87,6 @@ def build() -> Level:
 
     # --- The lower chamber: east along the floor, back west under the vault --------------------------
     bulb(lv, 22, 58, 94, 115, top_c=12, bot_c=0)
-    lv.decor(24, 115, 1)
-    lv.big_decor(56, 115, 2)
     lv.enemy(40, 115)
     lv.coins(23, 113, 25, 2)
     steps(lv, [(27, 114, 2), (32, 112, 2), (36, 110, 1), (41, 108, 2), (47, 106, 2)], "lower step")
@@ -126,7 +120,6 @@ def build() -> Level:
     lv.wp(43, 37, 46, 37, ground=True, label="the crown")
     lv.coins(46, 35, 58, 3)
     lv.enemy(52, 37)
-    lv.big_decor(64, 37, 2)
     lv.flag(60, 37)
     lv.wp(60, 37, label="flag")
     # Approach, lower chamber, waist, upper step & crown guards

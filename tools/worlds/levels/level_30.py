@@ -36,8 +36,6 @@ def build() -> Level:
     # --- The forecourt ----------------------------------------------------------------------------
     lv.rect(-64, G, 120, BOTTOM, ROCK)
     lv.spawn(-60, G - 1)
-    lv.big_decor(-56, G - 1, 2)
-    lv.decor(-52, G - 1, 3)
     for i, (x, h, w) in enumerate(((-48, 2, 2), (-40, 4, 3), (-30, 2, 2), (-22, 5, 2), (-12, 3, 3))):
         lv.rect(x, G - h, x + w - 1, G - 1, CITY)  # toppled statues and broken walls
         lv.wp(x, G - h - 1, x + w - 1, G - h - 1, ground=True, label=f"forecourt {i}")
@@ -47,7 +45,6 @@ def build() -> Level:
     lv.carve(-18, G, -15, BOTTOM)
     lv.enemy(-26, G - 1)
     lv.enemy(-4, G - 1)
-    lv.decor(4, G - 1, 3)
     lv.wp(8, G - 1, 12, G - 1, ground=True, label="before the cleft")
 
     # --- The cleft, the toes, the foot -------------------------------------------------------------------
@@ -74,8 +71,6 @@ def build() -> Level:
     lv.carve(34, 109, 45, 143)  # the shadow under the thigh, behind the calf
     lv.rect(34, 120, 35, 143)  # the calf
     lv.rect(36, 128, 36, 143)
-    lv.decor(40, 143, 3)
-    lv.big_decor(43, 143, 2)
     lv.enemy(36, 97)
     lv.coins(31, 95, 38, 2)
     lv.rect(40, 96, 41, 97)  # fingers

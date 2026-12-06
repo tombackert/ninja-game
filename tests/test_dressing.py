@@ -1,5 +1,7 @@
 """Depth shading and edge dressing (scripts/dressing.py) and control hints (scripts/hints.py)."""
 
+import glob
+import json
 import os
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -8,7 +10,7 @@ import pygame
 
 from scripts import dressing
 from scripts.hints import active_hint
-from scripts.tilemap import PHYSICS_TILES
+from scripts.tilemap import HAND_DECOR, PHYSICS_TILES, Tilemap
 
 
 def _block(x0, y0, x1, y1, kind="grass"):
@@ -41,6 +43,32 @@ def test_plan_dresses_only_free_edges():
     unders = sum(1 for x in range(64) if plan[f"{x};2"][2] >= 0)
     assert 0 < tops < 64 and 0 < unders < 64
     assert plan == dressing.plan(tm, PHYSICS_TILES)  # the same on every start
+
+
+def test_no_map_places_decor_of_its_own():
+    """The ground dresses itself: the maps hold no hand-placed decor."""
+    for path in glob.glob(os.path.join("data", "maps", "*.json")):
+        if not os.path.basename(path)[:-5].isdigit():
+            continue  # the campaign's maps, not a scratch map of the editor
+        with open(path) as f:
+            md = json.load(f)["map_data"]
+        tiles = list(md["tilemap"].values()) + md["offgrid"]
+        assert not [t for t in tiles if t["type"] in HAND_DECOR], path
+
+
+def test_an_old_map_loads_without_its_decor(tmp_path):
+    tm = _block(0, 0, 3, 0)
+    tm["1;-1"] = {"type": "decor", "variant": 0, "pos": [1, -1]}
+    offgrid = [
+        {"type": "large_decor", "variant": 2, "pos": [10.5, -44]},
+        {"type": "checkpoint", "variant": 0, "pos": [32, -32]},
+    ]
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps({"map_data": {"tilemap": tm, "tile_size": 16, "offgrid": offgrid}}))
+    tilemap = Tilemap(None)
+    tilemap.load(str(path))
+    assert "1;-1" not in tilemap.tilemap and len(tilemap.tilemap) == 4
+    assert [t["type"] for t in tilemap.offgrid_tiles] == ["checkpoint"]
 
 
 def test_plan_leaves_hazards_undressed():

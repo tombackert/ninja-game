@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import deep_detail, dressing
+from scripts import decor, deep_detail, dressing
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -59,6 +59,20 @@ def detail_hash(x: int, y: int) -> int:
     h = ((x * 73856093) ^ (y * 19349663)) & 0xFFFFFFFF
     h = (h * 2654435761) & 0xFFFFFFFF
     return (h >> 13) & 0xFFFF
+
+
+# Decor that maps used to place by hand (tiles/decor, tiles/large_decor). All
+# decor is planned from the tiles now (scripts/decor.py), so a map that still
+# holds some (an old save) loads without it.
+HAND_DECOR = ("decor", "large_decor")
+
+
+def drop_hand_decor(tilemap: dict, offgrid: list) -> None:
+    """Take the hand-placed decor out of a map's tiles, in place."""
+    for key in [k for k, t in tilemap.items() if t.get("type") in HAND_DECOR]:
+        del tilemap[key]
+    if any(t.get("type") in HAND_DECOR for t in offgrid):
+        offgrid[:] = [t for t in offgrid if t.get("type") not in HAND_DECOR]
 
 
 class Tilemap:
@@ -503,6 +517,7 @@ class Tilemap:
             self.tilemap = map_data["tilemap"]
             self.tile_size = map_data["tile_size"]
             self.offgrid_tiles = map_data["offgrid"]
+            drop_hand_decor(self.tilemap, self.offgrid_tiles)
             self.water = water_from_rows(map_data.get("water", []))
             self.route = map_data.get("route", [])
             self.hints = map_data.get("hints", [])
@@ -689,8 +704,6 @@ class Tilemap:
         deep = self._deep
         deep_get = deep.get if deep is not None and deep.dresser is dress and deep.tile_grid is tile_grid else None
         deep_lit = deep_detail.lit
-        top_sprite = dressing.top_sprite
-        under_sprite = dressing.under_sprite
 
         for x in range(x0 - 2, x1):
             in_x = x >= x0
@@ -733,52 +746,53 @@ class Tilemap:
                 py = (tile["pos"][1] - y0) * ts
                 iw, ih = image.get_size()
                 base_vis = px + iw > 0 and px < chunk_px and py + ih > 0 and py < chunk_px
-                if not in_x and not base_vis:
+                if not base_vis:
                     continue
                 d = dress_get(x, y)
-                top_vis = in_x and d is not None and d[1] >= 0 and y >= y0
-                under_vis = in_x and d is not None and d[2] >= 0 and y0 - 1 <= y < y1
-                if not (base_vis or top_vis or under_vis):
-                    continue
                 if ttype in ("crumble", "checkpoint"):
                     watch.append((tile, variant))
                 if isinstance(asset, Animation):
                     has_anim = True
                 if csurf is None:
                     csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
-                if base_vis:
-                    if d is not None and d[0] is not None and iw == ts and ih == ts:
-                        csurf.blit(shaded(image, d[0]), (px, py))
-                    else:
-                        csurf.blit(image, (px, py))
-                    if variant == 8 and ttype in autotiles:
-                        corners = d[0] if d is not None else None
-                        deep_hit = deep_get(x, y, ttype) if deep_get is not None else None
-                        piece = None
-                        if deep_hit is not None:
-                            strata, piece = deep_hit
-                            strata = deep_lit(strata, corners, fade=True) if strata is not None else None
-                            if strata is not None:
-                                csurf.blit(strata, (px, py))
-                            if piece is not None:  # a feature replaces the tile's small detail
-                                csurf.blit(deep_lit(piece, corners), (px, py))
-                        pair = self.tile_detail_for(ttype) if piece is None else None
-                        if pair is not None:
-                            h = detail_hash(x, y)
-                            if h & 0xFF < DETAIL_SHARE:
-                                common, rare = pair
-                                pick = h >> 8
-                                frames = rare if rare and pick < RARE_SHARE else common
-                                frame = frames[pick % len(frames)]
-                                csurf.blit(shaded(frame, d[0] if d is not None else None), (px, py))
-                if top_vis:
-                    sprite = top_sprite(ttype, d[1])
-                    if sprite:
-                        csurf.blit(sprite, (px, py - ts + 1))
-                if under_vis:
-                    sprite = under_sprite(ttype, d[2])
-                    if sprite:
-                        csurf.blit(sprite, (px, py + ts - 1))
+                if d is not None and d[0] is not None and iw == ts and ih == ts:
+                    csurf.blit(shaded(image, d[0]), (px, py))
+                else:
+                    csurf.blit(image, (px, py))
+                if variant == 8 and ttype in autotiles:
+                    corners = d[0] if d is not None else None
+                    deep_hit = deep_get(x, y, ttype) if deep_get is not None else None
+                    piece = None
+                    if deep_hit is not None:
+                        strata, piece = deep_hit
+                        strata = deep_lit(strata, corners, fade=True) if strata is not None else None
+                        if strata is not None:
+                            csurf.blit(strata, (px, py))
+                        if piece is not None:  # a feature replaces the tile's small detail
+                            csurf.blit(deep_lit(piece, corners), (px, py))
+                    pair = self.tile_detail_for(ttype) if piece is None else None
+                    if pair is not None:
+                        h = detail_hash(x, y)
+                        if h & 0xFF < DETAIL_SHARE:
+                            common, rare = pair
+                            pick = h >> 8
+                            frames = rare if rare and pick < RARE_SHARE else common
+                            frame = frames[pick % len(frames)]
+                            csurf.blit(shaded(frame, d[0] if d is not None else None), (px, py))
+
+        # The small sprites standing on and hanging under the ground (scripts/decor.py);
+        # trees, crystals, torches and lanterns live (scripts/living_decor.py)
+        wx0, wy0 = x0 * ts, y0 * ts
+        props = decor.plan_for(self, decor.world_of(self)).props_in(wx0, wy0, wx0 + chunk_px, wy0 + chunk_px)
+        for prop in props:
+            if prop.kind in decor.LIVING:
+                continue
+            sprite = decor.sprite(prop)
+            if sprite is None:
+                continue
+            if csurf is None:
+                csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
+            csurf.blit(sprite, (prop.x - wx0, prop.y - wy0))
 
         entry = (csurf, tuple(watch), has_anim)
         chunks = self._render_chunks

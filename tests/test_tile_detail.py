@@ -49,8 +49,18 @@ def test_render_draws_details_only_on_insides():
         img.fill((130, 82, 48))
     tm = Tilemap.__new__(Tilemap)
     tm.game, tm.tile_size, tm.offgrid_tiles, tm._details = G, 16, [], None
-    # no depth shading or dressing here (tests/test_dressing.py): a Dresser of an empty map
+    # no depth shading or decor here (tests/test_dressing.py, tests/test_decor.py):
+    # a Dresser of an empty map and a decor plan without props
     tm._dress, tm._dress_n = Dresser({}, ()), 144
+
+    class NoDecor:
+        def stale(self, tilemap, world):
+            return False
+
+        def props_in(self, *box):
+            return []
+
+    tm._decor_plans = {"sky": NoDecor()}
     # A 12x12 block: variant 8 inside, an edge variant around it
     tm.tilemap = {
         f"{x};{y}": {"type": "sand", "variant": 8 if 0 < x < 11 and 0 < y < 11 else 1, "pos": [x, y]}

@@ -67,7 +67,6 @@ def build() -> Level:
     lv.carve(-20, 84, 30, 87)
     lv.rect(-20, 88, 30, 88)
     lv.spawn(-16, 87)
-    lv.decor(-12, 87, 3)
     lv.coins(-10, 85, 20, 3)
     lv.enemy(10, 87)
     lv.flamejet(2, 88, "up", on=40, phase=8)  # the lava tube still breathes
@@ -80,8 +79,6 @@ def build() -> Level:
     lv.flamejet(44, 88, "up", on=40, phase=10)  # a vent through the floor of the bubble
     lv.enemy(60, 87)
     lv.enemy(76, 87)
-    for x in (35, 52, 68, 85):  # small crystals between
-        lv.decor(x, 87, 0)
 
     # --- The east side: between the rock and a crystal column ------------------------------------------------------
     slab(lv, 100, 46, 112, 87)  # a slab of crystal on the wall
@@ -123,8 +120,6 @@ def build() -> Level:
     lv.wp(66, SURFACE - 1, 69, SURFACE - 1, ground=True, label="the plain")
     lv.rect(76, SURFACE - 2, 77, SURFACE - 1)
     lv.enemy(82, SURFACE - 1)
-    lv.decor(72, SURFACE - 1, 3)
-    lv.big_decor(92, SURFACE - 1, 5)
     lv.coins(68, SURFACE - 3, 84, 2)
     lv.flag(88, SURFACE - 1)
     lv.wp(88, SURFACE - 1, label="flag")
