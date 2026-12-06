@@ -71,6 +71,21 @@ def test_cave_light_is_brightest_at_the_player():
     assert far_away < at_player * 0.75
 
 
+def test_cave_light_fills_the_same_share_of_a_closer_view():
+    # The close camera (480x270) must not show just the bright middle of a
+    # pool sized for the classic view: the same spot on screen is as dark
+    atmo = Atmosphere("background-cave.png")
+    shades = []
+    for w, h in ((640, 360), (480, 270)):
+        world = pygame.Surface((w + 1, h + 1), pygame.SRCALPHA)
+        world.fill((200, 200, 200, 255))
+        out = pygame.Surface((w + 1, h + 1))
+        atmo.compose_lit(out, world, (0.0, 0.0), light_at=(w / 2, h / 2))
+        assert sum(out.get_at((w // 2, h // 2))[:3]) == 600
+        shades.append(sum(out.get_at((w * 7 // 8, h // 2))[:3]))
+    assert shades[1] == pytest.approx(shades[0], abs=12)
+
+
 def test_particles_hold_still_during_hitstop():
     from game import Game
 
