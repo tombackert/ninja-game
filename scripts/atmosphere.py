@@ -146,7 +146,7 @@ WORLDS: Dict[str, dict] = {
         "light": {"color": (2, 16, 36), "strength": 120, "inner": 80, "outer": 300},
     },
     "cave": {
-        "grade": {"tint": (255, 244, 232), "haze": (48, 40, 55), "haze_a": 0.05, "vignette": 0.12},
+        "grade": {"tint": (255, 244, 232), "haze": (48, 40, 55), "haze_a": 0.05, "vignette": 0.2},
         "glow_scale": 1.05,
         "background": "background-cave.png",
         "layers": [
@@ -161,8 +161,11 @@ WORLDS: Dict[str, dict] = {
             "vx": (-0.06, 0.06),
             "vy": (0.04, 0.16),
         },
-        # Enemies at the edge of the view stay visible (gunners see ~336 px)
-        "light": {"color": (6, 4, 12), "strength": 150, "inner": 80, "outer": 300},
+        # Dark edges for the cave's mood; enemies there still read as
+        # silhouettes (gunners see ~336 px).
+        # Radii in game px of the classic view; compose_lit shrinks them with
+        # a closer camera, so the pool fills the same share of the screen
+        "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270},
     },
 }
 
@@ -668,7 +671,10 @@ class Atmosphere:
         if light is None:
             self.apply_vignette(out)
             return
-        overlay = glow_light(light["color"], light["strength"], light["inner"], light["outer"])
+        # The pool is sized for the classic view: a closer camera (smaller
+        # `out`) shrinks it alike, or its dark rim would fall off the screen
+        k = min(1.0, (sw - 1) / VIEW_W)
+        overlay = glow_light(light["color"], light["strength"], round(light["inner"] * k), round(light["outer"] * k))
         if light_at is None:
             px, py = sw / 2, sh / 2
         else:
