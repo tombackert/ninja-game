@@ -271,7 +271,10 @@ class TrainingEnv:
                     pl.invulnerable = 0
                     pl.dashing = 0
                     pl.jumps = 1
+                    pl.air_jumps = 0
                     pl.wall_slide = False
+                    pl.rolling = False
+                    pl.roll_angle = 0.0
                     pl.flip = False
                     pl.grapple_point = None
                     pl.shoot_cooldown = 0

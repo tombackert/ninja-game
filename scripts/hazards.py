@@ -596,7 +596,7 @@ class HazardSystem:
             self._s_min_x = self._s_max_x = self._s_min_y = self._s_max_y = 0.0
 
         self.has_renderables: bool = bool(self.jets or self.platforms or self.saws or self.springs)
-        self._has_update_work: bool = bool(self.platforms or self.saws or self.crumble_count)
+        self._has_update_work: bool = bool(self.platforms or self.crumble_count)
 
     def _zone(self, cell, rect, cause, jet):
         self.zones.setdefault(cell, []).append((rect, cause, jet))
@@ -922,10 +922,6 @@ class HazardSystem:
                 self.step_platforms(player_list + list(enemies), prev_clock, curr_clock)
             else:
                 self.step_platforms(players, prev_clock, curr_clock)
-
-        if self.saws:
-            for saw in self.saws:
-                saw.sync(curr_clock)
 
         if not self.crumble_count:
             return

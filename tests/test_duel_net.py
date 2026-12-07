@@ -256,6 +256,14 @@ class TestDuelNetGameState:
         assert st.p1_label == "WAITING..."
         st.render(pygame.Surface((960, 540)))
 
+    def test_next_state_prunes_consumed_states(self):
+        game, client, st = self._state()
+        for _ in range(10):
+            client.pump()
+        assert len(client.duel_states) == 10
+        st.update(1 / 60)
+        assert len(client.duel_states) <= 3
+
 
 def _pump(server: GameServer, game: DuelNetGame, clients: List[GameClient], ticks: int) -> None:
     for _ in range(ticks):

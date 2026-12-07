@@ -68,6 +68,20 @@ def _det_hash(a: int, b: int, c: int, d: int) -> int:
     return (h ^ (h >> 16)) & 0x7FFFFFFF
 
 
+_PICKUP_HALO_CACHE: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
+
+
+def _pickup_halo(glow_col: tuple[int, int, int], r: int) -> pygame.Surface:
+    key = (glow_col, r)
+    surf = _PICKUP_HALO_CACHE.get(key)
+    if surf is None:
+        surf = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+        pygame.draw.circle(surf, glow_col + (55,), (r + 1, r + 1), r)
+        pygame.draw.circle(surf, glow_col + (165,), (r + 1, r + 1), r, 1)
+        _PICKUP_HALO_CACHE[key] = surf
+    return surf
+
+
 class PowerupPickup:
     """An emerging powerup popped from an Item Block."""
 
@@ -122,10 +136,7 @@ class PowerupPickup:
         # Soft pulsing glow halo behind the pickup
         glow_col = (255, 224, 96) if self.kind == "Super Star" else (150, 232, 255)
         r = 8 + int(1.5 * math.sin(tick * 0.18))
-        halo = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-        pygame.draw.circle(halo, glow_col + (55,), (r + 1, r + 1), r)
-        pygame.draw.circle(halo, glow_col + (165,), (r + 1, r + 1), r, 1)
-        surf.blit(halo, (round(cx - r - 1), round(cy - r - 1)))
+        surf.blit(_pickup_halo(glow_col, r), (round(cx - r - 1), round(cy - r - 1)))
         rel = PICKUP_SPRITES.get(self.kind, "gear/super_star.png")
         try:
             img = item_fx.image(rel)

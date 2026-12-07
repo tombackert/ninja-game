@@ -118,6 +118,20 @@ TREE_AX, TREE_AY = 28, 53  # where the trunk meets the ground
 TREE_VARIANTS = 4
 SAKURA = 3  # the cherry tree: the sky's only
 
+# Lazy pure-Python flat lookup tables for zero-NumPy pixel-exact tree baking
+_TREE_COMMON: Optional[Tuple[List[bool], List[bool], List[float], List[bool]]] = None
+
+
+def _tree_common_tables() -> Tuple[List[bool], List[bool], List[float], List[bool]]:
+    global _TREE_COMMON
+    if _TREE_COMMON is None:
+        h37 = [bool(dress_hash(x, y, 37) & 1) for y in range(TREE_H) for x in range(TREE_W)]
+        h29 = [(dress_hash(x, y, 29) & 0xF) == 0 for y in range(TREE_H) for x in range(TREE_W)]
+        bayer = [_BAYER[y & 1][x & 1] * 0.5 - 0.25 for y in range(TREE_H) for x in range(TREE_W)]
+        parity = [bool((x + y) & 1) for y in range(TREE_H) for x in range(TREE_W)]
+        _TREE_COMMON = (h37, h29, bayer, parity)
+    return _TREE_COMMON
+
 
 class _TreeShape:
     """A tree's build: trunk, branches and the leaf clumps of its crown (anchor-relative)."""
@@ -151,6 +165,24 @@ class _TreeShape:
         # Branches: (height on the trunk, end x, end y, thickness), ending inside a clump
         self.crown_top = min(by - r for _bx, by, r in blobs)
         self.crown_base = max(by + r for _bx, by, r in blobs)
+        # Precomputed flat pure-Python hash tables for this variant (bend-independent, zero NumPy)
+        cell_lum: List[float] = []
+        cell_gap: List[bool] = []
+        h41: List[bool] = []
+        h31_keep: List[bool] = []
+        for y in range(TREE_H):
+            yy = y >> 1
+            ysh = yy & 1
+            for x in range(TREE_W):
+                c = dress_hash((x + ysh) >> 1, yy, 11 + variant)
+                cell_lum.append(((c & 0xFF) / 255.0 - 0.5) * 0.46)
+                cell_gap.append(((c >> 8) & 7) == 0)
+                h41.append((dress_hash(x, y, 41 + variant) & 7) == 0)
+                h31_keep.append((dress_hash(x, y, 31 + variant) & 7) != 0)
+        self._cell_lum = cell_lum
+        self._cell_gap = cell_gap
+        self._h41 = h41
+        self._h31_keep = h31_keep
 
     def leaves_box(self) -> Tuple[int, int, int, int]:
         """Where its leaves come loose, relative to the anchor: the crown's lower half."""
@@ -188,26 +220,34 @@ def _bake_tree(world: str, variant: int, bend: float) -> pygame.Surface:
     shape = tree_shape(variant)
     crown = SAKURA_CROWN if shape.sakura else CROWNS[world]
     bark = SAKURA_BARK if shape.sakura else BARK[world]
-    surf = pygame.Surface((TREE_W, TREE_H), pygame.SRCALPHA)
+    w_px, h_px = TREE_W, TREE_H
     ax, ay = TREE_AX, TREE_AY
-    span = shape.crown_base - shape.crown_top
+    buf = bytearray(w_px * h_px * 4)
+    span = float(shape.crown_base - shape.crown_top)
+    inv_top = 1.0 / float(-shape.crown_top)
+    bend34 = bend * 3.4
+    sqrt = math.sqrt
+    crown_top = shape.crown_top
+    shifts = [bend34 * (((ay - y) * inv_top) ** 1.6) if y < ay else 0.0 for y in range(h_px)]
 
-    def shift(ry: float) -> float:
-        """How far the wind carries row `ry` (anchor-relative): the top most, the roots not at all."""
-        t = (-ry) / float(-shape.crown_top)
-        return bend * 3.4 * max(0.0, t) ** 1.6
-
-    def trunk_x(i: float) -> float:
-        return ax + shape.lean * i + shift(-i)
+    def put(x: int, y: int, col: _RGB) -> None:
+        if 0 <= x < w_px and 0 <= y < h_px:
+            o = (y * w_px + x) << 2
+            buf[o] = col[0]
+            buf[o + 1] = col[1]
+            buf[o + 2] = col[2]
+            buf[o + 3] = 255
 
     # 1. Trunk: flared roots, bark lit from the left, grooves and a knot
     knot = round(shape.trunk_h * 0.42)
+    lean = shape.lean
     for i in range(shape.trunk_h + 1):
         t = i / shape.trunk_h
         half = shape.base_half + (shape.top_half - shape.base_half) * t**0.6
         if i < 4:
             half += (4 - i) ** 1.4 * 0.55  # roots spread into the ground
-        cx = trunk_x(i)
+        yi = ay - i
+        cx = ax + lean * i + (shifts[yi] if 0 <= yi < h_px else bend34 * max(0.0, i * inv_top) ** 1.6)
         x0, x1 = round(cx - half), round(cx + half)
         wdt = max(2, x1 - x0)
         for x in range(x0, x0 + wdt):
@@ -224,79 +264,165 @@ def _bake_tree(world: str, variant: int, bend: float) -> pygame.Surface:
                 elif g & 7 == 1:
                     v += 0.7  # a ridge catching light
                 col = bark[max(1, min(3, round(v + _BAYER[i & 1][x & 1] * 0.6 - 0.3)))]
-            _px(surf, x, ay - i, col)
+            put(x, yi, col)
         if i == knot:
             kx = round(cx + 0.5)
-            _px(surf, kx, ay - i, bark[0])
-            _px(surf, kx + 1, ay - i, bark[0])
-            _px(surf, kx, ay - i - 1, bark[3])
+            put(kx, yi, bark[0])
+            put(kx + 1, yi, bark[0])
+            put(kx, yi - 1, bark[3])
     # Branches, thick near the trunk: bark on top, shadow beneath
     for h0, ex, ey, thick in shape.branches:  # (height on the trunk, end x, end y, thickness)
-        bx0, by0 = trunk_x(h0) - ax, -h0
+        yi0 = ay - h0
+        bx0 = lean * h0 + (shifts[yi0] if 0 <= yi0 < h_px else bend34 * max(0.0, h0 * inv_top) ** 1.6)
+        by0 = -h0
         n = max(1, round(max(abs(ex - bx0), abs(ey - by0))))
         for j in range(n + 1):
             t = j / n
             ry = by0 + (ey - by0) * t
-            x = round(ax + bx0 + (ex - bx0) * t + shift(ry) * t)
+            sh = bend34 * ((-ry) * inv_top) ** 1.6 if ry < 0 else 0.0
+            x = round(ax + bx0 + (ex - bx0) * t + sh * t)
             y = round(ay + ry)
             w = thick if t < 0.6 else 1
             for d in range(w):
-                _px(surf, x, y - d, bark[2] if d == w - 1 else bark[1])
-            _px(surf, x, y + 1, bark[0])
+                put(x, y - d, bark[2] if d == w - 1 else bark[1])
+            put(x, y + 1, bark[0])
 
-    # 2. Crown: leaf clumps each lit from the upper left, creases between them,
-    #    darker beneath, a leafy texture and a ragged dark rim
-    inside: Dict[Tuple[int, int], float] = {}
-    for y in range(TREE_H):
-        ry = y - ay
-        if ry < shape.crown_top - 2 or ry > shape.crown_base + 2:
-            continue
-        off = shift(ry)
-        for x in range(TREE_W):
-            rx = x - ax - off
-            best = second = None
-            for bx, by, r in shape.blobs:
-                dx, dy = rx - bx, ry - by
-                d2 = dx * dx + dy * dy
-                if d2 <= r * r:
-                    depth = 1.0 - math.sqrt(d2) / r
-                    hit = (depth, dx / r, dy / r)
-                    if best is None or depth > best[0]:
-                        best, second = hit, best
-                    elif second is None or depth > second[0]:
-                        second = hit
-            if best is None:
+    # 2. Crown: iterate circle chords per blob into flat 1D buffers (pure Python, pixel-exact)
+    n_px = w_px * h_px
+    best_d = [-1.0] * n_px
+    second_d = [-1.0] * n_px
+    best_nx = [0.0] * n_px
+    best_ny = [0.0] * n_px
+    hit_indices: List[int] = []
+    min_y_lim = max(0, ay + crown_top - 2)
+    max_y_lim = min(h_px - 1, ay + shape.crown_base + 2)
+
+    for bx, by, r in shape.blobs:
+        r2 = r * r
+        inv_r = 1.0 / r
+        y0 = max(min_y_lim, ay + by - r)
+        y1 = min(max_y_lim, ay + by + r)
+        for y in range(y0, y1 + 1):
+            dy = (y - ay) - by
+            rem = r2 - dy * dy
+            if rem < 0:
                 continue
-            depth, nx, ny = best
-            lum = 0.6 - 0.5 * (nx * 0.55 + ny * 0.8)
-            lum -= 0.42 * max(0.0, (ry - shape.crown_top) / span - 0.4)
-            if second is not None and depth - second[0] < 0.14:
-                lum -= 0.4 * (1.0 - (depth - second[0]) / 0.14)  # the crease where two clumps meet
-            cell = dress_hash((x + ((y >> 1) & 1)) >> 1, y >> 1, 11 + variant)
-            lum += ((cell & 0xFF) / 255.0 - 0.5) * 0.46
-            if (cell >> 8) & 7 == 0 and depth > 0.2:
-                lum -= 0.45  # a gap between the leaves, the shade within
-            inside[(x, y)] = lum
-    for (x, y), lum in list(inside.items()):  # single leaves sticking out of the rim
-        for dx, dy in ((1, 0), (-1, 0), (0, -1)):
-            nb = (x + dx, y + dy)
-            if nb not in inside and dress_hash(nb[0], nb[1], 41 + variant) & 7 == 0:
-                _px(surf, nb[0], nb[1], crown[1] if lum > 0.55 else crown[0])
-    for (x, y), lum in inside.items():
-        edge = any((x + dx, y + dy) not in inside for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            dx_max = sqrt(rem)
+            cx_f = ax + shifts[y] + bx
+            x0 = max(0, math.ceil(cx_f - dx_max))
+            x1 = min(w_px - 1, math.floor(cx_f + dx_max))
+            row = y * w_px
+            ny = dy * inv_r
+            for x in range(x0, x1 + 1):
+                dx = x - cx_f
+                d2 = dx * dx + dy * dy
+                if d2 > r2:
+                    continue
+                depth = 1.0 - sqrt(d2) * inv_r
+                idx = row + x
+                bd = best_d[idx]
+                if bd < 0.0:
+                    best_d[idx] = depth
+                    best_nx[idx] = dx * inv_r
+                    best_ny[idx] = ny
+                    hit_indices.append(idx)
+                elif depth > bd:
+                    second_d[idx] = bd
+                    best_d[idx] = depth
+                    best_nx[idx] = dx * inv_r
+                    best_ny[idx] = ny
+                elif depth > second_d[idx]:
+                    second_d[idx] = depth
+
+    cell_lum = shape._cell_lum
+    cell_gap = shape._cell_gap
+    h41 = shape._h41
+    h31_keep = shape._h31_keep
+    lum_arr = [0.0] * n_px
+    for idx in hit_indices:
+        ry_i = (idx // w_px) - ay
+        lum = 0.6 - 0.5 * (best_nx[idx] * 0.55 + best_ny[idx] * 0.8)
+        t_bot = (ry_i - crown_top) / span - 0.4
+        if t_bot > 0.0:
+            lum -= 0.42 * t_bot
+        sd = second_d[idx]
+        if sd >= 0.0:
+            diff = best_d[idx] - sd
+            if diff < 0.14:
+                lum -= 0.4 * (1.0 - diff / 0.14)  # the crease where two clumps meet
+        lum += cell_lum[idx]
+        if cell_gap[idx] and best_d[idx] > 0.2:
+            lum -= 0.45  # a gap between the leaves, the shade within
+        lum_arr[idx] = lum
+
+    # Single leaves sticking out of the rim (sorted so overwrites match exact (y, x) order)
+    hit_indices.sort()
+    c0, c1 = crown[0], crown[1]
+    for idx in hit_indices:
+        x = idx % w_px
+        col = c1 if lum_arr[idx] > 0.55 else c0
+        if x + 1 < w_px:
+            nb = idx + 1
+            if best_d[nb] < 0.0 and h41[nb]:
+                o = nb << 2
+                buf[o] = col[0]
+                buf[o + 1] = col[1]
+                buf[o + 2] = col[2]
+                buf[o + 3] = 255
+        if x > 0:
+            nb = idx - 1
+            if best_d[nb] < 0.0 and h41[nb]:
+                o = nb << 2
+                buf[o] = col[0]
+                buf[o + 1] = col[1]
+                buf[o + 2] = col[2]
+                buf[o + 3] = 255
+        if idx >= w_px:
+            nb = idx - w_px
+            if best_d[nb] < 0.0 and h41[nb]:
+                o = nb << 2
+                buf[o] = col[0]
+                buf[o + 1] = col[1]
+                buf[o + 2] = col[2]
+                buf[o + 3] = 255
+
+    h37, h29, bayer, parity = _tree_common_tables()
+    blossom = shape.blossom
+    for idx in hit_indices:
+        x = idx % w_px
+        edge = (
+            x == 0
+            or x == w_px - 1
+            or idx < w_px
+            or idx >= n_px - w_px
+            or best_d[idx + 1] < 0.0
+            or best_d[idx - 1] < 0.0
+            or best_d[idx + w_px] < 0.0
+            or best_d[idx - w_px] < 0.0
+        )
+        lum = lum_arr[idx]
         if edge:
-            if dress_hash(x, y, 31 + variant) & 7 == 0:
+            if not h31_keep[idx]:
                 continue  # a notch: the rim is leaves, not a line
-            col = crown[0] if lum < 0.85 or (x + y) & 1 else crown[1]
+            col = c0 if (lum < 0.85 or parity[idx]) else c1
         else:
-            idx = max(0, min(4, round(lum * 4.0 + _BAYER[y & 1][x & 1] * 0.5 - 0.25)))
-            if idx == 4 and dress_hash(x, y, 37) & 1:
-                idx = 3  # highlights only here and there
-            col = crown[idx]
-            if shape.blossom and idx >= 3 and dress_hash(x, y, 29) & 0xF == 0:
-                col = BLOSSOM[idx - 3]
-        _px(surf, x, y, col)
-    return surf
+            ci = round(lum * 4.0 + bayer[idx])
+            if ci < 0:
+                ci = 0
+            elif ci > 4:
+                ci = 4
+            if ci == 4 and h37[idx]:
+                ci = 3  # highlights only here and there
+            col = crown[ci]
+            if blossom and ci >= 3 and h29[idx]:
+                col = BLOSSOM[ci - 3]
+        o = idx << 2
+        buf[o] = col[0]
+        buf[o + 1] = col[1]
+        buf[o + 2] = col[2]
+        buf[o + 3] = 255
+
+    return pygame.image.frombytes(bytes(buf), (w_px, h_px), "RGBA")
 
 
 def leaf_colors(world: str, variant: int) -> Tuple[_RGB, ...]:
@@ -572,6 +698,7 @@ class LivingDecor:
         self.live: Dict[Tuple[int, int], _Live] = {}
         self.leaves: List[_Leaf] = []
         self._visible: List[decor.Prop] = []
+        self._vis_box: Optional[Tuple[float, float, float, float]] = None
 
     def stale(self, tilemap, world: str) -> bool:
         return tilemap is not self.tilemap or world != self.world or self.plan.stale(tilemap, world)
@@ -602,10 +729,13 @@ class LivingDecor:
         self.frame += 1
         scroll = getattr(game, "scroll", (0.0, 0.0))
         sx, sy = float(scroll[0]), float(scroll[1])
+        vw = float(getattr(game, "view_w", VIEW_W))
+        vh = float(getattr(game, "view_h", VIEW_H))
         x0, y0 = sx - UPDATE_MARGIN, sy - UPDATE_MARGIN
-        x1, y1 = sx + VIEW_W + UPDATE_MARGIN, sy + VIEW_H + UPDATE_MARGIN
+        x1, y1 = sx + vw + UPDATE_MARGIN, sy + vh + UPDATE_MARGIN
         props = [p for p in self.plan.props_in(x0, y0, x1, y1) if p.kind in LIVING]
         self._visible = props
+        self._vis_box = (x0, y0, x1, y1)
         movers = _movers(game, x0, y0, x1, y1) if props else []
         for prop in props:
             st = self.state(prop)
@@ -724,7 +854,14 @@ class LivingDecor:
     def _each(self, kinds: Sequence[str], offset, surf) -> Iterable[decor.Prop]:
         ox, oy = offset
         sw, sh = surf.get_size()
-        for prop in self._visible or self.plan.props_in(ox, oy, ox + sw, oy + sh):
+        x1, y1 = ox + sw, oy + sh
+        vb = self._vis_box
+        if vb is not None and vb[0] <= ox and vb[1] <= oy and vb[2] >= x1 and vb[3] >= y1:
+            for prop in self._visible:
+                if prop.kind in kinds and prop.x < x1 and prop.x + prop.w > ox and prop.y < y1 and prop.y + prop.h > oy:
+                    yield prop
+            return
+        for prop in self.plan.props_in(ox, oy, x1, y1):
             if prop.kind in kinds:
                 yield prop
 
@@ -793,18 +930,32 @@ class LivingDecor:
 
 
 def preload_tasks(world: str) -> List[Tuple[str, Callable[[], object]]]:
-    """(name, task) pairs that bake `world`'s living decor ahead, each a few milliseconds:
-    a tree's sway steps are baked as it first bends, a hitch while playing."""
+    """(name, task) pairs that bake `world`'s living decor ahead: wind-sway tree
+    steps (-1, 0, 1) and crystals, so the menu warms gameplay without long stalls
+    (extreme dash-shake steps ±2..±4 bake lazily in ~1.3 ms each)."""
     tasks: List[Tuple[str, Callable[[], object]]] = []
     if world in decor.TREE_WORLDS:
-        for variant in range(TREE_VARIANTS):
-            for step in range(-BEND_HALF_STEPS, BEND_HALF_STEPS + 1):
+        n_variants = TREE_VARIANTS if world == "sky" else SAKURA
+        wind_steps = (-1, 0, 1)
+        for variant in range(n_variants):
+            # Bake unflipped steps first so each flip reuses an already-cached surface
+            for step in wind_steps:
                 tasks.append(
                     (
                         f"living:tree:{world}:{variant}:{step}",
-                        partial(lambda v, st: [tree_sprite(world, v, st, f) for f in (False, True)], variant, step),
+                        partial(tree_sprite, world, variant, step, False),
                     )
                 )
+            tasks.append(
+                (
+                    f"living:tree_flip:{world}:{variant}",
+                    partial(
+                        lambda w, v: [tree_sprite(w, v, st, True) for st in wind_steps],
+                        world,
+                        variant,
+                    ),
+                )
+            )
     rock = {"cave": ("cave",), "sea": ("deep",), "mars": ("mars",)}.get(world, ())
     for w in rock:
         kinds = (CRYSTAL_OF_WORLD[w],) if w in CRYSTAL_OF_WORLD else ("cyan", "amethyst")

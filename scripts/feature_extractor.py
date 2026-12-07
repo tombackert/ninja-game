@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import heapq
 from typing import Any, Dict, Tuple
 
 import numpy as np
@@ -154,50 +155,71 @@ class FeatureExtractor:
 
     def extract_vector(self, game: Any, entity_id: int | None = None) -> np.ndarray:
         """Rich, normalized flat ``np.float32`` vector for neural network policies."""
-        buf = self._buf
-        buf.fill(0.0)
         me = self._resolve_player(game, entity_id)
         if me is None:
-            return buf.copy()
+            return np.zeros(self.vector_size, dtype=np.float32)
 
+        vec = [0.0] * self.vector_size
         mx, my = float(me.pos[0]), float(me.pos[1])
         vx, vy = float(me.velocity[0]), float(me.velocity[1])
         dashing = int(me.dashing)
 
-        # 1. Self state (14) — pure Python clamps avoid np.clip scalar dispatch overhead
-        buf[0] = max(-1.5, min(1.5, vx / 8.0))
-        buf[1] = max(-1.5, min(1.5, vy / MAX_FALL_SPEED))
-        buf[2] = -1.0 if me.flip else 1.0
-        buf[3] = min(1.0, max(0.0, float(me.lives) / 5.0))
-        buf[4] = 1.0 if me.collisions.get("down") else 0.0
-        buf[5] = 1.0 if me.wall_slide else 0.0
-        buf[6] = min(1.0, float(me.air_time) / 120.0)
-        buf[7] = float(me.jumps)
-        buf[8] = 1.0 if abs(dashing) > DASH_MIN_ACTIVE_ABS else 0.0
-        buf[9] = float(abs(dashing)) / float(DASH_DURATION_FRAMES)
-        buf[10] = min(1.0, float(getattr(me, "invulnerable", 0)) / 60.0)
-        buf[11] = 1.0 if getattr(me, "water", None) is not None else 0.0
-        buf[12] = float(getattr(me, "breath", BREATH_FRAMES)) / float(BREATH_FRAMES)
-        buf[13] = min(1.0, float(getattr(me, "shoot_cooldown", 0)) / 30.0)
+        # 1. Self state (14) — pure Python list avoids per-element NumPy scalar dispatch
+        v0 = vx / 8.0
+        vec[0] = -1.5 if v0 < -1.5 else (1.5 if v0 > 1.5 else v0)
+        v1 = vy / MAX_FALL_SPEED
+        vec[1] = -1.5 if v1 < -1.5 else (1.5 if v1 > 1.5 else v1)
+        vec[2] = -1.0 if me.flip else 1.0
+        lv = float(me.lives) / 5.0
+        vec[3] = 0.0 if lv < 0.0 else (1.0 if lv > 1.0 else lv)
+        vec[4] = 1.0 if me.collisions.get("down") else 0.0
+        vec[5] = 1.0 if me.wall_slide else 0.0
+        at = float(me.air_time) / 120.0
+        vec[6] = 1.0 if at > 1.0 else at
+        vec[7] = float(me.jumps)
+        ad = -dashing if dashing < 0 else dashing
+        vec[8] = 1.0 if ad > DASH_MIN_ACTIVE_ABS else 0.0
+        vec[9] = float(ad) / float(DASH_DURATION_FRAMES)
+        inv = float(getattr(me, "invulnerable", 0)) / 60.0
+        vec[10] = 1.0 if inv > 1.0 else inv
+        vec[11] = 1.0 if getattr(me, "water", None) is not None else 0.0
+        vec[12] = float(getattr(me, "breath", BREATH_FRAMES)) / float(BREATH_FRAMES)
+        sc = float(getattr(me, "shoot_cooldown", 0)) / 30.0
+        vec[13] = 1.0 if sc > 1.0 else sc
 
         # 2. Goal & checkpoint vectors (6)
         idx = self.SELF_DIM
         flags = getattr(game, "flags", None)
         if flags:
-            best_f = min(flags, key=lambda r: (r.centerx - mx) ** 2 + (r.centery - my) ** 2)
+            if len(flags) == 1:
+                best_f = flags[0]
+            else:
+                best_f = min(flags, key=lambda r: (r.centerx - mx) ** 2 + (r.centery - my) ** 2)
             dx_f = best_f.centerx - mx
             dy_f = best_f.centery - my
-            buf[idx] = max(-2.0, min(2.0, dx_f * _INV_POS_SCALE))
-            buf[idx + 1] = max(-2.0, min(2.0, dy_f * _INV_POS_SCALE))
-            buf[idx + 2] = min(2.0, ((dx_f * dx_f + dy_f * dy_f) ** 0.5) * _INV_DIST_SCALE)
+            fx = dx_f * _INV_POS_SCALE
+            fy = dy_f * _INV_POS_SCALE
+            fd = ((dx_f * dx_f + dy_f * dy_f) ** 0.5) * _INV_DIST_SCALE
+            vec[idx] = -2.0 if fx < -2.0 else (2.0 if fx > 2.0 else fx)
+            vec[idx + 1] = -2.0 if fy < -2.0 else (2.0 if fy > 2.0 else fy)
+            vec[idx + 2] = 2.0 if fd > 2.0 else fd
         checkpoints = getattr(game, "checkpoints", None)
         if checkpoints:
-            unreached = [cp for cp in checkpoints if not getattr(cp, "reached", False)]
-            if unreached:
-                best_cp = min(unreached, key=lambda c: (c.rect.centerx - mx) ** 2 + (c.rect.centery - my) ** 2)
-                buf[idx + 3] = max(-2.0, min(2.0, (best_cp.rect.centerx - mx) * _INV_POS_SCALE))
-                buf[idx + 4] = max(-2.0, min(2.0, (best_cp.rect.centery - my) * _INV_POS_SCALE))
-                buf[idx + 5] = 1.0
+            best_cp = None
+            best_d2 = float("inf")
+            for cp in checkpoints:
+                if not getattr(cp, "reached", False):
+                    r = cp.rect
+                    d2 = (r.centerx - mx) ** 2 + (r.centery - my) ** 2
+                    if d2 < best_d2:
+                        best_d2 = d2
+                        best_cp = r
+            if best_cp is not None:
+                cx_f = (best_cp.centerx - mx) * _INV_POS_SCALE
+                cy_f = (best_cp.centery - my) * _INV_POS_SCALE
+                vec[idx + 3] = -2.0 if cx_f < -2.0 else (2.0 if cx_f > 2.0 else cx_f)
+                vec[idx + 4] = -2.0 if cy_f < -2.0 else (2.0 if cy_f > 2.0 else cy_f)
+                vec[idx + 5] = 1.0
         idx += self.GOAL_DIM
 
         # 3. Local 3-channel terrain grid: solid, hazard, water
@@ -216,24 +238,32 @@ class FeatureExtractor:
         ts = tilemap.tile_size
         cx = int((mx + 4.0) // ts)
         cy = int((my + 7.5) // ts)
-        hw = self.grid_w // 2
-        hh = self.grid_h // 2
+        gw = self.grid_w
+        gh = self.grid_h
+        hw = gw // 2
+        hh = gh // 2
+        gx0 = cx - hw
+        gy0 = cy - hh
         c0 = idx
         c1 = idx + self.grid_cells
         c2 = idx + 2 * self.grid_cells
 
-        cell_i = 0
-        for dy in range(-hh, self.grid_h - hh):
-            ty = cy + dy
-            for dx in range(-hw, self.grid_w - hw):
-                xy = (cx + dx, ty)
-                if xy in solids:
-                    buf[c0 + cell_i] = 1.0
-                if zones:
-                    zlist = zones.get(xy)
+        if solids:
+            cell_i = c0
+            for ty in range(gy0, gy0 + gh):
+                for tx in range(gx0, gx0 + gw):
+                    if (tx, ty) in solids:
+                        vec[cell_i] = 1.0
+                    cell_i += 1
+        if zones:
+            zget = zones.get
+            cell_i = c1
+            for ty in range(gy0, gy0 + gh):
+                for tx in range(gx0, gx0 + gw):
+                    zlist = zget((tx, ty))
                     if zlist:
                         lvl = 0.0
-                        for _r, cause, jet in zlist:
+                        for _r, _cause, jet in zlist:
                             if jet is None:
                                 lvl = 1.0
                                 break
@@ -242,71 +272,123 @@ class FeatureExtractor:
                                 lvl = 1.0
                                 break
                             if st == "warn":
-                                lvl = max(lvl, 0.6)
-                            else:
-                                lvl = max(lvl, 0.25)
-                        buf[c1 + cell_i] = lvl
-                if water and xy in water:
-                    buf[c2 + cell_i] = 1.0
-                cell_i += 1
+                                if lvl < 0.6:
+                                    lvl = 0.6
+                            elif lvl < 0.25:
+                                lvl = 0.25
+                        vec[cell_i] = lvl
+                    cell_i += 1
+        if water:
+            cell_i = c2
+            for ty in range(gy0, gy0 + gh):
+                for tx in range(gx0, gx0 + gw):
+                    if (tx, ty) in water:
+                        vec[cell_i] = 1.0
+                    cell_i += 1
+
         if hazards is not None:
-            gw = self.grid_w
-            gh = self.grid_h
-            gx0 = cx - hw
-            gy0 = cy - hh
-            for plat in getattr(hazards, "platforms", ()):
-                pr = plat.rect_at(h_clock)
-                py = pr.top // ts - gy0
-                if 0 <= py < gh:
-                    px0 = max(0, pr.left // ts - gx0)
-                    px1 = min(gw - 1, (pr.right - 1) // ts - gx0)
-                    for px_i in range(px0, px1 + 1):
-                        buf[c0 + py * gw + px_i] = 1.0
-            for saw in getattr(hazards, "saws", ()):
-                scx, scy = saw.center_at(h_clock)
-                r = saw.radius
-                sx0 = max(0, int((scx - r) // ts) - gx0)
-                sx1 = min(gw - 1, int((scx + r) // ts) - gx0)
-                sy0 = max(0, int((scy - r) // ts) - gy0)
-                sy1 = min(gh - 1, int((scy + r) // ts) - gy0)
-                for sy_i in range(sy0, sy1 + 1):
-                    row = c1 + sy_i * gw
-                    for sx_i in range(sx0, sx1 + 1):
-                        buf[row + sx_i] = 1.0
+            wx0 = gx0 * ts
+            wy0 = gy0 * ts
+            wx1 = (gx0 + gw) * ts
+            wy1 = (gy0 + gh) * ts
+            plats = getattr(hazards, "platforms", ())
+            if (
+                plats
+                and wx1 > hazards._p_min_x
+                and wx0 < hazards._p_max_x
+                and wy1 > hazards._p_min_y
+                and wy0 < hazards._p_max_y
+            ):
+                for plat in plats:
+                    if wx1 <= plat.min_x or wx0 >= plat.max_x or wy1 <= plat.min_y or wy0 >= plat.max_y:
+                        continue
+                    pr = plat.rect_at(h_clock)
+                    py = pr.top // ts - gy0
+                    if 0 <= py < gh:
+                        px0 = max(0, pr.left // ts - gx0)
+                        px1 = min(gw - 1, (pr.right - 1) // ts - gx0)
+                        row = c0 + py * gw
+                        for px_i in range(px0, px1 + 1):
+                            vec[row + px_i] = 1.0
+            saws = getattr(hazards, "saws", ())
+            if (
+                saws
+                and wx1 > hazards._s_min_x
+                and wx0 < hazards._s_max_x
+                and wy1 > hazards._s_min_y
+                and wy0 < hazards._s_max_y
+            ):
+                for saw in saws:
+                    if wx1 <= saw.min_x or wx0 >= saw.max_x or wy1 <= saw.min_y or wy0 >= saw.max_y:
+                        continue
+                    scx, scy = saw.center_at(h_clock)
+                    r = saw.radius
+                    sx0 = max(0, int((scx - r) // ts) - gx0)
+                    sx1 = min(gw - 1, int((scx + r) // ts) - gx0)
+                    sy0 = max(0, int((scy - r) // ts) - gy0)
+                    sy1 = min(gh - 1, int((scy + r) // ts) - gy0)
+                    for sy_i in range(sy0, sy1 + 1):
+                        row = c1 + sy_i * gw
+                        for sx_i in range(sx0, sx1 + 1):
+                            vec[row + sx_i] = 1.0
         idx += 3 * self.grid_cells
 
         # 4. Nearest enemies (max_enemies * 7)
         enemies = game.enemies
-        if len(enemies) > 1:
+        n_en = len(enemies)
+        if n_en > self.max_enemies:
+            enemies = heapq.nsmallest(
+                self.max_enemies,
+                enemies,
+                key=lambda e: (e.pos[0] - mx) ** 2 + (e.pos[1] - my) ** 2,
+            )
+            n_en = self.max_enemies
+        elif n_en > 1:
             enemies = sorted(enemies, key=lambda e: (e.pos[0] - mx) ** 2 + (e.pos[1] - my) ** 2)
-        for i in range(min(self.max_enemies, len(enemies))):
+        for i in range(n_en):
             e = enemies[i]
             kind = getattr(e, "kind", None)
             base = idx + i * self.ENEMY_DIM
-            buf[base] = max(-2.0, min(2.0, (e.pos[0] - mx) * _INV_POS_SCALE))
-            buf[base + 1] = max(-2.0, min(2.0, (e.pos[1] - my) * _INV_POS_SCALE))
-            buf[base + 2] = max(-1.5, min(1.5, float(e.velocity[0]) / 4.0))
-            buf[base + 3] = max(-1.5, min(1.5, float(e.velocity[1]) / MAX_FALL_SPEED))
-            buf[base + 4] = 1.0 if getattr(kind, "contact", False) else 0.0
-            buf[base + 5] = 1.0 if getattr(kind, "armed", False) else 0.0
-            buf[base + 6] = 1.0
+            ex_f = (e.pos[0] - mx) * _INV_POS_SCALE
+            ey_f = (e.pos[1] - my) * _INV_POS_SCALE
+            evx = float(e.velocity[0]) / 4.0
+            evy = float(e.velocity[1]) / MAX_FALL_SPEED
+            vec[base] = -2.0 if ex_f < -2.0 else (2.0 if ex_f > 2.0 else ex_f)
+            vec[base + 1] = -2.0 if ey_f < -2.0 else (2.0 if ey_f > 2.0 else ey_f)
+            vec[base + 2] = -1.5 if evx < -1.5 else (1.5 if evx > 1.5 else evx)
+            vec[base + 3] = -1.5 if evy < -1.5 else (1.5 if evy > 1.5 else evy)
+            vec[base + 4] = 1.0 if getattr(kind, "contact", False) else 0.0
+            vec[base + 5] = 1.0 if getattr(kind, "armed", False) else 0.0
+            vec[base + 6] = 1.0
         idx += self.max_enemies * self.ENEMY_DIM
 
         # 5. Nearest projectiles (max_projectiles * 6)
         projs = list(game.projectiles) if hasattr(game, "projectiles") else []
-        if len(projs) > 1:
+        n_pr = len(projs)
+        if n_pr > self.max_projectiles:
+            projs = heapq.nsmallest(
+                self.max_projectiles,
+                projs,
+                key=lambda p: (p["pos"][0] - mx) ** 2 + (p["pos"][1] - my) ** 2,
+            )
+            n_pr = self.max_projectiles
+        elif n_pr > 1:
             projs.sort(key=lambda p: (p["pos"][0] - mx) ** 2 + (p["pos"][1] - my) ** 2)
-        for i in range(min(self.max_projectiles, len(projs))):
+        for i in range(n_pr):
             p = projs[i]
             base = idx + i * self.PROJ_DIM
-            buf[base] = max(-2.0, min(2.0, (p["pos"][0] - mx) * _INV_POS_SCALE))
-            buf[base + 1] = max(-2.0, min(2.0, (p["pos"][1] - my) * _INV_POS_SCALE))
-            buf[base + 2] = max(-1.5, min(1.5, float(p["vel"][0]) / 5.0))
-            buf[base + 3] = max(-1.5, min(1.5, float(p["vel"][1]) / 5.0))
-            buf[base + 4] = 1.0 if p["owner"] == "player" else -1.0
-            buf[base + 5] = 1.0
+            px_f = (p["pos"][0] - mx) * _INV_POS_SCALE
+            py_f = (p["pos"][1] - my) * _INV_POS_SCALE
+            pvx = float(p["vel"][0]) / 5.0
+            pvy = float(p["vel"][1]) / 5.0
+            vec[base] = -2.0 if px_f < -2.0 else (2.0 if px_f > 2.0 else px_f)
+            vec[base + 1] = -2.0 if py_f < -2.0 else (2.0 if py_f > 2.0 else py_f)
+            vec[base + 2] = -1.5 if pvx < -1.5 else (1.5 if pvx > 1.5 else pvx)
+            vec[base + 3] = -1.5 if pvy < -1.5 else (1.5 if pvy > 1.5 else pvy)
+            vec[base + 4] = 1.0 if p["owner"] == "player" else -1.0
+            vec[base + 5] = 1.0
 
-        return buf.copy()
+        return np.array(vec, dtype=np.float32)
 
     @staticmethod
     def _resolve_player(game: Any, entity_id: int | None) -> Any:

@@ -408,6 +408,10 @@ class _FoliageItem:
         "variant",
         "wx",
         "wy",
+        "ix",
+        "iy",
+        "top",
+        "bot",
         "height",
         "underwater",
         "flow",
@@ -441,6 +445,10 @@ class _FoliageItem:
         self.variant = variant
         self.wx = wx
         self.wy = wy
+        self.ix = round(wx)
+        self.iy = round(wy) + 1
+        self.top = wy if hang else wy - height
+        self.bot = wy + height if hang else wy
         self.height = height
         self.underwater = underwater
         self.flow = flow
@@ -686,6 +694,8 @@ class FoliageSystem:
         self.world = world
         self.tile_count = len(tilemap.tilemap)
         self.water_count = len(getattr(tilemap, "water", None) or ())
+        self._tilemap_id = id(tilemap.tilemap)
+        self._spatial_version = getattr(tilemap, "_spatial_version", 0)
         self._chunks: Dict[Tuple[int, int], List[_FoliageItem]] = {}
         self._phase: float = 0.0
 
@@ -694,6 +704,8 @@ class FoliageSystem:
         return (
             tilemap is not self.tilemap
             or world != self.world
+            or id(tilemap.tilemap) != self._tilemap_id
+            or getattr(tilemap, "_spatial_version", 0) != self._spatial_version
             or len(tilemap.tilemap) != self.tile_count
             or len(getattr(tilemap, "water", None) or ()) != self.water_count
         )
@@ -910,28 +922,39 @@ class FoliageSystem:
         cy1 = math.floor(y1 / chunk_px)
 
         world = self.world
-        phase = self._phase
+        phase_kelp = self._phase * 0.55
+        kelp_scale = KELP_WAVE_STEPS / math.tau
+        half_steps = BEND_HALF_STEPS
+        cache_get = _SPRITE_CACHE.get
+        get_chunk = self._get_chunk
         draw: List[Tuple[pygame.Surface, Tuple[int, int]]] = []
+        append = draw.append
 
         for cy in range(cy0, cy1 + 1):
             for cx in range(cx0, cx1 + 1):
-                chunk = self._get_chunk(cx, cy)
+                chunk = get_chunk(cx, cy)
                 if not chunk:
                     continue
                 for item in chunk:
                     wx = item.wx
-                    wy = item.wy
-                    top = wy if item.hang else wy - item.height
-                    if wx < x0 or wx > x1 or top > y1 or top + item.height < y0:
+                    if wx < x0 or wx > x1 or item.top > y1 or item.bot < y0:
                         continue
-                    step = max(-BEND_HALF_STEPS, min(BEND_HALF_STEPS, round(item.bend * BEND_HALF_STEPS)))
-                    if item.kind == "kelp":
-                        wave_step = int((phase * 0.55 + item.phase) * (KELP_WAVE_STEPS / math.tau)) % KELP_WAVE_STEPS
+                    step = round(item.bend * half_steps)
+                    if step > half_steps:
+                        step = half_steps
+                    elif step < -half_steps:
+                        step = -half_steps
+                    kind = item.kind
+                    if kind == "kelp":
+                        wave_step = int((phase_kelp + item.phase) * kelp_scale) % KELP_WAVE_STEPS
                     else:
                         wave_step = 0
-                    img, ax, ay = foliage_sprite(world, item.kind, item.variant, step, wave_step)
+                    entry = cache_get((world, kind, item.variant, step, wave_step))
+                    if entry is None:
+                        entry = foliage_sprite(world, kind, item.variant, step, wave_step)
+                    img, ax, ay = entry
                     # Sink bottom row 1 px into the ground edge (matches scripts/dressing.py)
-                    draw.append((img, (round(wx) - ox - ax, round(wy) - oy - ay + 1)))
+                    append((img, (item.ix - ox - ax, item.iy - oy - ay)))
 
         if draw:
             surf.fblits(draw)

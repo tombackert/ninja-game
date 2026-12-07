@@ -51,6 +51,8 @@ import pygame
 VIEW_W, VIEW_H = 640, 360
 # The most the emissive glows may add to a channel, all lights together (of 255)
 ADD_CAP = 84
+# Shared scratch surface for overlapping additive glow clusters (sized to largest cluster)
+_ADDMAP: Optional[pygame.Surface] = None
 # Vertical parallax never moves a layer further than this (game px)
 MAX_SHIFT_Y = 60
 
@@ -345,7 +347,6 @@ class Atmosphere:
         self._scaled: Optional[tuple] = None
         # Local lighting / ambient fixtures / water godrays (lazy, render-only)
         self._lightmap: Optional[pygame.Surface] = None
-        self._addmap: Optional[pygame.Surface] = None
         self._lit_bg_cache: Dict[tuple, pygame.Surface] = {}
         self._fixtures = None
         self._godrays = None
@@ -593,6 +594,8 @@ class Atmosphere:
         scale = self.glow_scale
         scroll_x, scroll_y = scroll
         blits = []
+        safe = []
+        cap_limit = ADD_CAP - 4.0  # radial_glow quantizes RGB to multiples of 8 (at most +4)
         for wx, wy, radius, color, _mul_b, add_s in lights:
             strength = add_s * scale
             if strength <= 0.01:
@@ -604,27 +607,81 @@ class Atmosphere:
                 gx = round((wx - scroll_x) * sx) - rx
                 gy = round((wy - scroll_y) * sy) - ry
                 blits.append((img, (gx, gy)))
+                safe.append(max(color) * strength <= cap_limit)
         if blits:
-            self._add_capped(frame, blits)
+            self._add_capped(frame, blits, safe)
 
-    def _add_capped(self, target: pygame.Surface, blits) -> None:
+    def _add_capped(self, target: pygame.Surface, blits, under_cap=None) -> None:
         """Add the emissive glows `blits` onto `target`, their sum capped at ADD_CAP a channel:
         where many lights meet (torches, crystals, coins, a dash) they glow, but never bleach
         the ninja or the ground to white."""
-        area = None
-        for img, (x, y) in blits:
-            r = pygame.Rect(x, y, img.get_width(), img.get_height())
-            area = r if area is None else area.union(r)
-        area = area.clip(target.get_rect()) if area is not None else None
-        if not area:
+        global _ADDMAP
+        tw, th = target.get_size()
+        # Clip each blit to target and group overlapping bounding boxes into disjoint clusters
+        # Entry: [x0, y0, x1, y1, list_of_blits, single_under_cap]
+        clusters: list = []
+        for idx, item in enumerate(blits):
+            img, (x, y) = item
+            x0 = x if x > 0 else 0
+            y0 = y if y > 0 else 0
+            x1 = x + img.get_width()
+            if x1 > tw:
+                x1 = tw
+            y1 = y + img.get_height()
+            if y1 > th:
+                y1 = th
+            if x0 >= x1 or y0 >= y1:
+                continue
+            ok = bool(under_cap[idx]) if under_cap is not None else False
+            c = [x0, y0, x1, y1, [item], ok]
+            # Merge with any existing cluster whose bbox overlaps (transitive)
+            merged = True
+            while merged:
+                merged = False
+                i = 0
+                while i < len(clusters):
+                    o = clusters[i]
+                    if c[0] < o[2] and c[2] > o[0] and c[1] < o[3] and c[3] > o[1]:
+                        if o[0] < c[0]:
+                            c[0] = o[0]
+                        if o[1] < c[1]:
+                            c[1] = o[1]
+                        if o[2] > c[2]:
+                            c[2] = o[2]
+                        if o[3] > c[3]:
+                            c[3] = o[3]
+                        o[4].extend(c[4])
+                        c[4] = o[4]
+                        c[5] = False
+                        clusters.pop(i)
+                        merged = True
+                    else:
+                        i += 1
+            clusters.append(c)
+
+        if not clusters:
             return
-        buf = self._addmap
-        if buf is None or buf.get_size() != target.get_size():
-            buf = self._addmap = pygame.Surface(target.get_size())
-        buf.fill((0, 0, 0), area)
-        buf.fblits(blits, pygame.BLEND_RGB_ADD)
-        buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), area, special_flags=pygame.BLEND_RGB_MIN)
-        target.blit(buf, area.topleft, area, special_flags=pygame.BLEND_RGB_ADD)
+
+        direct = []
+        for x0, y0, x1, y1, items, ok in clusters:
+            if ok and len(items) == 1:
+                direct.append(items[0])
+                continue
+            w = x1 - x0
+            h = y1 - y0
+            buf = _ADDMAP
+            if buf is None or buf.get_width() < w or buf.get_height() < h:
+                bw = max(w, buf.get_width() if buf is not None else 0)
+                bh = max(h, buf.get_height() if buf is not None else 0)
+                buf = _ADDMAP = pygame.Surface((bw, bh))
+            sub = (0, 0, w, h)
+            buf.fill((0, 0, 0), sub)
+            buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
+            buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
+            target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
+
+        if direct:
+            target.fblits(direct, pygame.BLEND_RGB_ADD)
 
     def compose_lit(
         self,
@@ -686,12 +743,14 @@ class Atmosphere:
 
         mul_blits = []
         add_blits = []
+        add_safe = []
         if lights:
             from scripts.lighting import radial_glow
 
             floor_sx = math.floor(scroll[0])
             floor_sy = math.floor(scroll[1])
             scale = self.glow_scale
+            cap_limit = ADD_CAP - 4.0
             for wx, wy, radius, color, mul_b, add_s in lights:
                 lx = round(wx - floor_sx) - radius
                 ly = round(wy - floor_sy) - radius
@@ -700,9 +759,11 @@ class Atmosphere:
                     if img is not None:
                         mul_blits.append((img, (lx, ly)))
                 if scale > 0 and add_s > 0.01:
-                    img = radial_glow(radius, radius, color, add_s * scale)
+                    strength = add_s * scale
+                    img = radial_glow(radius, radius, color, strength)
                     if img is not None:
                         add_blits.append((img, (lx, ly)))
+                        add_safe.append(max(color) * strength <= cap_limit)
 
         if mul_blits:
             if self._lightmap is None or self._lightmap.get_size() != (sw, sh):
@@ -715,7 +776,7 @@ class Atmosphere:
             out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
 
         if add_blits:
-            self._add_capped(out, add_blits)
+            self._add_capped(out, add_blits, add_safe)
 
         self.apply_vignette(out)
 

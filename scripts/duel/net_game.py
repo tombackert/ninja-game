@@ -81,6 +81,11 @@ class DuelNetGame:
 
     # --- players ------------------------------------------------------------
 
+    def _reset_inputs(self) -> None:
+        for seat in self.players:
+            seat.intent.clear()
+            seat.queue.clear()
+
     def add_player(self, player_id: int, armory: Any = None, name: str = "", skin: int = 0) -> DuelSeat:
         """Seat a player at a free fighter (a third player gets none and only watches)."""
         taken = {s.fighter for s in self.players}
@@ -88,6 +93,7 @@ class DuelNetGame:
         seat = DuelSeat(player_id, name or f"Player {player_id}", skin, free[0] if free else -1)
         self.players.append(seat)
         if self.phase == PHASE_WAITING and len(self.fighting_seats) == 2:
+            self._reset_inputs()
             self.match.restart()
             self.phase = self.match.phase
         return seat
@@ -97,6 +103,7 @@ class DuelNetGame:
         self._pending_steps.pop(player_id, None)
         if len(self.fighting_seats) < 2:
             # Nobody to fight: back to the start of a match, waiting
+            self._reset_inputs()
             self.match.restart()
             self.phase = PHASE_WAITING
             for seat in self.players:

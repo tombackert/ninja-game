@@ -239,48 +239,107 @@ def _mass(
     flowers: Optional[Tuple[_RGB, ...]] = None,
 ) -> None:
     """A mass of leaf clumps (anchor-relative blobs), lit from the upper left, creased and ragged."""
+    w, h = surf.get_size()
     top = min(by - r for _bx, by, r in blobs)
     base = max(by + r for _bx, by, r in blobs)
     span = max(1.0, base - top)
-    inside: Dict[Tuple[int, int], float] = {}
-    for y in range(surf.get_height()):
-        ry = y - ay
-        if ry < top - 1 or ry > base + 1:
-            continue
-        off = shift(-ry)
-        for x in range(surf.get_width()):
-            rx = x - ax - off
-            best = second = None
-            for bx, by, r in blobs:
-                dx, dy = rx - bx, ry - by
-                d2 = dx * dx + dy * dy
-                if d2 <= r * r:
-                    hit = (1.0 - math.sqrt(d2) / r, dx / r, dy / r)
-                    if best is None or hit[0] > best[0]:
-                        best, second = hit, best
-                    elif second is None or hit[0] > second[0]:
-                        second = hit
-            if best is None:
+    min_y_lim = max(0, math.ceil(ay + top - 1))
+    max_y_lim = min(h - 1, math.floor(ay + base + 1))
+    if min_y_lim > max_y_lim:
+        return
+
+    n_px = w * h
+    best_d = [-1.0] * n_px
+    second_d = [-1.0] * n_px
+    best_nx = [0.0] * n_px
+    best_ny = [0.0] * n_px
+    hit_indices: List[int] = []
+    shifts = [shift(float(ay - y)) for y in range(h)]
+    sqrt = math.sqrt
+
+    for bx, by, r in blobs:
+        r2 = r * r
+        inv_r = 1.0 / r
+        y0 = max(min_y_lim, math.ceil(ay + by - r))
+        y1 = min(max_y_lim, math.floor(ay + by + r))
+        for y in range(y0, y1 + 1):
+            dy = (y - ay) - by
+            rem = r2 - dy * dy
+            if rem < 0.0:
                 continue
-            depth, nx, ny = best
-            lum = 0.62 - 0.5 * (nx * 0.55 + ny * 0.8) - 0.4 * max(0.0, (ry - top) / span - 0.45)
-            if second is not None and depth - second[0] < 0.16:
-                lum -= 0.35 * (1.0 - (depth - second[0]) / 0.16)
-            cell = _hash((x + ((y >> 1) & 1)) >> 1, y >> 1, seed)
-            lum += ((cell & 0xFF) / 255.0 - 0.5) * 0.4
-            inside[(x, y)] = lum
-    for (x, y), lum in inside.items():
-        edge = any((x + dx, y + dy) not in inside for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            dx_max = sqrt(rem)
+            cx_f = ax + shifts[y] + bx
+            x0 = max(0, math.ceil(cx_f - dx_max))
+            x1 = min(w - 1, math.floor(cx_f + dx_max))
+            row = y * w
+            ny = dy * inv_r
+            for x in range(x0, x1 + 1):
+                dx = x - cx_f
+                d2 = dx * dx + dy * dy
+                if d2 > r2:
+                    continue
+                depth = 1.0 - sqrt(d2) * inv_r
+                idx = row + x
+                bd = best_d[idx]
+                if bd < 0.0:
+                    best_d[idx] = depth
+                    best_nx[idx] = dx * inv_r
+                    best_ny[idx] = ny
+                    hit_indices.append(idx)
+                elif depth > bd:
+                    second_d[idx] = bd
+                    best_d[idx] = depth
+                    best_nx[idx] = dx * inv_r
+                    best_ny[idx] = ny
+                elif depth > second_d[idx]:
+                    second_d[idx] = depth
+
+    if not hit_indices:
+        return
+
+    set_at = surf.set_at
+    c0, c1 = leaf[0], leaf[1]
+    bayer = _BAYER
+    for idx in hit_indices:
+        y = idx // w
+        x = idx - y * w
+        ry = y - ay
+        lum = 0.62 - 0.5 * (best_nx[idx] * 0.55 + best_ny[idx] * 0.8)
+        t_bot = (ry - top) / span - 0.45
+        if t_bot > 0.0:
+            lum -= 0.4 * t_bot
+        sd = second_d[idx]
+        if sd >= 0.0:
+            diff = best_d[idx] - sd
+            if diff < 0.16:
+                lum -= 0.35 * (1.0 - diff / 0.16)
+        cell = _hash((x + ((y >> 1) & 1)) >> 1, y >> 1, seed)
+        lum += ((cell & 0xFF) / 255.0 - 0.5) * 0.4
+
+        edge = (
+            x == 0
+            or x == w - 1
+            or y == 0
+            or y == h - 1
+            or best_d[idx + 1] < 0.0
+            or best_d[idx - 1] < 0.0
+            or best_d[idx + w] < 0.0
+            or best_d[idx - w] < 0.0
+        )
         if edge:
             if _hash(x, y, seed + 1) & 7 == 0 and y < ay:
                 continue
-            col = leaf[0] if lum < 0.85 or (x + y) & 1 else leaf[1]
+            col = c0 if (lum < 0.85 or (x + y) & 1) else c1
         else:
-            idx = max(0, min(4, round(lum * 4.0 + _BAYER[y & 1][x & 1] * 0.5 - 0.25)))
-            col = leaf[idx]
-            if flowers and idx >= 3 and _hash(x, y, seed + 2) % 7 == 0:
+            ci = round(lum * 4.0 + bayer[y & 1][x & 1] * 0.5 - 0.25)
+            if ci < 0:
+                ci = 0
+            elif ci > 4:
+                ci = 4
+            col = leaf[ci]
+            if flowers and ci >= 3 and _hash(x, y, seed + 2) % 7 == 0:
                 col = flowers[_hash(x, y, seed + 3) % 2]
-        _put(surf, x, y, col)
+        set_at((x, y), col)
 
 
 def bake_bush(world: str, variant: int, bend_step: int) -> Sprite:

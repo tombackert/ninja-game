@@ -145,10 +145,15 @@ class DuelNetGameState(DuelGameState):
 
     def _next_state(self, states: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """The state to draw this frame: the next newer one, skipping ahead when too many wait."""
-        newer = [s for s in states if s["tick"] > self._last_tick]
-        if not newer:
+        last = self._last_tick
+        # Drop states already drawn so the buffer stays O(1) instead of scanning 60 entries every frame
+        if states and states[0]["tick"] <= last:
+            states[:] = [s for s in states if s["tick"] > last]
+        if not states:
             return None  # none arrived: the picture holds
-        state = newer[max(0, len(newer) - 1 - MAX_BACKLOG)] if len(newer) > MAX_BACKLOG else newer[0]
+        pick = max(0, len(states) - 1 - MAX_BACKLOG) if len(states) > MAX_BACKLOG else 0
+        state = states[pick]
+        del states[: pick + 1]
         self._last_tick = state["tick"]
         return state
 

@@ -64,20 +64,24 @@ def detail_hash(x: int, y: int) -> int:
 # Decor that maps used to place by hand (tiles/decor, tiles/large_decor). All
 # decor is planned from the tiles now (scripts/decor.py), so a map that still
 # holds some (an old save) loads without it.
-HAND_DECOR = ("decor", "large_decor")
+HAND_DECOR = frozenset(("decor", "large_decor"))
 
 
 def drop_hand_decor(tilemap: dict, offgrid: list) -> None:
     """Take the hand-placed decor out of a map's tiles, in place."""
-    for key in [k for k, t in tilemap.items() if t.get("type") in HAND_DECOR]:
-        del tilemap[key]
-    if any(t.get("type") in HAND_DECOR for t in offgrid):
+    if tilemap:
+        hand = HAND_DECOR
+        bad = [k for k, t in tilemap.items() if t["type"] in hand]
+        for key in bad:
+            del tilemap[key]
+    if offgrid and any(t.get("type") in HAND_DECOR for t in offgrid):
         offgrid[:] = [t for t in offgrid if t.get("type") not in HAND_DECOR]
 
 
 class Tilemap:
     # Safe class defaults so tests creating Tilemap.__new__(Tilemap) work cleanly
     _spatial_valid: bool = False
+    _spatial_version: int = 0
     _spatial_len: int = -1
     _spatial_tilemap_id: int = -1
     _spatial_ts: int = -1
@@ -158,10 +162,13 @@ class Tilemap:
     def invalidate_spatial_cache(self) -> None:
         """Mark the integer-keyed spatial collision and render caches dirty."""
         self._spatial_valid = False
+        self._spatial_version = getattr(self, "_spatial_version", 0) + 1
         self._rects_around_cache = {}
         self._render_chunks = OrderedDict()
         self._offgrid_chunks = {}
         self._offgrid_cache_len = -1
+        if hasattr(self, "_decor_plans"):
+            self._decor_plans: dict = {}
 
     def invalidate_render_cache(self) -> None:
         """Drop cached tilemap render chunks and offgrid spatial buckets."""
@@ -209,6 +216,7 @@ class Tilemap:
         self._rects_around_cache = {}
         self._render_chunks = OrderedDict()
         self._spatial_valid = True
+        self._spatial_version = getattr(self, "_spatial_version", 0) + 1
         self._spatial_len = len(self.tilemap)
         self._spatial_tilemap_id = id(self.tilemap)
         self._spatial_ts = ts
@@ -781,9 +789,14 @@ class Tilemap:
                             csurf.blit(shaded(frame, d[0] if d is not None else None), (px, py))
 
         # The small sprites standing on and hanging under the ground (scripts/decor.py);
-        # trees, crystals, torches and lanterns live (scripts/living_decor.py)
+        # trees, crystals, torches and lanterns live (scripts/living_decor.py).
+        # Small sprites reach at most 1 tile (`ts`) beyond their ground tile.
         wx0, wy0 = x0 * ts, y0 * ts
-        props = decor.plan_for(self, decor.world_of(self)).props_in(wx0, wy0, wx0 + chunk_px, wy0 + chunk_px)
+        plan = decor.plan_for(self, decor.world_of(self))
+        if isinstance(plan, decor.DecorPlan):
+            props = plan.props_in(wx0, wy0, wx0 + chunk_px, wy0 + chunk_px, reach=ts)
+        else:
+            props = plan.props_in(wx0, wy0, wx0 + chunk_px, wy0 + chunk_px)
         for prop in props:
             if prop.kind in decor.LIVING:
                 continue

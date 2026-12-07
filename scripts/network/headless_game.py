@@ -745,36 +745,45 @@ class HeadlessGame:
         self.item_blocks.update(self.players, self)
 
         # --- Collectable pickups (Coin Magnet pull + first player to touch wins) ---
-        magnet_players = [p for p in self.players if p.gear_name() == "Coin Magnet"]
-        for cid, item in list(self.collectables.items()):
-            rect = item["rect"]
-            if item["kind"] == "coin" and magnet_players:
-                cx, cy = rect.centerx, rect.centery
-                best_p = None
-                best_dist = float("inf")
-                for mp in magnet_players:
-                    pr = mp.rect()
-                    dist = ((pr.centerx - cx) ** 2 + (pr.centery - cy) ** 2) ** 0.5
-                    if 0 < dist <= MAGNET_RADIUS and dist < best_dist:
-                        best_dist = dist
-                        best_p = mp
-                if best_p is not None:
-                    pr = best_p.rect()
-                    dx, dy = pr.centerx - cx, pr.centery - cy
-                    step = min(MAGNET_PULL_SPEED, best_dist)
-                    fx = item.setdefault("fx", float(rect.x)) + dx / best_dist * step
-                    fy = item.setdefault("fy", float(rect.y)) + dy / best_dist * step
-                    item["fx"], item["fy"] = fx, fy
-                    rect.x, rect.y = round(fx), round(fy)
-            for p in self.players:
-                if rect.colliderect(p.rect()):
-                    if item["kind"] == "coin":
-                        p.mp_coins += 1
-                    elif p.run_weapon in ("Gun", "Rifle", "Ninja Stars"):
-                        p.run_ammo += self.AMMO_PICKUP_AMOUNT
+        if self.collectables and self.players:
+            player_rects = [(p, p.rect()) for p in self.players]
+            magnet_players = [(p, pr) for p, pr in player_rects if p.gear_name() == "Coin Magnet"]
+            picked: Optional[List[int]] = None
+            for cid, item in self.collectables.items():
+                rect = item["rect"]
+                if item["kind"] == "coin" and magnet_players:
+                    cx, cy = rect.centerx, rect.centery
+                    best_pr = None
+                    best_dist_sq = float(MAGNET_RADIUS * MAGNET_RADIUS)
+                    for _mp, pr in magnet_players:
+                        dx = pr.centerx - cx
+                        dy = pr.centery - cy
+                        d2 = dx * dx + dy * dy
+                        if 0 < d2 <= best_dist_sq:
+                            best_dist_sq = d2
+                            best_pr = pr
+                    if best_pr is not None:
+                        best_dist = best_dist_sq**0.5
+                        dx, dy = best_pr.centerx - cx, best_pr.centery - cy
+                        step = min(MAGNET_PULL_SPEED, best_dist)
+                        fx = item.setdefault("fx", float(rect.x)) + dx / best_dist * step
+                        fy = item.setdefault("fy", float(rect.y)) + dy / best_dist * step
+                        item["fx"], item["fy"] = fx, fy
+                        rect.x, rect.y = round(fx), round(fy)
+                for p, pr in player_rects:
+                    if rect.colliderect(pr):
+                        if item["kind"] == "coin":
+                            p.mp_coins += 1
+                        elif p.run_weapon in ("Gun", "Rifle", "Ninja Stars"):
+                            p.run_ammo += self.AMMO_PICKUP_AMOUNT
+                        if picked is None:
+                            picked = []
+                        picked.append(cid)
+                        break
+            if picked is not None:
+                for cid in picked:
                     del self.collectables[cid]
                     self.collected_ids.append(cid)
-                    break
 
         # --- Goal flag evaluation ---
         self._check_flags()

@@ -992,12 +992,27 @@ class Player(PhysicsEntity):
                 return touch[0], touch[1].centerx
         if abs(self.dashing) < DASH_MIN_ACTIVE_ABS and not player_safe(self.game, self):
             enemies = getattr(self.game, "enemies", None)
-            for enemy in enemies if isinstance(enemies, list) else ():
-                kind = getattr(enemy, "kind", None)
-                if getattr(enemy, "stomped", False) is True:
-                    continue  # the client's copy of an enemy it just stomped
-                if getattr(kind, "contact", False) is True and enemy.rect().colliderect(rect):
-                    return "enemy", enemy.rect().centerx
+            if isinstance(enemies, list) and enemies:
+                rl = rect.left
+                rt = rect.top
+                rr = rect.right
+                rb = rect.bottom
+                for enemy in enemies:
+                    ep = enemy.pos
+                    es = enemy.size
+                    ex = ep[0]
+                    if ex >= rr or ex + es[0] <= rl:
+                        continue
+                    ey = ep[1]
+                    if ey >= rb or ey + es[1] <= rt:
+                        continue
+                    kind = getattr(enemy, "kind", None)
+                    if getattr(enemy, "stomped", False) is True:
+                        continue  # the client's copy of an enemy it just stomped
+                    if getattr(kind, "contact", False) is True:
+                        er = enemy.rect()
+                        if er.colliderect(rect):
+                            return "enemy", er.centerx
         return None
 
     def stomp(self, prev_bottom: float) -> bool:
@@ -1011,12 +1026,31 @@ class Player(PhysicsEntity):
         kill to the server; the enemy is marked so it does not hurt meanwhile.
         """
         enemies = getattr(self.game, "enemies", None)
-        if not isinstance(enemies, list) or self.water is not None:
+        if not isinstance(enemies, list) or not enemies or self.water is not None:
             return False
         rect = self.rect()
         if rect.bottom <= prev_bottom and self.velocity[1] <= 0:
             return False  # not coming down
-        stomped = [e for e in enemies if prev_bottom <= e.rect().top + STOMP_MARGIN and e.rect().colliderect(rect)]
+        rl = rect.left
+        rt = rect.top
+        rr = rect.right
+        rb = rect.bottom
+        stomped = None
+        for e in enemies:
+            ep = e.pos
+            es = e.size
+            ex = ep[0]
+            if ex >= rr or ex + es[0] <= rl:
+                continue
+            ey = ep[1]
+            if ey >= rb or ey + es[1] <= rt:
+                continue
+            er = e.rect()
+            if prev_bottom <= er.top + STOMP_MARGIN and er.colliderect(rect):
+                if stomped is None:
+                    stomped = [e]
+                else:
+                    stomped.append(e)
         if not stomped:
             return False
         predicting = getattr(self.game, "predicting", False) is True

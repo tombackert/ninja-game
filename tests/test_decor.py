@@ -249,3 +249,20 @@ def test_campaign_levels_get_living_decor():
     assert "tree" in seen["sky"]
     assert {"torch", "crystal"} <= seen["cave"]
     assert "crystal" in seen["mars"]
+
+
+def test_decor_plan_invalidates_on_in_place_tile_edit():
+    from scripts.tilemap import Tilemap
+
+    tm = Tilemap(None, tile_size=16)
+    tm.tilemap = {f"{x};10": {"type": "grass", "variant": 1, "pos": [x, 10]} for x in range(40)}
+    tm.invalidate_spatial_cache()
+    p1 = decor.plan_for(tm, "sky")
+    # Replace every grass tile with stone without changing len(tm.tilemap)
+    for tile in tm.tilemap.values():
+        tile["type"] = "stone"
+    tm.invalidate_spatial_cache()
+    assert p1.stale(tm, "sky")
+    p2 = decor.plan_for(tm, "sky")
+    assert p2 is not p1
+    assert not any(p.kind == "tree" for p in p2.props_in(0, 0, 640, 320))

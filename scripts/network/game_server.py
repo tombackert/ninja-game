@@ -613,8 +613,20 @@ class GameServer:
         }
         msg = Message(type="duel_state", payload=state)
         self.stats["snapshots_sent"] += 1
-        for client in all_clients:
-            self._send_snapshot(msg, client.address, "full_bytes")
+        use_encoded = (
+            hasattr(self.transport, "send_encoded")
+            and "send" not in getattr(self.transport, "__dict__", {})
+            and "_send_snapshot" not in getattr(self, "__dict__", {})
+        )
+        encoded_cache: Dict[int, Tuple[int, int, bytes]] = {}
+        if use_encoded:
+            encoded_cache[id(msg)] = encode_message_body(msg)
+        self._encoded_cache = encoded_cache
+        try:
+            for client in all_clients:
+                self._send_snapshot(msg, client.address, "full_bytes")
+        finally:
+            self._encoded_cache = {}
 
     def _send_snapshot(self, msg: Message, addr: Address, size_metric: str) -> None:
         """Send one snapshot (reusing pre-encoded bytes when available); record its size."""

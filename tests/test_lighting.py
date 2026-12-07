@@ -201,6 +201,32 @@ def test_many_glows_together_never_bleach_to_white():
     assert out.get_at((5, 5))[:3] == (60, 60, 60)  # and only where the lights are
 
 
+def test_add_capped_clusters_match_full_buffer_reference():
+    from scripts.atmosphere import ADD_CAP
+
+    atmo = Atmosphere(None)
+    g_lo = radial_glow(20, 20, (255, 210, 76), 0.12)
+    g_hi = radial_glow(24, 24, (255, 220, 160), 0.55)
+    assert g_lo is not None and g_hi is not None
+    # Mix of isolated low-peak, isolated high-peak, and overlapping cluster
+    blits = [(g_lo, (10, 10)), (g_hi, (180, 10)), (g_lo, (80, 50)), (g_hi, (90, 55)), (g_hi, (95, 60))]
+    under_cap = [True, False, True, False, False]
+
+    got = pygame.Surface((260, 140))
+    got.fill((40, 50, 60))
+    atmo._add_capped(got, blits, under_cap)
+
+    ref = pygame.Surface((260, 140))
+    ref.fill((40, 50, 60))
+    buf = pygame.Surface(ref.get_size())
+    buf.fill((0, 0, 0))
+    buf.fblits(blits, pygame.BLEND_RGB_ADD)
+    buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), special_flags=pygame.BLEND_RGB_MIN)
+    ref.blit(buf, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+    assert pygame.image.tobytes(got, "RGB") == pygame.image.tobytes(ref, "RGB")
+
+
 def test_water_godrays_exclude_pockets_and_clip_to_water_alpha():
     g = Game(fullscreen=False, level=21)  # Lagoon
     godrays = WaterGodrays(g.tilemap)

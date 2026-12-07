@@ -57,12 +57,13 @@ _MSG_TYPES: Tuple[str, ...] = (
     "host_command_ack",
     "punch",
     "punch_ack",
+    "duel_state",
 )
 _MSG_TYPE_TO_ID: Dict[str, int] = {name: i for i, name in enumerate(_MSG_TYPES)}
 _MSG_TYPE_CUSTOM = 255
 
 # Hot-path action names -> 1-byte enum
-_ACTION_NAMES: Tuple[str, ...] = ("jump", "dash", "shoot", "roll")
+_ACTION_NAMES: Tuple[str, ...] = ("jump", "dash", "shoot", "roll", "slash", "star", "block")
 _ACTION_TO_ID: Dict[str, int] = {name: i for i, name in enumerate(_ACTION_NAMES)}
 _ACTION_CUSTOM = 0x7F
 
@@ -228,6 +229,29 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     "pickups",
     "Super Star",
     "Heart",
+    # Protocol 7/8: hazard lockstep clock and Shadow Duel state keys/enums
+    "hazard_clock",
+    "duel",
+    "waiting",
+    "round_end",
+    "match_end",
+    "hitstop",
+    "round",
+    "scores",
+    "best_of",
+    "arena",
+    "host",
+    "stats",
+    "seats",
+    "sim",
+    "f",
+    "p",
+    "ev",
+    "parries",
+    "clashes",
+    "stomps",
+    "counters",
+    "wall_jumps",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

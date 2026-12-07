@@ -1374,23 +1374,25 @@ class MultiplayerGameState(State):
         blocks = getattr(g, "item_blocks", None)
         if blocks is None or blocks.empty:
             return
-        opened: set[Tuple[int, int]] = set()
-        for b in p_snap.blocks:
-            try:
-                opened.add((int(b[0]), int(b[1])))
-            except (IndexError, TypeError, ValueError):
-                continue
-        if opened != self._own_opened:
-            newly = blocks.show_opened(opened, bump=not fresh)
-            self._own_opened = opened
-            if newly and not fresh:
-                from scripts.effects_util import spawn_hit_sparks
+        if p_snap.blocks or self._own_opened:
+            opened: set[Tuple[int, int]] = set()
+            for b in p_snap.blocks:
+                try:
+                    opened.add((int(b[0]), int(b[1])))
+                except (IndexError, TypeError, ValueError):
+                    continue
+            if opened != self._own_opened:
+                newly = blocks.show_opened(opened, bump=not fresh)
+                self._own_opened = opened
+                if newly and not fresh:
+                    from scripts.effects_util import spawn_hit_sparks
 
-                ts = blocks.ts
-                for tx, ty in newly:
-                    spawn_hit_sparks(g, ((tx + 0.5) * ts, (ty + 0.5) * ts), count=8)
-                g.audio.play("collect")
-        blocks.show_pickups(p_snap.pickups, rising=not fresh)
+                    ts = blocks.ts
+                    for tx, ty in newly:
+                        spawn_hit_sparks(g, ((tx + 0.5) * ts, (ty + 0.5) * ts), count=8)
+                    g.audio.play("collect")
+        if p_snap.pickups or blocks.pickups:
+            blocks.show_pickups(p_snap.pickups, rising=not fresh)
 
     def _powerup_feedback(self, player: Any, before: Tuple[Any, ...], after: Tuple[Any, ...]) -> None:
         """Popups and sounds for what the server changed on the own powerups

@@ -54,3 +54,16 @@ def test_losing_a_life_is_penalized_whatever_the_player_id():
 
     config = env.reward_shaper.config
     assert reward == pytest.approx(config["survival_reward"] + config["damage_penalty"])
+
+
+def test_fast_reset_clears_roll_and_air_jumps():
+    env = TrainingEnv(seed=42, level_id=0)
+    env.reset()
+    p = env.game.player
+    p.rolling = True
+    p.roll_angle = 123.0
+    p.air_jumps = 2
+    env.reset()
+    assert not env.game.player.rolling
+    assert env.game.player.roll_angle == 0.0
+    assert env.game.player.air_jumps == 0

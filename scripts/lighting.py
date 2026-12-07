@@ -256,6 +256,8 @@ class WorldFixtures:
         self.world = world
         self.tile_count = len(tilemap.tilemap)
         self.offgrid_count = len(getattr(tilemap, "offgrid_tiles", ()))
+        self._tilemap_id = id(tilemap.tilemap)
+        self._spatial_version = getattr(tilemap, "_spatial_version", 0)
         self._chunks: Dict[Tuple[int, int], List[_FixtureEntry]] = {}
         self.live: Any = None  # the LivingDecor whose flashes and flares brighten the lights
 
@@ -263,6 +265,8 @@ class WorldFixtures:
         return (
             tilemap is not self.tilemap
             or world != self.world
+            or id(tilemap.tilemap) != self._tilemap_id
+            or getattr(tilemap, "_spatial_version", 0) != self._spatial_version
             or len(tilemap.tilemap) != self.tile_count
             or len(getattr(tilemap, "offgrid_tiles", ())) != self.offgrid_count
         )
