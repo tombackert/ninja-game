@@ -161,6 +161,6 @@ CLI entry points after `pip install -e .`: `ninja-game`, `ninja-editor`, `ninja-
 
 ## Feedback
 
-Played it? [Leave quick feedback or a review](https://github.com/tombackert/ninja-game/issues/new?title=Player%20Feedback%3A%20), browse [open ideas](docs/backlog.md), or leave a ⭐ if you enjoyed the game or the codebase.
+Played it? [Leave quick feedback or a review](https://github.com/tombackert/ninja-game/discussions), browse [open ideas](docs/backlog.md), or leave a ⭐ if you enjoyed the game or the codebase.
 
 <sub>Inspired by <a href="https://www.youtube.com/@DaFluffyPotato">DaFluffyPotato</a> · Built with <a href="https://github.com/pygame-community/pygame-ce">pygame-ce</a> · <a href="LICENSE">MIT License</a></sub>
