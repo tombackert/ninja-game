@@ -471,6 +471,67 @@ def truncate_text(font: pygame.font.Font, text: str, max_w: int) -> str:
     return text[:n] + ".."
 
 
+def community_links() -> list[tuple[str, str, ColorRGB]]:
+    """Subtle community CTA pills (label, url, accent_rgb) for menus & victory screens."""
+    from scripts.web_runtime import GITHUB_URL, feedback_url, is_web
+
+    links: list[tuple[str, str, ColorRGB]] = []
+    if is_web():
+        links.append(("Rate & Feedback", feedback_url(), READY_CYAN))
+    links.append(("★ Open Source on GitHub", GITHUB_URL, COIN_GOLD))
+    return links
+
+
+_LINK_PILL_CACHE: Dict[Tuple, pygame.Surface] = {}
+
+
+def _render_link_pill(label: str, accent: ColorRGB, hovered: bool, font_size: int) -> pygame.Surface:
+    key = (label, accent, hovered, font_size)
+    cached = _LINK_PILL_CACHE.get(key)
+    if cached is not None:
+        return cached
+    from scripts.ui import UI
+
+    font = UI.get_font(font_size)
+    pill_h = font_size + 14
+    pw = font.size(label)[0] + 24
+    surf = pygame.Surface((pw, pill_h), pygame.SRCALPHA)
+    bg = PILL_ACTIVE_BG if hovered else PANEL_BG_DEEP
+    border = (*accent, 235 if hovered else 145)
+    draw_pill(surf, surf.get_rect(), bg=bg, border=border, radius=4)
+    color = accent if hovered else TEXT_PRIMARY
+    UI.draw_text_with_outline(surf, font, label, pw // 2, pill_h // 2, color, center=True, scale=1)
+    _cache_put(_LINK_PILL_CACHE, key, surf)
+    return surf
+
+
+def draw_link_pills(
+    surface: pygame.Surface,
+    links: list[tuple[str, str, ColorRGB]],
+    *,
+    right: int,
+    bottom: int,
+    hover_pos: Optional[Tuple[int, int]] = None,
+    align: str = "right",
+    font_size: int = 12,
+    gap: int = 8,
+) -> list[tuple[pygame.Rect, str]]:
+    """Draw a row of subtle clickable link pills; returns ``[(rect, url), ...]``."""
+    base_surfs = [_render_link_pill(label, accent, False, font_size) for label, _, accent in links]
+    total_w = sum(s.get_width() for s in base_surfs) + gap * max(0, len(base_surfs) - 1)
+    x = right - total_w // 2 if align == "center" else right - total_w
+    hits: list[tuple[pygame.Rect, str]] = []
+    for (label, url, accent), base in zip(links, base_surfs):
+        pw, ph = base.get_size()
+        rect = pygame.Rect(x, bottom - ph, pw, ph)
+        hovered = hover_pos is not None and rect.collidepoint(hover_pos)
+        surf = _render_link_pill(label, accent, True, font_size) if hovered else base
+        surface.blit(surf, rect)
+        hits.append((rect, url))
+        x += pw + gap
+    return hits
+
+
 __all__ = [
     "PANEL_BG",
     "PANEL_BG_DEEP",
@@ -513,4 +574,6 @@ __all__ = [
     "format_target_ms",
     "glide",
     "truncate_text",
+    "community_links",
+    "draw_link_pills",
 ]

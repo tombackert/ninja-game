@@ -351,11 +351,26 @@ class _DecodeWorker:
         self._lock = threading.Lock()
 
     def submit(self, fn: Callable[[], None]) -> None:
+        from scripts.web_runtime import is_web
+
+        if is_web():
+            try:
+                fn()
+            except Exception:
+                pass
+            return
         with self._lock:
             if not self._started:
-                t = threading.Thread(target=self._run, name="audio-decode", daemon=True)
-                t.start()
-                self._started = True
+                try:
+                    t = threading.Thread(target=self._run, name="audio-decode", daemon=True)
+                    t.start()
+                    self._started = True
+                except RuntimeError:
+                    try:
+                        fn()
+                    except Exception:
+                        pass
+                    return
         self._q.put(fn)
 
     def _run(self) -> None:
@@ -1072,7 +1087,9 @@ class AudioService:
           dry + low-pass OGG pair off the main thread and start in lockstep on
           channels 0 & 1 so `set_underwater(True/False)` crossfades seamlessly.
         """
-        uw_path = underwater_track_for(track) if with_underwater else None
+        from scripts.web_runtime import is_web
+
+        uw_path = underwater_track_for(track) if (with_underwater and not is_web()) else None
         want_dual = bool(
             uw_path and self._channel(CH_MUSIC_DRY) is not None and self._channel(CH_MUSIC_WET) is not None
         )

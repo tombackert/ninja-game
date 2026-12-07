@@ -341,12 +341,22 @@ class Renderer:
         view_h = getattr(game, "view_h", game.BASE_H)
         wsx, wsy = size[0] / view_w, size[1] / view_h
         hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
+        from scripts.web_runtime import is_web
+
+        web = is_web()
         # Compose background (static), world (camera-shifted) and HUD (static)
         # in an opaque buffer. Alpha blits straight onto the window would be
         # wrong: on macOS its surface has alpha 0, which turns them black.
-        if self._frame is None or self._frame.get_size() != size:
-            self._frame = _frame_buffer(size)
-        frame = self._frame
+        # On web (software SDL2 in WASM), compose straight onto target_surface
+        # when unshaken (including clean menu-demo frames) to skip an extra
+        # 1280x720 copy every frame.
+        direct_target = web and shake == (0, 0) and (clean or getattr(game, "outro", None) is None)
+        if direct_target:
+            frame = target_surface
+        else:
+            if self._frame is None or self._frame.get_size() != size:
+                self._frame = _frame_buffer(size)
+            frame = self._frame
         atmosphere = getattr(game, "atmosphere", None)
         lights = atmosphere.collect_lights(game) if atmosphere is not None else None
         world = game.display_2
@@ -355,8 +365,18 @@ class Renderer:
             # too: the world composes them, the level and the light at game
             # resolution into an opaque buffer, which then covers the whole
             # frame (and blits as a plain copy, cheaper than an alpha blit)
-            if self._opaque is None or self._opaque.get_size() != world.get_size():
-                self._opaque = pygame.Surface(world.get_size())
+            if (
+                self._opaque is None
+                or self._opaque.get_size() != world.get_size()
+                or (
+                    web
+                    and (
+                        self._opaque.get_bitsize() != frame.get_bitsize()
+                        or self._opaque.get_masks() != frame.get_masks()
+                    )
+                )
+            ):
+                self._opaque = pygame.Surface(world.get_size(), 0, frame) if web else pygame.Surface(world.get_size())
             atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at, lights=lights)
             world = self._opaque
         else:
@@ -369,19 +389,31 @@ class Renderer:
         # instead of stepping by whole upscaled game pixels.
         ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
         oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
-        if (wsx, wsy) != (1, 1):
-            w, h = world.get_size()
-            scaled_size = (round(w * wsx), round(h * wsy))
-            dst = _scaled_world_buffer(scaled_size, world)
-            world = pygame.transform.scale(world, scaled_size, dst)
-        frame.blit(world, (ox, oy))
+        if (
+            web
+            and world is self._opaque
+            and world.get_bitsize() == frame.get_bitsize()
+            and world.get_masks() == frame.get_masks()
+        ):
+            # Single direct C upscale from game-res opaque buffer straight into frame
+            # (skips intermediate 1280x720 scaled buffer + full-screen copy in WASM).
+            crop = world.subsurface((0, 0, min(view_w, world.get_width()), min(view_h, world.get_height())))
+            pygame.transform.scale(crop, size, frame)
+        else:
+            if (wsx, wsy) != (1, 1):
+                w, h = world.get_size()
+                scaled_size = (round(w * wsx), round(h * wsy))
+                dst = _scaled_world_buffer(scaled_size, world)
+                world = pygame.transform.scale(world, scaled_size, dst)
+            frame.blit(world, (ox, oy))
         # Open worlds: emissive glows and vignette over background, layers and
         # level, under the HUD (lit worlds compose both at game size)
         if atmosphere is not None and not atmosphere.owns_background:
             atmosphere.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
             atmosphere.apply_vignette(frame)
         if clean:
-            target_surface.blit(frame, (0, 0))
+            if not direct_target:
+                target_surface.blit(frame, (0, 0))
             return False
         # The end of a run: the world drains to grey (a game over) with the
         # ninja in colour on it, the flash, then the iris over the world
@@ -421,7 +453,8 @@ class Renderer:
             frame.blit(*hint)
         if perf is not None:
             frame.blit(*self._scaled_perf(game, perf, size))
-        target_surface.blit(frame, shake)
+        if not direct_target:
+            target_surface.blit(frame, shake)
         return irised
 
     def _hint(self, game, size, shown=True):

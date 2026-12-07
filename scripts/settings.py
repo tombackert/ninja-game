@@ -31,8 +31,10 @@ class Settings:
 
     def __init__(self):
         # Default settings
-        self._music_volume = 0.0
-        self._sound_volume = 0.0
+        from scripts.web_runtime import WEB_DEFAULT_MUSIC_VOLUME, WEB_DEFAULT_SOUND_VOLUME, is_web
+
+        self._music_volume = WEB_DEFAULT_MUSIC_VOLUME if is_web() else 0.0
+        self._sound_volume = WEB_DEFAULT_SOUND_VOLUME if is_web() else 0.0
         self._selected_level = 0
         self._mp_mode = "race"  # last multiplayer mode hosted: "race", "coop" or "duel"
         self.selected_editor_level = 0
@@ -347,9 +349,13 @@ class Settings:
             "key_bindings": self.key_bindings,
         }
         try:
+            payload = json.dumps(data, indent=4)
             os.makedirs(os.path.dirname(self.SETTINGS_FILE), exist_ok=True)
             with open(self.SETTINGS_FILE, "w") as f:
-                json.dump(data, f, indent=4)
+                f.write(payload)
+            from scripts.web_runtime import sync_web_file
+
+            sync_web_file(self.SETTINGS_FILE, payload)
             self._dirty = False
             log.debug("Settings flushed")
         except IOError as e:

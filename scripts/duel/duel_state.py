@@ -463,6 +463,8 @@ class DuelGameState(State):
         self.show_brain_hud = True
         self.request_menu = False
         self.request_setup = False
+        self._link_hits: List[Tuple[pygame.Rect, str]] = []
+        self._hover_pos: Optional[Tuple[int, int]] = None
 
         # What the human player (fighter 0) holds and presses
         self.intent = DuelIntent()
@@ -610,6 +612,16 @@ class DuelGameState(State):
                     self._press(e.key, True)
             elif e.type == pygame.KEYUP and not self.showcase:
                 self._press(e.key, False)
+            elif e.type == pygame.MOUSEMOTION:
+                self._hover_pos = e.pos
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.phase == "match_end":
+                from scripts.web_runtime import open_url
+
+                for rect, url in self._link_hits:
+                    if rect.collidepoint(e.pos):
+                        self._play("menu_select")
+                        open_url(url)
+                        return
             elif e.type == pygame.MOUSEBUTTONDOWN and not self.showcase:
                 press = MOUSE_PRESSES.get(e.button)
                 if press:
@@ -922,12 +934,30 @@ class DuelGameState(State):
             ptxt = _render_text(pop.text, 8, pop.color)
             ws.blit(ptxt, ptxt.get_rect(center=(round(pop.x - ox), round(pop.y - oy))))
 
-        # 7. Upscale crisp pixel art to window with screenshake
-        surface.fill((8, 10, 18))
-        scaled = pygame.transform.scale(ws, (w, h))
+        # 7. Upscale crisp pixel art to window with screenshake (reuse buffer: zero per-frame alloc)
         shake_x = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
         shake_y = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
-        surface.blit(scaled, (shake_x, shake_y))
+        if (
+            shake_x == 0
+            and shake_y == 0
+            and surface.get_bitsize() == ws.get_bitsize()
+            and surface.get_masks() == ws.get_masks()
+        ):
+            pygame.transform.scale(ws, (w, h), surface)
+        else:
+            buf = getattr(self, "_scaled_buf", None)
+            if (
+                buf is None
+                or buf.get_size() != (w, h)
+                or buf.get_bitsize() != ws.get_bitsize()
+                or buf.get_masks() != ws.get_masks()
+            ):
+                buf = pygame.Surface((w, h), 0, ws)
+                self._scaled_buf = buf
+            pygame.transform.scale(ws, (w, h), buf)
+            if shake_x or shake_y:
+                surface.fill((8, 10, 18))
+            surface.blit(buf, (shake_x, shake_y))
 
         # 3. HUD & Overlays
         self._render_hud(surface)
@@ -1108,3 +1138,14 @@ class DuelGameState(State):
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 52)
         foot = _render_text(self.end_hint, 12, READY_CYAN)
         surface.blit(foot, foot.get_rect(centerx=card.centerx, y=card.bottom - 34))
+
+        from scripts.menu_theme import community_links, draw_link_pills
+
+        self._link_hits = draw_link_pills(
+            surface,
+            community_links(),
+            right=card.centerx,
+            bottom=min(h - 14, card.bottom + 46),
+            hover_pos=self._hover_pos,
+            align="center",
+        )

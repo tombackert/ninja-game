@@ -18,6 +18,7 @@
   "menu.cancel": "< Cancel (ESC)",
   "menu.enter_hint": "ENTER select",
   "menu.title_hint": "ENTER select / ESC quit",
+  "menu.title_hint_web": "ENTER select",
   "menu.navigate_hint": "Up/Down navigate",
   "menu.paused": "Paused",
   "menu.resume": "Resume",

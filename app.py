@@ -8,12 +8,14 @@ pause request which results in a PauseState being pushed.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
+import time
 
 import pygame
 
-from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.controller_input import ControllerInput
+from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
     ArmoryState,
@@ -23,11 +25,17 @@ from scripts.state_manager import (
     OptionsState,
     PauseState,
     StateManager,
+    WebMultiplayerInfoState,
     fresh_game_state,
 )
+from scripts.web_runtime import is_page_hidden, is_web, restore_web_storage
 
 
-def main():
+async def run_async(argv: list[str] | None = None) -> None:
+    web = is_web()
+    if web:
+        restore_web_storage()
+
     parser = argparse.ArgumentParser(description="Ninja Game")
     parser.add_argument("--multiplayer", action="store_true", help="Connect to multiplayer server")
     parser.add_argument("--host", default="127.0.0.1", help="Server host for multiplayer")
@@ -40,19 +48,20 @@ def main():
         action="store_true",
         help="Launch Shadow Duel live AI showcase (RL vs Scripted Boss)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args([] if web and argv is None else argv)
 
     os.environ.setdefault("NINJA_GAME_TESTING", "0")
-    # A human plays: log deaths for the difficulty calibration (NINJA_DEATH_LOG=0 switches it off)
-    from scripts import death_log
+    if not web:
+        # A human plays: log deaths for the difficulty calibration (NINJA_DEATH_LOG=0 switches it off)
+        from scripts import death_log
 
-    death_log.enable()
+        death_log.enable()
     pygame.init()
     from scripts.displayManager import apply_window_mode, vsync_enabled
     from scripts.settings import settings
 
-    screen = apply_window_mode(settings.fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
-    window_fullscreen = settings.fullscreen
+    window_fullscreen = False if web else settings.fullscreen
+    screen = apply_window_mode(window_fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
     pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if vsync_enabled() else 0.0)
 
     sm = StateManager()
@@ -115,19 +124,27 @@ def main():
         )
 
     dt = 0.0
+    last_t = time.perf_counter()
+    web_period = 1.0 / 60.0
+    next_web_tick = last_t
     running = True
     while running:
+        if web and is_page_hidden():
+            await asyncio.sleep(0.25)
+            last_t = time.perf_counter()
+            next_web_tick = last_t
+            continue
         # --- Single central event poll (Issue 10 + 11) ---
         events = pygame.event.get()
         # Controller buttons and sticks become the keys a keyboard player presses
         events = pads.translate(events, sm.current.name if sm.current else "")
         for e in events:
-            if e.type == pygame.QUIT:
+            if e.type == pygame.QUIT and not web:
                 running = False
-            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11 and not web:
                 settings.fullscreen = not settings.fullscreen
         # F11 or the Options entry changed the setting: switch the window
-        if settings.fullscreen != window_fullscreen:
+        if not web and settings.fullscreen != window_fullscreen:
             screen = apply_window_mode(settings.fullscreen)
             # A failed switch leaves the window: the setting says so too
             settings.fullscreen = window_fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
@@ -148,7 +165,10 @@ def main():
                 sm.set(GameState())
                 cur = sm.current
             elif getattr(cur, "quit_requested", False):
-                running = False
+                if web:
+                    cur.quit_requested = False
+                else:
+                    running = False
             elif getattr(cur, "next_state", None):
                 nxt = cur.next_state
                 cur.next_state = None
@@ -159,9 +179,12 @@ def main():
                 elif nxt == "Options":
                     sm.set(OptionsState())
                 elif nxt == "Multiplayer":
-                    from scripts.multiplayer_menu import MultiplayerMenuState
+                    if web:
+                        sm.set(WebMultiplayerInfoState())
+                    else:
+                        from scripts.multiplayer_menu import MultiplayerMenuState
 
-                    sm.set(MultiplayerMenuState())
+                        sm.set(MultiplayerMenuState())
                 elif nxt == "Duel":
                     from scripts.duel.duel_state import DuelSetupState
 
@@ -270,7 +293,7 @@ def main():
                 sm.set(FriendsState())
                 cur = sm.current
         # Generic back handling for submenu states
-        if isinstance(cur, (LevelsState, ArmoryState, OptionsState)):
+        if isinstance(cur, (LevelsState, ArmoryState, OptionsState, WebMultiplayerInfoState)):
             if getattr(cur, "request_back", False):
                 sm.set(MenuState())
                 cur = sm.current
@@ -291,22 +314,40 @@ def main():
         sm.update(dt)
         # Mark end of work segment just after state update & render prep but before present
         sm.render(screen)
-        dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
-        pygame.display.flip()
-        if vsync_enabled():
-            pacer.after_present()
+        if web:
+            pygame.display.flip()
+            now = time.perf_counter()
+            next_web_tick += web_period
+            if now > next_web_tick + 0.05:
+                next_web_tick = now
+            rem = next_web_tick - now
+            # Yield cleanly to browser event loop & pace to 60 Hz even on 120 Hz displays
+            await asyncio.sleep(rem if rem > 0.002 else 0)
+            after = time.perf_counter()
+            dt = min(0.05, max(0.0, after - last_t))
+            last_t = after
+        else:
+            dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
+            pygame.display.flip()
+            if vsync_enabled():
+                pacer.after_present()
 
     # Graceful shutdown. Closing the window skips the states' on_exit, but a
     # multiplayer session still has to leave the server, stop the server it
     # hosts and close its session log.
-    from scripts.duel.net_state import DuelNetGameState
-    from scripts.multiplayer_state import MultiplayerGameState
+    if not web:
+        from scripts.duel.net_state import DuelNetGameState
+        from scripts.multiplayer_state import MultiplayerGameState
 
-    for state_type in (MultiplayerGameState, DuelNetGameState):
-        mp_state = sm.find(state_type)
-        if mp_state is not None:
-            mp_state.on_exit(None)
+        for state_type in (MultiplayerGameState, DuelNetGameState):
+            mp_state = sm.find(state_type)
+            if mp_state is not None:
+                mp_state.on_exit(None)
     pygame.quit()
+
+
+def main() -> None:
+    asyncio.run(run_async())
 
 
 if __name__ == "__main__":  # pragma: no cover

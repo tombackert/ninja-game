@@ -333,8 +333,12 @@ class Atmosphere:
         self.vignette_strength = grade.get("vignette", 0.0)
         self.glow_scale = float(self.spec.get("glow_scale", 1.0))
         # A lit world draws its background itself, under its light
-        # (compose_lit); the renderer then skips its own
-        self.owns_background = self.light is not None
+        # (compose_lit); the renderer then skips its own. On web (software SDL2
+        # in WASM), open worlds also compose at game resolution (5-7x fewer
+        # pixels) and upscale in a single pass.
+        from scripts.web_runtime import is_web
+
+        self.owns_background = (self.light is not None) or is_web()
         self.frame = 0
         self._ref_y: Optional[float] = None
         self._layers: Optional[List[_Layer]] = None
@@ -726,6 +730,27 @@ class Atmosphere:
         out.blit(world, (0, 0))
         light = self.light
         if light is None:
+            if lights and self.glow_scale > 0:
+                from scripts.lighting import radial_glow
+
+                floor_sx = math.floor(scroll[0])
+                floor_sy = math.floor(scroll[1])
+                scale = self.glow_scale
+                cap_limit = ADD_CAP - 4.0
+                add_blits = []
+                add_safe = []
+                for wx, wy, radius, color, _mul_b, add_s in lights:
+                    strength = add_s * scale
+                    if strength <= 0.01:
+                        continue
+                    img = radial_glow(radius, radius, color, strength)
+                    if img is not None:
+                        lx = round(wx - floor_sx) - radius
+                        ly = round(wy - floor_sy) - radius
+                        add_blits.append((img, (lx, ly)))
+                        add_safe.append(max(color) * strength <= cap_limit)
+                if add_blits:
+                    self._add_capped(out, add_blits, add_safe)
             self.apply_vignette(out)
             return
         # The pool is sized for the classic view: a closer camera (smaller

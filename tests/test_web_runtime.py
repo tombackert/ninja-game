@@ -1,0 +1,248 @@
+"""Unit tests for the WebAssembly / itch.io runtime bridge, UI hooks and staging."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pygame
+import pytest
+
+from scripts import web_runtime
+
+
+class _FakeStorage:
+    def __init__(self, initial: dict[str, str] | None = None, *, fail: bool = False) -> None:
+        self.data: dict[str, str] = dict(initial or {})
+        self.fail = fail
+
+    def getItem(self, key: str):
+        if self.fail:
+            raise RuntimeError("SecurityError: storage blocked")
+        return self.data.get(key)
+
+    def setItem(self, key: str, value: str) -> None:
+        if self.fail:
+            raise RuntimeError("SecurityError: storage blocked")
+        self.data[key] = value
+
+
+class _FakeWindow:
+    def __init__(self, storage: _FakeStorage | None = None, referrer: str = "") -> None:
+        self.localStorage = storage
+        self.document = SimpleNamespace(referrer=referrer)
+        self.opened: list[tuple[str, str, str]] = []
+
+    def open(self, url: str, target: str = "_blank", features: str = "") -> None:
+        self.opened.append((url, target, features))
+
+
+def test_web_storage_roundtrip_and_blocked_iframe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = _FakeStorage()
+    win = _FakeWindow(storage=storage)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: win)
+
+    save_file = tmp_path / "data" / "settings.json"
+    rel = "data/settings.json"
+    payload = json.dumps({"music_volume": 0.5, "sound_volume": 0.7})
+    assert web_runtime.sync_web_file(rel, payload) is True
+    assert storage.data[f"{web_runtime.STORAGE_PREFIX}{rel}"] == payload
+
+    monkeypatch.chdir(tmp_path)
+    restored = web_runtime.restore_web_storage((rel,))
+    assert restored == 1
+    assert json.loads(save_file.read_text(encoding="utf-8")) == {"music_volume": 0.5, "sound_volume": 0.7}
+
+    # Blocked localStorage (private / sandboxed iframe) must degrade silently
+    win_blocked = _FakeWindow(storage=_FakeStorage(fail=True))
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: win_blocked)
+    assert web_runtime.sync_web_file(rel, payload) is False
+    assert web_runtime.restore_web_storage((rel,)) == 0
+
+
+def test_feedback_and_open_url_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_runtime, "ITCH_URL", "")
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert web_runtime.feedback_url() == web_runtime.DISCUSSIONS_URL
+    assert web_runtime.desktop_download_url() == web_runtime.RELEASES_URL
+
+    # When embedded on itch.io, document.referrer provides the itch page automatically
+    win = _FakeWindow(referrer="https://demo.itch.io/ninja-game?utm=1#top")
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: win)
+    assert web_runtime.feedback_url() == "https://demo.itch.io/ninja-game"
+
+    # Explicit ITCH_URL takes precedence over referrer
+    monkeypatch.setattr(web_runtime, "ITCH_URL", "https://tombackert.itch.io/ninja-game")
+    assert web_runtime.feedback_url() == "https://tombackert.itch.io/ninja-game"
+    assert web_runtime.desktop_download_url() == web_runtime.RELEASES_URL
+
+    assert web_runtime.open_url(web_runtime.GITHUB_URL) is True
+    assert win.opened == [(web_runtime.GITHUB_URL, "_blank", "noopener,noreferrer")]
+
+
+def test_menu_and_options_adapt_on_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    surf = pygame.Surface((1280, 720))
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    opened: list[str] = []
+    monkeypatch.setattr(web_runtime, "open_url", lambda url: opened.append(url) or True)
+
+    from scripts.state_manager import MenuState, OptionsState
+
+    menu = MenuState()
+    assert "menu.quit" not in menu.options_keys
+    assert "menu.multiplayer" in menu.options_keys
+    assert "menu.duel" in menu.options_keys
+
+    menu.render(surf)
+    assert len(menu._link_hits) == 2  # Rate & Feedback + Open Source on GitHub
+    rect, url = menu._link_hits[0]
+    click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})
+    menu.handle([click])
+    assert opened == [url]
+
+    opts = OptionsState()
+    prev_fs = opts.settings.fullscreen
+    opts.widget.selected_index = 5  # Fullscreen row
+    opts.handle_actions(["options_right"])
+    assert opts.settings.fullscreen == prev_fs
+    assert opts._option_rows()[5]["text"] == "BROWSER"
+
+
+def test_web_multiplayer_info_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    surf = pygame.Surface((1280, 720))
+
+    opened: list[str] = []
+    monkeypatch.setattr(web_runtime, "open_url", lambda url: opened.append(url) or True)
+
+    from scripts.input_router import InputRouter
+    from scripts.state_manager import WebMultiplayerInfoState
+
+    router = InputRouter()
+    assert router.actions_for(pygame.K_ESCAPE, "WebMultiplayerInfoState") == ["menu_quit"]
+    assert router.actions_for(pygame.K_DOWN, "WebMultiplayerInfoState") == ["menu_down"]
+
+    st = WebMultiplayerInfoState()
+    st.render(surf)
+    assert len(st.widget.hit_rects) == 3
+
+    # Row 0: Desktop download
+    st.handle_actions(["menu_select"])
+    st.update(1 / 60)
+    assert opened[-1] == web_runtime.desktop_download_url()
+
+    # Row 1: GitHub repo
+    st.handle_actions(["menu_down", "menu_select"])
+    st.update(1 / 60)
+    assert opened[-1] == web_runtime.GITHUB_URL
+
+    # Row 2: Back
+    st.handle_actions(["menu_down", "menu_select"])
+    st.update(1 / 60)
+    assert st.request_back is True
+
+
+def test_decode_worker_synchronous_on_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.audio_service import _DecodeWorker
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    worker = _DecodeWorker()
+    ran: list[str] = []
+    worker.submit(lambda: ran.append("ok"))
+    assert ran == ["ok"]
+    assert worker._started is False
+
+
+def test_build_web_staging_filters_bloat(tmp_path: Path) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "ninja_build_web", Path(__file__).resolve().parent.parent / "packaging" / "build_web.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    stage = tmp_path / "stage"
+    mod.stage_project(stage, optimize=False, itch_url="https://example.itch.io/ninja-game")
+
+    assert (stage / "main.py").is_file()
+    main_txt = (stage / "main.py").read_text(encoding="utf-8")
+    assert '"pygame-ce"' in main_txt
+    assert '"numpy"' in main_txt
+    assert "https://example.itch.io/ninja-game" in (stage / "scripts" / "web_runtime.py").read_text(encoding="utf-8")
+
+    # Dev / legacy bloat excluded
+    for excluded in ("saves", "replays", "netlogs", "deaths", "maps-old", "music.wav"):
+        assert not (stage / "data" / excluded).exists()
+    assert not (stage / "data" / "music" / "music_0.wav").exists()
+    assert not (stage / "data" / "sfx" / "ambience.wav").exists()
+    assert not (stage / "data" / "models" / "route_combat_generalist.npz").exists()
+
+    # All 42 campaign maps + both Shadow Duel RL models included
+    maps = list((stage / "data" / "maps").glob("*.json"))
+    assert len(maps) == 42
+    assert (stage / "data" / "models" / "shadow_duel_apprentice.npz").is_file()
+    assert (stage / "data" / "models" / "shadow_duel_v3.npz").is_file()
+
+
+def test_web_fast_renderer_and_page_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+
+    # Background tab detection
+    hidden_win = SimpleNamespace(document=SimpleNamespace(hidden=True))
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: hidden_win)
+    assert web_runtime.is_page_hidden() is True
+
+    # Web fast-path open-world composition (game-res compose + direct scale into 32-bit canvas)
+    from game import Game
+    from scripts.renderer import Renderer
+
+    g = Game(fullscreen=False, level=0)
+    assert g.atmosphere is not None and g.atmosphere.owns_background is True
+    r = Renderer(show_perf=False)
+    canvas = pygame.Surface((1280, 720), 0, 32)
+    r.render(g, canvas)
+    # Also test shaken frame (switches to offscreen _frame buffer safely)
+    g.screenshake = 8
+    r.render(g, canvas)
+    # Clean menu-demo render uses direct-target path cleanly too
+    g.screenshake = 0
+    r.render(g, canvas, clean=True)
+
+
+def test_web_menu_demo_realtime_catchup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import menu_demo
+    from scripts.state_manager import State, StateManager
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    ticks = 0
+
+    def _fake_tick() -> None:
+        nonlocal ticks
+        ticks += 1
+
+    monkeypatch.setattr(menu_demo, "tick", _fake_tick)
+
+    class _MenuStub(State):
+        living_backdrop = True
+        name = "MenuStub"
+
+    sm = StateManager()
+    sm.set(_MenuStub())
+    # 30 FPS (34 ms frame) advances 2 ticks; 60 FPS (16.7 ms x 60) advances 60 ticks (exact 1x speed)
+    sm.update(0.034)
+    assert ticks == 2
+    ticks = 0
+    sm._demo_accum = 0.0
+    for _ in range(60):
+        sm.update(1.0 / 60.0)
+    assert ticks == 60

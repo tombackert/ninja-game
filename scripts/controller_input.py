@@ -59,10 +59,29 @@ GAME_STATES = frozenset({"GameState", "MultiplayerGameState"})
 # Text entry: Backspace deletes a letter there, so back is Escape
 TEXT_STATES = frozenset({"JoinGameState", "FriendsState", "JoiningState"})
 
-SOUTH = pygame.CONTROLLER_BUTTON_A
-EAST = pygame.CONTROLLER_BUTTON_B
-WEST = pygame.CONTROLLER_BUTTON_X
-NORTH = pygame.CONTROLLER_BUTTON_Y
+SOUTH = getattr(pygame, "CONTROLLER_BUTTON_A", -1)
+EAST = getattr(pygame, "CONTROLLER_BUTTON_B", -1)
+WEST = getattr(pygame, "CONTROLLER_BUTTON_X", -1)
+NORTH = getattr(pygame, "CONTROLLER_BUTTON_Y", -1)
+
+_DPAD_LEFT = getattr(pygame, "CONTROLLER_BUTTON_DPAD_LEFT", -1)
+_DPAD_RIGHT = getattr(pygame, "CONTROLLER_BUTTON_DPAD_RIGHT", -1)
+_DPAD_DOWN = getattr(pygame, "CONTROLLER_BUTTON_DPAD_DOWN", -1)
+_DPAD_UP = getattr(pygame, "CONTROLLER_BUTTON_DPAD_UP", -1)
+_LEFTSHOULDER = getattr(pygame, "CONTROLLER_BUTTON_LEFTSHOULDER", -1)
+_RIGHTSHOULDER = getattr(pygame, "CONTROLLER_BUTTON_RIGHTSHOULDER", -1)
+_BACK = getattr(pygame, "CONTROLLER_BUTTON_BACK", -1)
+_START = getattr(pygame, "CONTROLLER_BUTTON_START", -1)
+_AXIS_TRIGGERLEFT = getattr(pygame, "CONTROLLER_AXIS_TRIGGERLEFT", -1)
+_AXIS_TRIGGERRIGHT = getattr(pygame, "CONTROLLER_AXIS_TRIGGERRIGHT", -1)
+_AXIS_LEFTX = getattr(pygame, "CONTROLLER_AXIS_LEFTX", -1)
+_AXIS_LEFTY = getattr(pygame, "CONTROLLER_AXIS_LEFTY", -1)
+_EV_ADDED = getattr(pygame, "CONTROLLERDEVICEADDED", -1)
+_EV_REMOVED = getattr(pygame, "CONTROLLERDEVICEREMOVED", -1)
+_EV_BTN_DOWN = getattr(pygame, "CONTROLLERBUTTONDOWN", -1)
+_EV_BTN_UP = getattr(pygame, "CONTROLLERBUTTONUP", -1)
+_EV_AXIS = getattr(pygame, "CONTROLLERAXISMOTION", -1)
+_HAS_CONTROLLER_API = SOUTH != -1 and _EV_BTN_DOWN != -1
 
 NINTENDO_NAMES = ("nintendo", "switch", "joy-con", "joycon", "pro controller")
 
@@ -102,50 +121,52 @@ def _back_key(state: str) -> int:
 
 def button_key(button: int, state: str, nintendo: bool) -> Optional[int]:
     """The key a controller button stands for in `state`, or None."""
-    if button == pygame.CONTROLLER_BUTTON_DPAD_LEFT:
+    if not _HAS_CONTROLLER_API:
+        return None
+    if button == _DPAD_LEFT:
         return pygame.K_LEFT
-    if button == pygame.CONTROLLER_BUTTON_DPAD_RIGHT:
+    if button == _DPAD_RIGHT:
         return pygame.K_RIGHT
-    if button == pygame.CONTROLLER_BUTTON_DPAD_DOWN:
+    if button == _DPAD_DOWN:
         return pygame.K_DOWN
 
     if state in GAME_STATES:
         multiplayer = state == "MultiplayerGameState"
-        if button == pygame.CONTROLLER_BUTTON_DPAD_UP:
+        if button == _DPAD_UP:
             return game_key("jump")
         if button in FACE_ACTIONS:
             return game_key(FACE_ACTIONS[button])
-        if button == pygame.CONTROLLER_BUTTON_LEFTSHOULDER:
+        if button == _LEFTSHOULDER:
             return game_key("dash")
-        if button == pygame.CONTROLLER_BUTTON_RIGHTSHOULDER:
+        if button == _RIGHTSHOULDER:
             return game_key("shoot")
-        if button == pygame.CONTROLLER_BUTTON_BACK and not multiplayer:
+        if button == _BACK and not multiplayer:
             return game_key("checkpoint")  # save point
-        if button == pygame.CONTROLLER_BUTTON_START:
+        if button == _START:
             return pygame.K_ESCAPE  # pause
         return None
 
-    if button == pygame.CONTROLLER_BUTTON_DPAD_UP:
+    if button == _DPAD_UP:
         return pygame.K_UP
     confirm, back = (EAST, SOUTH) if nintendo else (SOUTH, EAST)
     if button == confirm:
         return pygame.K_RETURN
     if button == back:
         return _back_key(state)
-    if button == pygame.CONTROLLER_BUTTON_START:
+    if button == _START:
         return pygame.K_ESCAPE if state == "PauseState" else pygame.K_RETURN
-    if button in (pygame.CONTROLLER_BUTTON_LEFTSHOULDER, pygame.CONTROLLER_BUTTON_RIGHTSHOULDER):
+    if button in (_LEFTSHOULDER, _RIGHTSHOULDER):
         return pygame.K_TAB
     return None
 
 
 def trigger_key(axis: int, state: str) -> Optional[int]:
     """ZL dashes and ZR shoots in the game; the triggers do nothing in menus."""
-    if state not in GAME_STATES:
+    if not _HAS_CONTROLLER_API or state not in GAME_STATES:
         return None
-    if axis == pygame.CONTROLLER_AXIS_TRIGGERLEFT:
+    if axis == _AXIS_TRIGGERLEFT:
         return game_key("dash")
-    if axis == pygame.CONTROLLER_AXIS_TRIGGERRIGHT:
+    if axis == _AXIS_TRIGGERRIGHT:
         return game_key("shoot")
     return None
 
@@ -180,6 +201,8 @@ class ControllerInput:
     def start() -> "ControllerInput":
         """Start the controller subsystem; pads already plugged in arrive as
         CONTROLLERDEVICEADDED events on the first poll."""
+        if not _HAS_CONTROLLER_API:
+            return ControllerInput()
         try:
             from pygame._sdl2 import controller
 
@@ -193,15 +216,17 @@ class ControllerInput:
         return len(self._pads)
 
     def translate(self, events: Iterable[pygame.event.Event], state: str) -> List[pygame.event.Event]:
+        if not _HAS_CONTROLLER_API:
+            return list(events)
         out: List[pygame.event.Event] = []
         for e in events:
-            if e.type == pygame.CONTROLLERDEVICEADDED:
+            if e.type == _EV_ADDED:
                 self._add(e.device_index)
-            elif e.type == pygame.CONTROLLERDEVICEREMOVED:
+            elif e.type == _EV_REMOVED:
                 self._remove(e.instance_id, out)
-            elif e.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP):
+            elif e.type in (_EV_BTN_DOWN, _EV_BTN_UP):
                 self._button(e, state, out)
-            elif e.type == pygame.CONTROLLERAXISMOTION:
+            elif e.type == _EV_AXIS:
                 self._axis(e, state, out)
             elif e.type in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP, pygame.JOYAXISMOTION, pygame.JOYHATMOTION):
                 continue  # the same input again, as raw joystick events
@@ -249,7 +274,7 @@ class ControllerInput:
 
     def _button(self, e: pygame.event.Event, state: str, out: List[pygame.event.Event]) -> None:
         source = (e.instance_id, f"button{e.button}")
-        if e.type == pygame.CONTROLLERBUTTONUP:
+        if e.type == _EV_BTN_UP:
             self._release(source, out)
             return
         nintendo = self._nintendo.get(e.instance_id, True)
@@ -257,12 +282,12 @@ class ControllerInput:
 
     def _axis(self, e: pygame.event.Event, state: str, out: List[pygame.event.Event]) -> None:
         iid, value = e.instance_id, e.value / AXIS_MAX
-        if e.axis in (pygame.CONTROLLER_AXIS_TRIGGERLEFT, pygame.CONTROLLER_AXIS_TRIGGERRIGHT):
+        if e.axis in (_AXIS_TRIGGERLEFT, _AXIS_TRIGGERRIGHT):
             self._direction((iid, f"trigger{e.axis}"), value, trigger_key(e.axis, state), TRIGGER_PRESS, out)
-        elif e.axis == pygame.CONTROLLER_AXIS_LEFTX:
+        elif e.axis == _AXIS_LEFTX:
             self._direction((iid, "stick-left"), -value, pygame.K_LEFT, PRESS, out)
             self._direction((iid, "stick-right"), value, pygame.K_RIGHT, PRESS, out)
-        elif e.axis == pygame.CONTROLLER_AXIS_LEFTY:
+        elif e.axis == _AXIS_LEFTY:
             # In the game the stick only rolls: pushing up must not jump
             up = None if state in GAME_STATES else pygame.K_UP
             down_press = ROLL_PRESS if state in GAME_STATES else PRESS

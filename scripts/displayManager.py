@@ -55,6 +55,11 @@ def apply_window_mode(fullscreen: bool) -> pygame.Surface:
     mode switches.
     """
     global _vsync_active
+    from scripts.web_runtime import is_web
+
+    if is_web():
+        _vsync_active = False
+        return pygame.display.set_mode(WINDOW_SIZE)
     # SDL keeps the last error message even when nothing failed (the mouse
     # leaves "Unknown touch device id -1, cannot reset"), and set_mode can
     # report that stale message as its own failure. Start from a clean slate.

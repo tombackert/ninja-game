@@ -438,9 +438,13 @@ class CollectableManager:
             "upgrades": dict(self.upgrades),
         }
         try:
+            payload = json.dumps(data, indent=4)
             os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
             with open(DATA_FILE, "w") as f:
-                json.dump(data, f, indent=4)
+                f.write(payload)
+            from scripts.web_runtime import sync_web_file
+
+            sync_web_file(DATA_FILE, payload)
         except IOError:
             pass
 

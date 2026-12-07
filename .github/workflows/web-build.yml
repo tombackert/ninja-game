@@ -1,0 +1,76 @@
+name: Web build (itch.io)
+
+# Builds the HTML5 / WebAssembly bundle with pygbag (packaging/build_web.py)
+# and uploads dist/ninja-game-web-itch.zip as a workflow artifact ready for
+# itch.io upload. Set repository variable ITCH_GAME_URL once the itch.io page
+# is live to embed the direct review/feedback link into the build.
+
+on:
+  push:
+    branches: [main, feat/web-itch-build]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      itch_url:
+        description: "Optional itch.io game URL override"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-web:
+    name: Build HTML5 / WASM bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      - name: Install system audio tools (ffmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install web build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "pygbag==0.9.3" pillow
+
+      - name: Build itch.io HTML5 zip
+        env:
+          NINJA_GAME_ITCH_URL: ${{ inputs.itch_url || vars.ITCH_GAME_URL || '' }}
+        run: |
+          python packaging/build_web.py --python "$(which python)"
+
+      - name: Verify archive structure
+        run: |
+          python -c '
+          import zipfile, pathlib
+          z = pathlib.Path("dist/ninja-game-web-itch.zip")
+          assert z.is_file(), "zip missing"
+          with zipfile.ZipFile(z) as zf:
+              names = set(zf.namelist())
+              assert "index.html" in names, f"index.html missing: {names}"
+              apks = [n for n in names if n.endswith(".apk")]
+              assert apks, f"no .apk found: {names}"
+              print(f"OK: {z} ({z.stat().st_size / 1e6:.2f} MB), files={sorted(names)}")
+          '
+
+      - name: Upload itch.io HTML5 artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: NinjaGame-web-itch.zip
+          path: dist/ninja-game-web-itch.zip
+          if-no-files-found: error
+          compression-level: 0

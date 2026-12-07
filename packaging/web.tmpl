@@ -1,0 +1,285 @@
+<html lang="en-us"><script src="{{cookiecutter.cdn}}pythons.js" type=module id="site" data-python="python{{cookiecutter.PYBUILD}}" data-LINES=42 data-COLUMNS=132 data-os="vtx,snd,gui" async defer>#<!--
+
+print("""
+Loading {{cookiecutter.title}} from {{cookiecutter.archive}}.apk
+    Pygbag Version : {{cookiecutter.version}}
+    Python  : {{cookiecutter.PYBUILD}}
+    Screen  : {{cookiecutter.width}}x{{cookiecutter.height}}
+""")
+
+import sys
+import asyncio
+import platform
+import json
+from pathlib import Path
+
+# do not rename
+async def custom_site():
+    import embed
+    platform.document.body.style.background = "#0a0f1c"
+
+    platform.window.transfer.hidden = true
+    platform.window.canvas.style.visibility = "visible"
+
+    bundle = "{{cookiecutter.archive}}"
+
+    appdir = Path(f"/data/data/{bundle}")
+    appdir.mkdir()
+
+    # Always unpack the single compressed .apk bundle (works identically on itch.io & localhost)
+    import zipfile
+    async with platform.fopen("{{cookiecutter.archive}}.apk", "rb") as archive:
+        with zipfile.ZipFile(archive) as zip_ref:
+            zip_ref.extractall(appdir.as_posix())
+
+    platform.run_main(PyConfig, loaderhome=appdir / "assets", loadermain=None)
+
+    while embed.counter() < 0:
+        await asyncio.sleep(.1)
+
+    main = appdir / "assets" / "main.py"
+
+    if not platform.window.MM.UME:
+        __import__(__name__).__file__ = main
+        msg = "Click or tap to start Ninja Game"
+        platform.window.infobox.innerText = msg
+        while not platform.window.MM.UME:
+            await asyncio.sleep(.1)
+
+    await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
+    __import__(__name__).__file__ = main
+
+    def ui_callback(pkg):
+        platform.window.infobox.innerText = f"Loading {pkg}..."
+
+    await shell.source(main, callback=ui_callback)
+
+    platform.window.infobox.style.display = "none"
+    platform.window.config.gui_divider = 1
+    platform.window.window_resize()
+
+    shell.interactive()
+
+asyncio.run(custom_site())
+
+# BEGIN BLOCK
+# =============================================================================
+# --></script><head><!--
+    {%- if cookiecutter.comment != "" -%}
+{{cookiecutter.comment}}
+    {% endif %}
+--><script type="application/javascript">
+// END BLOCK
+
+config = {
+    xtermjs : "{{cookiecutter.xtermjs}}",
+    _sdl2 : "canvas",
+    user_canvas : 0,
+    user_canvas_managed : 0,
+    gui_divider : 1,
+    ume_block : {{cookiecutter.ume_block}},
+    can_close : {{cookiecutter.can_close}},
+    archive : "{{cookiecutter.archive}}",
+    gui_debug : 2,
+    cdn : "{{cookiecutter.cdn}}",
+    autorun : {{cookiecutter.autorun}},
+    PYBUILD : "{{cookiecutter.PYBUILD}}",
+    fb_ar   : 1.77,
+    fb_width : "{{cookiecutter.width}}",
+    fb_height : "{{cookiecutter.height}}"
+}
+
+function show_infobox() {
+    infobox.style.display = "block";
+    const w = infobox.offsetWidth;
+    const h = infobox.offsetHeight;
+    infobox.style.left = ((window.innerWidth - w) / 2) + "px";
+    infobox.style.top = ((window.innerHeight - h) / 2) + "px";
+}
+</script>
+
+    <title>{{cookiecutter.title}}</title>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="height=device-height, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
+
+    <link rel="icon" type="image/png" href="favicon.png" sizes="64x64">
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0a0f1c;
+            color: #f4f6fc;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        #transfer {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            background: #0a0f1c;
+            z-index: 100;
+        }
+
+        #status {
+            font-weight: 600;
+            font-size: 14px;
+            letter-spacing: 0.04em;
+            color: #96afc8;
+        }
+
+        #progress {
+            height: 10px;
+            width: 280px;
+            accent-color: #449dd1;
+        }
+
+        #infobox {
+            position: fixed;
+            background: rgba(16, 23, 40, 0.94);
+            color: #f4f6fc;
+            border: 2px solid #449dd1;
+            border-radius: 6px;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+            font-weight: 600;
+            font-size: 15px;
+            letter-spacing: 0.03em;
+            padding: 14px 26px;
+            z-index: 999999;
+        }
+
+        div.emscripten { text-align: center; }
+
+        canvas.emscripten {
+            border: 0px none;
+            background-color: transparent;
+            width: 100%;
+            height: 100%;
+            z-index: 5;
+            padding: 0;
+            margin: 0 auto;
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            right: 0;
+        }
+
+        .bottomright {
+            position: absolute;
+            top: 40%;
+            right: 0px;
+        }
+    </style>
+
+    <script src="{{cookiecutter.cdn}}/browserfs.min.js"></script>
+</head>
+
+<body>
+    <div id="transfer" align=center>
+        <div class="emscripten" id="status">Loading Ninja Game...</div>
+        <div class="emscripten">
+            <progress value="0" max="100" id="progress"></progress>
+        </div>
+    </div>
+
+    <canvas class="emscripten" id="canvas" width="1px" height="1px"
+            oncontextmenu="event.preventDefault()" tabindex=1></canvas>
+
+    <canvas class="emscripten" id="canvas3d" width="{{cookiecutter.width}}px" height="{{cookiecutter.height}}px"
+            oncontextmenu="event.preventDefault()" tabindex=1 hidden></canvas>
+
+    <div id="infobox">Loading Ninja Game...</div>
+    <div id=html></div>
+
+    <div id=crt class=bottomright>
+        <div id="system" hidden>
+            <div class="button-container">
+                <button id="aiostop" disabled>AIO</button>
+                <button id="aiopaused_true" disabled>Pause</button>
+                <button id="aiopaused_false" disabled>Resume</button>
+                <button id="pygame_mixer_music_pause" disabled>Music</button>
+            </div>
+            <div class="button-container">
+                <div id=load_min>min</div>
+                <div id=load_avg>avg</div>
+                <div id=load_max>max</div>
+                <button id="load_rst" disabled>RESET</button>
+            </div>
+            <div id="level"></div>
+            <div id="stateBattery"></div>
+        </div>
+
+        <div id=box class="emscripten_border" hidden=true>
+            <div id="info" class="trinfo"></div>
+            <iframe id="iframe" class="framed" name="iframe"
+                    width="470px" height="90%" allowtransparency="true"
+                    style="z-index: 10; background: #0a0f1c;" frameborder="1"
+                    allowfullscreen="true" webkitallowfullscreen="true" msallowfullscreen="true" mozallowfullscreen="true"
+                    sandbox="allow-same-origin allow-top-navigation allow-scripts allow-pointer-lock"
+                    allow="autoplay; fullscreen *; gamepad; cross-origin-isolated"
+                    src="{{cookiecutter.cdn}}empty.html" scrolling="yes">
+            </iframe>
+        </div>
+    </div>
+
+    <div id="dlg" hidden>
+        <input type="file" id="dlg_multifile" multiple accept="image/*">
+        <label for="dlg_multifile">Select files</label>
+    </div>
+
+    <div id="pyconsole">
+        <div id="terminal" tabIndex=1 align="left"></div>
+    </div>
+
+    <script type="application/javascript">
+    globalThis.__canvas_resized = (self, ecw, ech) => {};
+
+    async function custom_onload(debug_hidden) {
+        pyconsole.hidden = debug_hidden;
+        system.hidden = debug_hidden;
+        transfer.hidden = debug_hidden;
+        info.hidden = debug_hidden;
+        box.hidden = debug_hidden;
+        show_infobox();
+    }
+
+    function custom_prerun() {}
+    function custom_postrun() {}
+
+    function debug() {
+        python.config.debug = true;
+        custom_onload(false);
+        Module.PyRun_SimpleString("shell.uptime()");
+        window_resize();
+    }
+
+    function info_inline(data) {
+        document.getElementById("info").innerHTML = data;
+    }
+
+    function info_online(url) {
+        fetch(url).then((r) => r.text()).then((html) => info_inline(html)).catch(() => {});
+    }
+
+    function frame_online(url) {
+        window.frames["iframe"].location = url;
+    }
+    </script>
+</body>
+</html>

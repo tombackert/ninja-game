@@ -125,6 +125,7 @@ class StateManager:
         self._menu_rendered = False
         self._preload_scheduled = False
         self._opaque: pygame.Surface | None = None
+        self._demo_accum: float = 0.0
         _state_log.debug("StateManager init (empty stack)")
 
     # Introspection -------------------------------------------------
@@ -197,17 +198,28 @@ class StateManager:
             self.current.update(dt)
             if self.current is not None and self.current.living_backdrop:
                 from scripts import menu_demo
+                from scripts.web_runtime import is_web
 
-                menu_demo.tick()
+                if is_web() and dt > 0.0:
+                    # Keep the background demo running at real-time 60 Hz speed in
+                    # WebAssembly even if a heavy clip renders below 60 FPS.
+                    step_s = 1.0 / 60.0
+                    self._demo_accum = min(self._demo_accum + min(dt, 0.05), step_s * 3.0)
+                    while self._demo_accum >= step_s:
+                        menu_demo.tick()
+                        self._demo_accum -= step_s
+                else:
+                    menu_demo.tick()
                 if self._menu_rendered:
                     import os
 
                     from scripts.asset_manager import AssetManager, schedule_menu_preload
+                    from scripts.web_runtime import is_web
 
                     if not self._preload_scheduled:
                         schedule_menu_preload()
                         self._preload_scheduled = True
-                    ran = AssetManager.get().preload_step(budget_ms=3.5)
+                    ran = AssetManager.get().preload_step(budget_ms=2.0 if is_web() else 3.5)
                     if os.environ.get("NINJA_GAME_TESTING") != "1":
                         try:
                             from scripts.audio_service import MENU_MUSIC, AudioService
@@ -226,11 +238,15 @@ class StateManager:
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
+            from scripts.web_runtime import is_web
+
             # On macOS, a non-SCALED window surface has an alpha channel with
             # alpha 0, so alpha overlays (scrim, shades, fades, cards) overwrite
             # the pixels beneath them instead of blending. Compose in an opaque
             # 24-bit buffer whenever the target carries an alpha channel.
-            if surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]:
+            # On Emscripten, the canvas surface has alpha 255, so skip the extra
+            # 1280x720 24->32-bit software conversion blit every frame.
+            if (not is_web()) and (surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]):
                 size = surface.get_size()
                 if self._opaque is None or self._opaque.get_size() != size:
                     self._opaque = pygame.Surface(size, 0, 24)
@@ -270,6 +286,8 @@ class MenuState(State):
         self.settings = settings
         self.progress = get_progress_tracker()
         self.cm = CollectableManager(None)
+        from scripts.web_runtime import is_web
+
         self.options_keys = [
             "menu.play",
             "menu.multiplayer",
@@ -277,11 +295,12 @@ class MenuState(State):
             "menu.duel",
             "menu.armory",
             "menu.options",
-            "menu.quit",
         ]
+        if not is_web():
+            self.options_keys.append("menu.quit")
         self.options = [self.loc.translate(k) for k in self.options_keys]
 
-        self.list_widget = ScrollableListWidget(self.options, visible_rows=7, spacing=42, font_size=24)
+        self.list_widget = ScrollableListWidget(self.options, visible_rows=len(self.options), spacing=42, font_size=24)
         self.selected = 0  # legacy compatibility
         self.enter = False
         self.quit_requested = False
@@ -290,9 +309,24 @@ class MenuState(State):
         self._ui = UI
         self._bar_y: float | None = None
         self._best_times: dict = LevelsState._load_best_times()
+        self._link_hits: list[tuple[pygame.Rect, str]] = []
+        self._hover_pos: tuple[int, int] | None = None
 
     def pointer_widgets(self):
         return (self.list_widget,)
+
+    def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        from scripts.web_runtime import open_url
+
+        for e in events:
+            if e.type == pygame.MOUSEMOTION:
+                self._hover_pos = e.pos
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                for rect, url in self._link_hits:
+                    if rect.collidepoint(e.pos):
+                        ui_sound("menu_select")
+                        open_url(url)
+                        return
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         for act in actions:
@@ -344,15 +378,17 @@ class MenuState(State):
     def _scrim(self, size: tuple[int, int]) -> pygame.Surface:
         """A dark shade behind the column, fading out to the right (built once per size)."""
         scrim = getattr(self, "_scrim_surf", None)
-        if scrim is None or scrim.get_size() != size:
+        if scrim is None or getattr(self, "_scrim_size", None) != size:
             w, h = size
-            scrim = pygame.Surface(size, pygame.SRCALPHA)
             solid, end = int(w * self.SCRIM_SOLID), max(1, int(w * self.SCRIM_WIDTH))
+            # Only allocate up to `end`: pixels to the right have alpha 0 and need not be blended.
+            scrim = pygame.Surface((end, h), pygame.SRCALPHA)
             for x in range(end):
                 t = 1.0 if x < solid else 1 - (x - solid) / max(1, end - solid)
                 t = t * t * (3 - 2 * t)  # smoothstep: no visible edge where the fade starts
                 scrim.fill((*self.SCRIM_COLOR, round(self.SCRIM_ALPHA * t)), (x, 0, 1, h))
             self._scrim_surf = scrim
+            self._scrim_size = size
         return scrim
 
     def _logo(self, scale: int) -> pygame.Surface | None:
@@ -511,7 +547,10 @@ class MenuState(State):
             )
 
         # Clean bottom footer hint aligned to menu card
-        hint = self.loc.translate("menu.title_hint")
+        from scripts.menu_theme import community_links, draw_link_pills
+        from scripts.web_runtime import is_web
+
+        hint = self.loc.translate("menu.title_hint_web" if is_web() else "menu.title_hint")
         hint_font = UI.get_font(14)
         UI.draw_text_with_outline(
             surface=surface,
@@ -523,6 +562,16 @@ class MenuState(State):
             center=True,
             scale=2,
         )
+        if w >= 640:
+            self._link_hits = draw_link_pills(
+                surface,
+                community_links(),
+                right=w - 20,
+                bottom=h - 14,
+                hover_pos=self._hover_pos,
+            )
+        else:
+            self._link_hits = []
 
 
 def opaque_surface(size: tuple[int, int]) -> pygame.Surface:
@@ -2937,8 +2986,11 @@ class OptionsState(State):
                     i = CAMERA_STYLES.index(self.settings.camera_style)
                     self.settings.camera_style = CAMERA_STYLES[(i + step) % len(CAMERA_STYLES)]
                 elif idx == 5:
-                    # app.py switches the window when the setting changes
-                    self.settings.fullscreen = not self.settings.fullscreen
+                    from scripts.web_runtime import is_web
+
+                    if not is_web():
+                        # app.py switches the window when the setting changes
+                        self.settings.fullscreen = not self.settings.fullscreen
                 elif idx == 6:
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_ZOOMS.index(self.settings.camera_zoom)
@@ -2957,6 +3009,9 @@ class OptionsState(State):
         ghosts_status = (
             self.loc.translate("options.on") if self.settings.ghost_enabled else self.loc.translate("options.off")
         )
+        from scripts.web_runtime import is_web
+
+        fs_web = is_web()
         self.widget.options = [
             self.loc.translate("options.music_volume", int(round(self.settings.music_volume * 100))),
             self.loc.translate("options.sound_volume", int(round(self.settings.sound_volume * 100))),
@@ -2965,7 +3020,15 @@ class OptionsState(State):
             self.loc.translate("options.camera", self.settings.camera_style.upper()),
             self.loc.translate(
                 "options.fullscreen",
-                self.loc.translate("options.on") if self.settings.fullscreen else self.loc.translate("options.off"),
+                (
+                    "BROWSER"
+                    if fs_web
+                    else (
+                        self.loc.translate("options.on")
+                        if self.settings.fullscreen
+                        else self.loc.translate("options.off")
+                    )
+                ),
             ),
             self.loc.translate("options.camera_zoom", self.settings.camera_zoom.upper()),
         ]
@@ -2985,8 +3048,11 @@ class OptionsState(State):
         return cached
 
     def _option_rows(self) -> list[dict]:
+        from scripts.web_runtime import is_web
+
         on_txt = self.loc.translate("options.on").strip()
         off_txt = self.loc.translate("options.off").strip()
+        fs_web = is_web()
         return [
             {"label": "Music Volume", "kind": "slider", "value": float(self.settings.music_volume)},
             {"label": "Sound Volume", "kind": "slider", "value": float(self.settings.sound_volume)},
@@ -3011,8 +3077,8 @@ class OptionsState(State):
             {
                 "label": "Fullscreen",
                 "kind": "pill",
-                "text": on_txt if self.settings.fullscreen else off_txt,
-                "active": bool(self.settings.fullscreen),
+                "text": "BROWSER" if fs_web else (on_txt if self.settings.fullscreen else off_txt),
+                "active": False if fs_web else bool(self.settings.fullscreen),
             },
             {
                 "label": "Camera Zoom",
@@ -3558,6 +3624,21 @@ class LevelCompleteState(ResultScreen):
         self._burst = False
         self._confetti: list[list] = []
         self._rand = __import__("random").Random()  # looks only: never the game's seeded RNG
+        self._link_hits: list[tuple[pygame.Rect, str]] = []
+        self._hover_pos: tuple[int, int] | None = None
+
+    def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        from scripts.web_runtime import open_url
+
+        for e in events:
+            if e.type == pygame.MOUSEMOTION:
+                self._hover_pos = e.pos
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.intro_done:
+                for rect, url in self._link_hits:
+                    if rect.collidepoint(e.pos):
+                        self._sound("menu_select")
+                        open_url(url)
+                        return
 
     def _tick(self) -> None:
         start, end = self.COUNT
@@ -3669,6 +3750,19 @@ class LevelCompleteState(ResultScreen):
             rect.center = (round(x), round(y))
             if life > 15 or life % 2:
                 surface.fill(color, rect)
+
+        if self.intro_done and w >= 640:
+            from scripts.menu_theme import community_links, draw_link_pills
+
+            self._link_hits = draw_link_pills(
+                surface,
+                community_links(),
+                right=w - 20,
+                bottom=h - 14,
+                hover_pos=self._hover_pos,
+            )
+        else:
+            self._link_hits = []
 
     def _spawn_confetti(self, origin, scale: float) -> None:
         import math
@@ -3945,3 +4039,169 @@ class GameOverState(ResultScreen):
                 pygame.draw.line(star, color, (size, 0), (size, 2 * size))
                 pygame.draw.line(star, color, (0, size), (2 * size, size))
                 surface.blit(star, star.get_rect(center=(round(px), round(py))))
+
+
+class WebMultiplayerInfoState(State):
+    """Browser-friendly info screen for UDP online/LAN multiplayer (Desktop Edition)."""
+
+    living_backdrop = True
+    name = "WebMultiplayerInfoState"
+
+    def __init__(self) -> None:
+        from scripts.asset_manager import AssetManager
+        from scripts.displayManager import DisplayManager
+        from scripts.localization import LocalizationService
+        from scripts.ui import UI
+
+        self.loc = LocalizationService.get()
+        self._ui = UI
+        self.dm = DisplayManager()
+        self.display = pygame.Surface((self.dm.BASE_W, self.dm.BASE_H), pygame.SRCALPHA)
+        self.bg = AssetManager.get().get_image("background-big.png")
+        self.options = [
+            "Download Desktop Edition (Free)",
+            "★ View Open-Source Repo on GitHub",
+            "Back to Menu",
+        ]
+        self.widget = ScrollableListWidget(self.options, visible_rows=3, spacing=46, font_size=20)
+        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.request_back = False
+        self.enter = False
+        self.status_msg = ""
+        self._bar_y: float | None = None
+
+    def pointer_widgets(self):
+        return (self.widget,)
+
+    def handle_actions(self, actions: Sequence[str]) -> None:
+        for act in actions:
+            if act == "menu_up":
+                self.widget.move_up()
+            elif act == "menu_down":
+                self.widget.move_down()
+            elif act == "menu_select":
+                self.enter = True
+            elif act in ("menu_back", "menu_quit"):
+                self.request_back = True
+
+    def update(self, dt: float) -> None:
+        if self.enter:
+            self.enter = False
+            from scripts.web_runtime import GITHUB_URL, desktop_download_url, open_url
+
+            idx = self.widget.selected_index
+            if idx == 0:
+                opened = open_url(desktop_download_url())
+                self.status_msg = "Opened Desktop download in a new tab!" if opened else desktop_download_url()
+            elif idx == 1:
+                opened = open_url(GITHUB_URL)
+                self.status_msg = "Opened GitHub repository in a new tab!" if opened else GITHUB_URL
+            else:
+                self.request_back = True
+
+    def render(self, surface: pygame.Surface) -> None:
+        from scripts.menu_theme import (
+            ACCENT_RIM,
+            COIN_GOLD,
+            PANEL_BG_DEEP,
+            PILL_ACTIVE_BG,
+            READY_CYAN,
+            SUCCESS_GREEN,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_card,
+            draw_divider,
+            draw_pill,
+            draw_selection_bar,
+            glide,
+        )
+
+        UI = self._ui
+        w, h = surface.get_size()
+        drawn = False
+        try:
+            from scripts import menu_demo
+
+            demo = menu_demo.menu_demo()
+            if demo is not None:
+                demo.render(surface)
+                drawn = True
+        except Exception:
+            pass
+        if not drawn:
+            UI.render_menu_bg(surface, self.display, self.bg)
+        veil = getattr(self, "_veil_surf", None)
+        if veil is None or veil.get_size() != (w, h):
+            veil = pygame.Surface((w, h), pygame.SRCALPHA)
+            veil.fill((6, 10, 22, 168))
+            self._veil_surf = veil
+        surface.blit(veil, (0, 0))
+
+        card_w = min(820, w - 48)
+        card_h = 410
+        card = pygame.Rect((w - card_w) // 2, (h - card_h) // 2 - 10, card_w, card_h)
+        draw_card(surface, card, bg=PANEL_BG_DEEP, rim=ACCENT_RIM)
+
+        # Header + Desktop Edition badge
+        title_font = UI.get_font(26)
+        UI.draw_text_with_outline(
+            surface,
+            title_font,
+            "Online & LAN Multiplayer",
+            card.centerx,
+            card.top + 38,
+            TEXT_PRIMARY,
+            center=True,
+            scale=2,
+        )
+        badge_font = UI.get_font(12)
+        badge_txt = "DESKTOP EDITION FEATURE"
+        bw = badge_font.size(badge_txt)[0] + 22
+        badge_rect = pygame.Rect(card.centerx - bw // 2, card.top + 66, bw, 24)
+        draw_pill(surface, badge_rect, bg=PILL_ACTIVE_BG, border=(*READY_CYAN, 190), radius=4)
+        UI.draw_text_with_outline(
+            surface, badge_font, badge_txt, badge_rect.centerx, badge_rect.centery, READY_CYAN, center=True, scale=1
+        )
+        draw_divider(surface, card.left + 28, card.right - 28, card.top + 104)
+
+        # Pitch lines
+        body_font = UI.get_font(13)
+        lines = [
+            ("Race, Co-op & 1v1 Duel online with friend codes.", TEXT_PRIMARY),
+            ("Direct UDP netcode is not available in web browsers.", TEXT_MUTED),
+            ("Free Windows / macOS / Linux build — RL Duel works here!", READY_CYAN),
+        ]
+        ly = card.top + 128
+        for txt, col in lines:
+            UI.draw_text_with_outline(surface, body_font, txt, card.centerx, ly, col, center=True, scale=1)
+            ly += 28
+        draw_divider(surface, card.left + 28, card.right - 28, ly + 8)
+
+        # Action rows
+        rows_y = ly + 42
+        spacing = self.widget.spacing
+        sel_idx = self.widget.visible_selected_local_index()
+        target_y = rows_y + spacing * max(0, sel_idx)
+        self._bar_y = glide(self._bar_y, target_y)
+        bar_rect = pygame.Rect(0, 0, card.w - 64, spacing - 8)
+        bar_rect.center = (card.centerx, round(self._bar_y))
+        draw_selection_bar(surface, bar_rect)
+
+        opt_font = UI.get_font(self.widget.font_size)
+        self.widget.clear_hit_rects()
+        for i, label in enumerate(self.options):
+            ry = rows_y + i * spacing
+            is_sel = i == self.widget.selected_index
+            base_col = COIN_GOLD if i == 1 else TEXT_PRIMARY
+            col = UI.SELECTOR_COLOR if is_sel else base_col
+            UI.draw_text_with_outline(surface, opt_font, label, card.centerx, ry, col, center=True, scale=2)
+            row_hit = pygame.Rect(card.left + 32, ry - spacing // 2, card.w - 64, spacing)
+            self.widget.record_row(i, row_hit, pad_x=0)
+
+        if self.status_msg:
+            st_font = UI.get_font(13)
+            UI.draw_text_with_outline(
+                surface, st_font, self.status_msg, card.centerx, card.bottom - 20, SUCCESS_GREEN, center=True, scale=1
+            )
+
+        self.back.render(surface, 20, 44)

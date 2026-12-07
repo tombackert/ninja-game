@@ -119,5 +119,12 @@ class Timer:
         return None
 
     def save_best_times(self):
+        payload = json.dumps(self.best_times, indent=4, sort_keys=True)
+        parent = os.path.dirname(BEST_TIMES_FILE)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         with open(BEST_TIMES_FILE, "w") as file:
-            json.dump(self.best_times, file, indent=4, sort_keys=True)
+            file.write(payload)
+        from scripts.web_runtime import sync_web_file
+
+        sync_web_file(BEST_TIMES_FILE, payload)

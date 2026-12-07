@@ -176,6 +176,10 @@ class AssetManager:
         snd = self._sounds.get(rel_path)
         if snd is None:
             full = os.path.join(SFX_ROOT, rel_path)
+            if not os.path.exists(full) and full.endswith(".wav"):
+                ogg = full[:-4] + ".ogg"
+                if os.path.exists(ogg):
+                    full = ogg
             snd = pygame.mixer.Sound(full)
             self._sounds[rel_path] = snd
         return snd
