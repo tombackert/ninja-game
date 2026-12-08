@@ -16,7 +16,6 @@ class Policy(ABC):
         Returns:
             Dict containing action intentions (e.g. {'movement': (1,0), 'shoot': True})
         """
-        pass
 
 
 class PolicyService:

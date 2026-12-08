@@ -14,7 +14,7 @@ from tools.worlds.route import plan_route  # noqa: E402
 
 def _terrain(extra=()):
     """Two ledges with a 3-tile gap; far to the east an unrelated island; deep rock sets the kill line."""
-    s = {(x, y) for x in range(0, 12) for y in (20, 21)}
+    s = {(x, y) for x in range(12) for y in (20, 21)}
     s |= {(x, y) for x in range(15, 30) for y in (20, 21)}
     s |= {(x, 18) for x in range(200, 205)}
     s |= {(100, 40)}

@@ -44,7 +44,7 @@ class DuelIntent:
     def __init__(self) -> None:
         self.left = False
         self.right = False
-        self.buffers = {name: 0 for name in PRESSES}
+        self.buffers = dict.fromkeys(PRESSES, 0)
 
     def press(self, name: str) -> None:
         if name in self.buffers:

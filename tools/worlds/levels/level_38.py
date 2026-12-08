@@ -31,7 +31,7 @@ def trunks(lv: Level, x0: int, top: int, floor: int, spec, label: str):
     trunk, the trunk's open rows) per trunk. Each lane gets kelp on its
     floor. Returns the x of the lane after the last trunk."""
     x = x0
-    for i, (flow, gaps) in enumerate(spec):
+    for _i, (flow, gaps) in enumerate(spec):
         lv.water(x, top, x + 2, floor - 1, flow)
         lv.rect(x + 3, top, x + 3, floor - 1)
         for g0, g1 in gaps:

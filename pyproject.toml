@@ -59,13 +59,23 @@ namespaces = true
 [tool.black]
 line-length = 120
 skip-string-normalization = true
+extend-exclude = '''
+/(
+    \.claude
+  | \.venv-ci
+  | \.venv-web
+  | build
+  | dist
+  | out
+)/
+'''
 
 [tool.ruff]
 line-length = 120
-# Replace Flake8 with Ruff by selecting standard errors (E) and pyflakes (F)
-lint.select = ["E", "F"]
-lint.ignore = ["E203"] # Ignore whitespace before colon (compatible with Black)
-exclude = ["build", "__pycache__"]
+# Standard errors (E/W), pyflakes (F), high-signal bugbear checks, comprehensions (C4), and PIE
+lint.select = ["E", "F", "W", "B006", "B007", "B010", "C4", "PIE"]
+lint.ignore = ["E203", "C408"] # E203 for Black compatibility; C408 allows readable dict(k=v) kwargs
+exclude = ["build", "dist", "out", "__pycache__", ".claude", ".venv-ci", ".venv-web"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -74,11 +84,10 @@ follow_imports = "skip"
 warn_unused_ignores = false
 warn_redundant_casts = false
 warn_unused_configs = false
-# Allow gradual typing adoption
+# Allow gradual typing adoption while still type-checking bodies of untyped functions
 allow_untyped_defs = true
 allow_untyped_calls = true
-# Untyped bodies are not checked (above); do not print a note for each annotation in one
-disable_error_code = ["annotation-unchecked"]
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 addopts = "-q"

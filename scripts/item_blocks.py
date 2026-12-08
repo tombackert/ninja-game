@@ -266,7 +266,7 @@ def choose_drop(block_pos: tuple[int, int], seq: int, player, game, heart_ok: bo
 
     # Unified Mystery pool: base items + Heart (if injured) + all unlocked Armory items
     owns, focus_weapon, focus_gear = _owned_and_focus(player, game)
-    weights: dict[str, int] = {name: 2 for name in BASE_DROP_POOL}
+    weights: dict[str, int] = dict.fromkeys(BASE_DROP_POOL, 2)
     if injured and heart_ok:
         weights["Heart"] = 4
     for w in POOL_WEAPONS:

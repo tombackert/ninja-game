@@ -63,7 +63,7 @@ def colors(path: str, rows=None) -> list:
 def palette(tileset: str) -> dict:
     """`top`: the colors of the ground's top edge, `body`: its inside."""
     d = os.path.join(TILES, tileset)
-    return {"top": colors(os.path.join(d, "1.png"), range(0, 5)), "body": colors(os.path.join(d, "8.png"))}
+    return {"top": colors(os.path.join(d, "1.png"), range(5)), "body": colors(os.path.join(d, "8.png"))}
 
 
 def shade(cs: list, k: float):

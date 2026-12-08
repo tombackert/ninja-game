@@ -161,7 +161,7 @@ def test_chi2_tail():
 
 
 def test_a_sheer_wall_is_climbable_and_a_capped_one_is_not():
-    floor = {(x, y) for x in range(0, 30) for y in (20, 21)}
+    floor = {(x, y) for x in range(30) for y in (20, 21)}
     wall = {(10, y) for y in range(12, 20)}
     assert (10, -1, 12, 19) in SC.climbable_faces(ph.Terrain(floor | wall))
     cap = {(9, 11), (8, 11)}  # an overhang over the air west of it

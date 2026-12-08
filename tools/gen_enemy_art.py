@@ -224,7 +224,7 @@ def patrol_frame(legs, bob=0, banner=0, eye="fwd", tap=0, tilt=0, dust=False) ->
     img = blank()
     walk_legs(img, legs, PATROL_LEGS)
     stamp(img, PATROL_SKIRT, PATROL, dy=14 + bob)
-    put(img, [(2, y + bob) for y in range(0, 10)], POLE)
+    put(img, [(2, y + bob) for y in range(10)], POLE)
     stamp(img, BANNERS[banner], PATROL, dy=bob)
     stamp(img, PATROL_UPPER, PATROL, dy=bob)
     if eye == "fwd":

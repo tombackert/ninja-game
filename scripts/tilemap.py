@@ -122,7 +122,7 @@ class Tilemap:
         self.enemies = []
         self.players = []
         self.meta_data = {}
-        # Current save schema version (Issue 21)
+        # Current save schema version
         self.version = 2
         # Cache for tile type counts (recomputed on perf overlay rebuild cycles)
         self._cached_type_counts = None  # type: ignore[assignment]
@@ -514,7 +514,7 @@ class Tilemap:
             with open(path, "r") as f:
                 data = json.load(f)
 
-            # Perform migrations (Issue 21)
+            # Perform schema migrations
             data = self._migrate(data)
 
             self.meta_data = data.get("meta_data", {})
@@ -627,9 +627,9 @@ class Tilemap:
                 if check_loc in self.tilemap:
                     if self.tilemap[check_loc]["type"] == tile["type"]:
                         neighbors.add(shift)
-            neighbors = tuple(sorted(neighbors))
-            if tile["type"] in AUTOTILE_TILES and neighbors in AUTOTILE_MAP:
-                tile["variant"] = AUTOTILE_MAP[neighbors]
+            neighbor_key = tuple(sorted(neighbors))
+            if tile["type"] in AUTOTILE_TILES and neighbor_key in AUTOTILE_MAP:
+                tile["variant"] = AUTOTILE_MAP[neighbor_key]
         self._dress = None
         self._render_chunks = OrderedDict()
 

@@ -15,7 +15,7 @@ def test_perf_overlay_throttling(monkeypatch):
     # Build several times with update_every=5
     prev_id = None
     rebuilds = 0
-    for i in range(1, 16):
+    for _i in range(1, 16):
         overlay = UI.perf_overlay(
             work_ms=4.2,
             frame_full_ms=8.4,

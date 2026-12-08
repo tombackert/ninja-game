@@ -386,7 +386,7 @@ class MultiplayerGameState(State):
         self._game.predicting = True
         self._game.replaying = False
         try:
-            setattr(self._game, "state_ref", self)
+            self._game.state_ref = self  # type: ignore[attr-defined]
         except Exception:
             pass
         self._drop_ghost()

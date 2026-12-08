@@ -56,8 +56,8 @@ def g():
 def pool(g, flow=0, surface=SURFACE):
     """Walled pool 20 tiles wide, water from row `surface` down to the floor."""
     tm = g.tilemap
-    tm.tilemap = {f"{x};{FLOOR}": _solid(x, FLOOR) for x in range(0, 22)}
-    for y in range(0, FLOOR):
+    tm.tilemap = {f"{x};{FLOOR}": _solid(x, FLOOR) for x in range(22)}
+    for y in range(FLOOR):
         tm.tilemap[f"0;{y}"] = _solid(0, y)
         tm.tilemap[f"21;{y}"] = _solid(21, y)
     tm.water = {(x, y): flow for x in range(1, 21) for y in range(surface, FLOOR)}
@@ -310,7 +310,7 @@ def test_water_is_one_body_drawn_behind_and_over_the_level_with_a_crest_only_und
 def _streaks(g, flow, tick):
     """Pixels the current adds to the still pool's look."""
     tm = g.tilemap
-    tm.water = {t: 0 for t in tm.water}
+    tm.water = dict.fromkeys(tm.water, 0)
     tm._water_renderer = None
     still = blank()
     tm.render_water(still, (0, 0), tick)

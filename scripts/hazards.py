@@ -1120,7 +1120,7 @@ class HazardSystem:
                 state_idx = 1 if (age // 2) % 2 == 0 else 0
             else:
                 state_idx = 0
-            if has_frames:
+            if has_frames and frames is not None:
                 surf.blit(frames[pad.facing * 3 + state_idx], (int(px), int(py)))
             else:
                 r = pad.rect

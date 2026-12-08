@@ -120,7 +120,7 @@ class TestTakeSteps(unittest.TestCase):
 
     def test_overlong_backlog_is_skipped(self):
         c = _client()
-        for tick in range(0, MAX_INPUT_BACKLOG + 40):
+        for tick in range(MAX_INPUT_BACKLOG + 40):
             c.receive_input(tick, R, [])
         steps = c.take_steps()
         self.assertEqual(steps[0][0], 40)

@@ -91,7 +91,7 @@ def test_the_replica_ends_the_fall_at_the_same_line():
     terrain = lv.solids()
     assert terrain.kill_y == (GROUND + 3 + FALL_KILL_DEPTH) * 16
     s = ph.spawn_state(12 * 16, (GROUND - 2) * 16)
-    for frame in range(AIR_TIME_FATAL):
+    for frame in range(AIR_TIME_FATAL):  # noqa: B007
         s, _down, dead = ph.apply_frame(s, 0, False, False, terrain)
         if dead:
             break

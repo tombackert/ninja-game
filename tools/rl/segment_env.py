@@ -550,7 +550,7 @@ def segment_threats(level: int, margin_x: int = 12, margin_y: int = 6) -> list:
     ts = g.tilemap.tile_size
     spawns = [(e.pos[0] + 4, e.pos[1] + 7) for e in g.enemies]
     out = []
-    for i, (wp, (start, n)) in enumerate(zip(plan["waypoints"], plan["segments"])):
+    for i, (wp, (_start, n)) in enumerate(zip(plan["waypoints"], plan["segments"])):
         a = starts[i].pos
         x0 = min(a[0], wp.x0 * ts) - margin_x * ts
         x1 = max(a[0], (wp.x1 + 1) * ts) + margin_x * ts
@@ -1523,7 +1523,7 @@ class SegmentEnv:
         tm = self.game.tilemap
         centers = getattr(self, "_centers", ())
         out = []
-        for e, x, y, flip, walking, cooldown, awake, aim_timer in armed:
+        for e, x, y, flip, _walking, cooldown, awake, aim_timer in armed:
             kind = e.kind
             fires = []  # (frame from now, x, y, facing left)
             if kind.policy == "gunner":

@@ -8,7 +8,7 @@ from scripts.projectile_system import ProjectileSystem
 
 class DummyTilemap:
     def __init__(self, solid_positions=None):
-        self.solid_positions = set(tuple(p) for p in (solid_positions or []))
+        self.solid_positions = {tuple(p) for p in (solid_positions or [])}
 
     def solid_check(self, pos):
         # Simple point block collision

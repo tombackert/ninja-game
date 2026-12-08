@@ -123,7 +123,7 @@ def replay_route(ml: MapLevel, replay: dict, step: int = REPLAY_STEP) -> list[Wa
     deaths = 0
     died_at = None  # the player's tile when the last death was counted, until the respawn
     pos = None
-    for tick, x, y, dead in replay_positions(replay):
+    for _tick, x, y, dead in replay_positions(replay):
         here = (int((x + PW / 2) // TS), int((y + PH / 2) // TS))
         if dead > deaths:
             deaths, died_at = dead, pos or here

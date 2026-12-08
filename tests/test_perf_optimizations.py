@@ -240,7 +240,7 @@ def test_water_deep_rects_and_baked_currents_match_gradient_and_alpha():
 
     assets = {"water/surface": [crest], "particle/bubble": _Anim()}
     # Tall 50-row column spanning shallow gradient (rows 0..38) and deep zone (rows 39..49)
-    water = {(x, y): (3 if x in (3, 4) else 0) for x in range(1, 8) for y in range(0, 50)}
+    water = {(x, y): (3 if x in (3, 4) else 0) for x in range(1, 8) for y in range(50)}
     wr = WaterRenderer(water, assets, lambda tx, ty: None, tile_size=16)
 
     # Render shallow + deep slices

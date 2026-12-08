@@ -46,8 +46,8 @@ def g():
 def _make_pool(g, *, width=20, surface=SURFACE, floor=FLOOR):
     """Build a walled pool spanning tx in [1..width], ty in [surface..floor-1]."""
     tm = g.tilemap
-    tm.tilemap = {f"{x};{floor}": _solid(x, floor) for x in range(0, width + 2)}
-    for y in range(0, floor):
+    tm.tilemap = {f"{x};{floor}": _solid(x, floor) for x in range(width + 2)}
+    for y in range(floor):
         tm.tilemap[f"0;{y}"] = _solid(0, y)
         tm.tilemap[f"{width + 1};{y}"] = _solid(width + 1, y)
     tm.water = {(x, y): 0 for x in range(1, width + 1) for y in range(surface, floor)}

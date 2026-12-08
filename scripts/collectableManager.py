@@ -252,7 +252,7 @@ class CollectableManager:
         # Load persisted values
         self.load_collectables()
 
-        # Deprecated coin_count access removed (Issue 5 cleanup)
+        # Coins are tracked solely via `self.coins`
 
     def load_collectables_from_tilemap(self, tilemap):
         self.coin_list = []
@@ -270,7 +270,7 @@ class CollectableManager:
         # (falls cost no life, so a heart that came back could be farmed):
         # the game keeps the ones taken this run (Game.hearts_taken)
         self.hearts = []
-        taken = getattr(self.game, "hearts_taken", set())
+        taken: set = getattr(self.game, "hearts_taken", set())
         for tile in tilemap.extract([("heart", 0)], keep=False):
             if tuple(tile["pos"]) not in taken:
                 self.hearts.append(Heart(tile["pos"], item_fx.image(HEART_IMAGE)))

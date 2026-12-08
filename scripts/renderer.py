@@ -1,10 +1,8 @@
-"""Unified rendering pipeline (Issue 14).
+"""Unified rendering pipeline.
 
 This module centralizes frame composition order so that all game states
 (`GameState`, `MultiplayerGameState`) follow the same deterministic
-layering. This is a transitional orchestrator; future
-iterations (Issues 15–18) will replace direct asset / effect access
-with dedicated systems (AssetManager, ParticleSystem, etc.).
+layering.
 
 Layer Order (bottom -> top):
 1. Clear primary off-screen buffers (game.display)
@@ -36,7 +34,7 @@ Design Notes:
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import pygame
 
@@ -104,8 +102,9 @@ class Renderer:
         self._hud_dirty: Optional[pygame.Rect] = None
         self._hud_dirty_rects: List[pygame.Rect] = []
         self._hud_scaled_bufs: dict = {}
-        self._hint_cache = None  # ((text key, window size), scaled panel, position) of the control hint
-        self._hint_fader = None  # scripts.hints.HintFader, made on the first frame
+        # ((text key, window size), scaled panel, position) of the control hint
+        self._hint_cache: Optional[tuple] = None
+        self._hint_fader: Optional[Any] = None  # scripts.hints.HintFader, made on the first frame
         # Background scaled to the window (rebuilt if the source or size changes)
         self._bg: Optional[pygame.Surface] = None
         self._bg_src: Optional[pygame.Surface] = None

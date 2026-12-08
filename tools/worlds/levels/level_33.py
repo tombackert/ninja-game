@@ -70,7 +70,7 @@ def build() -> Level:
     lv.wp(44, 41, 46, 41, ground=True, label="below the window")
 
     # --- The valley of the sleepers ---------------------------------------------------------------------------------
-    for i, (x0, x1) in enumerate(((49, 51), (55, 56))):  # slabs lying on their sides
+    for x0, x1 in ((49, 51), (55, 56)):  # slabs lying on their sides
         slab(lv, x0, x1, G - 1, G - 1)
     lv.wp(52, G - 1, 54, G - 1, ground=True, label="the valley")
     lv.checkpoint(53, G - 1)

@@ -151,7 +151,7 @@ class TestMultiplayerIntegration:
             initial_x = initial_snapshot.players[0].pos[0]
 
             # Hold "right" for several ticks
-            for i in range(30):
+            for _i in range(30):
                 client.send_input_state((False, True), [])
                 server.process_inputs()
                 game.simulate_tick()

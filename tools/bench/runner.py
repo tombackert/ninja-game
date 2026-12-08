@@ -125,7 +125,7 @@ def run_probes(n: int, root: str | None = None, reset=None) -> dict:
     """n probe runs (each in a fresh sandbox, or in `root` after `reset()`), merged."""
     results = []
     for _ in range(n):
-        for attempt in range(3):  # again if the machine slept during the run
+        for _attempt in range(3):  # again if the machine slept during the run
             box = root or sandbox()
             if root and reset:
                 reset()

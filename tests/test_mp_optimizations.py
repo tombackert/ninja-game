@@ -151,7 +151,7 @@ class TestAdaptiveInputCushion:
         assert len(cs.take_steps()) == 1
 
         # Simulate starvation/burst jitter oscillation
-        for i in range(4):
+        for _i in range(4):
             cs.count_tick_inputs()  # n=0 -> starved
         assert cs._target_buffer >= 1
 

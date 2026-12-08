@@ -93,7 +93,7 @@ class PhysicsEntity:
         self.pos = list(pos)
         self.size = size
         self.id = id
-        self.velocity = [0, 0]
+        self.velocity: list[float] = [0.0, 0.0]
         self.collisions = {"up": False, "down": False, "right": False, "left": False}
 
         self.alive = True
@@ -115,9 +115,10 @@ class PhysicsEntity:
             if self.type == "enemy":
                 self.animation = self.game.assets[self.type + "/" + self.action].copy()
             if self.type == "player":
-                self.animation = self.game.assets[self.type + "/" + cm.SKIN_PATHS[self.skin] + "/" + self.action].copy()
+                skin = getattr(self, "skin", 0)
+                self.animation = self.game.assets[self.type + "/" + cm.SKIN_PATHS[skin] + "/" + self.action].copy()
 
-    # --- Physics step granular methods (Issue 20) ---
+    # --- Physics step granular methods ---
     def begin_update(self):
         """Reset frame-specific collision flags.
 
@@ -641,7 +642,7 @@ class Player(PhysicsEntity):
         self.shield_break_fx = 0  # frames left of the shield shattering
         self.moon_fx = 0  # frames left of the moon boots' burst
         self.moon_fx_pos = (0, 0)
-        self._companion = None  # floating charm's position (follows smoothly)
+        self._companion: tuple[float, float] | None = None  # floating charm's position (follows smoothly)
         # Water world
         self.breath = BREATH_FRAMES  # frames left before drowning, full while the head is dry
         self.invulnerable = 0  # frames left blinking after a hit, nothing hits meanwhile (take_hit)
@@ -1504,7 +1505,7 @@ class Player(PhysicsEntity):
         from scripts.constants import MAGNET_RADIUS
 
         cm_obj = getattr(self.game, "cm", None)
-        radius = cm_obj._magnet_stats()[0] if hasattr(cm_obj, "_magnet_stats") else MAGNET_RADIUS
+        radius = cm_obj._magnet_stats()[0] if cm_obj is not None and hasattr(cm_obj, "_magnet_stats") else MAGNET_RADIUS
         coins = getattr(cm_obj, "coin_list", None) or []
         center = rect.center
         pulling = False

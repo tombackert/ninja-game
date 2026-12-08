@@ -18,7 +18,6 @@ class PredictionReconciliationService:
         # 1. Store current state (before update) as the snapshot for 'current_tick'
         #    Wait, usually we store the state *after* the update of tick T.
         #    Let's say we are at tick T. We apply input T. We produce state T+1.
-        pass
 
     def on_authoritative_snapshot(self, auth_snapshot: SimulationSnapshot):
         """Handle incoming server snapshot."""

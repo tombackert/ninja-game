@@ -264,7 +264,7 @@ def phase_accessories(d: Driver) -> None:
 def _find_grapple_spot(g):
     """Find a solid tile with free tiles to its left (player stands there facing right)."""
     ts = g.tilemap.tile_size
-    for key, tile in g.tilemap.tilemap.items():
+    for _key, tile in g.tilemap.tilemap.items():
         if tile["type"] not in ("grass", "stone"):
             continue
         tx, ty = tile["pos"]

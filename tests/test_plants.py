@@ -66,14 +66,14 @@ def test_the_sea_floor_grows_corals_anemones_and_sponges():
     for x in range(160):
         for y in range(4, 10):
             m.water[(x, y)] = 0
-    items = [i for i in _items(m, "lagoon", cxs=range(0, 10)) if i.ty == 10]
+    items = [i for i in _items(m, "lagoon", cxs=range(10)) if i.ty == 10]
     assert len(items) > 110  # most of the reef grows something
     kinds = {i.kind for i in items}
     assert {"kelp", "seagrass", "sea"} <= kinds
     species = {plants.SEA_SPECIES[i.variant % len(plants.SEA_SPECIES)] for i in items if i.kind == "sea"}
     assert species == set(plants.SEA_SPECIES)
     deep = _Map().row(0, 159, 10, "reef")  # the deep sea's dry ground is sea floor too
-    assert {i.kind for i in _items(deep, "deep", cxs=range(0, 10)) if i.ty == 10} >= {"sea", "kelp"}
+    assert {i.kind for i in _items(deep, "deep", cxs=range(10)) if i.ty == 10} >= {"sea", "kelp"}
 
 
 def test_vines_fit_the_drop_and_keep_out_of_water():
@@ -92,7 +92,7 @@ def test_ivy_grows_down_walls_out_of_their_corners():
     for k in range(8):  # walls three tiles high
         for y in (17, 18, 19):
             m.put(10 + k * 16, y)
-    items = _items(m, "sky", cys=range(0, 2), cxs=range(0, 11))
+    items = _items(m, "sky", cys=range(2), cxs=range(11))
     ivy = [i for i in items if i.kind == "ivy" and i.ty != 20]  # (and over the floor's ends)
     assert len(ivy) >= 4
     for i in ivy:
@@ -105,7 +105,7 @@ def test_bushes_like_corners():
     m = _Map().row(0, 1600, 20, "grass")
     for k in range(0, 1600, 8):
         m.put(k, 19, "grass")  # a step: a wall rises beside its neighbours
-    items = _items(m, "sky", cxs=range(0, 101), cys=range(0, 2))
+    items = _items(m, "sky", cxs=range(101), cys=range(2))
     bushes = [i for i in items if i.kind == "bush" and i.ty == 20]
     corners = [b for b in bushes if (b.tx % 8) in (1, 7)]
     open_ground = [b for b in bushes if (b.tx % 8) not in (1, 7)]

@@ -796,7 +796,7 @@ def bone(c: Canvas, rng, kind: str, pal: dict) -> None:
         y0, y1 = y1, y0
     a, b = (MARGIN + 3.5, y0), (w - MARGIN - 4.5, y1)
     strokes = []
-    for x, y, t in path([a, b]):
+    for x, y, _t in path([a, b]):
         strokes.append((x, y, 1.05, 0))
     for (x, y), d in ((a, 1), (b, -1)):
         strokes += [(x, y - 1.0, 1.35, 1), (x, y + 1.0, 1.35, 1), (x + d * 0.8, y, 1.2, 1)]

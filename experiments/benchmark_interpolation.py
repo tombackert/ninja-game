@@ -22,7 +22,7 @@ def run_benchmark(iterations=100000):
 
     start = time.perf_counter()
 
-    for i in range(iterations):
+    for _ in range(iterations):
         # Query random times (mostly inside buffer, some outside)
         tick = random.uniform(-10, 210)
         prev, nxt, t = buf.get_surrounding_snapshots(tick)

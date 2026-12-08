@@ -175,7 +175,7 @@ def bake_ivy(world: str, variant: int, bend_step: int) -> Sprite:
     ay = 2
     surf = pygame.Surface((w, h), pygame.SRCALPHA)
     seed = variant >> 1
-    for x in range(0, 5):  # where it spills out of the corner
+    for x in range(5):  # where it spills out of the corner
         _put(surf, x, ay - 1, leaf[1] if x & 1 else leaf[2])
         if x < 3:
             _put(surf, x, ay, leaf[3] if x == 1 else leaf[2])
@@ -508,7 +508,7 @@ def bake_sea(world: str, variant: int, bend_step: int) -> Sprite:
     if species == "fan":  # a branching coral fan, polyps at its tips
 
         def branch(x: float, y: float, a: float, n: float, depth: int) -> None:
-            for i in range(max(1, round(n))):
+            for _i in range(max(1, round(n))):
                 x += math.sin(a)
                 y -= math.cos(a)
                 _put(surf, round(x + shift(ay - y)), round(y), col[min(3, 3 - depth)])

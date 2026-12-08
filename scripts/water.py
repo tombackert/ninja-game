@@ -291,8 +291,8 @@ def caustic_tiles() -> list:
                 p2 = 2 * p
                 buf = bytearray(n * n * 3)
                 sin_u = [1.1 * sin(k * u - p) for u in range(-(n - 1), 2 * n - 1)]
-                sin_v = [1.1 * sin(k * v + p2) for v in range(0, 3 * n - 2)]
-                kv_p = [k * v + p for v in range(0, 3 * n - 2)]
+                sin_v = [1.1 * sin(k * v + p2) for v in range(3 * n - 2)]
+                kv_p = [k * v + p for v in range(3 * n - 2)]
                 ku_mp = [k * u - p for u in range(-(n - 1), 2 * n - 1)]
                 for y in range(n):
                     row_off = y * n * 3

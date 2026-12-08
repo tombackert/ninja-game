@@ -56,7 +56,7 @@ def test_trees_grow_on_open_grass_spaced_apart_with_room_above():
 
 def test_no_trees_on_other_ground_or_under_the_sea():
     m = _Map().row(0, 79, 10, "stone").row(0, 79, 20, "grass")
-    for x in range(0, 80):
+    for x in range(80):
         for y in range(15, 20):
             m.water[(x, y)] = 0
     kinds = {p.kind for p in _all(decor.plan_for(m, "sky"))}
@@ -95,7 +95,7 @@ def test_lighting_and_foliage_read_the_plan():
     m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
     plan = decor.plan_for(m, "cave")
     fixtures = WorldFixtures(m, "cave")
-    for cx in range(0, 10):
+    for cx in range(10):
         lit = [p for p in plan.chunk(cx, 0) if p.light is not None]
         assert len(fixtures._build_chunk(cx, 0)) == len(lit)
         spots = {(p.tx, p.ty) for p in lit}
@@ -185,7 +185,7 @@ def test_living_decor_is_deterministic_and_leaves_the_simulation_alone():
 def test_crystals_flash_on_a_dash_or_a_shot_and_brighten_their_light():
     m = _Map().row(0, 159, 10, "mars").row(0, 159, 11, "mars")
     living = ld.LivingDecor(m, "mars")
-    crystal = next(p for p in _all(living.plan, cxs=range(0, 10)) if p.kind == "crystal")
+    crystal = next(p for p in _all(living.plan, cxs=range(10)) if p.kind == "crystal")
     game = _Game(_Ninja(crystal.tx * 16 + 4, crystal.ty * 16 - 15, vx=1.0))
     game.scroll = [crystal.x - 200.0, crystal.y - 150.0]
     _run(living, game, 5)
@@ -207,7 +207,7 @@ def test_a_torch_flares_while_someone_passes():
 
     m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
     living = ld.LivingDecor(m, "cave")
-    torch = next(p for p in _all(living.plan, cxs=range(0, 10)) if p.kind == "torch")
+    torch = next(p for p in _all(living.plan, cxs=range(10)) if p.kind == "torch")
     fixtures = WorldFixtures(m, "cave")
     scroll = (torch.x - 200.0, torch.y - 150.0)
     out_calm: list = []

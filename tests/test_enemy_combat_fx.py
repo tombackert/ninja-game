@@ -187,7 +187,7 @@ def test_enemy_disintegration_flash_shards_physics_and_termination(game):
 
     # Phase 1: pure white hit-flash for FLASH_FRAMES updates
     canvas = pygame.Surface((96, 96), pygame.SRCALPHA)
-    for frame in range(FLASH_FRAMES):
+    for _frame in range(FLASH_FRAMES):
         canvas.fill((0, 0, 0, 0))
         fx.render(canvas, offset=(0, 0))
         assert _non_transparent_colors(canvas) == {(255, 255, 255)}
