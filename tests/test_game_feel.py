@@ -10,8 +10,8 @@ import pytest
 
 from scripts import dust
 from scripts.audio_service import BASE_VOLUME, DEFAULT_MUSIC, SFX_NAMES, _resampled, music_for
-from scripts.constants import HITSTOP_KILL_FRAMES, MAX_FALL_SPEED, SQUASH_FRAMES
-from scripts.replay import GhostPlayer
+from scripts.constants import AIR_TIME_FATAL, HITSTOP_KILL_FRAMES, MAX_FALL_SPEED, SQUASH_FRAMES
+from scripts.replay import GhostPlayer, ReplayData, ReplayGhost
 from scripts.rng_service import RNGService
 from scripts.state_manager import GameState
 
@@ -96,13 +96,56 @@ def test_squashed_sprite_keeps_its_feet():
     assert feet(squashed, b) > feet(plain, a)
 
 
-def test_ghost_makes_no_sound_or_dust():
+def test_ghost_makes_no_sound_or_dust(monkeypatch):
     _, g = _state()
+    played = []
+    ducked = []
+    monkeypatch.setattr(g.audio, "play", lambda name, *a, **kw: played.append(name))
+    monkeypatch.setattr(g.audio, "trigger_ducking", lambda *a, **kw: ducked.append((a, kw)))
+
     ghost = GhostPlayer(g, list(g.player.pos), (8, 15), 999)
     assert ghost.feedback() is False
     before = len(g.particles)
     ghost._land(MAX_FALL_SPEED)
     assert len(g.particles) == before
+
+    # Ghost dash, roll, splash and fatal fall must all stay completely silent
+    assert ghost.dash() is True
+    ghost.dashing = 0
+    ghost.air_time = 0
+    ghost.last_movement = [1, 0]
+    assert ghost.roll() is True
+    ghost._splash()
+    g.screenshake = 0
+    ghost.air_time = AIR_TIME_FATAL + 1
+    ghost.update(g.tilemap, (0, 0))
+    assert played == []
+    assert ducked == []
+    assert g.screenshake == 0
+
+    # Real player dash still plays its sound
+    g.player.dashing = 0
+    assert g.player.dash() is True
+    assert played == ["dash"]
+
+
+def test_replay_ghost_dash_is_silent(monkeypatch):
+    _, g = _state()
+    played = []
+    monkeypatch.setattr(g.audio, "play", lambda name, *a, **kw: played.append(name))
+
+    rdata = ReplayData(
+        level=str(LEVEL),
+        skin="default",
+        seed=0,
+        duration_frames=5,
+        inputs=[{"tick": 0, "inputs": ["dash"]}],
+        snapshots={},
+    )
+    ghost = ReplayGhost(g, rdata)
+    ghost.step()
+    assert ghost.entity.dash_active()
+    assert played == []
 
 
 def test_a_kill_holds_the_picture_without_a_tick():

@@ -1231,13 +1231,12 @@ class Player(PhysicsEntity):
                 set_death_cause(self.game, "breath", self)
             else:
                 set_death_cause(self.game, "air_time", self)
-            if not self.game.dead:
+            if not self.game.dead and self.feedback():
                 self.game.screenshake = max(16, self.game.screenshake)
                 # Duck audio on death impact
-                if self.services:
-                    self.services.audio.trigger_ducking(intensity=0.2)
-                elif hasattr(self.game, "audio"):
-                    self.game.audio.trigger_ducking(intensity=0.2)
+                audio = self.services.audio if self.services else getattr(self.game, "audio", None)
+                if audio is not None and hasattr(audio, "trigger_ducking"):
+                    audio.trigger_ducking(intensity=0.2)
             self.game.dead += 1
 
         if not self.game.dead and self.lives > 0:
@@ -1633,10 +1632,7 @@ class Player(PhysicsEntity):
 
     def dash(self) -> bool:
         if not self.dashing:
-            if self.services:
-                self.services.play("dash")
-            else:
-                self.game.audio.play("dash")
+            self._sfx("dash")
             if self.flip:
                 self.dashing = -DASH_DURATION_FRAMES
             else:
