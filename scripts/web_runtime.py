@@ -177,6 +177,17 @@ def is_page_hidden() -> bool:
         return False
 
 
+def is_page_closing() -> bool:
+    """Return True once the browser tab has begun unloading (web only)."""
+    win = _browser_window()
+    if win is None:
+        return False
+    try:
+        return bool(getattr(win, "__ninjaPageClosing", False))
+    except Exception:
+        return False
+
+
 def feedback_url() -> str:
     """Best available URL for player reviews & feedback."""
     if ITCH_URL:
@@ -281,6 +292,7 @@ __all__ = [
     "capabilities",
     "desktop_download_url",
     "feedback_url",
+    "is_page_closing",
     "is_page_hidden",
     "is_web",
     "open_url",

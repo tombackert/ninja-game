@@ -413,6 +413,12 @@ class AudioService:
                         def stop(self):
                             pass
 
+                        def pause(self):
+                            pass
+
+                        def unpause(self):
+                            pass
+
                         def get_busy(self):
                             return False
 
@@ -1172,6 +1178,33 @@ class AudioService:
         self._stop_channel(CH_MUSIC_WET)
         try:
             pygame.mixer.music.stop()
+        except Exception:
+            pass
+
+    def set_paused(self, paused: bool) -> None:
+        """Pause or resume all mixer channels and streaming music (e.g. hidden browser tab)."""
+        try:
+            if not pygame.mixer.get_init():
+                return
+            if paused:
+                pygame.mixer.pause()
+                pygame.mixer.music.pause()
+            else:
+                pygame.mixer.unpause()
+                pygame.mixer.music.unpause()
+        except Exception:
+            pass
+
+    def shutdown(self) -> None:
+        """Silence active music, ambience, and SFX channels cleanly on exit."""
+        self.stop_music()
+        self.stop_ambience(fade_frames=0)
+        self._wall_slide_level = 0.0
+        self._wall_slide_target = 0.0
+        self._stop_channel(CH_WALL_SLIDE)
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.stop()
         except Exception:
             pass
 

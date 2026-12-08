@@ -397,3 +397,56 @@ def test_web_background_has_no_subpixel_sawtooth_jitter(monkeypatch: pytest.Monk
     monkeypatch.setattr(web_runtime, "is_web", lambda: False)
     atmo_desk = Atmosphere("cave.png")
     assert atmo_desk._compensate_subpixel is True
+
+
+def test_web_page_closing_and_audio_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.audio_service import AudioService
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    assert web_runtime.is_page_closing() is False
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace())
+    assert web_runtime.is_page_closing() is False
+
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace(__ninjaPageClosing=True))
+    assert web_runtime.is_page_closing() is True
+
+    calls: list[str] = []
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 2))
+    monkeypatch.setattr(pygame.mixer, "pause", lambda: calls.append("mixer.pause"))
+    monkeypatch.setattr(pygame.mixer, "unpause", lambda: calls.append("mixer.unpause"))
+    monkeypatch.setattr(pygame.mixer, "stop", lambda: calls.append("mixer.stop"))
+    monkeypatch.setattr(pygame.mixer.music, "pause", lambda: calls.append("music.pause"))
+    monkeypatch.setattr(pygame.mixer.music, "unpause", lambda: calls.append("music.unpause"))
+    monkeypatch.setattr(pygame.mixer.music, "stop", lambda: calls.append("music.stop"))
+
+    audio = AudioService.get()
+    audio.set_paused(True)
+    audio.set_paused(False)
+    audio.shutdown()
+
+    assert calls == [
+        "mixer.pause",
+        "music.pause",
+        "mixer.unpause",
+        "music.unpause",
+        "music.stop",
+        "mixer.stop",
+    ]
+
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    for token in (
+        "initAudioLifecycle",
+        "visibilitychange",
+        "pagehide",
+        "beforeunload",
+        "__ninjaPageClosing",
+        "NotAllowedError",
+        "unlockAudioOnGesture",
+        "unhandledrejection",
+    ):
+        assert token in tmpl
+
+    build_web = (Path(__file__).resolve().parent.parent / "packaging" / "build_web.py").read_text(encoding="utf-8")
+    assert '"--can_close",\n        "1",' in build_web

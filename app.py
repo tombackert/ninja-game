@@ -125,11 +125,30 @@ async def run_async(argv: list[str] | None = None) -> None:
 
     dt = 0.0
     running = True
+    page_hidden = False
     while running:
+        if web_runtime.is_page_closing():
+            running = False
+            break
         if web_runtime.is_page_hidden():
+            if not page_hidden:
+                page_hidden = True
+                from scripts.audio_service import AudioService
+
+                audio = AudioService._instance
+                if audio is not None:
+                    audio.set_paused(True)
             await asyncio.sleep(0.25)
             async_pacer.reset()
             continue
+        if page_hidden:
+            page_hidden = False
+            from scripts.audio_service import AudioService
+
+            audio = AudioService._instance
+            if audio is not None:
+                audio.set_paused(False)
+            async_pacer.reset()
         # --- Single central event poll (Issue 10 + 11) ---
         events = pygame.event.get()
         # Controller buttons and sticks become the keys a keyboard player presses
@@ -337,6 +356,11 @@ async def run_async(argv: list[str] | None = None) -> None:
             mp_state = sm.find(state_type)
             if mp_state is not None:
                 mp_state.on_exit(None)
+    from scripts.audio_service import AudioService
+
+    audio = AudioService._instance
+    if audio is not None:
+        audio.shutdown()
     pygame.quit()
 
 

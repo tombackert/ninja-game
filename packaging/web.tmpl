@@ -96,6 +96,248 @@ function show_infobox() {
     infobox.style.left = ((window.innerWidth - w) / 2) + "px";
     infobox.style.top = ((window.innerHeight - h) / 2) + "px";
 }
+
+// Track Web Audio contexts and media elements before pythons.js / SDL2 start so
+// Safari autoplay rejections never trigger pygbag's alert() popup and
+// backgrounding or closing the browser tab silences and releases audio cleanly.
+(function initAudioLifecycle() {
+    const audioContexts = new Set();
+    const suspendedContexts = new Set();
+    const mediaElements = new Set();
+    const pausedMedia = new Set();
+    const pendingAutoplay = new Set();
+    let closing = false;
+
+    function wrapConstructor(name, bucket) {
+        const Native = window[name];
+        if (typeof Native !== "function") return;
+        try {
+            window[name] = new Proxy(Native, {
+                construct(target, args, newTarget) {
+                    const inst = Reflect.construct(target, args, newTarget === window[name] ? target : newTarget);
+                    bucket.add(inst);
+                    return inst;
+                },
+            });
+        } catch (_) {}
+    }
+
+    const sameCtor = window.AudioContext && window.webkitAudioContext === window.AudioContext;
+    wrapConstructor("AudioContext", audioContexts);
+    if (sameCtor) {
+        window.webkitAudioContext = window.AudioContext;
+    } else {
+        wrapConstructor("webkitAudioContext", audioContexts);
+    }
+    wrapConstructor("Audio", mediaElements);
+
+    // Intercept HTMLMediaElement.play/pause so pygbag's unguarded media.play()
+    // calls don't trigger unhandled NotAllowedError alerts under Safari's
+    // autoplay policy; blocked tracks automatically start on the first gesture.
+    const mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    const nativePlay = mediaProto && mediaProto.play;
+    const nativePause = mediaProto && mediaProto.pause;
+    if (typeof nativePlay === "function") {
+        mediaProto.play = function () {
+            if (closing) {
+                return Promise.resolve();
+            }
+            const ret = nativePlay.apply(this, arguments);
+            if (ret && typeof ret.catch === "function") {
+                return ret.catch((err) => {
+                    const name = err && err.name;
+                    if (name === "NotAllowedError" || name === "AbortError") {
+                        if (!closing && name === "NotAllowedError") {
+                            pendingAutoplay.add(this);
+                        }
+                        return;
+                    }
+                    throw err;
+                });
+            }
+            return ret;
+        };
+    }
+    if (typeof nativePause === "function") {
+        mediaProto.pause = function () {
+            pendingAutoplay.delete(this);
+            return nativePause.apply(this, arguments);
+        };
+    }
+
+    // Registered before pythons.js so browser autoplay/abort rejections and
+    // unload-time noise never reach pygbag's global alert() handlers.
+    window.addEventListener("unhandledrejection", (ev) => {
+        const reason = ev && ev.reason;
+        const name = reason && reason.name;
+        if (closing || name === "NotAllowedError" || name === "AbortError") {
+            ev.preventDefault();
+            if (typeof ev.stopImmediatePropagation === "function") {
+                ev.stopImmediatePropagation();
+            }
+        }
+    });
+    window.addEventListener("error", (ev) => {
+        if (closing) {
+            ev.preventDefault();
+            if (typeof ev.stopImmediatePropagation === "function") {
+                ev.stopImmediatePropagation();
+            }
+        }
+    });
+
+    function allAudioContexts() {
+        const out = new Set(audioContexts);
+        try {
+            const sdlCtx = window.Module && window.Module.SDL2 && window.Module.SDL2.audioContext;
+            if (sdlCtx) out.add(sdlCtx);
+        } catch (_) {}
+        try {
+            const mmCtx = window.MM && (window.MM.audioContext || window.MM.ctx);
+            if (mmCtx) out.add(mmCtx);
+        } catch (_) {}
+        return out;
+    }
+
+    function allMediaElements() {
+        const out = new Set(mediaElements);
+        try {
+            for (const el of document.querySelectorAll("audio, video")) out.add(el);
+        } catch (_) {}
+        return out;
+    }
+
+    function unlockAudioOnGesture() {
+        if (closing || document.hidden) return;
+        for (const ctx of allAudioContexts()) {
+            try {
+                if (ctx.state === "suspended") {
+                    const p = ctx.resume();
+                    if (p && typeof p.catch === "function") p.catch(() => {});
+                }
+            } catch (_) {}
+        }
+        if (pendingAutoplay.size > 0 && typeof nativePlay === "function") {
+            const toPlay = Array.from(pendingAutoplay);
+            pendingAutoplay.clear();
+            for (const el of toPlay) {
+                try {
+                    if (!el.muted) {
+                        const p = nativePlay.call(el);
+                        if (p && typeof p.catch === "function") {
+                            p.catch((err) => {
+                                if (err && err.name === "NotAllowedError" && !closing) {
+                                    pendingAutoplay.add(el);
+                                }
+                            });
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+    }
+
+    for (const ev of ["pointerdown", "keydown", "touchstart", "click"]) {
+        window.addEventListener(ev, unlockAudioOnGesture, { capture: true, passive: true });
+    }
+
+    function suspendAudio() {
+        if (closing) return;
+        for (const el of allMediaElements()) {
+            try {
+                if (!el.paused) {
+                    if (typeof nativePause === "function") {
+                        nativePause.call(el);
+                    } else {
+                        el.pause();
+                    }
+                    pausedMedia.add(el);
+                }
+            } catch (_) {}
+        }
+        for (const ctx of allAudioContexts()) {
+            try {
+                if (ctx.state === "running") {
+                    suspendedContexts.add(ctx);
+                    const p = ctx.suspend();
+                    if (p && typeof p.catch === "function") p.catch(() => {});
+                }
+            } catch (_) {}
+        }
+    }
+
+    function resumeAudio() {
+        if (closing || document.hidden) return;
+        for (const ctx of suspendedContexts) {
+            try {
+                if (ctx.state !== "closed") {
+                    const p = ctx.resume();
+                    if (p && typeof p.catch === "function") p.catch(() => {});
+                }
+            } catch (_) {}
+        }
+        suspendedContexts.clear();
+        for (const el of pausedMedia) {
+            try {
+                const p = el.play();
+                if (p && typeof p.catch === "function") p.catch(() => {});
+            } catch (_) {}
+        }
+        pausedMedia.clear();
+    }
+
+    function shutdownAudio() {
+        if (closing) return;
+        closing = true;
+        window.__ninjaPageClosing = true;
+        suspendedContexts.clear();
+        pausedMedia.clear();
+        pendingAutoplay.clear();
+        for (const el of allMediaElements()) {
+            try {
+                el.muted = true;
+                el.volume = 0;
+                if (typeof nativePause === "function") {
+                    nativePause.call(el);
+                } else {
+                    el.pause();
+                }
+            } catch (_) {}
+        }
+        for (const ctx of allAudioContexts()) {
+            try {
+                if (ctx.state !== "closed") {
+                    const p = typeof ctx.close === "function" ? ctx.close() : ctx.suspend();
+                    if (p && typeof p.catch === "function") p.catch(() => {});
+                }
+            } catch (_) {}
+        }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            suspendAudio();
+        } else {
+            resumeAudio();
+        }
+    });
+    window.addEventListener("pagehide", (ev) => {
+        if (ev && ev.persisted) {
+            suspendAudio();
+        } else {
+            shutdownAudio();
+        }
+    });
+    window.addEventListener("pageshow", (ev) => {
+        if (ev && ev.persisted) {
+            closing = false;
+            window.__ninjaPageClosing = false;
+            resumeAudio();
+        }
+    });
+    window.addEventListener("beforeunload", shutdownAudio);
+    window.__ninjaAudio = { suspend: suspendAudio, resume: resumeAudio, shutdown: shutdownAudio };
+})();
 </script>
 
     <title>{{cookiecutter.title}}</title>

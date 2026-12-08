@@ -317,7 +317,7 @@ def build_pygbag(
         "--ume_block",
         str(ume_block),
         "--can_close",
-        "0",
+        "1",
     ]
     if (stage_dir / "favicon.png").is_file():
         cmd += ["--icon", str((stage_dir / "favicon.png").resolve())]
