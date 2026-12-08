@@ -292,35 +292,52 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert web.show_feedback_link is True
 
 
-def test_async_frame_pacer_clamps_hitches_and_resets(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_async_frame_pacer_locks_to_raf_and_skips_120hz(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
+    # 1. 60 Hz rAF with Safari 1 ms quantization (15-18 ms): 1 yield/frame, always sleep(0)
     now = [10.0]
+    raf_steps = iter([0.016, 0.017, 0.015, 0.018, 0.016])
     sleeps: list[float] = []
 
-    async def _fake_sleep(delay: float) -> None:
+    async def _fake_raf_60(delay: float) -> None:
         sleeps.append(delay)
-        now[0] += max(delay, 0.005)
+        now[0] += next(raf_steps)
 
-    monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
+    monkeypatch.setattr(asyncio, "sleep", _fake_raf_60)
     pacer = web_runtime.AsyncFramePacer(fps=60.0, max_dt=0.05, clock=lambda: now[0])
+    dts = [asyncio.run(pacer.tick()) for _ in range(5)]
+    assert sleeps == [0, 0, 0, 0, 0]  # pure rAF lock, never timer-based sleep
+    assert dts == pytest.approx([0.016, 0.017, 0.015, 0.018, 0.016])
 
-    # Normal frame: sleeps ~1/60s and returns ~1/60s
-    dt1 = asyncio.run(pacer.tick())
-    assert abs(dt1 - (1.0 / 60.0)) < 1e-6
-    assert abs(sleeps[-1] - (1.0 / 60.0)) < 1e-6
+    # 2. 120 Hz ProMotion rAF (8.33 ms): skips every other VBlank via 2x sleep(0) -> 60 Hz
+    now[0] = 20.0
+    sleeps.clear()
 
-    # Long hitch: yields with 0 and clamps dt to max_dt
+    async def _fake_raf_120(delay: float) -> None:
+        sleeps.append(delay)
+        now[0] += 1.0 / 120.0
+
+    monkeypatch.setattr(asyncio, "sleep", _fake_raf_120)
+    pacer120 = web_runtime.AsyncFramePacer(fps=60.0, max_dt=0.05, clock=lambda: now[0])
+    dt_120 = asyncio.run(pacer120.tick())
+    assert sleeps == [0, 0]
+    assert dt_120 == pytest.approx(1.0 / 60.0)
+
+    # 3. Long hitch: single sleep(0) and clamps dt to max_dt
+    sleeps.clear()
     now[0] += 0.5
-    dt2 = asyncio.run(pacer.tick())
-    assert sleeps[-1] == 0
-    assert dt2 == pytest.approx(0.05)
+    dt_hitch = asyncio.run(pacer120.tick())
+    assert sleeps == [0]
+    assert dt_hitch == pytest.approx(0.05)
 
-    # Reset re-anchors cleanly after hidden tab
+    # 4. Reset re-anchors cleanly after hidden tab
+    sleeps.clear()
     now[0] += 5.0
-    pacer.reset()
-    dt3 = asyncio.run(pacer.tick())
-    assert abs(dt3 - (1.0 / 60.0)) < 1e-6
+    pacer120.reset()
+    dt_reset = asyncio.run(pacer120.tick())
+    assert sleeps == [0, 0]
+    assert dt_reset == pytest.approx(1.0 / 60.0)
 
 
 def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:

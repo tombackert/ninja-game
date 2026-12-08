@@ -110,7 +110,15 @@ def capabilities() -> RuntimeCapabilities:
 
 
 class AsyncFramePacer:
-    """Cooperative async 60 Hz frame pacer for browser event loops."""
+    """VSync-coupled async 60 Hz frame pacer for browser requestAnimationFrame loops.
+
+    Always yields via ``asyncio.sleep(0)`` rather than unsynchronized timer
+    sleeps so frames stay locked to the browser's VBlank without phase drift
+    (especially under Safari's 1 ms clock quantization and timer coalescing).
+    On high-refresh displays (e.g. 120 Hz ProMotion rAF), intermediate VBlanks
+    are skipped by yielding additional ``asyncio.sleep(0)`` frames until the
+    target 60 Hz cadence is reached.
+    """
 
     def __init__(
         self,
@@ -121,27 +129,29 @@ class AsyncFramePacer:
         self._period = 1.0 / fps
         self._max_dt = max_dt
         self._clock = clock
-        now = clock()
-        self._last_t = now
-        self._next_tick = now
+        # Leave a 25% margin (~4.17 ms at 60 Hz) so 60 Hz VBlanks with 1 ms
+        # Safari clock jitter (15-17 ms) never falsely skip a VBlank, while
+        # 120 Hz VBlanks (~8.33 ms) reliably skip the intermediate frame.
+        self._min_step = self._period * 0.75
+        self._last_t = clock()
 
     def reset(self) -> None:
         """Re-anchor pacing after a pause or hidden browser tab."""
-        now = self._clock()
-        self._last_t = now
-        self._next_tick = now
+        self._last_t = self._clock()
 
     async def tick(self) -> float:
-        """Yield cleanly to the event loop at target FPS and return clamped dt."""
+        """Yield to the next browser VBlank (skipping extra high-Hz VBlanks)."""
+        await asyncio.sleep(0)
         now = self._clock()
-        self._next_tick += self._period
-        if now > self._next_tick + self._max_dt:
-            self._next_tick = now
-        rem = self._next_tick - now
-        await asyncio.sleep(rem if rem > 0.002 else 0)
-        after = self._clock()
-        dt = min(self._max_dt, max(0.0, after - self._last_t))
-        self._last_t = after
+        while (now - self._last_t) < self._min_step:
+            await asyncio.sleep(0)
+            after = self._clock()
+            if after <= now:
+                now = after
+                break
+            now = after
+        dt = min(self._max_dt, max(0.0, now - self._last_t))
+        self._last_t = now
         return dt
 
 
