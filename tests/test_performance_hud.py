@@ -70,3 +70,48 @@ def test_memory_is_the_current_rss_not_the_peak():
     after = current_rss_mb()
     assert during - before > 48
     assert during - after > 48  # the peak (ru_maxrss) would not go down
+
+
+def test_performance_hud_records_loop_update_flip_and_total(monkeypatch):
+    import pygame
+    import scripts.perf_hud as perf_hud
+    from scripts.ui import UI
+
+    pygame.init()
+    now = [50.0]
+    monkeypatch.setattr(perf_hud.time, "perf_counter", lambda: now[0])
+    try:
+        hud = PerformanceHUD(enabled=True)
+        # Web / non-VSync: flip is CPU work and included in total_ms
+        perf_hud.record_update_ms(1.5)
+        perf_hud.record_flip_ms(2.0, is_cpu=True)
+        hud.begin_frame()
+        now[0] += 0.008
+        hud.end_work_segment()
+        now[0] += 0.002
+        hud.end_frame()
+        sample = hud.last_sample
+        assert sample is not None
+        assert sample.update_ms == 1.5
+        assert sample.flip_ms == 2.0
+        assert abs((sample.total_ms or 0.0) - 13.5) < 0.01  # 10.0 render + 1.5 update + 2.0 flip
+
+        # Desktop VSync: flip waits for VBlank, so total_ms excludes flip wait
+        perf_hud.record_flip_ms(5.0, is_cpu=False)
+        hud.begin_frame()
+        now[0] += 0.004
+        hud.end_work_segment()
+        now[0] += 0.001
+        hud.end_frame()
+        sample2 = hud.last_sample
+        assert sample2 is not None
+        assert sample2.flip_ms == 5.0
+        assert abs((sample2.total_ms or 0.0) - 6.5) < 0.01  # 5.0 render + 1.5 update
+
+        # Overlay renders cleanly with Total / Update / Flip rows
+        UI._perf_overlay_cache = None
+        UI._perf_overlay_frame = 0
+        surf = hud.overlay()
+        assert surf is not None and surf.get_height() >= 120
+    finally:
+        perf_hud.reset_loop_timings()

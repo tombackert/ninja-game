@@ -10,10 +10,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import time
 
 import pygame
 
-from scripts import web_runtime
+from scripts import perf_hud, web_runtime
 from scripts.controller_input import ControllerInput
 from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.input_router import InputRouter
@@ -306,16 +307,23 @@ async def run_async(argv: list[str] | None = None) -> None:
                 sm.set(fresh_game_state(sm.current.game.level))
 
         # --- Update & Render cycle ---
+        t_update = time.perf_counter()
         sm.update(dt)
+        perf_hud.record_update_ms((time.perf_counter() - t_update) * 1000.0)
         # Mark end of work segment just after state update & render prep but before present
         sm.render(screen)
         if caps.async_frame_pacing:
+            t_flip = time.perf_counter()
             pygame.display.flip()
+            perf_hud.record_flip_ms((time.perf_counter() - t_flip) * 1000.0, is_cpu=True)
             dt = await async_pacer.tick()
         else:
             dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
+            t_flip = time.perf_counter()
             pygame.display.flip()
-            if vsync_enabled():
+            vsync = vsync_enabled()
+            perf_hud.record_flip_ms((time.perf_counter() - t_flip) * 1000.0, is_cpu=not vsync)
+            if vsync:
                 pacer.after_present()
 
     # Graceful shutdown. Closing the window skips the states' on_exit, but a

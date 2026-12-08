@@ -42,6 +42,37 @@ WORST_WINDOW = 60
 
 _task_info = None  # macOS: (task_info, own task port, mach_task_basic_info struct type)
 
+# Main-loop timings recorded by app.py around update() and pygame.display.flip().
+# Kept at module scope so app.py never has to reach into state-specific renderers.
+_loop_update_ms: float | None = None
+_loop_flip_ms: float | None = None
+_loop_flip_is_cpu: bool = True
+
+
+def record_update_ms(update_ms: float) -> None:
+    """Record main-loop simulation/update duration (ms) for the current frame."""
+    global _loop_update_ms
+    _loop_update_ms = max(0.0, float(update_ms))
+
+
+def record_flip_ms(flip_ms: float, *, is_cpu: bool = True) -> None:
+    """Record ``pygame.display.flip()`` duration (ms).
+
+    Pass ``is_cpu=True`` when flip performs synchronous CPU work (e.g. browser
+    ``putImageData`` upload or non-VSync present) rather than blocking on VBlank.
+    """
+    global _loop_flip_ms, _loop_flip_is_cpu
+    _loop_flip_ms = max(0.0, float(flip_ms))
+    _loop_flip_is_cpu = bool(is_cpu)
+
+
+def reset_loop_timings() -> None:
+    """Clear recorded main-loop timings."""
+    global _loop_update_ms, _loop_flip_ms, _loop_flip_is_cpu
+    _loop_update_ms = None
+    _loop_flip_ms = None
+    _loop_flip_is_cpu = True
+
 
 def current_rss_mb() -> float | None:
     """Resident set size of this process right now, in MB (None where unknown).
@@ -122,6 +153,9 @@ class PerformanceSample:
     interval_ms: float | None = None
     worst_interval_ms: float | None = None
     hitches: int | None = None
+    update_ms: float | None = None
+    flip_ms: float | None = None
+    total_ms: float | None = None
 
 
 @dataclass
@@ -226,6 +260,11 @@ class PerformanceHUD:
             mem, assets = self._collect_sys_stats()
             self._staging_sample.memory_rss = mem
             self._staging_sample.asset_count = assets
+            self._staging_sample.update_ms = _loop_update_ms
+            self._staging_sample.flip_ms = _loop_flip_ms
+            if _loop_update_ms is not None:
+                cpu_flip = (_loop_flip_ms or 0.0) if _loop_flip_is_cpu else 0.0
+                self._staging_sample.total_ms = full_ms + _loop_update_ms + cpu_flip
 
             if self.log_path:
                 self._log_sample()
@@ -317,6 +356,9 @@ class PerformanceHUD:
             return UI.perf_overlay(
                 work_ms=self._visible_sample.work_ms,
                 frame_full_ms=self._visible_sample.full_ms,
+                total_ms=self._visible_sample.total_ms,
+                update_ms=self._visible_sample.update_ms,
+                flip_ms=self._visible_sample.flip_ms,
                 avg_work_ms=self._visible_sample.avg_work_ms,
                 fps=self._visible_sample.fps,
                 theor_fps=self._visible_sample.theor_fps,
@@ -331,4 +373,10 @@ class PerformanceHUD:
             return None
 
 
-__all__ = ["PerformanceHUD", "PerformanceSample"]
+__all__ = [
+    "PerformanceHUD",
+    "PerformanceSample",
+    "record_flip_ms",
+    "record_update_ms",
+    "reset_loop_timings",
+]

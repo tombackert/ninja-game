@@ -56,6 +56,9 @@ class UI:
         *,
         work_ms: float,
         frame_full_ms: float | None = None,
+        total_ms: float | None = None,
+        update_ms: float | None = None,
+        flip_ms: float | None = None,
         avg_work_ms: float | None = None,
         fps: float | None = None,
         theor_fps: float | None = None,
@@ -98,8 +101,14 @@ class UI:
 
         rows: list[tuple[str, str]] = []
         section_breaks: list[int] = []  # indices where a visual gap inserted
+        if total_ms is not None:
+            rows.append((loc.translate("perf.total"), f"{total_ms:.2f}ms"))
+        if update_ms is not None:
+            rows.append((loc.translate("perf.update"), f"{update_ms:.2f}ms"))
         if frame_full_ms is not None:
             rows.append((loc.translate("perf.frame"), f"{frame_full_ms:.2f}ms"))
+        if flip_ms is not None:
+            rows.append((loc.translate("perf.flip"), f"{flip_ms:.2f}ms"))
         rows.append((loc.translate("perf.work"), f"{work_ms:.2f}ms"))
         if avg_work_ms is not None:
             rows.append((loc.translate("perf.avg_work"), f"{avg_work_ms:.2f}ms"))
