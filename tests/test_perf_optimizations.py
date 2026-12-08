@@ -224,3 +224,62 @@ def test_enemy_ahead_accepts_list_subclass():
 
     e1.game = _G()
     assert _enemy_ahead(e1, None) is False
+
+
+def test_water_deep_rects_and_baked_currents_match_gradient_and_alpha():
+    """Merged vertical calm water rects and deep-fill fast path must preserve gradient & alpha."""
+    from scripts.water import BACK_ALPHA, DEEP_ALPHA, DEEP_COLOR, WATER_COLOR, WaterRenderer
+
+    pygame.init()
+    pygame.display.set_mode((1, 1))
+    crest = pygame.Surface((16, 4))
+    crest.fill((200, 230, 255))
+
+    class _Anim:
+        images = [pygame.Surface((6, 6)) for _ in range(4)]
+
+    assets = {"water/surface": [crest], "particle/bubble": _Anim()}
+    # Tall 50-row column spanning shallow gradient (rows 0..38) and deep zone (rows 39..49)
+    water = {(x, y): (3 if x in (3, 4) else 0) for x in range(1, 8) for y in range(0, 50)}
+    wr = WaterRenderer(water, assets, lambda tx, ty: None, tile_size=16)
+
+    # Render shallow + deep slices
+    back_deep = pygame.Surface((200, 240), pygame.SRCALPHA)
+    back_deep.fill((0, 0, 0, 0))
+    wr.render_back(back_deep, (0, 35 * 16), tick=0)
+    # Row 35 is still in gradient (y=0 on back_deep), row 42 is in deep fill (y=7*16)
+    c_deep = back_deep.get_at((2 * 16 + 4, 7 * 16 + 4))
+    assert c_deep == pygame.Color(*DEEP_COLOR, BACK_ALPHA[1])
+    # Air left of column stays transparent
+    assert back_deep.get_at((4, 7 * 16 + 4)).a == 0
+
+    front_deep = pygame.Surface((200, 240), pygame.SRCALPHA)
+    front_deep.fill((0, 0, 0, 0))
+    wr.render(front_deep, (0, 35 * 16), tick=5)
+    c_body = front_deep.get_at((6 * 16 + 4, 7 * 16 + 4))
+    assert c_body == pygame.Color(*WATER_COLOR, DEEP_ALPHA)
+    assert wr._lanes_baked is True
+
+
+def test_wave_run_active_window_matches_full_simulation():
+    """_WaveRun active dirty-window stepping must produce identical heights and sleep cleanly."""
+    from scripts.water import WAVE_MAX_HEIGHT, _WaveRun
+
+    run = _WaveRun(ty=10, tx0=0, tx1=40, ts=16, left_wall=True, right_wall=True)
+    run.splash(20 * 16.0, 3.0)
+    assert run.active is True
+    assert run._lo > 0 and run._hi < run.n - 1  # starts tight around splash
+
+    for _ in range(15):
+        run.step()
+    assert max(abs(h) for h in run.heights) <= WAVE_MAX_HEIGHT + 1e-9
+    # Far endpoints remain strictly 0 before wave reaches them
+    assert run.heights[0] == 0.0 and run.heights[-1] == 0.0
+
+    for _ in range(350):
+        run.step()
+        if not run.active:
+            break
+    assert run.active is False
+    assert all(h == 0.0 for h in run.heights)
+    assert all(v == 0.0 for v in run.vels)

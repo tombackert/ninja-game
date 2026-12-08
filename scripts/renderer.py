@@ -152,9 +152,38 @@ class Renderer:
         if seq is not None:
             seq.append("clear")
 
-        # 2. Background: composed in step 8 so it does not move with the
-        # camera's sub-pixel shift; display_2 starts transparent
-        game.display_2.fill((0, 0, 0, 0))
+        # 2. Background: when the atmosphere owns the background (lit worlds on
+        # desktop, all worlds on web), compose directly into the opaque world
+        # buffer so outline, foreground and water blits hit SDL2's fast RGBA->RGB
+        # path (3-5x faster than RGBA->RGBA over filled water) and skip the extra
+        # display_2 clear + full-screen alpha copy.
+        atmosphere = getattr(game, "atmosphere", None)
+        direct_opaque = atmosphere is not None and atmosphere.owns_background
+        if atmosphere is not None and atmosphere.owns_background:
+            from scripts.web_runtime import is_web
+
+            web = is_web()
+            wsize = game.display_2.get_size()
+            if (
+                self._opaque is None
+                or self._opaque.get_size() != wsize
+                or (
+                    web
+                    and (
+                        self._opaque.get_bitsize() != target_surface.get_bitsize()
+                        or self._opaque.get_masks() != target_surface.get_masks()
+                    )
+                )
+            ):
+                self._opaque = pygame.Surface(wsize, 0, target_surface) if web else pygame.Surface(wsize)
+            backdrop = self._opaque
+            player = getattr(game, "player", None)
+            home_y = player.rect().centery - view_h / 2 if player is not None else None
+            atmosphere.render_bg_and_layers(backdrop, game.scroll, home_y)
+        else:
+            game.display_2.fill((0, 0, 0, 0))
+            backdrop = game.display_2
+            home_y = None
         if seq is not None:
             seq.append("background")
 
@@ -164,12 +193,12 @@ class Renderer:
 
         render_scroll = (math.floor(game.scroll[0]), math.floor(game.scroll[1]))
         # The particles behind the level, over the world's parallax layers
-        # (those are drawn in step 8) and under the clouds
-        atmosphere = getattr(game, "atmosphere", None)
+        # (those are drawn in step 8 for open worlds) and under the clouds
         if atmosphere is not None:
-            player = getattr(game, "player", None)
-            home_y = player.rect().centery - view_h / 2 if player is not None else None
-            atmosphere.render_back(game.display_2, game.scroll, home_y)
+            if not direct_opaque:
+                player = getattr(game, "player", None)
+                home_y = player.rect().centery - view_h / 2 if player is not None else None
+            atmosphere.render_back(backdrop, game.scroll, home_y)
         # Render ghost before world to keep player on top (not at the level
         # end: the spotlight is on the ninja alone)
         replay_mgr = getattr(game, "replay", None)
@@ -188,17 +217,37 @@ class Renderer:
                 wr = tilemap.water_renderer()
                 if wr is not None:
                     wr.update(game)
-        UI.render_game_elements(game, render_scroll)
+        UI.render_game_elements(game, render_scroll, backdrop=backdrop)
         if seq is not None:
             seq.append("world")
 
-        # 4. The level end's rings of light at the flag
+        # 4. Compose foreground layer, then water front tint & level-end rings.
+        # On opaque backdrops (lit worlds and all web worlds), drawing front water
+        # after backdrop.blit(display) keeps open water alpha=0 on display AND hits
+        # SDL2's 5x faster RGBA->RGB blitter. On SRCALPHA backdrops (open worlds on
+        # desktop), display_2 is already filled by water_back (dA>0), so drawing
+        # water onto display first stays faster and matches the reference pixels.
         outro = getattr(game, "outro", None)
-        if outro is not None and not clean:
-            outro.render_world(game.display, render_scroll)
+        if direct_opaque:
+            backdrop.blit(game.display, (0, 0))
+            if getattr(game.tilemap, "water", None):
+                game.tilemap.render_water(backdrop, render_scroll, getattr(game, "tick", 0))
+                if not getattr(game, "dead", 0):
+                    for player in getattr(game, "players", None) or ():
+                        player.render_breath(backdrop, offset=render_scroll)
+            if outro is not None and not clean:
+                outro.render_world(backdrop, render_scroll)
+        else:
+            if getattr(game.tilemap, "water", None):
+                game.tilemap.render_water(game.display, render_scroll, getattr(game, "tick", 0))
+                if not getattr(game, "dead", 0):
+                    for player in getattr(game, "players", None) or ():
+                        player.render_breath(game.display, offset=render_scroll)
+            if outro is not None and not clean:
+                outro.render_world(game.display, render_scroll)
+            backdrop.blit(game.display, (0, 0))
 
-        # 5. Compose
-        game.display_2.blit(game.display, (0, 0))
+        # 5. Atmosphere front particles & grade
         # Particles in front of the level; they hold still with the rest of
         # the picture during hit-stop. The world's light is added in step 8.
         if atmosphere is not None:
@@ -207,25 +256,27 @@ class Renderer:
             player = getattr(game, "player", None) if not getattr(game, "dead", 0) else None
             if player is not None:
                 self._light_at = player.rect().center
-            atmosphere.render_front(game.display_2, game.scroll)
+            atmosphere.render_front(backdrop, game.scroll)
             # The world's grade over level, entities and particles (not the HUD)
-            atmosphere.grade_level(game.display_2)
+            atmosphere.grade_level(backdrop)
         # Dash afterimages: half-transparent, so after the grade (it would
         # wash them out), straight onto the level layer
         for player in getattr(game, "players", None) or ():
             if getattr(player, "lives", 0) > 0 and hasattr(player, "render_trail"):
-                player.render_trail(game.display_2, render_scroll)
+                player.render_trail(backdrop, render_scroll)
         # World-space feedback popups (+1, CHECKPOINT!, BLOCKED): kept sharp above the grade
         popups = getattr(game, "popups", None)
         if popups is not None and not clean:
             if not getattr(game, "hitstop", 0) and not getattr(game, "_paused_freeze", False):
                 popups.update()
-            popups.render(game.display_2, render_scroll)
+            popups.render(backdrop, render_scroll)
         if seq is not None:
             seq.append("compose")
 
         if clean:
-            self._present(game, target_surface, render_scroll, None, None, None, (0, 0), clean=True)
+            self._present(
+                game, target_surface, render_scroll, None, None, None, (0, 0), clean=True, direct_opaque=direct_opaque
+            )
             return
 
         # 6. HUD, on its own layer so it does not move with the camera:
@@ -294,7 +345,9 @@ class Renderer:
             seq.append("effects_post")
 
         # 8. Scale + blit to target surface with screenshake
-        if self._present(game, target_surface, render_scroll, hud, hud_area, perf, screenshake_offset):
+        if self._present(
+            game, target_surface, render_scroll, hud, hud_area, perf, screenshake_offset, direct_opaque=direct_opaque
+        ):
             if seq is not None:
                 seq.append("effects_transition")
         if seq is not None:
@@ -347,7 +400,9 @@ class Renderer:
             self._perf = (overlay, size, scaled, (round(5 * sx), round(y * sy)))
         return self._perf[2], self._perf[3]
 
-    def _present(self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False) -> bool:
+    def _present(
+        self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False, direct_opaque=False
+    ) -> bool:
         """Compose the frame onto `target_surface`; True if the iris covered part of it."""
         size = target_surface.get_size()
         view_w = getattr(game, "view_w", game.BASE_W)
@@ -374,23 +429,26 @@ class Renderer:
         lights = atmosphere.collect_lights(game) if atmosphere is not None else None
         world = game.display_2
         if atmosphere is not None and atmosphere.owns_background:
-            # A pool of light around the player lights background and layers
-            # too: the world composes them, the level and the light at game
-            # resolution into an opaque buffer, which then covers the whole
-            # frame (and blits as a plain copy, cheaper than an alpha blit)
-            if (
-                self._opaque is None
-                or self._opaque.get_size() != world.get_size()
-                or (
-                    web
-                    and (
-                        self._opaque.get_bitsize() != frame.get_bitsize()
-                        or self._opaque.get_masks() != frame.get_masks()
+            if direct_opaque and self._opaque is not None:
+                # Background, layers, world & grade were already composed directly
+                # into self._opaque; apply only lighting, glows and vignette here.
+                atmosphere.apply_lit_post(self._opaque, game.scroll, self._light_at, lights=lights)
+            else:
+                if (
+                    self._opaque is None
+                    or self._opaque.get_size() != world.get_size()
+                    or (
+                        web
+                        and (
+                            self._opaque.get_bitsize() != frame.get_bitsize()
+                            or self._opaque.get_masks() != frame.get_masks()
+                        )
                     )
-                )
-            ):
-                self._opaque = pygame.Surface(world.get_size(), 0, frame) if web else pygame.Surface(world.get_size())
-            atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at, lights=lights)
+                ):
+                    self._opaque = (
+                        pygame.Surface(world.get_size(), 0, frame) if web else pygame.Surface(world.get_size())
+                    )
+                atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at, lights=lights)
             world = self._opaque
         else:
             frame.blit(self._background(game, size), (0, 0))

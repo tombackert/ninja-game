@@ -674,10 +674,16 @@ class Atmosphere:
             w = x1 - x0
             h = y1 - y0
             buf = _ADDMAP
-            if buf is None or buf.get_width() < w or buf.get_height() < h:
+            if (
+                buf is None
+                or buf.get_width() < w
+                or buf.get_height() < h
+                or buf.get_bitsize() != target.get_bitsize()
+                or buf.get_masks() != target.get_masks()
+            ):
                 bw = max(w, buf.get_width() if buf is not None else 0)
                 bh = max(h, buf.get_height() if buf is not None else 0)
-                buf = _ADDMAP = pygame.Surface((bw, bh))
+                buf = _ADDMAP = pygame.Surface((bw, bh), 0, target)
             sub = (0, 0, w, h)
             buf.fill((0, 0, 0), sub)
             buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
@@ -687,29 +693,20 @@ class Atmosphere:
         if direct:
             target.fblits(direct, pygame.BLEND_RGB_ADD)
 
-    def compose_lit(
+    def render_bg_and_layers(
         self,
         out: pygame.Surface,
-        world: pygame.Surface,
         scroll: Tuple[float, float],
-        light_at: Optional[Tuple[float, float]],
-        lights=None,
+        home_y: Optional[float] = None,
     ) -> None:
-        """Lit worlds: background, layers, `world` (display_2), the pool of
-        light around `light_at` plus local light pools (multiply), and
-        emissive glows (additive) into the opaque, display_2-sized `out`.
-
-        `out` is shifted by the camera's sub-pixel remainder when upscaled, as
-        display_2 is: positions add that remainder back, so background and
-        layers stay within half a pixel of where they belong.
-        """
+        """Draw background and parallax layers onto the opaque `out` buffer."""
         self._ensure()
         if self._ref_y is None:
-            self._ref_y = scroll[1]
+            self._ref_y = scroll[1] if home_y is None else home_y
         fx, fy = _frac(scroll[0]), _frac(scroll[1])
         sw, sh = out.get_size()
-        # The fill covers the spare column/row the shift may leave bare
-        out.fill(self._bg_fill)
+        # Fill only the 1px spare border the sub-pixel shift may leave bare
+        bx, by = round(fx), round(fy)
         if self._bg is not None:
             bg = self._bg
             if sw < VIEW_W or sh < VIEW_H:
@@ -721,13 +718,34 @@ class Atmosphere:
                     cached_bg.set_colorkey(None)
                     self._lit_bg_cache[bg_key] = cached_bg
                 bg = cached_bg
-            out.blit(bg, (round(fx), round(fy)))
+            if bx > 0:
+                out.fill(self._bg_fill, (0, 0, bx, sh))
+            if by > 0:
+                out.fill(self._bg_fill, (0, 0, sw, by))
+            bw, bh = bg.get_size()
+            if bx + bw < sw:
+                out.fill(self._bg_fill, (bx + bw, 0, sw - bx - bw, sh))
+            if by + bh < sh:
+                out.fill(self._bg_fill, (0, by + bh, sw, sh - by - bh))
+            out.blit(bg, (bx, by))
+        else:
+            out.fill(self._bg_fill)
         for layer in self._layers or ():
             x, y = self._place(layer, scroll)
             if sh < VIEW_H:
                 y = y * sh / VIEW_H
             self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy))
-        out.blit(world, (0, 0))
+
+    def apply_lit_post(
+        self,
+        out: pygame.Surface,
+        scroll: Tuple[float, float],
+        light_at: Optional[Tuple[float, float]],
+        lights=None,
+    ) -> None:
+        """Apply light pool, local light boosts, emissive glows and vignette onto opaque `out`."""
+        fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        sw, sh = out.get_size()
         light = self.light
         if light is None:
             if lights and self.glow_scale > 0:
@@ -791,8 +809,13 @@ class Atmosphere:
                         add_safe.append(max(color) * strength <= cap_limit)
 
         if mul_blits:
-            if self._lightmap is None or self._lightmap.get_size() != (sw, sh):
-                self._lightmap = pygame.Surface((sw, sh))
+            if (
+                self._lightmap is None
+                or self._lightmap.get_size() != (sw, sh)
+                or self._lightmap.get_bitsize() != out.get_bitsize()
+                or self._lightmap.get_masks() != out.get_masks()
+            ):
+                self._lightmap = pygame.Surface((sw, sh), 0, out)
             lmap = self._lightmap
             lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
             lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
@@ -804,6 +827,26 @@ class Atmosphere:
             self._add_capped(out, add_blits, add_safe)
 
         self.apply_vignette(out)
+
+    def compose_lit(
+        self,
+        out: pygame.Surface,
+        world: pygame.Surface,
+        scroll: Tuple[float, float],
+        light_at: Optional[Tuple[float, float]],
+        lights=None,
+    ) -> None:
+        """Lit worlds: background, layers, `world` (display_2), the pool of
+        light around `light_at` plus local light pools (multiply), and
+        emissive glows (additive) into the opaque, display_2-sized `out`.
+
+        `out` is shifted by the camera's sub-pixel remainder when upscaled, as
+        display_2 is: positions add that remainder back, so background and
+        layers stay within half a pixel of where they belong.
+        """
+        self.render_bg_and_layers(out, scroll)
+        out.blit(world, (0, 0))
+        self.apply_lit_post(out, scroll, light_at, lights=lights)
 
     def _draw_motes(self, surf: pygame.Surface, scroll: Tuple[float, float], front: bool) -> None:
         motes = self._motes_front if front else self._motes_back

@@ -299,21 +299,22 @@ class UI:
         return surface.blit(text_surf, (draw_x, draw_y))
 
     @staticmethod
-    def render_game_elements(game, render_scroll):
+    def render_game_elements(game, render_scroll, backdrop=None):
+        dst = backdrop if backdrop is not None else game.display_2
         # Clouds
         if getattr(game, "show_clouds", True):
-            game.clouds.render(game.display_2, offset=render_scroll)
+            game.clouds.render(dst, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
         atmosphere = getattr(game, "atmosphere", None)
         if getattr(game.tilemap, "water", None):
-            game.tilemap.render_water_back(game.display_2, render_scroll, getattr(game, "tick", 0))
+            game.tilemap.render_water_back(dst, render_scroll, getattr(game, "tick", 0))
         # Biome background architecture (pillars, arches, ruin walls) sits on
-        # display_2 behind solid tiles with no foreground silhouette outline,
+        # backdrop behind solid tiles with no foreground silhouette outline,
         # and receives water godrays and front water tint when submerged.
         if atmosphere is not None:
-            atmosphere.render_background_arch(game.display_2, game.tilemap, render_scroll)
+            atmosphere.render_background_arch(dst, game.tilemap, render_scroll)
         if getattr(game.tilemap, "water", None) and atmosphere is not None:
-            atmosphere.render_water_godrays(game.display_2, game.tilemap, render_scroll)
+            atmosphere.render_water_godrays(dst, game.tilemap, render_scroll)
         if atmosphere is not None:
             atmosphere.render_trees(game.display, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
@@ -376,15 +377,10 @@ class UI:
         outline.blit(sil, (1, 0), special_flags=pygame.BLEND_RGBA_MAX)
         outline.blit(sil, (0, -1), special_flags=pygame.BLEND_RGBA_MAX)
         outline.blit(sil, (0, 1), special_flags=pygame.BLEND_RGBA_MAX)
-        game.display_2.blit(outline, (0, 0))
-
-        # Water tint over everything in it (after the silhouette, so it
-        # casts no outline), then the breath meters on top
-        if getattr(game.tilemap, "water", None):
-            game.tilemap.render_water(game.display, render_scroll, getattr(game, "tick", 0))
-            if not game.dead:
-                for player in game.players:
-                    player.render_breath(game.display, offset=render_scroll)
+        dst.blit(outline, (0, 0))
+        # Front water tint & breath meters are composed onto backdrop right after
+        # backdrop.blit(display) in scripts/renderer.py so open water stays alpha=0
+        # on game.display (and hits SDL2's fast RGBA->RGB path on opaque backdrops).
 
     # Particle update now handled above when particle_system present.
 
