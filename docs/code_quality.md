@@ -16,8 +16,8 @@ We use a consolidated toolchain to minimize dependencies and maximize speed.
 | Category          | Tool       | Role                                   | Configuration                           |
 | :---              | :---       | :---                                   | :---                                    |
 | **Formatting**    | **Black**  | Formatting                             | `pyproject.toml`                        |
-| **Linting**       | **Ruff**   | Linting. Replaces Flake8/Isort         | `pyproject.toml` (Rules: E, F)          |
-| **Type Checking** | **Mypy**   | Static type checker                    | `pyproject.toml` (Strict on `scripts/`) |
+| **Linting**       | **Ruff**   | Linting. Replaces Flake8/Isort         | `pyproject.toml` (Rules: E, F, W, B006/B007/B010, C4, PIE) |
+| **Type Checking** | **Mypy**   | Static type checker                    | `pyproject.toml` (`check_untyped_defs = true` on `scripts/`) |
 | **Testing**       | **Pytest** | Unit and integration testing framework | `pyproject.toml`                        |
 
 ### Configuration Details
@@ -33,11 +33,13 @@ We use a consolidated toolchain to minimize dependencies and maximize speed.
 ## 2. Workflows
 
 ### A. Local Development (Manual)
-Run the consolidated check script before pushing. This runs the exact same steps as the CI server.
+Run the consolidated CI script before pushing. This runs the exact same steps as GitHub Actions.
 
 ```bash
-./tools/check_all.sh
+./tools/ci.sh --dirty
 ```
+
+Or run `./tools/check_quality.sh` to auto-format and check locally.
 
 ### B. Continuous Integration (GitHub Actions)
 Every Push and Pull Request triggers the `CI` workflow (`.github/workflows/ci.yml`).
