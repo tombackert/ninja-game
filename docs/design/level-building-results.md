@@ -1,7 +1,7 @@
 # Level Building Process: Results of Steps 1-7
 
 **Date:** 2026-11-17
-**Status:** Steps 1-7 of [level-building-process-brainstorm.md](level-building-process-brainstorm.md) (section 5.1) are implemented and tested. The user played the calibration course once and levels 27, 28 and 31; the lapse rate is refitted from those deaths (section 6). The course needs more runs before it can say whether the window matters. The pilot (step 8) has not started.
+**Status:** Steps 1-7 of [level-building-process.md](level-building-process.md) (section 5.1) are implemented and tested. The user played the calibration course once and levels 27, 28 and 31; the lapse rate is refitted from those deaths (section 6). The course needs more runs before it can say whether the window matters. The pilot (step 8) has not started.
 
 This document records what was built, what was measured against section 5.2 of the brainstorm, and what is still open.
 

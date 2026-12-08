@@ -1,6 +1,6 @@
 """The calibration course: graded elements, played by a person, to refit the rating.
 
-docs/level-building-process-brainstorm.md, 5.1 ("The calibration course").
+docs/design/level-building-process.md, 5.1 ("The calibration course").
 A short test map outside the campaign. It holds element families from the
 library (tools/worlds/library.py) at graded windows, each over the void, so a
 miss is a death, with a checkpoint banner in front of every element, so a

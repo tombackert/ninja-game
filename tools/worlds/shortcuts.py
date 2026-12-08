@@ -1,6 +1,6 @@
 """Shortcut checker: ways past a level's design that are shorter than its route.
 
-docs/level-building-process-brainstorm.md, 3.3. Three probes, from cheap to
+docs/design/level-building-process.md, 3.3. Three probes, from cheap to
 expensive. Each finding is **proven** (a way was found, with its time and
 place), **refuted** (the search ran out of states: within its moves there is
 none) or **not proven** (its node budget ran out first).

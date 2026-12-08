@@ -1,4 +1,4 @@
-"""Exact caches for the level checks (docs/level-building-process-brainstorm.md, 3.4).
+"""Exact caches for the level checks (docs/design/level-building-process.md, 3.4).
 
 A planner search or an element's rating only reads the tiles near the states
 it simulates. `Probe` records the box of every state the physics steps from

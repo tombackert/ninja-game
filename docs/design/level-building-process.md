@@ -1,11 +1,11 @@
 # Level Building Process: Brainstorm
 
 **Date:** 2026-11-06
-**Status:** Brainstorm, decided. The user decided D1-D3 on 2026-11-06 (section 6.0), and section 5.1 gives the order that follows from them. Steps 1-7 are implemented: [level-building-process-results.md](level-building-process-results.md) has what was built and measured.
+**Status:** Brainstorm, decided. The user decided D1-D3 on 2026-11-06 (section 6.0), and section 5.1 gives the order that follows from them. Steps 1-7 are implemented: [level-building-results.md](level-building-results.md) has what was built and measured.
 
 The round of levels 26-38 stopped after 7 of 15 levels ([level-building-findings.md](level-building-findings.md)). Only one level reached its time target, and each level took many rounds of trial and error. This document rethinks how a level is planned, designed, rated, tested and put into the game, so that the remaining levels (29, 30, 32-35, 39, 40) are done in a few iterations each.
 
-It builds on the findings (sections 3, 4 and 6 there) and on the rating model in [difficulty-rating-brainstorm.md](difficulty-rating-brainstorm.md). The numbers below come from small measurements made for this document with the tools in `tools/worlds/` (section 8 says how). They ran on the committed levels and plans; no level was changed.
+It builds on the findings (sections 3, 4 and 6 there) and on the rating model in [difficulty-rating.md](difficulty-rating.md). The numbers below come from small measurements made for this document with the tools in `tools/worlds/` (section 8 says how). They ran on the committed levels and plans; no level was changed.
 
 ---
 
@@ -383,7 +383,7 @@ Consequences of B1:
   - The testers' runs of 11, 16, 21 and 25 never use the trick, so they play exactly the same under B1. Those levels can still be cleared, though perhaps not over every rest the route stops at.
   - The rest ledges are one-tile notches on a chimney wall. Getting onto one from the wall below seems to be where the planner leaned on the trick most.
   - So B1 means: about half the levels re-plan by themselves, and about eleven need work. Some of it is the planner (a chimney climb without the trick needs tightly timed wall jumps), and some may be geometry (a rest that can only be reached with the trick).
-- **Windows and times:** every level has to be re-assessed, and the tables in [difficulty-rating-brainstorm.md](difficulty-rating-brainstorm.md) section 8 change.
+- **Windows and times:** every level has to be re-assessed, and the tables in [difficulty-rating.md](difficulty-rating.md) section 8 change.
 - **Testers' replays:** 5 of the 15 calibration runs use the trick 1-5 times. After the change, the replica no longer meets their snapshots exactly. `calibrate` carries on from the next snapshot, so most of each run stays usable. A `legacy_dash` switch in `physics.py` would keep them exact for calibration. It is only a few lines, but the replica and the game would then differ on purpose.
 - **In-game ghosts:** the ghost re-simulates the recorded inputs and is put back on its snapshot every 10 ticks (`scripts/replay.py`). A ghost of a run that used the trick drifts for up to 10 frames and then jumps back. That is a visible glitch, not a broken ghost.
 - **Benchmark:** the determinism check of `tools.bench` compares the sessions of one build with each other (`tools/bench/runner.py`), so it keeps working. Its recorded history may shift where the benchmark's runs use the trick.

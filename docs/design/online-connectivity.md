@@ -3,7 +3,7 @@
 **Date:** 2026-10-23
 **Status:** Implemented (section 12); first real test outstanding
 
-Today a friend joins by typing the host's IP address, and over the internet both players first need Tailscale. The goal: download the game and play online with friends, with no address typing, no extra tool, and no dedicated server to pay for or administer. Companion to [online-benchmark-brainstorm.md](online-benchmark-brainstorm.md), which covers measuring the online mode.
+Today a friend joins by typing the host's IP address, and over the internet both players first need Tailscale. The goal: download the game and play online with friends, with no address typing, no extra tool, and no dedicated server to pay for or administer. Companion to [online-benchmark.md](online-benchmark.md), which covers measuring the online mode.
 
 ---
 
@@ -103,7 +103,7 @@ Hole punching works on most home connections, not all. The hard case is DS-Lite/
 
 - **Fritz!Box IPv6 firewall:** stateful, drops unsolicited inbound packets, lets replies through; punching needs no port forwarding. Fritz!Box IPv4 NAT is usually punching-friendly; behind DS-Lite, IPv4 goes through the provider's CGNAT and is less predictable, so IPv6 is the primary path.
 - **macOS temporary IPv6 addresses:** macOS sends from a rotating privacy address. If the advertised address differs from the one the socket sends from, the firewall state on both sides does not match. Learn the address via STUN over IPv6 and pin it for the session (bind the IPv6 socket to it), so the address the peer sees never changes mid-game.
-- **macOS application firewall:** the "accept incoming connections" prompt on first host (see [multiplayer.md](multiplayer.md)) probably stays; verify whether it also appears with punched flows.
+- **macOS application firewall:** the "accept incoming connections" prompt on first host (see [multiplayer.md](../multiplayer.md)) probably stays; verify whether it also appears with punched flows.
 - **Keepalive:** the router forgets idle UDP mappings. Heartbeats (1/s) keep them during play; while waiting for a join, the presence refresh re-runs STUN.
 
 ### 7.3 Packet Size on IPv6
@@ -147,7 +147,7 @@ Later, only if needed: instant invites over WebSocket, a relay, Steam.
 
 ## 12. Implemented
 
-Quick wins, dual-stack transport, STUN, candidates, the Worker and the menu (steps 2-5 of section 10) are in; see [multiplayer.md](multiplayer.md#online-play-by-friend-code) for how it works and how to run it.
+Quick wins, dual-stack transport, STUN, candidates, the Worker and the menu (steps 2-5 of section 10) are in; see [multiplayer.md](../multiplayer.md#online-play-by-friend-code) for how it works and how to run it.
 
 Decisions while building:
 

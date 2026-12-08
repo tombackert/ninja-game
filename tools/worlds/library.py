@@ -1,6 +1,6 @@
 """Element library: parametrized elements, each measured once on its own.
 
-docs/level-building-process-brainstorm.md, 3.1. The windows model
+docs/design/level-building-process.md, 3.1. The windows model
 (tools/worlds/windows.py) rates an element on its own when it starts settled,
 standing on a ledge with the dash ready, and `first_clear` only combines
 per-element numbers. So an element measured here in isolation rates the same

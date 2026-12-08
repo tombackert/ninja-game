@@ -24,7 +24,7 @@ to a learned policy:
   first frame of a decision, as a key press is. No gear and no weapon (the
   player's own equipment from settings is ignored), and no dash wall climb:
   a jump that would be one is dropped (players almost never use it, see
-  docs/level-building-findings.md section 4).
+  docs/design/level-building-findings.md section 4).
 
 Besides moves, the agent has one action that follows the route (with
 `route_action`): the planner knows the geometry, so what is left to learn is

@@ -3,7 +3,7 @@
 **Date:** 2026-10-23
 **Status:** `NetStats` core (section 12), netbench (section 13), own-ninja snap fix (section 14), gap-sized interpolation delay (section 15), deltas against the acked snapshot (section 16) and the F2 HUD implemented; next: connectivity
 
-The online mode works on loopback and over the LAN (see [multiplayer.md](multiplayer.md)). The goal now is to make it reliably playable over the internet with friends. This document collects the first step: what to measure, how to see it live, and how to benchmark it reproducibly, so every netcode change is backed by numbers the way the single-player suite ([BENCHMARKS.md](../BENCHMARKS.md)) backs frame-time changes.
+The online mode works on loopback and over the LAN (see [multiplayer.md](../multiplayer.md)). The goal now is to make it reliably playable over the internet with friends. This document collects the first step: what to measure, how to see it live, and how to benchmark it reproducibly, so every netcode change is backed by numbers the way the single-player suite ([BENCHMARKS.md](../../BENCHMARKS.md)) backs frame-time changes.
 
 ---
 
@@ -29,7 +29,7 @@ I want to make the online mode playable, production ready. The first step would 
 | Tailscale / ZeroTier | Low | No router setup, works behind CGNAT. Tunnel MTU 1280 (see 6a) |
 | Small VPS running `server.py` | Medium | Both players get the same RTT (no host advantage), costs a few euros a month |
 
-Decided since: direct peer-to-peer through a serverless rendezvous and hole punching, so neither router setup nor Tailscale is needed; Tailscale stays as the fallback. See [online-connectivity-brainstorm.md](online-connectivity-brainstorm.md). A VPS remains an option if the host advantage turns out to matter.
+Decided since: direct peer-to-peer through a serverless rendezvous and hole punching, so neither router setup nor Tailscale is needed; Tailscale stays as the fallback. See [online-connectivity.md](online-connectivity.md). A VPS remains an option if the host advantage turns out to matter.
 
 **Host advantage.** The host's client talks to the local server over loopback (RTT ~0), the friend gets the full internet RTT. In a 1v1 this is the largest fairness asymmetry, so every measurement has to cover both sides, not just the host's view.
 
@@ -79,7 +79,7 @@ Four layers, from the wire up to what the player feels. "Today" refers to the ex
 | Remote freezes and teleports (count, longest) | stutter of the other player | yes: `remote_frozen_frames`, `remote_jump_frames` |
 | Action-to-feedback latency per action | how sluggish shooting feels | missing |
 | Disconnects, timeouts, join time | reliability | missing |
-| Connection success, setup time, chosen path (LAN / IPv6 / IPv4) | does joining just work ([connectivity](online-connectivity-brainstorm.md)) | missing |
+| Connection success, setup time, chosen path (LAN / IPv6 / IPv4) | does joining just work ([connectivity](online-connectivity.md)) | missing |
 
 ### 4.4 Fairness (relevant because players shoot each other)
 
@@ -201,7 +201,7 @@ Changed on 2026-10-23 after the first measurements: the netbench and the fixes f
 
 1. **`NetStats` core** in client and server, with always-on session logging. *Done (section 12).*
 2. **Dev HUD on F2** (levels 1 and 2).
-3. **Connectivity for a first real session** (rendezvous and hole punching, see [online-connectivity-brainstorm.md](online-connectivity-brainstorm.md); Tailscale works as a stopgap). Record one real evening and calibrate the friend's-line profile. Can happen at any point; it only needs step 1 for useful data.
+3. **Connectivity for a first real session** (rendezvous and hole punching, see [online-connectivity.md](online-connectivity.md); Tailscale works as a stopgap). Record one real evening and calibrate the friend's-line profile. Can happen at any point; it only needs step 1 for useful data.
 4. **Netbench**: 2 players, levels 0 and 9, profiles from section 7, `mp_netem` with `--mtu` and burst loss. *First version done (section 13): level 0, no `--mtu` or burst loss yet.*
 5. **Fixes driven by the numbers.** Likely order: packet size (MTU), server input buffer, correction smoothing, interpolation delay tuning, lag compensation only if the fairness metric demands it.
 
@@ -212,7 +212,7 @@ Changed on 2026-10-23 after the first measurements: the netbench and the fixes f
 
 ## 12. Step 1 Implemented: First Measurements
 
-`scripts/network/netstats.py` plus the wiring in transport, server, client and `MultiplayerGameState`; fields and log format in [multiplayer.md](multiplayer.md#session-logs). Sections 6b and 6c are resolved: RTT is measured from every snapshot (30 samples/s) with kernel receive timestamps and the server's hold time subtracted, and loss is counted per direction from per-peer sequence numbers.
+`scripts/network/netstats.py` plus the wiring in transport, server, client and `MultiplayerGameState`; fields and log format in [multiplayer.md](../multiplayer.md#session-logs). Sections 6b and 6c are resolved: RTT is measured from every snapshot (30 samples/s) with kernel receive timestamps and the server's hold time subtracted, and loss is counted per direction from per-peer sequence numbers.
 
 Two things surfaced while verifying:
 
@@ -242,7 +242,7 @@ The friend's own corrections and the server's input classification line up: unde
 
 ## 13. Netbench Baseline
 
-`tools/mp_netbench.py` ([multiplayer.md](multiplayer.md#netbench)) plays a real two-player session per run: the server, the host's game client on loopback and the friend's game client behind `mp_netem`, both the real game with the `runner` autopilot. Reference point `docs/benchmarks/netbench-baseline.json` (commit `7237cd2`, level 0, median of 3 runs of 20 s per profile):
+`tools/mp_netbench.py` ([multiplayer.md](../multiplayer.md#netbench)) plays a real two-player session per run: the server, the host's game client on loopback and the friend's game client behind `mp_netem`, both the real game with the `runner` autopilot. Reference point `docs/benchmarks/netbench-baseline.json` (commit `7237cd2`, level 0, median of 3 runs of 20 s per profile):
 
 | | loopback | internet | wlan | bad_wlan |
 | --- | ---: | ---: | ---: | ---: |

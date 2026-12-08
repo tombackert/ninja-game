@@ -264,7 +264,7 @@ def can_land(s: tuple, solids, *, floor: float | None = None, frames: int = 240,
 def dash_climb_press(s: tuple, dash: bool, solids) -> bool:
     """Whether a jump pressed at `s` (with `dash` pressed in the same frame) is the
     dash wall climb: a wall jump while a dash is active, so the dash cancels the
-    push-off (docs/level-building-findings.md, section 4). A dash pressed in the
+    push-off (docs/design/level-building-findings.md, section 4). A dash pressed in the
     same frame is active from that frame's update on, so it counts too."""
     if not s[ph.WALL]:
         return False
@@ -526,7 +526,7 @@ def plan_segment(
     during simulation frame t (frames from now), e.g. by a flying bullet;
     such states count as dead and the search plans around them.
 
-    The fixes of docs/level-building-process-brainstorm.md (3.2), all off by
+    The fixes of docs/design/level-building-process.md (3.2), all off by
     default (then this is the search the routes were first planned with, node
     for node): `field` (F1) the distance field as heuristic, `water_key` (F2) the
     coarser key in water, `wait` (F3) a macro that holds on until the dash is

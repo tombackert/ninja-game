@@ -1,4 +1,4 @@
-// Rendezvous for online play (docs/online-connectivity-brainstorm.md).
+// Rendezvous for online play (docs/design/online-connectivity.md).
 //
 // The host's server registers its presence (friend code, name, level,
 // candidate addresses) every few seconds; a friend who knows the code asks

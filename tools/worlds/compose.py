@@ -1,6 +1,6 @@
 """Composer: a level's difficulty and length on paper, from the element library.
 
-docs/level-building-process-brainstorm.md, 3.1 and step 7 of 5.1. A level
+docs/design/level-building-process.md, 3.1 and step 7 of 5.1. A level
 outline lists its elements with their parameters, the walks between them and
 its banners. Each element's numbers come from the library
 (tools/worlds/library.py: measured once, on its own, by the same windows

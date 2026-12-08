@@ -213,19 +213,20 @@ ninja-game/
 ├── app.py                    # Main entry point (StateManager-based)
 ├── game.py                   # Game class: world state and simulation step
 ├── editor.py                 # Level editor tool
-├── scripts/                  # Core game logic (~52 files)
+├── scripts/                  # Core game logic
 │   ├── entities.py           # Player, Enemy, PhysicsEntity
-│   ├── state_manager.py      # State pattern implementation
+│   ├── state_manager.py      # Backwards-compatible state re-export facade
+│   ├── states/               # Application states (base, menu, game, levels, armory, options, results)
 │   ├── input_router.py       # Event → Action mapping
 │   ├── renderer.py           # Unified rendering pipeline
-│   ├── audio_service.py      # Audio abstraction
+│   ├── audio_service.py      # Stereo OGG & reactive soundscapes
 │   ├── asset_manager.py      # Image/animation/sound caching
 │   ├── settings.py           # Persistent settings & key bindings
 │   ├── services.py           # Service container (DI)
 │   ├── tilemap.py            # Level/tile management
 │   ├── ui.py                 # UI rendering & caching
 │   ├── ui_widgets.py         # Menu widgets
-│   ├── timer.py              # Level timer & best times
+│   ├── timer.py              # Tick-driven level timer & best times
 │   ├── localization.py       # i18n support
 │   ├── projectile_system.py  # Centralized projectile logic
 │   ├── particle_system.py    # Particle & spark management
@@ -235,44 +236,29 @@ ninja-game/
 │   ├── perf_hud.py           # Performance metrics overlay
 │   ├── constants.py          # Physics & tuning constants
 │   ├── ai/                   # AI policy implementations
-│   │   ├── core.py           # Policy base & registry
-│   │   └── behaviors.py      # Enemy behaviors
-│   ├── network/              # Networking infrastructure
-│   │   ├── interpolation.py  # Entity smoothing
-│   │   ├── delta.py          # Delta compression
-│   │   └── netsync_service.py
-│   └── weapons/              # Weapon system
-│       ├── base.py
-│       ├── gun.py
-│       └── registry.py
-├── data/                     # Assets & configuration
+│   ├── duel/                 # Shadow Duel 1v1 RL Arena & PvP
+│   ├── network/              # Authoritative UDP server/client, delta & interpolation
+│   └── weapons/              # Weapon system (gun, rifle, sword, stars, grapple)
+├── data/                     # Runtime assets & configuration
 │   ├── images/               # Sprites & backgrounds
-│   ├── sfx/                  # Sound effects
-│   ├── music/                # Background music
-│   ├── maps/                 # Level JSON files
-│   ├── replays/              # Ghost data
-│   └── settings.json         # User settings
-├── tests/                    # Pytest suite (~44 test files)
-├── experiments/              # Benchmarks & prototypes
-├── tools/                    # Utility scripts
-└── docs/                     # Architecture & patch notes
+│   ├── sfx/                  # Lossless SFX & world ambiences
+│   ├── music/                # Stereo & underwater OGG soundtracks
+│   ├── maps/                 # 42 campaign level JSON files
+│   ├── models/               # Shipped Shadow Duel NumPy checkpoints
+│   └── thumbnails/           # Level preview thumbnails
+├── packaging/                # Desktop (PyInstaller) & HTML5/WASM (pygbag) builds
+├── rendezvous/               # Cloudflare Worker for online friend-code matchmaking
+├── tests/                    # Headless pytest suite
+├── experiments/              # Micro-benchmarks & prototypes
+├── tools/                    # Benchmarks, level builder, RL training & trailer tools
+├── CHANGELOG.md              # Concise release history linking to docs/release-notes/
+└── docs/                     # Architecture, guides, release notes & design specs
 ```
 
 ---
-## 11. Future Directions (Backlog)
+## 11. Future Directions
 
-### High Priority
-- **Multiplayer:** Implement `Transport` layer (UDP) and `NetSyncService` using the existing Snapshot/Delta infrastructure.
-- **Key Bindings UI:** Build settings menu for custom key remapping (backend ready).
-- **Game Over Screen:** Add dedicated screen for player defeat.
-
-### Medium Priority
-- **Performance HUD Full Coverage:** Complete test coverage for metrics display.
-- **Map Hot Reload:** Live level editing without restart.
-- **Tutorial Mode:** In-game onboarding for new players.
-
-### Infrastructure
-- **Post-processing Pipeline:** Screen effects (bloom, vignette).
+Active feature ideas, level-pipeline follow-ups, and technical debt items are tracked in [`docs/backlog.md`](backlog.md).
 - **Profiling Tool Panel:** In-game performance analysis.
 - **Full Localization:** Complete translation support with language selection UI.
 

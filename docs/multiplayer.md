@@ -53,7 +53,7 @@ locally — the connection stays alive while paused.
 plus graphs. The status line rates ping, packet loss (to you / to the
 server, mean of the last 10 s), view age (how old the other player you see is, p95) and own-ninja
 snaps in the last 10 s, each green / yellow / red by the starting targets
-in `docs/online-benchmark-brainstorm.md` (section 9). The graphs show the
+in `docs/design/online-benchmark.md` (section 9). The graphs show the
 last 10 s: RTT per snapshot, gaps between arriving snapshots (red ≥ 100 ms),
 the interpolation buffer (headroom against the delay, red when starved,
 own-ninja snaps as red marks), and what the server reports about your link.
@@ -142,7 +142,7 @@ on first host (and on first join by code), or check *System Settings → Network
 
 ## Online play by friend code
 
-See `docs/online-connectivity-brainstorm.md` for the design. No game server
+See `docs/design/online-connectivity.md` for the design. No game server
 runs anywhere: the host's machine is the server, as on the LAN.
 
 1. The host's server learns its addresses with STUN (`stun.cloudflare.com`)
@@ -200,7 +200,7 @@ Protocol decisions:
   without a new input makes no step for that player, a burst catches up at
   most 2 steps per tick. Before, the server applied the newest movement
   once per tick, and arrival jitter alone made the friend's ninja snap up
-  to 200 times a minute (see `docs/online-benchmark-brainstorm.md`).
+  to 200 times a minute (see `docs/design/online-benchmark.md`).
 - **Inputs survive loss.** Each packet carries the movement of the 3
   previous ticks (`history`); a hole that stays anyway is filled with the
   last movement after 3 ticks. Actions (jump/dash/shoot) carry a sequence

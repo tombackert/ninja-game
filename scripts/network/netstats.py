@@ -1,6 +1,6 @@
 """Network statistics core, shared by client and server.
 
-Collects the metrics described in docs/online-benchmark-brainstorm.md:
+Collects the metrics described in docs/design/online-benchmark.md:
 
 - LinkStats: packet-level health of one peer link (loss, duplicates,
   reordering, RFC 3550 jitter, bytes, packet sizes). Fed by UDPTransport.

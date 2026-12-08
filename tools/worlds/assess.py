@@ -584,7 +584,7 @@ def main() -> int:
     if args.windows:
         from tools.worlds.windows import print_summary
 
-        print("Difficulty from timing windows (calibrated on playtests, see docs/difficulty-rating-brainstorm.md):")
+        print("Difficulty from timing windows (calibrated on playtests, see docs/design/difficulty-rating.md):")
         for r in rows:
             print_summary(r["timing"])
         print("Previous metric (noise on the fastest route; kept for comparison):")

@@ -26,7 +26,7 @@ gone on from, else the element is simply tried again. `first_clear` turns
 that into minutes and deaths to the first clear, with the level's
 checkpoint banners and the manual checkpoint P (assess.time_to_beat). The
 skill profiles are fitted to real playtests (tools/worlds/calibrate.py,
-docs/difficulty-rating-brainstorm.md).
+docs/design/difficulty-rating.md).
 
     python -m tools.worlds.assess 26 --windows
 """
@@ -64,7 +64,7 @@ LENGTH_COST = 1e-4  # log-chance a frame of extra length is worth
 #   bullets apart from missed presses, and levels 13-25 have many enemies.
 # - "average" has 1.5x the expert's error and lapses: an assumption for a
 #   weaker player, not a fit. The developer plays at the expert's numbers.
-# See docs/level-building-process-results.md.
+# See docs/design/level-building-results.md.
 PROFILES = {
     "expert": {"sigma": 0.6, "pace": 1.25, "pause": 0.0, "lapse": 0.04},
     "average": {"sigma": 0.9, "pace": 1.26, "pause": 0.0, "lapse": 0.06},
@@ -73,7 +73,7 @@ PROFILES = {
 # The rating plays as players play: its search for the most forgiving way
 # leaves out the dash wall climb (a wall jump while a dash is active), which
 # the route plans use for half their wall jumps and the testers for 1.8 %
-# (docs/level-building-process-brainstorm.md, 4.2). An element that cannot be
+# (docs/design/level-building-process.md, 4.2). An element that cannot be
 # played without it is rated with it and flagged as a trick element. The press
 # windows themselves are measured with the game's full physics: a mistimed
 # press does what it does in the game.

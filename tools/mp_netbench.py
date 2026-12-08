@@ -8,7 +8,7 @@ drivers), so prediction, reconciliation and interpolation run as in a
 real session, and both quit the way a player closes the window.
 
 Each run reduces the session logs (docs/multiplayer.md#session-logs) to
-the core metrics of docs/online-benchmark-brainstorm.md, section 9.
+the core metrics of docs/design/online-benchmark.md, section 9.
 Several runs per profile (different netem seeds) are reduced to their
 median, since single runs move with timing noise.
 

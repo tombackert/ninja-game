@@ -3,7 +3,7 @@
 F2 cycles off -> one status line -> status line plus graphs -> off.
 
 The status line rates what a player feels, each part colored by the
-starting targets of docs/online-benchmark-brainstorm.md (section 9): ping,
+starting targets of docs/design/online-benchmark.md (section 9): ping,
 packet loss in both directions (mean of the last 10 s), how old the shown
 remote world is, and own-ninja snaps. The graphs show the last 10 seconds: RTT per snapshot, the
 gaps between arriving snapshots, and the interpolation buffer (headroom

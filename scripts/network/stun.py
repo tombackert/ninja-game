@@ -4,7 +4,7 @@ A binding request is 20 bytes; the STUN server answers with the source
 address and port it saw (XOR-MAPPED-ADDRESS). Sent from the game's own
 socket, that is the address a friend on the internet can reach the socket
 at, once the router lets the friend's packets in (hole punching, see
-docs/online-connectivity-brainstorm.md). Over IPv6 it is the address the
+docs/design/online-connectivity.md). Over IPv6 it is the address the
 socket really sends from, which on macOS is a rotating temporary address,
 not the one ``ifconfig`` lists first.
 

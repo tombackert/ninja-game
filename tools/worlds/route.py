@@ -69,7 +69,7 @@ class RouteResult:
 # starts by standing still for a moment, as a player watching the fade-in.
 LEAD_IN = 30
 
-# The tries per segment (docs/level-building-process-brainstorm.md 3.2): the
+# The tries per segment (docs/design/level-building-process.md 3.2): the
 # search the routes were first planned with comes first, so easy moves stay as
 # they were; then the fixed search (F1 distance field, F2 water key, F3 wait
 # for the dash, F4 safe arrival) at weight 5 and 2; the old weight-2 search is

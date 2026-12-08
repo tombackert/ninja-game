@@ -1,4 +1,4 @@
-"""The rating plays as players play: no dash wall climb (docs/level-building-process-brainstorm.md, step 3)."""
+"""The rating plays as players play: no dash wall climb (docs/design/level-building-process.md, step 3)."""
 
 import os
 

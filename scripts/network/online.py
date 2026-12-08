@@ -1,6 +1,6 @@
 """Online play by friend code: identity, rendezvous, candidates, hole punching.
 
-See docs/online-connectivity-brainstorm.md. Each installation has a friend
+See docs/design/online-connectivity.md. Each installation has a friend
 code (``Identity``, stored in data/online.json). The host's server process
 registers its presence and candidate addresses with the rendezvous (a
 Cloudflare Worker, ``rendezvous/``) every few seconds (``HostOnline``); a

@@ -3,7 +3,7 @@
 **Date:** 2026-11-06
 **Status:** Round stopped after 7 of 15 levels. The build process gets a rethink before more levels are built.
 
-The plan was 15 new levels, 5 per world: desert 26-30, Mars 31-35, water 36-40. They had to be built from code (`tools/worlds/levels/level_N.py`) and to hit the targets in [difficulty-rating-brainstorm.md](difficulty-rating-brainstorm.md) section 9: an expert needs 4-6 minutes for the first clear of a normal level, and 15-20 minutes for a world finale. One subagent built each world.
+The plan was 15 new levels, 5 per world: desert 26-30, Mars 31-35, water 36-40. They had to be built from code (`tools/worlds/levels/level_N.py`) and to hit the targets in [difficulty-rating.md](difficulty-rating.md) section 9: an expert needs 4-6 minutes for the first clear of a normal level, and 15-20 minutes for a world finale. One subagent built each world.
 
 The round stopped after 7 levels (26, 27, 28, 31, 36, 37, 38). The process cost too much for what it delivered, and only one level reached its target. This document records what was built, why the targets were missed, where the effort went, and what the next process has to fix.
 
@@ -18,7 +18,7 @@ All seven levels pass these checks:
 - The stills of the real game, with live enemies, reach the flag with 0 deaths.
 - The route bot cleared each level in the real game window on its first attempt (`python -m tools.worlds.play`: menu, keyboard input, live enemies). It took 78-132 s per level and lost one life, on 36.
 
-The window profiles are in [difficulty-rating-brainstorm.md](difficulty-rating-brainstorm.md) section 8.
+The window profiles are in [difficulty-rating.md](difficulty-rating.md) section 8.
 
 | Level | World | Concept | Signature | Expert, first clear | Target |
 | --- | --- | --- | --- | --- | --- |

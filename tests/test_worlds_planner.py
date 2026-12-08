@@ -1,4 +1,4 @@
-"""The route planner's fixes F1-F5 (docs/level-building-process-brainstorm.md, 3.2)."""
+"""The route planner's fixes F1-F5 (docs/design/level-building-process.md, 3.2)."""
 
 import os
 

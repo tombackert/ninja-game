@@ -1,6 +1,6 @@
 """Playtests from the death log against the rating's predictions.
 
-docs/level-building-process-brainstorm.md, 5.1: "check the refitted model
+docs/design/level-building-process.md, 5.1: "check the refitted model
 against playtests: the first clear per level and the deaths from the death
 log". For every level with a death log (data/deaths/<level>.jsonl, read only)
 this takes the player's first clear: the time from the first entry into the

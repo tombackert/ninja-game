@@ -1,6 +1,6 @@
 """Every check a level needs, in one command, on one screen.
 
-docs/level-building-process-brainstorm.md, 3.4. Builds and saves the level,
+docs/design/level-building-process.md, 3.4. Builds and saves the level,
 plans its route, checks the physics replica against the game along it, the
 banner on the route, the shortcut probes and the breath, and rates it with
 the timing-window model (as players play: no dash wall climb). Prints at
@@ -42,7 +42,7 @@ OUT_DIR = os.path.join("out", "check")
 BREATH_MIN = 2.0  # seconds of breath the closest call on the route should leave
 PHYSICS_FRAMES = 20000
 
-# Targets for the expert profile (docs/difficulty-rating-brainstorm.md, section 9):
+# Targets for the expert profile (docs/design/difficulty-rating.md, section 9):
 # (minutes low, high, deaths at most, exposed presses per half at most). Under
 # decision D2 they are the model's view until the calibration has checked it;
 # an outline (tools/worlds/outlines/<id>.json, "targets") overrides them.
