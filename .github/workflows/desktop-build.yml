@@ -182,6 +182,7 @@ jobs:
           | Windows 10/11 | `NinjaGame-windows.zip` |
           | Mac with Apple Silicon (M1 or newer) | `NinjaGame-mac-arm64.zip` |
           | Mac with Intel processor | `NinjaGame-mac-intel.zip` |
+          | Browser (HTML5 / itch.io bundle) | `NinjaGame-web-itch.zip` |
 
           Not sure which Mac you have? Apple menu → About This Mac: "Chip: Apple M…" means Apple Silicon, "Processor: Intel" means Intel.
 
@@ -210,7 +211,13 @@ jobs:
 
           Delete that `Ninja Game` folder to start over from scratch.
           EOF
-          gh release create "$GITHUB_REF_NAME" zips/*.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Ninja Game $GITHUB_REF_NAME" \
-            --notes-file notes.md
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Ninja Game $tag" --notes-file notes.md
+            gh release upload "$tag" zips/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" zips/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Ninja Game $tag" \
+              --notes-file notes.md
+          fi
