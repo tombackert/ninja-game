@@ -396,10 +396,14 @@ class GameHUD:
         if not getattr(game, "_paused_freeze", False):
             self._sync_animations(game, lives, coins, dashing)
 
-        dirty: Optional[pygame.Rect] = render_card(surface, game)
-        dirty = _union(dirty, self._render_left_stack(game, surface, player, lives))
-        dirty = _union(dirty, self._render_level_pill(game, surface))
-        dirty = _union(dirty, self._render_timer_card(game, surface))
+        card_r = render_card(surface, game)
+        left_r = self._render_left_stack(game, surface, player, lives)
+        level_r = self._render_level_pill(game, surface)
+        timer_r = self._render_timer_card(game, surface)
+        self.last_rects: list[pygame.Rect] = [r for r in (card_r, left_r, level_r, timer_r) if r is not None]
+        dirty: Optional[pygame.Rect] = None
+        for r in self.last_rects:
+            dirty = _union(dirty, r)
         return dirty
 
     def _render_left_stack(self, game, surface: pygame.Surface, player, lives: int) -> Optional[pygame.Rect]:

@@ -124,16 +124,28 @@ VIEW_W = 416
 VIEW_H = 256
 
 
+_TEXT_CACHE: Dict[Tuple[str, int, Tuple[int, int, int]], pygame.Surface] = {}
+_TEXT_CACHE_MAX = 192
+
+
 def _render_text(text: str, size: int, color: Tuple[int, int, int]) -> pygame.Surface:
-    """Render crisp outlined pixel text using Ninja Game's cached UI font."""
+    """Render crisp outlined pixel text using Ninja Game's cached UI font (cached)."""
+    key = (text, size, color)
+    cached = _TEXT_CACHE.get(key)
+    if cached is not None:
+        return cached
     font = UI.get_font(size)
     fg = font.render(text, True, color)
     if size <= 10:
-        return fg
-    bg = font.render(text, True, (6, 9, 18))
-    out = pygame.Surface((fg.get_width() + 2, fg.get_height() + 2), pygame.SRCALPHA)
-    out.blit(bg, (2, 2))
-    out.blit(fg, (0, 0))
+        out = fg
+    else:
+        bg = font.render(text, True, (6, 9, 18))
+        out = pygame.Surface((fg.get_width() + 2, fg.get_height() + 2), pygame.SRCALPHA)
+        out.blit(bg, (2, 2))
+        out.blit(fg, (0, 0))
+    if len(_TEXT_CACHE) >= _TEXT_CACHE_MAX:
+        _TEXT_CACHE.pop(next(iter(_TEXT_CACHE)))
+    _TEXT_CACHE[key] = out
     return out
 
 

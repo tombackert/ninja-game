@@ -100,6 +100,8 @@ class Renderer:
         # HUD layer: drawn on top of the world without the camera's sub-pixel shift
         self._hud: Optional[pygame.Surface] = None
         self._hud_dirty: Optional[pygame.Rect] = None
+        self._hud_dirty_rects: List[pygame.Rect] = []
+        self._hud_scaled_bufs: dict = {}
         self._hint_cache = None  # ((text key, window size), scaled panel, position) of the control hint
         self._hint_fader = None  # scripts.hints.HintFader, made on the first frame
         # Background scaled to the window (rebuilt if the source or size changes)
@@ -263,7 +265,15 @@ class Renderer:
             if seq is not None and self.perf_hud.last_sample:
                 seq.append("perf")
         if hud_area:
-            hud_area = hud_area.clip(hud.get_rect())
+            clip_rect = hud.get_rect()
+            hud_area = hud_area.clip(clip_rect)
+            raw_rects = getattr(self._game_hud, "last_rects", None)
+            if raw_rects:
+                self._hud_dirty_rects = [rc for r in raw_rects if (rc := r.clip(clip_rect)).w > 0 and rc.h > 0]
+            else:
+                self._hud_dirty_rects = [hud_area] if (hud_area.w > 0 and hud_area.h > 0) else []
+        else:
+            self._hud_dirty_rects = []
         self._hud_dirty = hud_area
 
         # 7. Compute screenshake offset
@@ -312,6 +322,9 @@ class Renderer:
         size = (game.BASE_W, game.BASE_H)
         if self._hud is None or self._hud.get_size() != size:
             self._hud = pygame.Surface(size, pygame.SRCALPHA)
+        elif self._hud_dirty_rects:
+            for r in self._hud_dirty_rects:
+                self._hud.fill((0, 0, 0, 0), r)
         elif self._hud_dirty:
             self._hud.fill((0, 0, 0, 0), self._hud_dirty)
         return self._hud
@@ -442,12 +455,23 @@ class Renderer:
                 frame.blit(self._flash, (0, 0))
         irised = self._iris.render(frame, game)
         if hud_area:
-            # Only the area the HUD drew on is scaled (a full-screen alpha
-            # layer costs ~1 ms per frame)
-            part = hud.subsurface(hud_area)
-            if (hsx, hsy) != (1, 1):
-                part = pygame.transform.scale(part, (round(hud_area.w * hsx), round(hud_area.h * hsy)))
-            frame.blit(part, (round(hud_area.x * hsx), round(hud_area.y * hsy)))
+            # Scale & blit each individual HUD widget rect (skips ~70% empty space
+            # between left stack, center pill & right timer and reuses scale buffers).
+            rects = self._hud_dirty_rects or [hud_area]
+            for r in rects:
+                part = hud.subsurface(r)
+                if (hsx, hsy) != (1, 1):
+                    sw, sh = round(r.w * hsx), round(r.h * hsy)
+                    if sw <= 0 or sh <= 0:
+                        continue
+                    sbuf = self._hud_scaled_bufs.get((sw, sh))
+                    if sbuf is None:
+                        if len(self._hud_scaled_bufs) >= 24:
+                            self._hud_scaled_bufs.clear()
+                        sbuf = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                        self._hud_scaled_bufs[(sw, sh)] = sbuf
+                    part = pygame.transform.scale(part, (sw, sh), sbuf)
+                frame.blit(part, (round(r.x * hsx), round(r.y * hsy)))
         hint = self._hint(game, size, shown=outro is None)
         if hint is not None:
             frame.blit(*hint)
