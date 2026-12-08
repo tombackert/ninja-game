@@ -1,4 +1,4 @@
-"""Weapon system package (Issue 23).
+"""Weapon system package.
 
 Provides abstraction for weapon behaviors so Player and enemies call
 polymorphic objects instead of hard-coded branching on selected_weapon.

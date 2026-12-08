@@ -1,4 +1,4 @@
-"""Effects utilities (Issue 7: Projectile hit / spark utility).
+"""Effects utilities for projectile hits and spark bursts.
 
 Consolidates duplicated spark + particle spawning patterns so gameplay
 code (entities, ui) can call a single helper ensuring consistent counts

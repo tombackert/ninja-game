@@ -213,7 +213,7 @@ class ReplayGhost:
     def step(self):
         """Advance the ghost by one simulation tick."""
         if self.tick >= self.data.duration_frames:
-            # Issue 51: Ghost Polish - Idle at Finish
+            # Ghost idle at finish line
             if self.entity.action != "idle":
                 self.entity.set_action("idle")
 

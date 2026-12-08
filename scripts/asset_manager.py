@@ -1,4 +1,4 @@
-"""AssetManager (Issue 15)
+"""AssetManager
 
 Centralized lazy loading, caching, and budgeted menu preloading for images,
 animations and sounds. Replaces scattered `load_image`, `load_images`, and

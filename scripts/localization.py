@@ -1,4 +1,4 @@
-"""Localization Service (Issue 56).
+"""Localization Service.
 
 Handles loading and retrieving localized strings.
 """

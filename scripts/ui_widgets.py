@@ -1,4 +1,4 @@
-"""UI Widgets module (Issue 12).
+"""UI Widgets module.
 
 Introduces ScrollableListWidget to unify list selection logic across
 various menu screens (main menu, levels, store, accessories, options).

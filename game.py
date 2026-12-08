@@ -163,11 +163,11 @@ class Game:
 
         RNGService.get()
 
-        # Asset Manager (Issue 15): lazy-loaded dict backed by shared AssetManager caches.
+        # Lazy-loaded asset dict backed by shared AssetManager caches.
         am = AssetManager.get()
         self.assets = _build_game_assets(am)
 
-        # Audio service replaces direct sound dict (Issue 16).
+        # Centralized audio service for SFX, ambience, and music.
         # Silent callers (e.g. menu DemoGame) pass their own stub to skip mixer/SFX init at boot.
         self.audio = audio if audio is not None else AudioService.get()
 
@@ -191,7 +191,7 @@ class Game:
         self.cm = CollectableManager(self)
         self.cm.load_collectables()
 
-        # Replay / ghost manager (Issue 30)
+        # Replay / ghost manager
         self.replay = replay if replay is not None else ReplayManager(self)
 
         # Keyboard Manager
@@ -261,7 +261,7 @@ class Game:
         if not respawn:
             self.players = []
 
-        # RNG Determinism (Issue 48)
+        # Deterministic RNG seeding
 
         rng = RNGService.get()
         id_gen = EntityIDGenerator.get()

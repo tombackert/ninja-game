@@ -1,4 +1,4 @@
-"""Centralized input routing (Issue 11).
+"""Centralized input routing.
 
 Transforms raw pygame events into high-level *actions* depending on the
 active state. This decouples states from direct event parsing and

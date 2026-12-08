@@ -1,8 +1,8 @@
-"""Central ParticleSystem (Issue 18).
+"""Central ParticleSystem.
 
 Unifies ad-hoc management of particles (``game.particles`` list) and
 sparks (``game.sparks`` list) behind an update + spawn API similar to
-``ProjectileSystem`` introduced in Issue 17. This provides:
+``ProjectileSystem``. This provides:
 
 * Central per–frame update & render draw-command building
 * Consistent lifetime / cleanup handling

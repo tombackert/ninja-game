@@ -1,4 +1,4 @@
-"""Lightweight logging wrapper (Issue 8).
+"""Lightweight logging wrapper.
 
 Provides simple leveled logging with environment-based minimum level.
 Future expansion can route to files or structured logs.

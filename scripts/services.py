@@ -1,4 +1,4 @@
-"""Service interfaces & simple adapter implementations (Issue 19).
+"""Service interfaces & simple adapter implementations.
 
 Entities will depend on narrow protocol-style interfaces instead of the
 entire Game object. This improves testability and reduces coupling.

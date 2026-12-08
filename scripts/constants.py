@@ -1,7 +1,7 @@
 """Gameplay and tuning constants.
 
 Centralizes numeric tuning values to eliminate magic numbers and enable
-consistent adjustments. Part of Issue 3 (Introduce constants module).
+consistent adjustments.
 """
 
 # Physics / Movement

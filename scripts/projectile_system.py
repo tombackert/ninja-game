@@ -1,4 +1,4 @@
-"""ProjectileSystem (Issue 17).
+"""ProjectileSystem.
 
 Centralizes all projectile lifetime, movement and collision handling that was
 previously scattered across `ui.render_game_elements`, `Player.shoot` and
@@ -7,7 +7,7 @@ the way for future networking / rollback (single source of truth for spawn &
 resolve) and weapon extensibility.
 
 Data Model: lightweight dict per projectile to remain flexible while legacy
-code still spawns positional lists. A future iteration (Issue 19/23) can swap
+code still spawns positional lists. Future refactors can swap
 to a dataclass once services injection pattern is in place.
 
 Projectile record fields:

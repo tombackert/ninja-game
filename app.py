@@ -1,8 +1,8 @@
-"""Application entry harness using StateManager.
+"""Application entry point for Ninja Game.
 
-Temporary experimental loop to validate migration of Game/Menu into
-states. For now it launches directly into GameState. ESC in-game sets a
-pause request which results in a PauseState being pushed.
+Runs the async main loop shared by desktop and HTML5/WASM builds, driving
+centralized input routing, state transitions via ``StateManager``, and
+frame pacing.
 """
 
 from __future__ import annotations
@@ -29,6 +29,187 @@ from scripts.state_manager import (
     WebMultiplayerInfoState,
     fresh_game_state,
 )
+
+
+def _dispatch_state_transitions(
+    sm: StateManager,
+    caps: web_runtime.RuntimeCapabilities,
+    start_hosting,
+) -> bool:
+    """Process transition flags set by the active state.
+
+    Returns ``True`` when the application should exit.
+    """
+    cur = sm.current
+    if isinstance(cur, MenuState):
+        if getattr(cur, "start_game", False):
+            sm.set(GameState())
+            cur = sm.current
+        elif getattr(cur, "quit_requested", False):
+            if caps.can_quit:
+                return True
+            cur.quit_requested = False
+        elif getattr(cur, "next_state", None):
+            nxt = cur.next_state
+            cur.next_state = None
+            if nxt == "Levels":
+                sm.set(LevelsState())
+            elif nxt in ("Armory", "Store", "Accessories"):
+                sm.set(ArmoryState())
+            elif nxt == "Options":
+                sm.set(OptionsState())
+            elif nxt == "Multiplayer":
+                if caps.supports_udp_multiplayer:
+                    from scripts.multiplayer_menu import MultiplayerMenuState
+
+                    sm.set(MultiplayerMenuState())
+                else:
+                    sm.set(WebMultiplayerInfoState())
+            elif nxt == "Duel":
+                from scripts.duel.duel_state import DuelSetupState
+
+                sm.set(DuelSetupState())
+            cur = sm.current
+
+    # Shadow Duel state transitions (setup -> live arena -> setup/menu)
+    cur_name = getattr(cur, "name", None)
+    if cur_name == "DuelSetupState":
+        if getattr(cur, "start_request", None):
+            profile, arena_id, showcase = cur.start_request
+            cur.start_request = None
+            from scripts.duel.duel_state import DuelGameState
+
+            sm.set(DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            sm.set(MenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if cur_name == "DuelGameState":
+        if getattr(cur, "request_setup", False):
+            from scripts.duel.duel_state import DuelSetupState
+
+            sm.set(DuelSetupState(initial_arena=getattr(cur, "arena_id", 0)))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_menu", False):
+            sm.set(MenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+
+    # Multiplayer menu transitions (host/join/friends/back)
+    if cur_name == "MultiplayerMenuState":
+        next_action = getattr(cur, "next_action", None)
+        if next_action == "host":
+            cur.next_action = None
+            from scripts.multiplayer_menu import HostSetupState
+
+            sm.set(HostSetupState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif next_action == "friends":
+            cur.next_action = None
+            from scripts.multiplayer_menu import FriendsState
+
+            sm.set(FriendsState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif next_action == "join":
+            cur.next_action = None
+            from scripts.multiplayer_menu import JoinGameState
+            from scripts.network.online import Identity
+
+            sm.set(JoinGameState(Identity.load().last_address))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            sm.set(MenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if cur_name == "HostSetupState":
+        if getattr(cur, "host_request", None):
+            host_level, host_mode = cur.host_request
+            cur.host_request = None
+            start_hosting(level=host_level, mode=host_mode)
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            from scripts.multiplayer_menu import MultiplayerMenuState
+
+            sm.set(MultiplayerMenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if cur_name == "JoinGameState":
+        if getattr(cur, "join_request", None):
+            host, port = cur.join_request
+            cur.join_request = None
+            from scripts.multiplayer_menu import default_player_name
+            from scripts.multiplayer_state import MultiplayerGameState
+            from scripts.network.online import Identity
+
+            identity = Identity.load()
+            identity.last_address = cur.text.strip()
+            identity.save()
+            sm.set(MultiplayerGameState(host, port, default_player_name()))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            from scripts.multiplayer_menu import MultiplayerMenuState
+
+            sm.set(MultiplayerMenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if cur_name == "FriendsState":
+        if getattr(cur, "join_request", None):
+            code, friend = cur.join_request
+            cur.join_request = None
+            from scripts.multiplayer_menu import JoiningState
+
+            sm.set(JoiningState(code, friend))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            from scripts.multiplayer_menu import MultiplayerMenuState
+
+            sm.set(MultiplayerMenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if cur_name == "JoiningState":
+        if getattr(cur, "result", None):
+            transport, (host, port), via = cur.result
+            cur.result = None
+            from scripts.multiplayer_menu import default_player_name
+            from scripts.multiplayer_state import MultiplayerGameState
+
+            sm.set(MultiplayerGameState(host, port, default_player_name(), transport=transport, via=via))
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "request_back", False):
+            from scripts.multiplayer_menu import FriendsState
+
+            sm.set(FriendsState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+
+    # Generic back handling for submenu states
+    if isinstance(cur, (LevelsState, ArmoryState, OptionsState, WebMultiplayerInfoState)):
+        if getattr(cur, "request_back", False):
+            sm.set(MenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+    if (isinstance(cur, GameState) or cur_name == "MultiplayerGameState") and getattr(cur, "request_pause", False):
+        sm.push(PauseState())
+        cur = sm.current
+    if isinstance(cur, PauseState) and cur.closed:
+        return_to_menu = cur.return_to_menu
+        restart = cur.restart_requested
+        sm.pop()  # resume underlying state (GameState)
+        if return_to_menu:
+            sm.set(MenuState())
+        elif restart and isinstance(sm.current, GameState):
+            sm.set(fresh_game_state(sm.current.game.level))
+    return False
 
 
 async def run_async(argv: list[str] | None = None) -> None:
@@ -149,7 +330,7 @@ async def run_async(argv: list[str] | None = None) -> None:
             if audio is not None:
                 audio.set_paused(False)
             async_pacer.reset()
-        # --- Single central event poll (Issue 10 + 11) ---
+        # --- Single central event poll ---
         events = pygame.event.get()
         # Controller buttons and sticks become the keys a keyboard player presses
         events = pads.translate(events, sm.current.name if sm.current else "")
@@ -173,157 +354,8 @@ async def run_async(argv: list[str] | None = None) -> None:
         # Provide raw events to current state (GameState uses this to update movement flags)
         sm.handle(events)
 
-        # State-driven transitions (minimal, non-invasive)
-        cur = sm.current
-        if isinstance(cur, MenuState):
-            if getattr(cur, "start_game", False):
-                sm.set(GameState())
-                cur = sm.current
-            elif getattr(cur, "quit_requested", False):
-                if caps.can_quit:
-                    running = False
-                else:
-                    cur.quit_requested = False
-            elif getattr(cur, "next_state", None):
-                nxt = cur.next_state
-                cur.next_state = None
-                if nxt == "Levels":
-                    sm.set(LevelsState())
-                elif nxt in ("Armory", "Store", "Accessories"):
-                    sm.set(ArmoryState())
-                elif nxt == "Options":
-                    sm.set(OptionsState())
-                elif nxt == "Multiplayer":
-                    if caps.supports_udp_multiplayer:
-                        from scripts.multiplayer_menu import MultiplayerMenuState
-
-                        sm.set(MultiplayerMenuState())
-                    else:
-                        sm.set(WebMultiplayerInfoState())
-                elif nxt == "Duel":
-                    from scripts.duel.duel_state import DuelSetupState
-
-                    sm.set(DuelSetupState())
-                cur = sm.current
-        # Shadow Duel state transitions (setup -> live arena -> setup/menu)
-        if hasattr(cur, "name") and cur.name == "DuelSetupState":
-            if getattr(cur, "start_request", None):
-                profile, arena_id, showcase = cur.start_request
-                cur.start_request = None
-                from scripts.duel.duel_state import DuelGameState
-
-                sm.set(DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase))
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                sm.set(MenuState())
-                cur = sm.current
-        if hasattr(cur, "name") and cur.name == "DuelGameState":
-            if getattr(cur, "request_setup", False):
-                from scripts.duel.duel_state import DuelSetupState
-
-                sm.set(DuelSetupState(initial_arena=getattr(cur, "arena_id", 0)))
-                cur = sm.current
-            elif getattr(cur, "request_menu", False):
-                sm.set(MenuState())
-                cur = sm.current
-        # Multiplayer menu transitions (host/join/back)
-        if hasattr(cur, "name") and cur.name == "MultiplayerMenuState":
-            if getattr(cur, "next_action", None) == "host":
-                cur.next_action = None
-                from scripts.multiplayer_menu import HostSetupState
-
-                sm.set(HostSetupState())
-                cur = sm.current
-            elif getattr(cur, "next_action", None) == "friends":
-                cur.next_action = None
-                from scripts.multiplayer_menu import FriendsState
-
-                sm.set(FriendsState())
-                cur = sm.current
-            elif getattr(cur, "next_action", None) == "join":
-                cur.next_action = None
-                from scripts.multiplayer_menu import JoinGameState
-                from scripts.network.online import Identity
-
-                sm.set(JoinGameState(Identity.load().last_address))
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                sm.set(MenuState())
-                cur = sm.current
-        if hasattr(cur, "name") and cur.name == "HostSetupState":
-            if getattr(cur, "host_request", None):
-                host_level, host_mode = cur.host_request
-                cur.host_request = None
-                _start_hosting(level=host_level, mode=host_mode)
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                from scripts.multiplayer_menu import MultiplayerMenuState
-
-                sm.set(MultiplayerMenuState())
-                cur = sm.current
-        if hasattr(cur, "name") and cur.name == "JoinGameState":
-            if getattr(cur, "join_request", None):
-                host, port = cur.join_request
-                cur.join_request = None
-                from scripts.multiplayer_menu import default_player_name
-                from scripts.multiplayer_state import MultiplayerGameState
-                from scripts.network.online import Identity
-
-                identity = Identity.load()
-                identity.last_address = cur.text.strip()
-                identity.save()
-                sm.set(MultiplayerGameState(host, port, default_player_name()))
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                from scripts.multiplayer_menu import MultiplayerMenuState
-
-                sm.set(MultiplayerMenuState())
-                cur = sm.current
-        # Online: friends list -> finding the friend's game -> playing
-        if hasattr(cur, "name") and cur.name == "FriendsState":
-            if getattr(cur, "join_request", None):
-                code, friend = cur.join_request
-                cur.join_request = None
-                from scripts.multiplayer_menu import JoiningState
-
-                sm.set(JoiningState(code, friend))
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                from scripts.multiplayer_menu import MultiplayerMenuState
-
-                sm.set(MultiplayerMenuState())
-                cur = sm.current
-        if hasattr(cur, "name") and cur.name == "JoiningState":
-            if getattr(cur, "result", None):
-                transport, (host, port), via = cur.result
-                cur.result = None
-                from scripts.multiplayer_menu import default_player_name
-                from scripts.multiplayer_state import MultiplayerGameState
-
-                sm.set(MultiplayerGameState(host, port, default_player_name(), transport=transport, via=via))
-                cur = sm.current
-            elif getattr(cur, "request_back", False):
-                from scripts.multiplayer_menu import FriendsState
-
-                sm.set(FriendsState())
-                cur = sm.current
-        # Generic back handling for submenu states
-        if isinstance(cur, (LevelsState, ArmoryState, OptionsState, WebMultiplayerInfoState)):
-            if getattr(cur, "request_back", False):
-                sm.set(MenuState())
-                cur = sm.current
-        if isinstance(cur, GameState) and getattr(cur, "request_pause", False):
-            sm.push(PauseState())
-        if hasattr(cur, "name") and cur.name == "MultiplayerGameState" and getattr(cur, "request_pause", False):
-            sm.push(PauseState())
-        if isinstance(cur, PauseState) and cur.closed:
-            return_to_menu = cur.return_to_menu
-            restart = cur.restart_requested
-            sm.pop()  # resume underlying state (GameState)
-            if return_to_menu:
-                sm.set(MenuState())
-            elif restart and isinstance(sm.current, GameState):
-                sm.set(fresh_game_state(sm.current.game.level))
+        if _dispatch_state_transitions(sm, caps, _start_hosting):
+            running = False
 
         # --- Update & Render cycle ---
         t_update = time.perf_counter()

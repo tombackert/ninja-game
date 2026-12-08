@@ -1,4 +1,4 @@
-"""ProgressTracker (Issue 22)
+"""ProgressTracker
 
 Automatically discovers playable levels (map JSON files) and tracks unlock
 progression. Replaces static hard-coded `settings.playable_levels` map.

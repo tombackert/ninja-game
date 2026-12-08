@@ -18,7 +18,7 @@ class KeyboardManager:
     def __init__(self, game):
         self.game = game
 
-    # New centralized event processing (Issue 10 migration support)
+    # Centralized event processing
     def process_events(self, events, *, on_jump=None, on_dash=None):
         """Process a batch of pygame events.
 

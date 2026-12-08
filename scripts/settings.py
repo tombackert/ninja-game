@@ -215,7 +215,7 @@ class Settings:
     def set_level_to_playable(self, level):
         """Legacy API used by older code paths to unlock a level.
 
-        Now delegates to ProgressTracker (Issue 22) so that dynamic progression
+        Delegates to ProgressTracker so that dynamic progression
         logic remains the single source of truth. Retains dict update for
         backward compatibility with any code still reading settings directly.
         """
