@@ -120,22 +120,47 @@ class Shot:
 
 
 @dataclass
+class DuelShot:
+    """`beats` beats of a Shadow Duel AI-vs-AI match, from fight tick `start` on."""
+
+    arena: int  # 0=Moonlit Dojo, 1=Twin Pillars, 2=Sky Pagoda
+    start: int
+    beats: int
+    skin0: int = 5  # Shadow
+    skin1: int = 2  # Shogun
+    policy0: str = "shadow_duel_v3.npz"
+    policy1: str = "shadow_duel_v2.npz"
+    seed: int = 101
+    zoom: float = 1.12  # 1.0 = full 416x234 16:9 crop; >1.0 = tighter follow on fighters
+    hud: bool = False
+    brain_hud: bool = False
+    slow: tuple[int, int] | None = None
+    caption: str = ""
+    kicker: str = ""
+    title: str = ""
+    heading: str = ""
+    flash: bool = False
+    mute: bool = False
+
+
+@dataclass
 class Card:
     """A full-screen moment: the title, a menu of the game, the end."""
 
-    kind: str  # "title", "end", "levels" or "store"
+    kind: str  # "title", "title_teaser", "end", "end_teaser", "levels", "store", "duel_setup"
     beats: int
-    bg: Shot | None = None  # gameplay behind it, dimmed
+    bg: Shot | DuelShot | None = None  # gameplay behind it, dimmed
     heading: str = ""
     caption: str = ""
 
 
-Item = Shot | Card
+Item = Shot | DuelShot | Card
 
 # The music: (first bar of the game's track, bars) in order. A bar is 4 beats,
 # 1.5 s. Bars 0-31 run as they are, 8-31 again, then the quiet bars 32-39
 # under the end card, faded out.
-MUSIC = [(0, 32), (8, 24), (32, 8)]
+MUSIC = [(0, 32), (8, 24), (32, 6)]
+MUSIC_TEASER = [(0, 4), (16, 10), (32, 4)]
 
 
 def section(item) -> str:
@@ -464,13 +489,19 @@ class Studio:
         g.players = [g.player]  # one ninja; levels with a second spawn would show it idle
         g.level_card = None  # no level name card over the shots (scripts/transitions.py)
         g.replay = Extras()
-        # The weapon and gear on show are owned (and loaded)
+        # The weapon and gear on show are owned and equipped as run powerups
         for name in {weapon, gear} - {"Default", "None"}:
             item = CollectableManager._ITEM_DEFS[name]
             setattr(g.cm, item.attr, max(getattr(g.cm, item.attr), item.increment))
         g.cm.ammo = max(g.cm.ammo, 50)
+        g.player.run_weapon = weapon
+        g.player.run_ammo = 50 if weapon in ("Gun", "Rifle", "Ninja Stars") else 0
+        g.player.run_gear = gear
+        g.player.run_shield = 1 if gear == "Shield" else 0
         g.player.lives = 99  # a hit the run never took must not end it
         g.BASE_W, g.BASE_H = view
+        g.view_w, g.view_h = view
+        g._sync_camera_zoom = lambda: None
         g.display = pygame.Surface((view[0] + 1, view[1] + 1), pygame.SRCALPHA)
         g.display_2 = pygame.Surface((view[0] + 1, view[1] + 1), pygame.SRCALPHA)
         return gs
@@ -554,6 +585,12 @@ class Studio:
             i += 1
             live = i >= shot.start
             f = i - shot.start
+            if f == 0:
+                # Re-equip in case a pre-cut hit dropped the run powerup
+                g.player.run_weapon = shot.weapon
+                g.player.run_ammo = 50 if shot.weapon in ("Gun", "Rifle", "Ninja Stars") else 0
+                g.player.run_gear = shot.gear
+                g.player.run_shield = 1 if shot.gear == "Shield" else 0
             if f in swaps:
                 set_skin(g.player, swaps[f])
                 self.swapped = f
@@ -606,6 +643,106 @@ class Studio:
                 self.frame_camera(g)  # cut in with a settled camera
         self.listening = False
 
+    def duel_shot(self, shot: DuelShot, frames: int, out=None, render=True):
+        """Yield the frames of a Shadow Duel AI-vs-AI shot, rendered into `out`."""
+        pygame = self.pg
+        from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX
+        from scripts.duel.bots import make_bot
+        from scripts.duel.duel_state import VIEW_H as D_VIEW_H
+        from scripts.duel.duel_state import VIEW_W as D_VIEW_W
+        from scripts.duel.duel_state import DuelGameState
+        from scripts.duel.policy import LiveDuelAgent, NumpyDuelPolicy
+
+        out = out or self.out
+        random.seed(shot.seed)
+        state = DuelGameState(arena_id=shot.arena, showcase=True, best_of=3)
+        state._set_skins(shot.skin0, shot.skin1)
+        state.show_brain_hud = shot.brain_hud
+        if not shot.hud:
+            state._render_hud = lambda *a, **kw: None
+
+        def _make_ctrl(spec: str, seed_off: int):
+            if spec.endswith(".npz"):
+                path = spec if os.path.isabs(spec) else os.path.join(ROOT, "data", "models", spec)
+                pol = NumpyDuelPolicy.load(path)
+                return (
+                    LiveDuelAgent(pol, temperature=0.62, top_p=0.90, reaction_delay=1, seed=shot.seed + seed_off),
+                    None,
+                )
+            return None, make_bot(spec, seed=shot.seed + seed_off)
+
+        state.agent0, bot0 = _make_ctrl(shot.policy0, 11)
+        state.agent1, state.bot1 = _make_ctrl(shot.policy1, 29)
+        if state.agent0 is not None:
+            state.agent0.reset(state.sim, 0)
+        if state.agent1 is not None:
+            state.agent1.reset(state.sim, 1)
+        if bot0 is not None:
+            # Allow scripted bot on fighter 0 if requested
+            orig_decide = state._decide_actions
+
+            def _decide_with_bot0():
+                _, (a1, t1) = orig_decide()
+                t0 = (state.sim.tick % 4) == 0
+                if t0:
+                    state._bot0_act = bot0.act(state.sim, 0)
+                return (getattr(state, "_bot0_act", 0), t0), (a1, t1)
+
+            state._decide_actions = _decide_with_bot0
+
+        # Skip countdown cleanly so start=0 is the first active fight tick
+        self.listening = False
+        while state.match.phase == "countdown":
+            state.update(1 / FPS)
+
+        # Crop to the cinema band between top/bottom black bars (1920 x 824)
+        # so Shadow Duel fights stay 100% square-pixel and completely unobstructed by bars/text.
+        bar_px = 32 * SCALE  # 128 px top & bottom
+        band_h = OUT_H - 2 * bar_px  # 824 px
+        base_cw = D_VIEW_W
+        cw = max(260, round(base_cw / max(1.0, shot.zoom)))
+        ch = min(D_VIEW_H, round(cw * band_h / OUT_W))
+        ox_world = (ARENA_W_PX - D_VIEW_W) // 2
+        oy_world = (ARENA_H_PX - D_VIEW_H) // 2
+        cam: tuple[float, float] | None = None
+        dummy_surf = pygame.Surface((OUT_W, OUT_H))
+
+        shown = 0
+        i = -1
+        while shown < frames:
+            i += 1
+            live = i >= shot.start
+            f = i - shot.start
+            self.listening = live and not shot.mute
+            state.update(1 / FPS)
+            if live:
+                self.shot_frame = f
+                if render:
+                    if shot.hud or shot.brain_hud:
+                        state.render(out)
+                    else:
+                        state.render(dummy_surf)
+                        ws = state._world_surf
+                        f0, f1 = state.sim.fighters[0], state.sim.fighters[1]
+                        mx = (f0.cx + f1.cx) * 0.5 - ox_world
+                        my = (f0.cy + f1.cy) * 0.5 - oy_world
+                        tx = min(max(mx - cw / 2, 0.0), float(D_VIEW_W - cw))
+                        ty = min(max(my - ch / 2, 0.0), float(D_VIEW_H - ch))
+                        cam = (
+                            (tx, ty) if cam is None else (cam[0] + (tx - cam[0]) * 0.14, cam[1] + (ty - cam[1]) * 0.14)
+                        )
+                        sub = ws.subsurface((round(cam[0]), round(cam[1]), cw, ch))
+                        out.fill((0, 0, 0))
+                        out.blit(pygame.transform.scale(sub, (OUT_W, band_h)), (0, bar_px))
+                held = 2 if shot.slow and shot.slow[0] <= f < shot.slow[1] else 1
+                clean = out.copy() if held > 1 else None
+                for h in range(min(held, frames - shown)):
+                    if h:
+                        out.blit(clean, (0, 0))
+                    shown += 1
+                    yield out
+        self.listening = False
+
     def to_grid(self, x: float, y: float) -> tuple[float, float]:
         """World px -> the overlay grid (480x270) of the frame being drawn."""
         k = VIEW_W / self.view[0]
@@ -634,18 +771,18 @@ class Studio:
         layer.blit(surf, (round(x), round(center[1] - surf.get_height() / 2)))
         return surf.get_width()
 
-    def caption(self, layer, text, age, left, y=VIEW_H - 34):
-        """Big line at the bottom: slides up when it appears, fades before it leaves."""
-        rise = max(0, 6 - age)
+    def caption(self, layer, text, age, left, y=VIEW_H - 16):
+        """Big line centered inside the bottom cinema bar: slides up, fades cleanly."""
+        rise = max(0, 5 - age)
         alpha = min(255, age * 40, left * 40)
         self.text(layer, text, 16, (VIEW_W / 2, y + rise), alpha=alpha)
 
     def lower_third(self, layer, kicker, title, age, left, title_age):
-        """Chapter and level, bottom left: an orange bar grows, the lines slide in."""
+        """Lower-third anchored cleanly inside the bottom cinema bar (y = 242..266)."""
         pygame = self.pg
         out = min(1.0, left / 8)
-        x, base = 18, VIEW_H - 22
-        bar_h = round(30 * ease_out(age / 8) * out)
+        x, base = 18, VIEW_H - 4
+        bar_h = round(24 * ease_out(age / 8) * out)
         if bar_h:
             pygame.draw.rect(layer, ACCENT, (x, base - bar_h, 3, bar_h))
 
@@ -655,11 +792,11 @@ class Studio:
         if kicker:
             slide, alpha = slid(age)
             self.text(
-                layer, kicker, 8, (x + 8 - slide, base - 26), color=ACCENT, shadow=None, alpha=alpha, anchor="left"
+                layer, kicker, 8, (x + 8 - slide, base - 21), color=ACCENT, shadow=None, alpha=alpha, anchor="left"
             )
         if title:
             slide, alpha = slid(title_age)
-            self.text(layer, title, 16, (x + 7 - slide, base - 9), alpha=alpha, anchor="left")
+            self.text(layer, title, 16, (x + 7 - slide, base - 8), alpha=alpha, anchor="left")
 
     def heading(self, layer, text, age, left):
         """A section's name in the middle: punches in, a line runs out under it."""
@@ -678,13 +815,13 @@ class Studio:
             pygame.draw.rect(layer, ACCENT, (VIEW_W / 2 - w, VIEW_H / 2 + 14, 2 * w, 2))
 
     def tag(self, layer, text, at, color=WHITE, alpha=255):
-        """A name tag pointing down at `at` (grid px)."""
+        """A name tag pointing down at `at` (grid px), clamped inside the cinema frame."""
         pygame = self.pg
         font = self.font[8]
         glyphs = font.render(text, False, color)
         w, h = glyphs.get_width() + 6, glyphs.get_height() + 3
         x = round(min(max(at[0] - w / 2, 2), VIEW_W - w - 2))
-        y = round(at[1] - h - 4)
+        y = round(min(max(at[1] - h - 4, 34), VIEW_H - 34 - h - 3))
         box = pygame.Surface((w, h + 3), pygame.SRCALPHA)
         pygame.draw.rect(box, (*INK, 215), (0, 0, w, h))
         pygame.draw.rect(box, (*color, 255), (0, h - 1, w, 1))
@@ -699,21 +836,32 @@ class Studio:
         r = entity.rect()
         return self.to_grid(r.centerx, r.top - 2)
 
-    def callout(self, layer, kind, age):
-        """Name the enemy of this kind nearest the middle of the picture."""
-        g = self.game
-        cx, cy = self.scroll[0] + self.view[0] / 2, self.scroll[1] + self.view[1] / 2
-        near = [e for e in g.enemies if e.kind.name == kind]
-        if not near:
-            return
-        e = min(near, key=lambda e: (e.pos[0] - cx) ** 2 + (e.pos[1] - cy) ** 2)
-        x, y = self.entity_top(e)
-        if -10 < x < VIEW_W + 10 and 0 < y < VIEW_H + 20:
-            self.tag(layer, kind.upper(), (x, y), color=ACCENT, alpha=min(255, age * 50))
+    def callouts_bottom(self, layer, kinds: tuple[str, ...], age: int, left: int) -> None:
+        """Render enemy kind badge(s) anchored cleanly inside the bottom-right cinema bar."""
+        pygame = self.pg
+        font = self.font[8]
+        alpha = round(255 * min(1.0, age / 6, left / 8))
+        slide = round(8 * (1 - ease_out(age / 8)))
+        x = VIEW_W - 18 + slide
+        cy = VIEW_H - 16
+        for kind in reversed(kinds):
+            label = kind.upper()
+            glyphs = font.render(label, False, WHITE)
+            pad_x, pad_y = 6, 4
+            w = glyphs.get_width() + pad_x * 2
+            h = glyphs.get_height() + pad_y * 2
+            x -= w
+            box = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.rect(box, (*INK, 235), (0, 0, w, h))
+            pygame.draw.rect(box, (*ACCENT, 255), (0, h - 2, w, 2))
+            box.blit(glyphs, (pad_x, pad_y - 1))
+            box.set_alpha(alpha)
+            layer.blit(box, (round(x), round(cy - h / 2)))
+            x -= 6
 
     def race_hud(self, layer, puppets):
         t = self.run_tick / FPS
-        self.text(layer, f"{int(t // 60):02}:{t % 60:05.2f}", 16, (VIEW_W / 2, 18), shadow=None)
+        self.text(layer, f"{int(t // 60):02}:{t % 60:05.2f}", 16, (VIEW_W / 2, 16), shadow=None)
         you = self.entity_top(self.game.player)
         self.tag(layer, "YOU", you)
         for p in puppets:
@@ -722,8 +870,8 @@ class Studio:
                 y = min(y, you[1]) - 13
             self.tag(layer, "BEST RUN", (x, y), color=GHOST_TINT)
 
-    def skin_swap(self, layer, shot: Shot) -> None:
-        """The name of the skin on show over the ninja; a ring bursts where it changes."""
+    def skin_swap(self, layer, shot: Shot, left: int) -> None:
+        """Skin name anchored cleanly inside the bottom-left cinema bar (no circles or dots)."""
         pygame = self.pg
         f = self.shot_frame
         current = [(at, name) for at, _, name in shot.skins if at <= f]
@@ -731,12 +879,19 @@ class Studio:
             return
         at, name = current[-1]
         age = f - at
-        r = self.game.player.rect()
-        x, y = self.to_grid(r.centerx, r.centery)
-        if age < 10 and at > 0:
-            k = ease_out(age / 10)
-            pygame.draw.circle(layer, (*WHITE, round(230 * (1 - k))), (round(x), round(y)), round(6 + 18 * k), 2)
-        self.tag(layer, name, self.entity_top(self.game.player), color=ACCENT, alpha=min(255, (age + 1) * 50))
+        out = min(1.0, left / 8)
+        bx, base = 18, VIEW_H - 4
+        bar_h = round(24 * ease_out(f / 8) * out)
+        if bar_h:
+            pygame.draw.rect(layer, ACCENT, (bx, base - bar_h, 3, bar_h))
+        kicker_alpha = round(255 * min(1.0, f / 6) * out)
+        kicker_text = shot.kicker or f"{len(shot.skins)} SKINS"
+        self.text(
+            layer, kicker_text, 8, (bx + 8, base - 21), color=ACCENT, shadow=None, alpha=kicker_alpha, anchor="left"
+        )
+        slide = round(8 * (1 - ease_out(age / 7)))
+        name_alpha = round(255 * min(1.0, (age + 1) / 4) * out)
+        self.text(layer, name, 16, (bx + 7 - slide, base - 8), alpha=name_alpha, anchor="left")
 
     def letterbox(self, layer, k):
         h = round(32 * k)
@@ -749,8 +904,11 @@ class Studio:
         """Yield the background frames of a card (a dimmed shot or level)."""
         pygame = self.pg
         dim = pygame.Surface((OUT_W, OUT_H), pygame.SRCALPHA)
-        dim.fill((*INK, 150 if card.kind != "end" else 170))
-        if card.bg:
+        dim.fill((*INK, 175 if card.kind in ("end", "end_teaser") else 150))
+        if isinstance(card.bg, DuelShot):
+            bg = DuelShot(**{**card.bg.__dict__, "mute": True})
+            source = self.duel_shot(bg, frames)
+        elif card.bg:
             bg = Shot(**{**card.bg.__dict__, "mute": True})
             source = self.shot(bg, frames)
         else:
@@ -781,51 +939,77 @@ class Studio:
 
         return [g.assets[f"player/{p}/run"].copy() for p in CollectableManager.SKIN_PATHS]
 
-    def title_layer(self, layer, i, anims):
+    def title_layer(self, layer, i, anims, teaser: bool = False):
         drop = max(0.0, 1 - i / 10)
-        y = 108 - round(70 * drop * drop) + (3 if 10 <= i < 14 else 0)
+        y = 102 - round(60 * drop * drop) + (3 if 10 <= i < 14 else 0)
         self.text(layer, "NINJA GAME", 32, (VIEW_W / 2, y))
-        if i >= 18:
-            alpha = min(255, (i - 18) * 32)
-            self.text(layer, "A FAST PIXEL-ART PLATFORMER", 8, (VIEW_W / 2, 148), shadow=None, alpha=alpha)
-        if i >= 26:
-            alpha = min(255, (i - 26) * 32)
+        if teaser:
+            if i >= 12:
+                alpha = min(255, (i - 12) * 36)
+                self.text(
+                    layer,
+                    "ONE BLADE. NO MERCY.",
+                    8,
+                    (VIEW_W / 2, 142),
+                    color=ACCENT,
+                    shadow=None,
+                    alpha=alpha,
+                )
+        else:
+            if i >= 18:
+                alpha = min(255, (i - 18) * 32)
+                self.text(layer, "A FAST PIXEL-ART PLATFORMER", 8, (VIEW_W / 2, 140), shadow=None, alpha=alpha)
+            if i >= 26:
+                alpha = min(255, (i - 26) * 32)
+                self.text(
+                    layer,
+                    "CAMPAIGN / SHADOW DUEL / MULTIPLAYER",
+                    8,
+                    (VIEW_W / 2, 156),
+                    color=ACCENT,
+                    shadow=None,
+                    alpha=alpha,
+                )
+        if i >= 10:
+            img = self.pg.transform.scale_by(anims[0].img(), 3)
+            layer.blit(img, (VIEW_W / 2 - img.get_width() / 2, 176))
+
+    def end_layer(self, layer, i, anims, teaser: bool = False):
+        drop = max(0.0, 1 - i / 10)
+        self.text(layer, "NINJA GAME", 32, (VIEW_W / 2, 62 - round(14 * drop * drop)))
+        n = len(anims)
+        for k, anim in enumerate(anims):
+            delay = (4 + k * 2) if teaser else (6 + k * 3)
+            if i < delay:
+                continue
+            img = self.pg.transform.scale_by(anim.img(), 3)
+            x = VIEW_W / 2 + (k - (n - 1) / 2) * 50
+            pop = 1 - ease_out((i - delay) / 8)
+            layer.blit(img, (round(x - img.get_width() / 2), 86 - round(10 * pop)))
+        t1 = 18 if teaser else 32
+        t2 = 34 if teaser else 56
+        if i >= t1:
+            alpha = min(255, (i - t1) * 36)
+            self.text(layer, "PLAY FREE NOW", 16, (VIEW_W / 2, 160), alpha=alpha)
             self.text(
                 layer,
-                "42 LEVELS  -  7 WORLDS  -  ONLINE MULTIPLAYER",
+                "ITCH.IO / WINDOWS / MACOS / LINUX",
                 8,
-                (VIEW_W / 2, 164),
+                (VIEW_W / 2, 184),
                 color=ACCENT,
                 shadow=None,
                 alpha=alpha,
             )
-        if i >= 10:
-            img = self.pg.transform.scale_by(anims[0].img(), 3)
-            layer.blit(img, (VIEW_W / 2 - img.get_width() / 2, 190))
-
-    def end_layer(self, layer, i, anims):
-        drop = max(0.0, 1 - i / 10)
-        self.text(layer, "NINJA GAME", 32, (VIEW_W / 2, 46 - round(40 * drop * drop)))
-        n = len(anims)
-        for k, anim in enumerate(anims):
-            if i < 8 + k * 4:
-                continue
-            img = self.pg.transform.scale_by(anim.img(), 3)
-            x = VIEW_W / 2 + (k - (n - 1) / 2) * 50
-            pop = 1 - ease_out((i - 8 - k * 4) / 8)
-            layer.blit(img, (round(x - img.get_width() / 2), 80 - round(12 * pop)))
-        if i >= 50:
-            alpha = min(255, (i - 50) * 32)
-            self.text(layer, "FREE & OPEN SOURCE", 16, (VIEW_W / 2, 160), alpha=alpha)
+        if i >= t2:
+            alpha = min(255, (i - t2) * 36)
             self.text(
-                layer, "WINDOWS  -  MACOS  -  LINUX", 8, (VIEW_W / 2, 184), color=ACCENT, shadow=None, alpha=alpha
+                layer,
+                "OPEN SOURCE / github.com/tombackert/ninja-game",
+                8,
+                (VIEW_W / 2, 208),
+                shadow=None,
+                alpha=alpha,
             )
-        if i >= 70:
-            alpha = min(255, (i - 70) * 32)
-            self.text(layer, "github.com/tombackert/ninja-game", 8, (VIEW_W / 2, 206), shadow=None, alpha=alpha)
-        if i >= 95:
-            alpha = min(255, (i - 95) * 32)
-            self.text(layer, "PLAY IT. MOD IT. STAR IT.", 8, (VIEW_W / 2, 234), color=ACCENT, shadow=None, alpha=alpha)
 
     def menu_panel(self, kind: str):
         """A menu of the game as it looks in the window, 1280x720, and a step function."""
@@ -850,6 +1034,16 @@ class Studio:
             def step(i):
                 if i and i % 23 == 0:
                     state.widget.move_down()
+
+        elif kind == "duel_setup":
+            from scripts.duel.duel_state import DuelSetupState
+
+            state = DuelSetupState()
+            state.update(1 / FPS)
+
+            def step(i):
+                if i and i % 24 == 0:
+                    state.handle_actions(["menu_right"])
 
         else:
             from scripts.state_manager import StoreState
@@ -880,10 +1074,10 @@ class Studio:
         pygame.draw.rect(shadow, (0, 0, 0, 120), shadow.get_rect(), border_radius=18)
         for i, frame in enumerate(self.card(card, frames)):
             surf = panel(i)
-            k = 0.86 + 0.08 * ease_out(i / 18)
+            k = 0.72 + 0.06 * ease_out(i / 18)
             w, h = round(1280 * k), round(720 * k)
             img = pygame.transform.smoothscale(surf, (w, h))
-            x, y = (OUT_W - w) // 2, (OUT_H - h) // 2 - 70
+            x, y = (OUT_W - w) // 2, (OUT_H - h) // 2
             frame.blit(pygame.transform.smoothscale(shadow, (w + 40, h + 40)), (x - 20, y - 6))
             pygame.draw.rect(frame, ACCENT, (x - 4, y - 4, w + 8, h + 8), border_radius=6)
             frame.blit(img, (x, y))
@@ -911,7 +1105,7 @@ class Studio:
             spans.append(span)
         ages: dict = {}
         # Up to the title the picture is letterboxed, the captions sit in the bar
-        opening = next((k for k, it in enumerate(timeline) if getattr(it, "kind", "") == "title"), 0)
+        opening = next((k for k, it in enumerate(timeline) if getattr(it, "kind", "") in ("title", "title_teaser")), 0)
         for k, item in enumerate(timeline):
             if k < first or (last is not None and k > last):
                 continue
@@ -925,48 +1119,47 @@ class Studio:
             if isinstance(item, Shot):
                 source = self.shot(item, n)
                 anims = None
-            elif item.kind in ("levels", "store"):
+            elif isinstance(item, DuelShot):
+                source = self.duel_shot(item, n)
+                anims = None
+            elif item.kind in ("levels", "store", "duel_setup"):
                 source = self.ui_card(item, n)
+                anims = None
             else:
                 source = self.card(item, n)
                 g0 = self.stage(0, 0).game
-                anims = self.run_anims(g0) if item.kind == "end" else self.idle_anims(g0)
+                anims = self.run_anims(g0) if item.kind in ("end", "end_teaser") else self.idle_anims(g0)
             for i, frame in enumerate(source):
                 layer = self.layer()
+                # Cinema bars across the entire cut: all text sits cleanly on pure black bars
+                self.letterbox(layer, 1.0)
                 if isinstance(item, Shot):
                     if item.callouts:
-                        for kind in item.callouts:
-                            self.callout(layer, kind, i)
+                        self.callouts_bottom(layer, item.callouts, i, n - i)
                     if item.tag:
                         self.tag(layer, item.tag, self.entity_top(self.game.player), alpha=min(255, i * 40))
                     if item.skins:
-                        self.skin_swap(layer, item)
+                        self.skin_swap(layer, item, n - i)
                     for puppet, (_, _, _, tag) in zip(self.puppets[1 if item.ghost else 0 :], item.rivals):
                         if tag:
                             self.tag(layer, tag, self.entity_top(puppet.entity), color=ACCENT, alpha=min(255, i * 40))
                     if item.race:
                         self.race_hud(layer, self.puppets[:1])
-                elif item.kind == "title":
-                    self.letterbox(layer, 1 - ease_out(i / 20))
-                    self.title_layer(layer, i, anims)
+                elif isinstance(item, Card) and item.kind in ("title", "title_teaser"):
+                    self.title_layer(layer, i, anims, teaser=(item.kind == "title_teaser"))
                     for a in anims:
                         a.update()
-                elif item.kind == "end":
-                    self.end_layer(layer, i, anims)
+                elif isinstance(item, Card) and item.kind in ("end", "end_teaser"):
+                    self.end_layer(layer, i, anims, teaser=(item.kind == "end_teaser"))
                     for a in anims:
                         a.update()
-                if k < opening:
-                    self.letterbox(layer, 1.0)
                 for key, draw in (("caption", self.caption), ("heading", self.heading)):
                     text = getattr(item, key, "")
                     if text:
                         age, left = ages[key]
-                        if key == "caption" and k < opening:
-                            self.caption(layer, text, age, left, y=VIEW_H - 17)
-                        else:
-                            draw(layer, text, age, left)
+                        draw(layer, text, age, left)
                         ages[key] = (age + 1, left - 1)
-                if getattr(item, "kicker", "") or getattr(item, "title", ""):
+                if not getattr(item, "skins", ()) and (getattr(item, "kicker", "") or getattr(item, "title", "")):
                     # The bar stays while the chapter does; a new level's name slides in anew
                     bar_age, left = ages.get("kicker") or ages["title"]
                     title_age, _ = ages.get("title", (bar_age, left))
@@ -975,13 +1168,13 @@ class Studio:
                         if key in ages:
                             ages[key] = (ages[key][0] + 1, ages[key][1] - 1)
                 frame.blit(pygame.transform.scale_by(layer, SCALE), (0, 0))
-                if k == 0 and i < 40:
+                if k == 0 and i < 36:
                     fade = pygame.Surface((OUT_W, OUT_H), pygame.SRCALPHA)
-                    fade.fill((0, 0, 0, round(255 * (1 - i / 40))))
+                    fade.fill((0, 0, 0, round(255 * (1 - i / 36))))
                     frame.blit(fade, (0, 0))
                 # A white flash on the title and where a new section starts
                 strength = 0
-                if getattr(item, "flash", False) or getattr(item, "kind", "") == "title":
+                if getattr(item, "flash", False) or getattr(item, "kind", "") in ("title", "title_teaser"):
                     strength = 210
                 elif k > opening and section(item) and section(prev) != section(item):
                     strength = 110
@@ -1009,7 +1202,7 @@ class Studio:
         cx = SOCIAL_VIEW[0] / 2
         self.text(layer, "NINJA GAME", 32, (cx, 118))
         self.text(layer, "A FAST PIXEL-ART PLATFORMER IN PURE PYTHON", 8, (cx, 160), shadow=None)
-        self.text(layer, "GHOST REPLAYS - MULTIPLAYER - LEVEL EDITOR - RL ENV", 8, (cx, 178), shadow=None)
+        self.text(layer, "CAMPAIGN / SHADOW DUEL AI / MULTIPLAYER / LEVEL EDITOR", 8, (cx, 178), shadow=None)
         anims = self.idle_anims(g)
         for k, anim in enumerate(anims):
             img = pygame.transform.scale_by(anim.img(), 2)
@@ -1033,6 +1226,138 @@ class Studio:
                     grid.blit(frame, (c * (w + GRID_GAP), r * (h + GRID_GAP)))
         return grid
 
+    def _blit_logo(self, surf, cx: int, cy: int) -> None:
+        pygame = self.pg
+        logo = pygame.image.load(os.path.join(ROOT, "docs", "media", "logo.png")).convert_alpha()
+        mask = pygame.mask.from_surface(logo)
+        shadow = mask.to_surface(setcolor=(12, 14, 30, 190), unsetcolor=(0, 0, 0, 0))
+        x = cx - logo.get_width() // 2
+        y = cy - logo.get_height() // 2
+        for ox, oy in ((0, 4), (4, 4), (-2, 2), (2, 2), (0, 6)):
+            surf.blit(shadow, (x + ox, y + oy))
+        surf.blit(logo, (x, y))
+
+    def _duel_still(self, shot: DuelShot, out):
+        """Render a crisp full-16:9 Shadow Duel still (no letterbox bars) zoomed cleanly onto both fighters."""
+        pygame = self.pg
+        from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX
+        from scripts.duel.duel_state import VIEW_H as D_VIEW_H
+        from scripts.duel.duel_state import VIEW_W as D_VIEW_W
+        from scripts.duel.duel_state import DuelGameState
+        from scripts.duel.policy import LiveDuelAgent, NumpyDuelPolicy
+
+        st = DuelGameState(arena_id=shot.arena, showcase=True, best_of=3)
+        st._set_skins(shot.skin0, shot.skin1)
+        st.show_brain_hud = False
+        st._render_hud = lambda *a, **kw: None
+        p0 = NumpyDuelPolicy.load(os.path.join(ROOT, "data", "models", shot.policy0))
+        p1 = NumpyDuelPolicy.load(os.path.join(ROOT, "data", "models", shot.policy1))
+        st.agent0 = LiveDuelAgent(p0, temperature=0.62, top_p=0.90, reaction_delay=1, seed=shot.seed + 11)
+        st.agent1 = LiveDuelAgent(p1, temperature=0.62, top_p=0.90, reaction_delay=1, seed=shot.seed + 29)
+        st.agent0.reset(st.sim, 0)
+        st.agent1.reset(st.sim, 1)
+        while st.match.phase == "countdown":
+            st.update(1 / FPS)
+        for _ in range(shot.start):
+            st.update(1 / FPS)
+        st.render(out)
+        ws = st._world_surf
+        ox_w = (ARENA_W_PX - D_VIEW_W) // 2
+        oy_w = (ARENA_H_PX - D_VIEW_H) // 2
+        f0, f1 = st.sim.fighters[0], st.sim.fighters[1]
+        cw = round(D_VIEW_W / shot.zoom)
+        ch = round(cw * 9 / 16)
+        mx = (f0.cx + f1.cx) * 0.5 - ox_w
+        my = (f0.cy + f1.cy) * 0.5 - oy_w - 14
+        cx = round(min(max(mx - cw / 2, 0.0), float(D_VIEW_W - cw)))
+        cy = round(min(max(my - ch / 2, 0.0), float(D_VIEW_H - ch)))
+        sub = ws.subsurface((cx, cy, cw, ch))
+        pygame.transform.scale(sub, out.get_size(), out)
+        return st
+
+    def itch_assets(self, out_dir: str) -> list[str]:
+        """Render zero-stretch 630x500 itch.io covers + TIGHT 1080p preview screenshots."""
+        pygame = self.pg
+        os.makedirs(out_dir, exist_ok=True)
+        written: list[str] = []
+
+        # 1. Primary Cover (630x500): Lush Cherry Blossom Sky + Cast, native 16:9 2x center-crop (0% stretch)
+        vw, vh = 444, 250
+        full = pygame.Surface((vw * 2, vh * 2))
+        gs = self.stage(1, 0, view=(vw, vh))
+        g = gs.game
+        g.transition = 0
+        g.players = []
+        g.scroll = [175 - vw / 2, 42 - vh / 2]
+        for _ in range(60):
+            g.step()
+        self.renderer.render(g, full)
+        cov = full.subsurface(((vw * 2 - 630) // 2, 0, 630, 500)).copy()
+        dim = pygame.Surface((630, 500), pygame.SRCALPHA)
+        dim.fill((*INK, 65))
+        cov.blit(dim, (0, 0))
+        self._blit_logo(cov, 315, 148)
+        layer = pygame.Surface((315, 250), pygame.SRCALPHA)
+        self.text(layer, "FAST PIXEL-ART PLATFORMER", 8, (157.5, 128), color=WHITE, shadow=None)
+        self.text(layer, "CAMPAIGN / SHADOW DUEL / ONLINE", 8, (157.5, 144), color=ACCENT, shadow=None)
+        anims = self.idle_anims(g)
+        for idx, sk in enumerate((0, 1, 2, 4, 5, 6, 7)):
+            img = pygame.transform.scale_by(anims[sk].img(), 2)
+            x = 157.5 + (idx - 3) * 36 - img.get_width() / 2
+            layer.blit(img, (round(x), 184))
+        cov.blit(pygame.transform.scale_by(layer, 2), (0, 0))
+        p_cov = os.path.join(out_dir, "cover.png")
+        pygame.image.save(cov, p_cov)
+        written.append(p_cov)
+
+        # 2. Alternate Cover (630x500): Sky Pagoda Shadow Duel, exact 2x square pixels (0% stretch)
+        from scripts.duel.duel_state import VIEW_H as D_VIEW_H
+        from scripts.duel.duel_state import VIEW_W as D_VIEW_W
+
+        dummy = pygame.Surface((OUT_W, OUT_H))
+        st = self._duel_still(
+            DuelShot(
+                2,
+                268,
+                1,
+                skin0=1,
+                skin1=5,
+                policy0="shadow_duel_v3.npz",
+                policy1="shadow_duel_v2.npz",
+                seed=106,
+                zoom=1.0,
+            ),
+            dummy,
+        )
+        sub = st._world_surf.subsurface(((D_VIEW_W - 315) // 2, D_VIEW_H - 250, 315, 250))
+        cov_b = pygame.transform.scale(sub, (630, 500))
+        grad = pygame.Surface((630, 230), pygame.SRCALPHA)
+        for y in range(230):
+            pygame.draw.line(grad, (*INK, round(140 * max(0.0, 1.0 - y / 230.0))), (0, y), (630, y))
+        cov_b.blit(grad, (0, 0))
+        self._blit_logo(cov_b, 315, 108)
+        layer_b = pygame.Surface((315, 250), pygame.SRCALPHA)
+        self.text(layer_b, "CAMPAIGN / SHADOW DUEL / ONLINE", 8, (157.5, 100), color=ACCENT, shadow=None)
+        cov_b.blit(pygame.transform.scale_by(layer_b, 2), (0, 0))
+        p_cov_b = os.path.join(out_dir, "cover_pagoda.png")
+        pygame.image.save(cov_b, p_cov_b)
+        written.append(p_cov_b)
+
+        # 3. Hand-curated TIGHT (320x180 -> 1920x1080) Preview Screenshots (clean, zero HUD/text overlap)
+        frame = pygame.Surface((OUT_W, OUT_H))
+        for filename, item in ITCH_SCREENSHOTS:
+            if isinstance(item, DuelShot):
+                self._duel_still(item, frame)
+            else:
+                n_frames = 38 if item.weapon == "Grapple Hook" else 4
+                for f_idx, _ in enumerate(self.shot(item, n_frames, out=frame)):
+                    if f_idx == n_frames - 1:
+                        break
+            path = os.path.join(out_dir, filename)
+            pygame.image.save(frame, path)
+            written.append(path)
+        return written
+
 
 # --- audio ---------------------------------------------------------------
 RATE = 44100
@@ -1054,6 +1379,8 @@ SFX_GAIN = {
     "checkpoint": 0.4,
     "heart": 0.35,
     "crumble": 0.3,
+    "spring": 0.35,
+    "level_clear": 0.35,
 }
 
 
@@ -1069,18 +1396,19 @@ def read_wav(path):
     return np.repeat(samples, 2, axis=1) if channels == 1 else samples
 
 
-def arrange_music(n: int):
-    """The track's bars in MUSIC's order, joined with short crossfades, n samples long."""
+def arrange_music(n: int, music=None):
+    """The track's bars in `music`'s order, joined with short crossfades, n samples long."""
     import numpy as np
 
+    plan = MUSIC if music is None else music
     track = read_wav(os.path.join(ROOT, "data", "music", "music_0.wav"))
     bar = 4 * BEAT * RATE
     xf = int(0.012 * RATE)
     out = np.zeros((n, 2))
     pos = 0
-    for k, (first, bars) in enumerate(MUSIC):
-        a = 0 if k == 0 else int(round(PHASE * RATE + first * bar))
-        b = int(round(PHASE * RATE + (first + bars) * bar)) if k < len(MUSIC) - 1 else len(track)
+    for k, (first, bars) in enumerate(plan):
+        a = 0 if k == 0 and first == 0 else int(round(PHASE * RATE + first * bar))
+        b = int(round(PHASE * RATE + (first + bars) * bar)) if k < len(plan) - 1 else len(track)
         piece = track[a : b + xf].copy()
         if k:  # fade in over the previous piece's tail
             ramp = np.linspace(0, 1, xf)[:, None]
@@ -1131,12 +1459,12 @@ def synth(kind: str):
 SYNTH_GAIN = {"boom": 0.9, "whoosh": 0.35, "riser": 0.4}
 
 
-def mix(cues, total_frames, path) -> None:
+def mix(cues, total_frames, path, music=None, fade_s: float = 3.0) -> None:
     """Music, the cued sound effects and the trailer's own, as a 16-bit stereo WAV."""
     import numpy as np
 
     n = int(total_frames / FPS * RATE)
-    out = arrange_music(n) * MUSIC_GAIN
+    out = arrange_music(n, music=music) * MUSIC_GAIN
     sfx = {name: read_wav(os.path.join(ROOT, "data", "sfx", f"{name}.wav")) for name in SFX_GAIN}
     made = {}
     for frame, name, volume in cues:
@@ -1153,8 +1481,9 @@ def mix(cues, total_frames, path) -> None:
         end = min(n, start + len(clip))
         if end > a:
             out[a:end] += clip[a - start : end - start] * gain
-    fade_out = int(3.0 * RATE)
-    out[-fade_out:] *= np.linspace(1, 0, fade_out)[:, None]
+    fade_out = min(n, int(fade_s * RATE))
+    if fade_out:
+        out[-fade_out:] *= np.linspace(1, 0, fade_out)[:, None]
     out *= min(1.0, 0.89 * 32767 / (np.abs(out).max() or 1))  # peak at -1 dBFS at most
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
@@ -1163,7 +1492,7 @@ def mix(cues, total_frames, path) -> None:
         w.writeframes(np.round(out).astype(np.int16).tobytes())
 
 
-def sound_design(timeline) -> list[tuple[int, str]]:
+def sound_design(timeline) -> list[tuple[int, str, float]]:
     """The trailer's own cues: a riser into and an impact on the title, a whoosh
     where a new section (lower third's kicker, a menu) starts, an impact on the end card."""
     cues = []
@@ -1171,9 +1500,9 @@ def sound_design(timeline) -> list[tuple[int, str]]:
     for item, n in zip(timeline, item_frames(timeline)):
         kind = getattr(item, "kind", "")
         section_ = section(item) or kind
-        if kind == "title":
+        if kind in ("title", "title_teaser"):
             cues += [(at, "riser", 1.0), (at, "boom", 1.0)]
-        elif kind == "end":
+        elif kind in ("end", "end_teaser"):
             cues.append((at, "boom", 1.0))
         elif section_ and section_ != prev:
             cues.append((at, "whoosh", 1.0))
@@ -1194,14 +1523,20 @@ def parse_range(text: str | None, n: int) -> range:
     return range(int(a), int(b or a) + 1)
 
 
-def render_segment(studio, items: range, out: str) -> None:
+def get_cut(name: str) -> tuple[list[Item], list[tuple[int, int]], str, float]:
+    if name == "teaser":
+        return TEASER_TIMELINE, MUSIC_TEASER, "teaser", 1.5
+    return TIMELINE, MUSIC, "trailer", 3.0
+
+
+def render_segment(studio, timeline: list[Item], items: range, out: str) -> None:
     """Items `items` of the timeline as a lossless video, their sound cues beside it."""
     pygame = studio.pg
     raw = f"-f rawvideo -pix_fmt rgb24 -s {OUT_W}x{OUT_H} -r {FPS} -i -".split()
     lossless = "-c:v libx264rgb -qp 0 -preset ultrafast".split()
     enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", *raw, *lossless, out], stdin=subprocess.PIPE)
     assert enc.stdin
-    for frame in studio.frames(TIMELINE, first=items.start, last=items.stop - 1):
+    for frame in studio.frames(timeline, first=items.start, last=items.stop - 1):
         enc.stdin.write(pygame.image.tobytes(frame, "RGB"))
     enc.stdin.close()
     if enc.wait():
@@ -1210,9 +1545,9 @@ def render_segment(studio, items: range, out: str) -> None:
         json.dump({"frames": studio.frame_no, "cues": studio.cues}, f)
 
 
-def render_master(master: str, tmp: str, jobs: int) -> tuple[int, list]:
+def render_master(cut: str, timeline: list[Item], master: str, tmp: str, jobs: int) -> tuple[int, list]:
     """Render the timeline in `jobs` processes at once and join the pieces."""
-    lengths = item_frames(TIMELINE)
+    lengths = item_frames(timeline)
     total = sum(lengths)
     # Contiguous runs of items, about the same number of frames each
     bounds, acc, start = [], 0, 0
@@ -1225,7 +1560,7 @@ def render_master(master: str, tmp: str, jobs: int) -> tuple[int, list]:
     procs = []
     for a, b in bounds:
         out = os.path.join(tmp, f"seg-{a:03}.mkv")
-        cmd = [sys.executable, os.path.abspath(__file__), "--segment", f"{a}-{b}", "--seg-out", out]
+        cmd = [sys.executable, os.path.abspath(__file__), "--cut", cut, "--segment", f"{a}-{b}", "--seg-out", out]
         procs.append((a, b, out, subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
     cues, listing = [], os.path.join(tmp, "segments.txt")
     with open(listing, "w") as f:
@@ -1255,38 +1590,46 @@ def render(args) -> None:
         print(levels)
         return
 
+    if args.itch:
+        itch_dir = args.out or os.path.join(OUT_DIR, "itch")
+        for p in studio.itch_assets(itch_dir):
+            print(p)
+        return
+
+    timeline, music, stem, fade_s = get_cut(args.cut)
+
     if args.sheet is not None:
-        picks_of = parse_range(args.sheet, len(TIMELINE))
-        lengths = item_frames(TIMELINE)
+        picks_of = parse_range(args.sheet, len(timeline))
+        lengths = item_frames(timeline)
         thumbs = []
         for k in picks_of:
             n = lengths[k]
             picks = {0, n // 2, n - 1}
-            for i, frame in enumerate(studio.frames(TIMELINE, first=k, last=k)):
+            for i, frame in enumerate(studio.frames(timeline, first=k, last=k)):
                 if i in picks:
                     thumbs.append(pygame.transform.smoothscale(frame, (w // 4, h // 4)))
         rows = (len(thumbs) + 2) // 3
         sheet = pygame.Surface((w // 4 * 3, h // 4 * rows))
         for k, t in enumerate(thumbs):
             sheet.blit(t, (k % 3 * w // 4, k // 3 * h // 4))
-        path = args.out or os.path.join(tempfile.gettempdir(), "trailer-sheet.png")
+        path = args.out or os.path.join(tempfile.gettempdir(), f"{stem}-sheet.png")
         pygame.image.save(sheet, path)
         print(path)
         return
 
     if args.segment:
-        render_segment(studio, parse_range(args.segment, len(TIMELINE)), args.seg_out)
+        render_segment(studio, timeline, parse_range(args.segment, len(timeline)), args.seg_out)
         return
 
-    tmp = tempfile.mkdtemp(prefix="ninja-trailer-")
+    tmp = tempfile.mkdtemp(prefix=f"ninja-{stem}-")
     try:
         master = os.path.join(tmp, "master.mkv")
-        total, cues = render_master(master, tmp, args.jobs)
-        print(f"{total} frames ({total / FPS:.1f}s), {len(cues)} sound cues")
+        total, cues = render_master(args.cut, timeline, master, tmp, args.jobs)
+        print(f"[{stem}] {total} frames ({total / FPS:.1f}s), {len(cues)} sound cues")
 
         audio = os.path.join(tmp, "audio.wav")
-        mix(cues + sound_design(TIMELINE), total, audio)
-        mp4 = args.out or os.path.join(OUT_DIR, "trailer.mp4")
+        mix(cues + sound_design(timeline), total, audio, music=music, fade_s=fade_s)
+        mp4 = args.out or os.path.join(OUT_DIR, f"{stem}.mp4")
         video = "-c:v libx264 -preset veryslow -crf 18 -tune animation -pix_fmt yuv420p".split()
         # Streaming loudness (-14 LUFS), then a limiter: loudnorm alone lets
         # the hits through over 0 dBFS true peak, which AAC would clip
@@ -1297,26 +1640,34 @@ def render(args) -> None:
             return
 
         if not args.no_gif:
-            gif = os.path.join(OUT_DIR, "trailer.gif")
-            # Pixel art has few colours: one palette for the whole clip, no dithering
-            palette = "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none"
+            gif = os.path.join(OUT_DIR, f"{stem}.gif")
+            # Pixel art: exact 1920/3 = 640x360, 15fps (exact 60/4), 256-color full palette (<10 MiB for GitHub)
+            palette = (
+                "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];"
+                "[b][p]paletteuse=dither=none:diff_mode=rectangle"
+            )
             ffmpeg("-i", master, "-filter_complex", f"fps={GIF_FPS},scale={GIF_W}:-1:flags=neighbor,{palette}", gif)
             print(gif)
 
-        social = os.path.join(OUT_DIR, "social-preview.png")
-        pygame.image.save(studio.social(), social)
-        print(social)
+        if args.cut == "trailer":
+            social = os.path.join(OUT_DIR, "social-preview.png")
+            pygame.image.save(studio.social(), social)
+            print(social)
 
-        pygame.image.save(studio.level_grid(), levels)
-        print(levels)
+            pygame.image.save(studio.level_grid(), levels)
+            print(levels)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--cut", choices=("trailer", "teaser"), default="trailer", help="which timeline to render")
     parser.add_argument("--sheet", nargs="?", const="", default=None, help="only render a contact sheet (of items A-B)")
     parser.add_argument("--levels", action="store_true", help="only render the README's level matrix")
+    parser.add_argument(
+        "--itch", action="store_true", help="render itch.io 630x500 covers and 1080p preview screenshots"
+    )
     parser.add_argument("--no-gif", action="store_true", help="skip the README GIF")
     parser.add_argument("--out", help="write the sheet / only the MP4 here instead")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="render processes")
@@ -1334,11 +1685,62 @@ SKY, CAVES, WORLD, SEA, KINGS, MARS, DEEP = (
     "CHAPTER 6 - ANCIENT MARS",
     "CHAPTER 7 - THE DEEP SEA",
 )
-MOVES, FIGHT, ENEMIES, TRAPS, HELP = "MOVES", "FIGHT", "6 ENEMY KINDS", "TRAPS", "HELP ON THE WAY"
-SKINS, WEAPONS, GEAR = "8 SKINS", "5 WEAPONS", "4 GEAR ITEMS"
+MOVES, COMBAT, HAZARDS, DEEP_SEA = "MOVEMENT", "COMBAT", "HAZARDS", "UNDERWATER"
+SKINS, ARMORY, WORLDS = "8 SKINS", "ARMORY", "CAMPAIGN"
+DUEL_1, DUEL_2, DUEL_3 = "TRAINED NEURAL POLICIES", "DIFFERENT AI POLICIES", "SHADOW DUEL"
 ONLINE = "PLAY ONLINE WITH FRIENDS"
-SECTION_OF.update({ENEMIES: FIGHT, HELP: TRAPS, GEAR: WEAPONS})
+SECTION_OF.update(
+    {
+        HAZARDS: MOVES,
+        DEEP_SEA: MOVES,
+        DUEL_1: "DUEL",
+        DUEL_2: "DUEL",
+        DUEL_3: "DUEL",
+    }
+)
 TIGHT = (320, 180)  # the moves up close: the ninja 6x
+
+ITCH_SCREENSHOTS: list[tuple[str, Shot | DuelShot]] = [
+    ("01_sky_islands.png", Shot(41, 118, 1, "plan", view=TIGHT, follow=True, skin=0)),
+    ("02_cave_crystals.png", Shot(10, 980, 1, "dev", view=TIGHT, follow=True, skin=4)),
+    ("03_cave_labyrinth.png", Shot(9, 1920, 1, "dev", view=TIGHT, follow=True, skin=5)),
+    ("04_underwater_kelp.png", Shot(22, 820, 1, "plan", view=TIGHT, follow=True, skin=0)),
+    (
+        "05_desert_grapple.png",
+        Shot(26, 2245, 2, "plan", view=TIGHT, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
+    ),
+    (
+        "06_shadow_duel_dojo.png",
+        DuelShot(
+            0,
+            259,
+            1,
+            skin0=5,
+            skin1=2,
+            policy0="shadow_duel_v3.npz",
+            policy1="shadow_duel_apprentice.npz",
+            seed=102,
+            zoom=1.22,
+        ),
+    ),
+    (
+        "07_shadow_duel_pagoda.png",
+        DuelShot(
+            2, 179, 1, skin0=1, skin1=5, policy0="shadow_duel_v3.npz", policy1="shadow_duel_v2.npz", seed=106, zoom=1.22
+        ),
+    ),
+]
+
+SKIN_SEQUENCE = (
+    (0, 0, "NINJA"),
+    (34, 1, "HOMURA"),
+    (68, 2, "SHOGUN"),
+    (101, 3, "CHROME"),
+    (135, 4, "CRYSTAL"),
+    (169, 5, "SHADOW"),
+    (203, 6, "ONI"),
+    (236, 7, "KITSUNE"),
+)
 
 
 def kill(level, run, at, beats=2, before=30, view=CLOSE, **kw) -> Shot:
@@ -1346,18 +1748,20 @@ def kill(level, run, at, beats=2, before=30, view=CLOSE, **kw) -> Shot:
     return Shot(level, at - before, beats, run, view=view, **kw)
 
 
-# The cut, beat by beat (a beat is 22.5 frames; the comments count bars of 4
-# beats). Every shot has one job and the time to do it: a move, a fight, a
-# world, a feature, shown once and named.
+# Hand-curated Trailer (~1:31 / 242 beats at 160 BPM), full cinema letterbox:
+# Bars 0-31 (128b): Intro -> Title -> Movement/Hazards -> Combat/Enemies -> 8 Skins -> Armory/Weapons
+# Bars 32-55 (96b): Campaign Worlds -> Ghost & Multiplayer -> Shadow Duel (Neural AI) -> Finale Montage
+# Bars 56-60 (18b): Clean Endcard
 TIMELINE: list[Item] = [
-    # Bars 0-4, the intro of the track: the journey in wide shots, letterboxed
-    Shot(41, 40, 6, "plan", view=WIDE, caption="FROM THE SKY ISLANDS"),
-    Shot(26, 3990, 5, "plan", view=WIDE, caption="ACROSS DESERTS AND MARS"),
-    Shot(39, 3480, 5, "plan", view=WIDE, caption="TO THE BOTTOM OF THE SEA"),
-    kill(11, "plan", 866, 4, before=60, view=MID),
-    # Bar 5: the groove starts
-    Card("title", 8, bg=Shot(11, 700, 0, "plan", view=WIDE)),
-    # Bars 7-12: the moves, up close
+    # Bars 0-4 (20b): Samurai journey intro (short crisp captions <= 22 chars) -> calm lagoon before Title
+    Shot(41, 40, 4, "plan", view=MID, caption="FROM THE SKY ISLANDS"),
+    Shot(10, 900, 4, "dev", view=CLOSE, follow=True, caption="INTO THE DARK BELOW"),
+    Shot(29, 1200, 4, "plan", view=MID, caption="ACROSS FORGOTTEN LANDS"),
+    Shot(25, 1150, 4, "plan", view=CLOSE, follow=True, caption="TO THE DEEPEST ABYSS"),
+    Shot(21, 420, 4, "plan", view=CLOSE, follow=True),
+    # Bars 5-6 (8b): Title drop on the groove
+    Card("title", 8, bg=Shot(41, 40, 0, "plan", view=WIDE)),
+    # Bars 7-15 (36b): Movement, grapple, hazards & underwater god-rays up close
     Shot(
         14,
         4668,
@@ -1370,104 +1774,218 @@ TIMELINE: list[Item] = [
         kicker=MOVES,
         title="ROLL & FLIP",
     ),
-    Shot(13, 909, 8, "plan", view=CLOSE, kicker=MOVES, title="WALL-JUMP"),
-    Shot(13, 1100, 6, "plan", view=CLOSE, kicker=MOVES, title="AIR DASH"),
-    # Bars 13-19: the fights
-    kill(26, "plan", 505, 6, before=75, kicker=FIGHT, title="DASH THROUGH THEM", callouts=("chaser",)),
-    kill(4, "evening", 2789, 6, before=75, kicker=FIGHT, title="STOMP ON THEM", callouts=("patrol",)),
-    kill(
-        14, "dev", 5216, 8, before=110, view=MID, kicker=FIGHT, title="DODGE THEIR FIRE", callouts=("turret", "gunner")
-    ),
-    kill(26, "plan", 785, 5, before=70, kicker=ENEMIES, title="JUMPER", callouts=("jumper",)),
-    kill(30, "plan", 2665, 5, before=70, kicker=ENEMIES, title="THROWER", callouts=("thrower",)),
-    # Bars 20-22: what is in the way, what helps
-    Shot(11, 2540, 6, "dev", view=CLOSE, kicker=TRAPS, title="FLAME JETS"),
-    Shot(28, 1740, 6, "plan", view=CLOSE, kicker=HELP, title="CHECKPOINTS"),
-    # Bars 23-31: the seven chapters, then the water
-    Shot(7, 4500, 4, "dev", kicker=SKY, title="THE ARCH"),
-    Shot(9, 600, 4, "dev", kicker=CAVES, title="ROOT CAVES"),
-    Shot(14, 2025, 4, "plan", kicker=WORLD, title="DESERT"),
-    Shot(23, 1485, 4, "plan", kicker=SEA, title="SUNKEN GALLEON"),
-    Shot(26, 3705, 4, "plan", kicker=KINGS, title="THE BURIED CITY"),
-    Shot(34, 30, 4, "plan", kicker=MARS, title="THE POLAR LAYERS"),
-    Shot(37, 1170, 4, "plan", kicker=DEEP, title="THE WHIRLPOOL"),
-    Shot(38, 1650, 8, "plan", view=CLOSE, caption="DIVE IN. HOLD YOUR BREATH."),
-    # Bar 32 (the track starts over at bar 8): the levels, the race against the ghost
-    Card("levels", 6, bg=Shot(16, 1380, 0, "plan", view=WIDE), caption="42 LEVELS IN 7 WORLDS"),
-    Shot(4, 1290, 12, "evening", ghost="dev", race=True, caption="RACE YOUR BEST RUN"),
-    # Bars 38-48: skins, the store, weapons and gear
+    Shot(12, 1595, 6, "dev", view=CLOSE, follow=True, kicker=MOVES, title="WALL-JUMP"),
+    Shot(13, 1100, 5, "plan", view=CLOSE, kicker=MOVES, title="AIR DASH"),
     Shot(
-        0,
-        40,
-        12,
+        26,
+        2245,
+        5,
         "plan",
-        view=TIGHT,
-        kicker=SKINS,
-        skins=(
-            (0, 0, "NINJA"),
-            (34, 1, "HOMURA"),
-            (68, 2, "SHOGUN"),
-            (101, 3, "CHROME"),
-            (135, 4, "CRYSTAL"),
-            (169, 5, "SHADOW"),
-            (203, 6, "ONI"),
-            (236, 7, "KITSUNE"),
-        ),
-    ),
-    Card("store", 4, bg=Shot(6, 2280, 0, "dev", view=WIDE), caption="UNLOCK THEM IN THE STORE"),
-    Shot(13, 777, 4, "plan", view=CLOSE, weapon="Gun", fire=(45,), kicker=WEAPONS, title="GUN"),
-    Shot(26, 280, 4, "plan", view=CLOSE, weapon="Rifle", fire=(35,), kicker=WEAPONS, title="RIFLE"),
-    Shot(33, 726, 4, "plan", view=CLOSE, weapon="Ninja Stars", fire=(35,), kicker=WEAPONS, title="NINJA STARS"),
-    Shot(5, 2672, 4, "evening", view=CLOSE, weapon="Sword", fire=(50,), kicker=WEAPONS, title="SWORD"),
-    Shot(
-        7,
-        4650,
-        4,
-        "dev",
         view=CLOSE,
+        follow=True,
         weapon="Grapple Hook",
-        fire=(32,),
-        sync_until=32,
-        kicker=WEAPONS,
+        fire=(30,),
+        sync_until=30,
+        kicker=MOVES,
         title="GRAPPLE HOOK",
     ),
-    Shot(14, 505, 3, "best", view=CLOSE, gear="Shield", sync_until=46, kicker=GEAR, title="SHIELD"),
+    Shot(11, 2540, 6, "dev", view=CLOSE, kicker=HAZARDS, title="FLAME JETS"),
+    Shot(22, 600, 6, "plan", view=CLOSE, follow=True, kicker=DEEP_SEA, title="SWIM & DIVE"),
+    # Bars 16-22 (28b): Combat & 6 enemy kinds (action bottom-left bar, enemy badge bottom-right bar)
+    kill(
+        19, "dev", 2386, 6, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="DASH STRIKE", callouts=("chaser",)
+    ),
+    kill(6, "dev", 2343, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AMBUSH", callouts=("patrol",)),
+    kill(
+        9,
+        "dev",
+        2596,
+        7,
+        before=80,
+        view=CLOSE,
+        follow=True,
+        kicker=COMBAT,
+        title="DODGE FIRE",
+        callouts=("turret", "gunner"),
+    ),
+    kill(
+        30, "plan", 2723, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
+    ),
+    kill(
+        27,
+        "plan",
+        294,
+        5,
+        before=55,
+        view=CLOSE,
+        follow=True,
+        kicker=COMBAT,
+        title="CLOSE THE GAP",
+        callouts=("thrower",),
+    ),
+    # Bars 23-25 (12b): 8-Skins one-take with clean bottom-bar label (no circles/dots)
+    Shot(0, 40, 12, "plan", view=TIGHT, follow=True, kicker=SKINS, skins=SKIN_SEQUENCE),
+    # Bars 26-31 (24b): Armory store + verified weapon kills
+    Card("store", 6, bg=Shot(6, 2280, 0, "dev", view=WIDE), caption="UNLOCK WEAPONS IN THE ARMORY"),
     Shot(
-        41,
-        400,
-        3,
+        5,
+        2672,
+        5,
+        "evening",
+        view=CLOSE,
+        follow=True,
+        skin=2,
+        weapon="Sword",
+        fire=(50,),
+        kicker=ARMORY,
+        title="KATANA",
+    ),
+    Shot(
+        10,
+        333,
+        5,
+        "dev",
+        view=CLOSE,
+        follow=True,
+        skin=4,
+        weapon="Ninja Stars",
+        fire=(35,),
+        kicker=ARMORY,
+        title="NINJA STARS",
+    ),
+    Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=3, weapon="Rifle", fire=(35,), kicker=ARMORY, title="RIFLE"),
+    Shot(
+        13,
+        777,
+        4,
         "plan",
         view=CLOSE,
-        gear="Moon Boots",
-        press=((30, "jump"),),
-        sync_until=30,
-        kicker=GEAR,
-        title="MOON BOOTS",
+        follow=True,
+        skin=6,
+        weapon="Gun",
+        gear="Shield",
+        fire=(45,),
+        kicker=ARMORY,
+        title="GUN",
     ),
-    Shot(8, 9260, 3, "dev", view=CLOSE, gear="Coin Magnet", kicker=GEAR, title="COIN MAGNET"),
-    Shot(41, 220, 3, "plan", view=CLOSE, gear="Lucky Charm", kicker=GEAR, title="LUCKY CHARM"),
-    # Bars 49-52: multiplayer
-    Shot(5, 945, 8, "best", skin=7, rivals=(("evening", 6, 585, "P2"),), tag="P1", caption=ONLINE),
+    # Bars 32-41 (38b): Campaign biomes (incl. Root Caves labyrinth!) + Ghost Race + Online Multiplayer
+    Shot(9, 1800, 4, "dev", view=CLOSE, follow=True, kicker=WORLDS, title="ROOT CAVES"),
+    Shot(16, 1600, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
+    Shot(34, 30, 4, "plan", view=MID, kicker=WORLDS, title="ANCIENT MARS"),
+    Shot(4, 1290, 10, "evening", ghost="dev", race=True, caption="RACE YOUR BEST RUN"),
+    Shot(5, 945, 8, "best", view=MID, skin=7, rivals=(("evening", 6, 585, "FRIEND"),), tag="YOU", caption=ONLINE),
     Shot(
         4,
         1590,
         8,
         "devlast",
+        view=MID,
         skin=7,
-        rivals=(("evening", 6, 60, "P2"),),
-        tag="P1",
-        caption="HOST. SHARE THE CODE. PLAY.",
+        rivals=(("evening", 6, 60, "FRIEND"),),
+        tag="YOU",
+        caption="HOST AND PLAY ONLINE",
     ),
-    # Bars 53-55: the climax, a kill on every other beat
-    kill(31, "plan", 1947, 2, before=22),
-    kill(35, "dev", 431, 2, before=22),
-    kill(4, "plan", 1480, 2, before=22),
-    kill(7, "plan", 2767, 2, before=22),
-    kill(36, "plan", 5523, 2, before=22),
-    kill(32, "plan", 2103, 2, before=22),
-    kill(27, "plan", 230, 2, before=22),
-    # Bar 56: the track's last hit
-    Card("end", 16, bg=Shot(0, 40, 0, "plan", view=WIDE)),
+    # Bars 42-50 (38b): Shadow Duel — unobstructed cinema-band arena zooms against trained neural policies
+    DuelShot(
+        0,
+        195,
+        12,
+        skin0=5,
+        skin1=2,
+        policy0="shadow_duel_v3.npz",
+        policy1="shadow_duel_apprentice.npz",
+        seed=102,
+        zoom=1.04,
+        flash=True,
+        kicker=DUEL_1,
+        title="MOONLIT DOJO",
+    ),
+    DuelShot(
+        1,
+        45,
+        12,
+        skin0=7,
+        skin1=2,
+        policy0="shadow_duel_v3.npz",
+        policy1="shadow_duel_v2.npz",
+        seed=108,
+        zoom=1.04,
+        kicker=DUEL_2,
+        title="TWIN PILLARS",
+    ),
+    DuelShot(
+        2,
+        195,
+        14,
+        skin0=1,
+        skin1=5,
+        policy0="shadow_duel_v3.npz",
+        policy1="shadow_duel_v2.npz",
+        seed=106,
+        zoom=1.04,
+        slow=(90, 120),
+        kicker=DUEL_3,
+        title="SKY PAGODA",
+    ),
+    # Bars 51-55 (20b): Finale montage — 10 verified 2-beat kills across diverse biomes & skins
+    kill(31, "plan", 1947, 2, before=22, view=CLOSE, follow=True, skin=1),
+    kill(4, "plan", 1470, 2, before=22, view=CLOSE, follow=True, skin=2),
+    kill(9, "dev", 2089, 2, before=22, view=CLOSE, follow=True, skin=5),
+    kill(16, "plan", 1444, 2, before=22, view=CLOSE, follow=True, skin=3),
+    kill(36, "plan", 5523, 2, before=22, view=CLOSE, follow=True, skin=4),
+    kill(26, "plan", 4666, 2, before=22, view=CLOSE, follow=True, skin=6),
+    kill(13, "plan", 1111, 2, before=22, view=CLOSE, follow=True, skin=7),
+    kill(21, "plan", 2709, 2, before=22, view=CLOSE, follow=True, skin=0),
+    kill(30, "plan", 1986, 2, before=22, view=CLOSE, follow=True, skin=2),
+    kill(6, "dev", 915, 2, before=22, view=CLOSE, follow=True, skin=5),
+    # Bars 56-60 (18b): Clean Endcard
+    Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE)),
+]
+
+# Hand-curated Teaser (~24.4s / 64 beats at 160 BPM), full cinema letterbox:
+# Crisp samurai intro -> Title Hit -> 6 biome/skin/weapon action shots -> Shadow Duel clash -> Clean Endcard
+TEASER_TIMELINE: list[Item] = [
+    # Bars 0-3 (16b): Fast samurai hook across 3 contrasting worlds -> serene Coral Lagoon god-ray dive
+    Shot(41, 40, 4, "plan", view=MID, skin=0, caption="MASTER THE BLADE."),
+    Shot(10, 900, 4, "dev", view=CLOSE, follow=True, skin=5, caption="CONQUER THE DARK."),
+    Shot(25, 1150, 4, "plan", view=CLOSE, follow=True, skin=4, caption="NO MERCY."),
+    Shot(21, 420, 4, "plan", view=CLOSE, follow=True, skin=1),
+    # Bar 4 (6b): Crisp Title Hit
+    Card("title_teaser", 6, bg=Shot(41, 40, 0, "plan", view=WIDE)),
+    # Bars 5.5-11.5 (24b): 6 rapid action shots (4 beats each) — diverse worlds, skins & weapons
+    Shot(
+        14,
+        4730,
+        4,
+        "dev",
+        view=TIGHT,
+        follow=True,
+        skin=1,
+        press=((16, "roll"),),
+        slow=(14, 42),
+    ),
+    Shot(5, 2672, 4, "evening", view=CLOSE, follow=True, skin=2, weapon="Sword", fire=(50,)),
+    Shot(10, 333, 4, "dev", view=CLOSE, follow=True, skin=4, weapon="Ninja Stars", fire=(35,)),
+    Shot(26, 2245, 4, "plan", view=CLOSE, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
+    Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=6, weapon="Rifle", fire=(35,)),
+    Shot(22, 600, 4, "plan", view=CLOSE, follow=True, skin=7),
+    # Bars 11.5-13.5 (8b): Explosive Shadow Duel clash (unobstructed cinema band)
+    DuelShot(
+        2,
+        205,
+        8,
+        skin0=1,
+        skin1=5,
+        policy0="shadow_duel_v3.npz",
+        policy1="shadow_duel_v2.npz",
+        seed=106,
+        zoom=1.04,
+        flash=True,
+        kicker="SHADOW DUEL",
+        title="NEURAL AI 1V1",
+    ),
+    # Bars 13.5-16 (10b): Clean Endcard
+    Card("end_teaser", 10, bg=Shot(0, 40, 0, "plan", view=WIDE)),
 ]
 
 if __name__ == "__main__":
