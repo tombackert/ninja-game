@@ -1,0 +1,47 @@
+# Release Policy & Process
+
+Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`) and are driven by **player-facing value**, not by individual commits or internal refactors.
+
+## When to Cut a Release
+
+| Change Type | Release? | Version Bump | Examples |
+| --- | --- | --- | --- |
+| **Crash, blocker, or broken package** affecting players | **Immediately** | `PATCH` (`vX.Y.Z+1`) | Windows Explorer startup crash (`v3.1.1`), macOS online TLS fix (`v3.1.2`), browser audio freeze |
+| **Player-facing feature wave**, new content, or major visual/audio/perf upgrade | **Yes** | `MINOR` (`vX.Y+1.0`) | New worlds/modes (Shadow Duel, Web build), mystery items, controller support, major performance wins |
+| **Generational milestone** or **breaking change** (save format, replay format, or multiplayer wire protocol) | **Yes** | `MAJOR` (`vX+1.0.0`) | First desktop release (`v3.0.0`), incompatible save/protocol overhaul |
+| **Internal refactoring, CI, lint/mypy, docs, backlog, or tooling only** | **No** | Stay on `main` | Module splits (`scripts/states/`), Mypy/Ruff tightening, docs cleanup — rides along with the next release |
+
+### Guiding Principles
+
+- **`main` stays releasable:** Every code push to `main` passes CI (`./tools/ci.sh`). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
+- **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready.
+- **One source of truth per release:** Detailed player-facing notes live in `docs/release-notes/vX.Y.Z.md` and automatically populate GitHub Releases (`.github/workflows/desktop-build.yml`).
+
+## Release Checklist
+
+1. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
+   ```bash
+   python -m tools.bench --save
+   python -m tools.mp_netbench --save   # when multiplayer/netcode changed
+   ```
+2. **Write release notes & update changelog:**
+   - Create `docs/release-notes/vX.Y.Z.md` in concise, player-focused prose.
+   - Move `## [Unreleased]` highlights into `## [vX.Y.Z]` in `CHANGELOG.md` with date and links.
+3. **Bump versions & verify consistency:**
+   ```bash
+   python tools/release.py --bump X.Y.Z
+   python tools/release.py --check X.Y.Z --allow-dirty
+   ```
+4. **Run full CI & commit:**
+   ```bash
+   ./tools/ci.sh --dirty
+   git commit -m "chore: prepare release X.Y.Z"
+   python tools/release.py --check X.Y.Z
+   ./tools/ci.sh
+   ```
+5. **Tag & publish:**
+   ```bash
+   git tag -a vX.Y.Z -m "Ninja Game X.Y.Z"
+   git push origin main vX.Y.Z
+   ```
+   Pushing the `vX.Y.Z` tag triggers `.github/workflows/desktop-build.yml` (builds Windows/macOS zips and publishes the GitHub Release using `docs/release-notes/vX.Y.Z.md`) and `.github/workflows/web-build.yml` (builds the itch.io HTML5/WASM zip artifact).

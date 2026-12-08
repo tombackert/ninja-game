@@ -8,6 +8,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Branch pushes that touch only docs/Markdown skip runner-heavy desktop builds;
+    # GitHub Actions always ignores path filters on tag pushes (v*).
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "LICENSE"
   workflow_dispatch:
 
 concurrency:
