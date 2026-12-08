@@ -1,0 +1,72 @@
+# Changelog
+
+All notable releases of **Ninja Game**. Detailed release notes live in [`docs/release-notes/`](docs/release-notes/) and automatically feed [GitHub Releases](https://github.com/tombackert/ninja-game/releases).
+
+## [Unreleased]
+
+- **Playable HTML5 / WASM browser build:** Runs directly on itch.io with `requestAnimationFrame` VSync pacing, browser storage persistence, and web-optimized assets (`packaging/build_web.py`).
+- **Shadow Duel (1v1 RL Arena & PvP):** Pure-NumPy neural ninja opponents (`0.12 ms/step`), live AI showcase, and 1v1 online multiplayer duel mode.
+- **Mystery Item Blocks, moving elements & world overhaul:** Added lose-on-hit powerups (incl. Super Star), moving platforms, sawblades, spring pads, stereo OGG + underwater crossfade audio, pixel-art background architecture, and deterministic living decor.
+- **Performance & repo cleanup:** Eliminated post-feature bottlenecks across SP/MP/RL, removed ~35 MB of legacy asset bloat, split `scripts/state_manager.py` into `scripts/states/`, and tightened Mypy/Ruff quality gates.
+
+## [v3.3.0](docs/release-notes/v3.3.0.md) — 2026-11-29
+
+- **New tutorial & 42-level campaign:** Added *Training Grounds* (level 0) with on-screen control hints and reworked the opening levels with dressed ground.
+- **Game controller support & unified key bindings:** Play menus, campaign, and multiplayer with a Switch Joy-Con or any controller using one shared key table.
+- **Visual & game-feel overhaul:** Parallax backdrops, ambient particles, cave/deep-sea lighting, per-world color grading, hit-stop, squash & stretch, roll/flip poses, and 16 new SFX.
+- **Real level transitions & living title screen:** Iris transitions, revamped Level Complete & Game Over screens, and live world clips behind the title menu.
+
+[Full release notes](docs/release-notes/v3.3.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.3.0)
+
+## [v3.2.0](docs/release-notes/v3.2.0.md) — 2026-11-23
+
+- **Single-player arsenal in multiplayer:** Equipped campaign weapons (Gun, Rifle, Sword, Ninja Stars, Grapple Hook) now carry into multiplayer sessions with full host/client sync.
+
+[Full release notes](docs/release-notes/v3.2.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.2.0)
+
+## [v3.1.2](docs/release-notes/v3.1.2.md) — 2026-11-23
+
+- **macOS online lobby fix:** Bundled `certifi` CA certificates so the packaged macOS `.app` reaches the online rendezvous lobby cleanly over TLS.
+
+[Full release notes](docs/release-notes/v3.1.2.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.1.2)
+
+## [v3.1.1](docs/release-notes/v3.1.1.md) — 2026-11-23
+
+- **Windows launch fix:** Fixed console-less PyInstaller builds crashing when started from Windows Explorer and added a CI startup smoke test.
+
+[Full release notes](docs/release-notes/v3.1.1.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.1.1)
+
+## [v3.1.0](docs/release-notes/v3.1.0.md) — 2026-11-23
+
+- **Full 41-level campaign:** Completed chapters up to level 40 with themed level names, preview thumbnails, checkpoint banners, collectable hearts, and a Game Over screen.
+- **Distinct enemy kinds, head-stomps & hazards:** Gave each enemy kind unique art and behavior, added bounce-stomp kills, world hazards, and safe level starts.
+- **Redesigned store, skins & controls:** Distinct animated ninja skins, categorized store with animated previews, mouse menu navigation, and `F11` scaled fullscreen.
+- **Difficulty calibration & RL combat playtester:** Timing-window difficulty ratings calibrated on playtests plus an RL playtester for combat stretches.
+
+[Full release notes](docs/release-notes/v3.1.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.1.0)
+
+## [v3.0.0](docs/release-notes/v3.0.0.md) — 2026-11-23
+
+- **First desktop releases (macOS & Windows):** Standalone PyInstaller bundles published automatically on tagged releases plus pip console entry points.
+- **Online multiplayer with friend codes:** Server-authoritative UDP netcode, client-side prediction, Cloudflare Rendezvous worker + STUN hole punching, F2 Network HUD, and `mp_netbench`.
+- **Desert, Mars & Water worlds (levels 11–25):** Added swimming physics, breath meter, underwater currents, and 13 new store weapons, gear, and skins.
+- **60 Hz pacing, gliding camera & benchmark suite:** Smooth sub-pixel camera glide, calm camera option, `BENCHMARKS.md` with interactive dashboard, and automated replay trailers.
+
+[Full release notes](docs/release-notes/v3.0.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.0.0)
+
+## [v3.0](docs/release-notes/v3.0.md) — 2026-01-19
+
+- **Core game-feel & determinism fixes:** Fixed pause-state leaks, deterministic respawn bugs, and ghost idle polish at the finish flag.
+- **Level Complete screen & new AI policies:** Added dedicated completion screen with best-time highlights plus `Chaser` and `Jumper` enemy policies.
+- **Audio, key bindings & localization:** Per-level music, audio ducking, persistent configurable key bindings, `LocalizationService`, and fixed F1 Performance HUD.
+
+[Full release notes](docs/release-notes/v3.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.0)
+
+## [v2.0.0](docs/release-notes/v2.0.0.md) — 2025-12-03
+
+- **Full architecture rework:** Introduced `StateManager`, unified `Renderer`, `InputRouter`, `AssetManager`, `AudioService`, `RNGService`, `ProjectileSystem`, and `ParticleSystem`.
+- **Deterministic replays & Ghost Mode:** Input-driven ghost playback with sparse 6 Hz snapshot drift correction.
+- **Modular AI, RL & networking foundations:** Added `PolicyService`, `TrainingEnv`, `BatchSimulation`, delta compression, and interpolation buffers.
+- **CI quality stack:** Consolidated formatting, linting, typing, and headless tests on Black, Ruff, Mypy, and Pytest.
+
+[Full release notes](docs/release-notes/v2.0.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v2.0.0)

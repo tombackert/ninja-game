@@ -148,4 +148,4 @@ python tools/trailer.py --cut trailer         # render trailer / --cut teaser / 
 
 <p align="center">Enjoyed the game or the codebase? Leave a ⭐</p>
 
-<p align="center"><sub>Inspired by <a href="https://www.youtube.com/@DaFluffyPotato">DaFluffyPotato</a> · Built with <a href="https://github.com/pygame-community/pygame-ce">pygame-ce</a> · <a href="LICENSE">MIT License</a></sub></p>
+<p align="center"><sub>Inspired by <a href="https://www.youtube.com/@DaFluffyPotato">DaFluffyPotato</a> · Built with <a href="https://github.com/pygame-community/pygame-ce">pygame-ce</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="LICENSE">MIT License</a></sub></p>
