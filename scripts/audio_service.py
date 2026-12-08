@@ -1,4 +1,4 @@
-"""AudioService (Issue 16 — Stereo OGG & Reactive Soundscape Overhaul)
+"""AudioService — Stereo OGG & Reactive Soundscape Overhaul
 
 Central abstraction over pygame.mixer for SFX, reactive world soundscapes,
 and dual-layer stereo OGG music playback.
@@ -52,7 +52,7 @@ MENU_SFX = ("menu_move", "menu_select", "menu_back")
 # Every WAV effect in data/sfx; menu sounds load on init, the rest preload
 # incrementally during idle menu frames or lazily on first play.
 SFX_NAMES = [
-    "jump", "dash", "hit", "shoot", "ambience", "collect",
+    "jump", "dash", "hit", "shoot", "collect",
     # tools/gen_audio.py
     "land", "wall_jump", "double_jump", "swim", "splash", "stomp", "coin", "heart",
     "checkpoint", "death", "level_clear", "menu_move", "menu_select", "menu_back", "breath_low",
@@ -64,7 +64,6 @@ SFX_NAMES = [
 # Loudness of each effect relative to the sound volume setting. Measured via
 # `python tools/gen_audio.py balance` from each file's A-weighted loudness.
 BASE_VOLUME = {
-    "ambience": 0.2,
     "jump": 0.7,
     "wall_jump": 0.715,
     "double_jump": 0.129,

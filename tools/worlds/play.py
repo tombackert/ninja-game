@@ -34,7 +34,7 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-SYMLINKS = ["images", "maps", "music", "sfx", "font.ttf", "music.wav"]
+SYMLINKS = ["images", "maps", "music", "sfx", "font.ttf"]
 COPIES = ["strings.json", "menu.json"]
 FRAME_BUDGET = 60 * 60 * 12  # 12 game minutes per run
 

@@ -129,7 +129,7 @@ class DuelShot:
     skin0: int = 5  # Shadow
     skin1: int = 2  # Shogun
     policy0: str = "shadow_duel_v3.npz"
-    policy1: str = "shadow_duel_v2.npz"
+    policy1: str = "shadow_duel_apprentice.npz"
     seed: int = 101
     zoom: float = 1.12  # 1.0 = full 416x234 16:9 crop; >1.0 = tighter follow on fighters
     hud: bool = False
@@ -1323,7 +1323,7 @@ class Studio:
                 skin0=1,
                 skin1=5,
                 policy0="shadow_duel_v3.npz",
-                policy1="shadow_duel_v2.npz",
+                policy1="shadow_duel_apprentice.npz",
                 seed=106,
                 zoom=1.0,
             ),
@@ -1396,12 +1396,24 @@ def read_wav(path):
     return np.repeat(samples, 2, axis=1) if channels == 1 else samples
 
 
+def read_audio(path):
+    """Decode any audio file (OGG/WAV) via ffmpeg to 44.1 kHz float stereo samples, shape (n, 2)."""
+    import numpy as np
+
+    if path.endswith(".wav"):
+        return read_wav(path)
+    raw = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", str(RATE), "-"]
+    )
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float64).reshape(-1, 2)
+
+
 def arrange_music(n: int, music=None):
     """The track's bars in `music`'s order, joined with short crossfades, n samples long."""
     import numpy as np
 
     plan = MUSIC if music is None else music
-    track = read_wav(os.path.join(ROOT, "data", "music", "music_0.wav"))
+    track = read_audio(os.path.join(ROOT, "tools", "trailer_replays", "trailer_music.ogg"))
     bar = 4 * BEAT * RATE
     xf = int(0.012 * RATE)
     out = np.zeros((n, 2))
@@ -1726,7 +1738,15 @@ ITCH_SCREENSHOTS: list[tuple[str, Shot | DuelShot]] = [
     (
         "07_shadow_duel_pagoda.png",
         DuelShot(
-            2, 179, 1, skin0=1, skin1=5, policy0="shadow_duel_v3.npz", policy1="shadow_duel_v2.npz", seed=106, zoom=1.22
+            2,
+            179,
+            1,
+            skin0=1,
+            skin1=5,
+            policy0="shadow_duel_v3.npz",
+            policy1="shadow_duel_apprentice.npz",
+            seed=106,
+            zoom=1.22,
         ),
     ),
 ]
@@ -1907,7 +1927,7 @@ TIMELINE: list[Item] = [
         skin0=7,
         skin1=2,
         policy0="shadow_duel_v3.npz",
-        policy1="shadow_duel_v2.npz",
+        policy1="shadow_duel_apprentice.npz",
         seed=108,
         zoom=1.04,
         kicker=DUEL_2,
@@ -1920,7 +1940,7 @@ TIMELINE: list[Item] = [
         skin0=1,
         skin1=5,
         policy0="shadow_duel_v3.npz",
-        policy1="shadow_duel_v2.npz",
+        policy1="shadow_duel_apprentice.npz",
         seed=106,
         zoom=1.04,
         slow=(90, 120),
@@ -1977,7 +1997,7 @@ TEASER_TIMELINE: list[Item] = [
         skin0=1,
         skin1=5,
         policy0="shadow_duel_v3.npz",
-        policy1="shadow_duel_v2.npz",
+        policy1="shadow_duel_apprentice.npz",
         seed=106,
         zoom=1.04,
         flash=True,

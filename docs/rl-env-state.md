@@ -55,7 +55,7 @@ The codebase currently provides **three** specialized RL environments, all headl
 | `DuelEnv` vs `TacticianBot` (1 process, `action_repeat=4`) | **14,252 steps/s** (**57,010 ticks/s**) |
 | `NumpyDuelPolicy.sample()` (pure NumPy `.npz`, no PyTorch) | **0.103 ms / call** (~9,700 inferences/s) |
 
-Shipped trained models in `data/models/`: `shadow_duel_apprentice.npz`, `shadow_duel_v1.npz`, `shadow_duel_v2.npz`, `shadow_duel_v3.npz`.
+Shipped trained models in `data/models/`: `shadow_duel_apprentice.npz`, `shadow_duel_v3.npz` (dev-only generalist `route_combat_generalist.npz` is excluded from packaged builds).
 
 ---
 

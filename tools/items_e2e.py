@@ -24,7 +24,7 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SYMLINKS = ["images", "maps", "maps-old", "music", "sfx", "thumbnails", "font.ttf", "music.wav"]
+SYMLINKS = ["images", "maps", "music", "sfx", "thumbnails", "font.ttf"]
 COPIES = ["strings.json", "menu.json", "best_times.json"]
 EMPTY_DIRS = ["saves", "replays"]
 

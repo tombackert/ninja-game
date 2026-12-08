@@ -528,7 +528,7 @@ class DuelGameState(State):
         return out
 
     def _load_policy(self, path: str) -> Optional[NumpyDuelPolicy]:
-        candidates = [path, DEFAULT_MODEL_PATH, os.path.join("data", "models", "shadow_duel_v2.npz")]
+        candidates = [path, DEFAULT_MODEL_PATH, os.path.join("data", "models", "shadow_duel_apprentice.npz")]
         for cand in candidates:
             if cand and os.path.exists(cand):
                 try:

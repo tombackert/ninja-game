@@ -20,15 +20,46 @@ APP_NAME = "Ninja Game"
 VERSION = os.environ.get("NINJA_GAME_VERSION", "3.3.0")
 
 # Player-state and dev-only entries under data/ that a fresh install must not carry.
+# Desktop keeps quality-first assets (lossless WAV SFX, full stereo + underwater OGG
+# music, full-res PNG thumbnails) while dropping dev/training-only data just like the
+# web build.
 EXCLUDED_DATA = {
     "saves", "replays", "netlogs", "deaths", "maps-old",
     "online.json", "collectables.json", "best_times.json", "settings.json",
 }
-datas = []
-for entry in sorted((ROOT / "data").iterdir()):
-    if entry.name in EXCLUDED_DATA or entry.name.startswith("."):
-        continue
-    datas.append((str(entry), str(Path("data") / entry.name) if entry.is_dir() else "data"))
+EXCLUDED_MAPS = {"scratch.json", "calibration.json"}
+RUNTIME_MODELS = {"shadow_duel_apprentice.npz", "shadow_duel_v3.npz"}
+
+
+def _collect_data_entries(data_root: Path) -> list[tuple[str, str]]:
+    """Collect runtime-only data files, stripping dev-only maps/models and OS metadata."""
+    collected: list[tuple[str, str]] = []
+    for entry in sorted(data_root.iterdir()):
+        name = entry.name
+        if name in EXCLUDED_DATA or name.startswith("."):
+            continue
+        if name == "maps":
+            for f in sorted(entry.glob("*.json")):
+                if f.name not in EXCLUDED_MAPS:
+                    collected.append((str(f), "data/maps"))
+        elif name == "models":
+            for f in sorted(entry.iterdir()):
+                if f.is_file() and f.name in RUNTIME_MODELS:
+                    collected.append((str(f), "data/models"))
+        elif entry.is_dir():
+            for f in sorted(entry.rglob("*")):
+                if not f.is_file():
+                    continue
+                if f.name.startswith(".") or "__pycache__" in f.parts or f.suffix in (".pyc", ".pyo"):
+                    continue
+                rel_dir = f.parent.relative_to(data_root).as_posix()
+                collected.append((str(f), f"data/{rel_dir}"))
+        else:
+            collected.append((str(entry), "data"))
+    return collected
+
+
+datas = _collect_data_entries(ROOT / "data")
 
 # A build id, so the app refreshes the asset links/copies in the player's
 # folder when a new build runs (packaging/desktop_main.py).
