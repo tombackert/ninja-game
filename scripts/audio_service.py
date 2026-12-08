@@ -41,6 +41,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import pygame
 
+from scripts import web_runtime
 from scripts.asset_manager import AssetManager
 from scripts.settings import settings
 
@@ -351,9 +352,7 @@ class _DecodeWorker:
         self._lock = threading.Lock()
 
     def submit(self, fn: Callable[[], None]) -> None:
-        from scripts.web_runtime import is_web
-
-        if is_web():
+        if not web_runtime.capabilities().supports_background_threads:
             try:
                 fn()
             except Exception:
@@ -1087,9 +1086,11 @@ class AudioService:
           dry + low-pass OGG pair off the main thread and start in lockstep on
           channels 0 & 1 so `set_underwater(True/False)` crossfades seamlessly.
         """
-        from scripts.web_runtime import is_web
-
-        uw_path = underwater_track_for(track) if (with_underwater and not is_web()) else None
+        uw_path = (
+            underwater_track_for(track)
+            if (with_underwater and web_runtime.capabilities().supports_dual_layer_music)
+            else None
+        )
         want_dual = bool(
             uw_path and self._channel(CH_MUSIC_DRY) is not None and self._channel(CH_MUSIC_WET) is not None
         )

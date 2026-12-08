@@ -60,8 +60,11 @@ from scripts.menu_theme import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     WARN_RED,
+    click_link_pill,
+    community_links,
     draw_card,
     draw_divider,
+    draw_link_pills,
     draw_pill,
     draw_progress_bar,
 )
@@ -627,13 +630,9 @@ class DuelGameState(State):
             elif e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.phase == "match_end":
-                from scripts.web_runtime import open_url
-
-                for rect, url in self._link_hits:
-                    if rect.collidepoint(e.pos):
-                        self._play("menu_select")
-                        open_url(url)
-                        return
+                if click_link_pill(self._link_hits, e.pos):
+                    self._play("menu_select")
+                    return
             elif e.type == pygame.MOUSEBUTTONDOWN and not self.showcase:
                 press = MOUSE_PRESSES.get(e.button)
                 if press:
@@ -1150,8 +1149,6 @@ class DuelGameState(State):
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 52)
         foot = _render_text(self.end_hint, 12, READY_CYAN)
         surface.blit(foot, foot.get_rect(centerx=card.centerx, y=card.bottom - 34))
-
-        from scripts.menu_theme import community_links, draw_link_pills
 
         self._link_hits = draw_link_pills(
             surface,

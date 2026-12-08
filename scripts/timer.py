@@ -5,6 +5,8 @@ from datetime import datetime
 
 import pygame
 
+from scripts import web_runtime
+
 BEST_TIMES_FILE = "data/best_times.json"
 TICK_HZ = 60
 
@@ -125,6 +127,4 @@ class Timer:
             os.makedirs(parent, exist_ok=True)
         with open(BEST_TIMES_FILE, "w") as file:
             file.write(payload)
-        from scripts.web_runtime import sync_web_file
-
-        sync_web_file(BEST_TIMES_FILE, payload)
+        web_runtime.sync_web_file(BEST_TIMES_FILE, payload)

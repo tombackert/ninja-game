@@ -1,5 +1,6 @@
 import pygame
 
+from scripts import web_runtime
 from scripts.config import SCALER
 from scripts.logger import get_logger
 
@@ -55,9 +56,7 @@ def apply_window_mode(fullscreen: bool) -> pygame.Surface:
     mode switches.
     """
     global _vsync_active
-    from scripts.web_runtime import is_web
-
-    if is_web():
+    if not web_runtime.capabilities().supports_scaled_display:
         _vsync_active = False
         return pygame.display.set_mode(WINDOW_SIZE)
     # SDL keeps the last error message even when nothing failed (the mouse

@@ -30,6 +30,7 @@ from typing import List, Sequence
 
 import pygame
 
+from scripts import web_runtime
 from scripts.audio_service import ui_sound
 from scripts.logger import get_logger
 from scripts.ui_widgets import BackButton, PointerRouter, ScrollableListWidget
@@ -198,11 +199,11 @@ class StateManager:
             self.current.update(dt)
             if self.current is not None and self.current.living_backdrop:
                 from scripts import menu_demo
-                from scripts.web_runtime import is_web
 
-                if is_web() and dt > 0.0:
-                    # Keep the background demo running at real-time 60 Hz speed in
-                    # WebAssembly even if a heavy clip renders below 60 FPS.
+                caps = web_runtime.capabilities()
+                if caps.demo_realtime_catchup and dt > 0.0:
+                    # Keep the background demo running at real-time 60 Hz speed
+                    # even if a heavy clip renders below 60 FPS.
                     step_s = 1.0 / 60.0
                     self._demo_accum = min(self._demo_accum + min(dt, 0.05), step_s * 3.0)
                     while self._demo_accum >= step_s:
@@ -214,12 +215,11 @@ class StateManager:
                     import os
 
                     from scripts.asset_manager import AssetManager, schedule_menu_preload
-                    from scripts.web_runtime import is_web
 
                     if not self._preload_scheduled:
                         schedule_menu_preload()
                         self._preload_scheduled = True
-                    ran = AssetManager.get().preload_step(budget_ms=2.0 if is_web() else 3.5)
+                    ran = AssetManager.get().preload_step(budget_ms=caps.menu_preload_budget_ms)
                     if os.environ.get("NINJA_GAME_TESTING") != "1":
                         try:
                             from scripts.audio_service import MENU_MUSIC, AudioService
@@ -238,15 +238,12 @@ class StateManager:
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
-            from scripts.web_runtime import is_web
-
-            # On macOS, a non-SCALED window surface has an alpha channel with
-            # alpha 0, so alpha overlays (scrim, shades, fades, cards) overwrite
-            # the pixels beneath them instead of blending. Compose in an opaque
-            # 24-bit buffer whenever the target carries an alpha channel.
-            # On Emscripten, the canvas surface has alpha 255, so skip the extra
-            # 1280x720 24->32-bit software conversion blit every frame.
-            if (not is_web()) and (surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]):
+            # When the target window surface can carry alpha=0 (e.g. non-SCALED
+            # macOS windows), alpha overlays overwrite pixels beneath instead of
+            # blending, so compose in an opaque 24-bit buffer first.
+            if (not web_runtime.capabilities().direct_target_present) and (
+                surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]
+            ):
                 size = surface.get_size()
                 if self._opaque is None or self._opaque.get_size() != size:
                     self._opaque = pygame.Surface(size, 0, 24)
@@ -286,8 +283,6 @@ class MenuState(State):
         self.settings = settings
         self.progress = get_progress_tracker()
         self.cm = CollectableManager(None)
-        from scripts.web_runtime import is_web
-
         self.options_keys = [
             "menu.play",
             "menu.multiplayer",
@@ -296,7 +291,7 @@ class MenuState(State):
             "menu.armory",
             "menu.options",
         ]
-        if not is_web():
+        if web_runtime.capabilities().can_quit:
             self.options_keys.append("menu.quit")
         self.options = [self.loc.translate(k) for k in self.options_keys]
 
@@ -316,17 +311,15 @@ class MenuState(State):
         return (self.list_widget,)
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        from scripts.web_runtime import open_url
+        from scripts.menu_theme import click_link_pill
 
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                for rect, url in self._link_hits:
-                    if rect.collidepoint(e.pos):
-                        ui_sound("menu_select")
-                        open_url(url)
-                        return
+                if click_link_pill(self._link_hits, e.pos):
+                    ui_sound("menu_select")
+                    return
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         for act in actions:
@@ -336,7 +329,7 @@ class MenuState(State):
                 self.list_widget.move_down()
             elif act == "menu_select":
                 self.enter = True
-            elif act == "menu_quit":
+            elif act == "menu_quit" and web_runtime.capabilities().can_quit:
                 self.quit_requested = True
 
     def update(self, dt: float) -> None:
@@ -548,9 +541,9 @@ class MenuState(State):
 
         # Clean bottom footer hint aligned to menu card
         from scripts.menu_theme import community_links, draw_link_pills
-        from scripts.web_runtime import is_web
 
-        hint = self.loc.translate("menu.title_hint_web" if is_web() else "menu.title_hint")
+        hint_key = "menu.title_hint" if web_runtime.capabilities().can_quit else "menu.enter_hint"
+        hint = self.loc.translate(hint_key)
         hint_font = UI.get_font(14)
         UI.draw_text_with_outline(
             surface=surface,
@@ -2986,9 +2979,7 @@ class OptionsState(State):
                     i = CAMERA_STYLES.index(self.settings.camera_style)
                     self.settings.camera_style = CAMERA_STYLES[(i + step) % len(CAMERA_STYLES)]
                 elif idx == 5:
-                    from scripts.web_runtime import is_web
-
-                    if not is_web():
+                    if web_runtime.capabilities().can_toggle_fullscreen:
                         # app.py switches the window when the setting changes
                         self.settings.fullscreen = not self.settings.fullscreen
                 elif idx == 6:
@@ -3005,31 +2996,27 @@ class OptionsState(State):
         except Exception:  # pragma: no cover - headless/no-mixer safe
             pass
 
+    def _fullscreen_display(self, *, strip: bool = False) -> tuple[str, bool]:
+        """Return ``(label_text, is_active)`` for the Fullscreen option row."""
+        caps = web_runtime.capabilities()
+        if not caps.can_toggle_fullscreen:
+            return (caps.fullscreen_locked_label or self.loc.translate("options.off").strip(), False)
+        key = "options.on" if self.settings.fullscreen else "options.off"
+        label = self.loc.translate(key)
+        return (label.strip() if strip else label, bool(self.settings.fullscreen))
+
     def _refresh_options(self) -> None:
         ghosts_status = (
             self.loc.translate("options.on") if self.settings.ghost_enabled else self.loc.translate("options.off")
         )
-        from scripts.web_runtime import is_web
-
-        fs_web = is_web()
+        fs_label, _ = self._fullscreen_display()
         self.widget.options = [
             self.loc.translate("options.music_volume", int(round(self.settings.music_volume * 100))),
             self.loc.translate("options.sound_volume", int(round(self.settings.sound_volume * 100))),
             self.loc.translate("options.ghosts", ghosts_status),
             self.loc.translate("options.ghost_mode", self.settings.ghost_mode.upper()),
             self.loc.translate("options.camera", self.settings.camera_style.upper()),
-            self.loc.translate(
-                "options.fullscreen",
-                (
-                    "BROWSER"
-                    if fs_web
-                    else (
-                        self.loc.translate("options.on")
-                        if self.settings.fullscreen
-                        else self.loc.translate("options.off")
-                    )
-                ),
-            ),
+            self.loc.translate("options.fullscreen", fs_label),
             self.loc.translate("options.camera_zoom", self.settings.camera_zoom.upper()),
         ]
 
@@ -3048,11 +3035,9 @@ class OptionsState(State):
         return cached
 
     def _option_rows(self) -> list[dict]:
-        from scripts.web_runtime import is_web
-
         on_txt = self.loc.translate("options.on").strip()
         off_txt = self.loc.translate("options.off").strip()
-        fs_web = is_web()
+        fs_label, fs_active = self._fullscreen_display(strip=True)
         return [
             {"label": "Music Volume", "kind": "slider", "value": float(self.settings.music_volume)},
             {"label": "Sound Volume", "kind": "slider", "value": float(self.settings.sound_volume)},
@@ -3077,8 +3062,8 @@ class OptionsState(State):
             {
                 "label": "Fullscreen",
                 "kind": "pill",
-                "text": "BROWSER" if fs_web else (on_txt if self.settings.fullscreen else off_txt),
-                "active": False if fs_web else bool(self.settings.fullscreen),
+                "text": fs_label,
+                "active": fs_active,
             },
             {
                 "label": "Camera Zoom",
@@ -3628,17 +3613,15 @@ class LevelCompleteState(ResultScreen):
         self._hover_pos: tuple[int, int] | None = None
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        from scripts.web_runtime import open_url
+        from scripts.menu_theme import click_link_pill
 
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.intro_done:
-                for rect, url in self._link_hits:
-                    if rect.collidepoint(e.pos):
-                        self._sound("menu_select")
-                        open_url(url)
-                        return
+                if click_link_pill(self._link_hits, e.pos):
+                    self._sound("menu_select")
+                    return
 
     def _tick(self) -> None:
         start, end = self.COUNT
@@ -4087,15 +4070,14 @@ class WebMultiplayerInfoState(State):
     def update(self, dt: float) -> None:
         if self.enter:
             self.enter = False
-            from scripts.web_runtime import GITHUB_URL, desktop_download_url, open_url
-
             idx = self.widget.selected_index
             if idx == 0:
-                opened = open_url(desktop_download_url())
-                self.status_msg = "Opened Desktop download in a new tab!" if opened else desktop_download_url()
+                url = web_runtime.desktop_download_url()
+                opened = web_runtime.open_url(url)
+                self.status_msg = "Opened Desktop download in a new tab!" if opened else url
             elif idx == 1:
-                opened = open_url(GITHUB_URL)
-                self.status_msg = "Opened GitHub repository in a new tab!" if opened else GITHUB_URL
+                opened = web_runtime.open_url(web_runtime.GITHUB_URL)
+                self.status_msg = "Opened GitHub repository in a new tab!" if opened else web_runtime.GITHUB_URL
             else:
                 self.request_back = True
 

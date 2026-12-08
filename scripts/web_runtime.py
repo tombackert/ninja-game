@@ -6,10 +6,13 @@ Kept free of pygame imports so it can run before pygame or Settings initialize
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import dataclass
 import os
 import sys
+import time
 import webbrowser
-from typing import Optional
+from typing import Callable, Optional
 
 GITHUB_URL = "https://github.com/tombackert/ninja-game"
 RELEASES_URL = "https://github.com/tombackert/ninja-game/releases/latest"
@@ -32,6 +35,114 @@ WEB_DEFAULT_SOUND_VOLUME = 0.7
 def is_web() -> bool:
     """Return True when running inside Emscripten / pygbag in a browser."""
     return sys.platform == "emscripten"
+
+
+@dataclass(frozen=True)
+class RuntimeCapabilities:
+    """Platform capabilities queried by game code instead of platform names."""
+
+    can_quit: bool
+    can_toggle_fullscreen: bool
+    fullscreen_locked_label: Optional[str]
+    supports_scaled_display: bool
+    supports_udp_multiplayer: bool
+    supports_background_threads: bool
+    supports_dual_layer_music: bool
+    supports_death_log: bool
+    accepts_cli_args: bool
+    async_frame_pacing: bool
+    direct_target_present: bool
+    compose_world_at_game_res: bool
+    direct_world_upscale: bool
+    demo_realtime_catchup: bool
+    menu_preload_budget_ms: float
+    default_music_volume: float
+    default_sound_volume: float
+    show_feedback_link: bool
+
+
+_DESKTOP_CAPABILITIES = RuntimeCapabilities(
+    can_quit=True,
+    can_toggle_fullscreen=True,
+    fullscreen_locked_label=None,
+    supports_scaled_display=True,
+    supports_udp_multiplayer=True,
+    supports_background_threads=True,
+    supports_dual_layer_music=True,
+    supports_death_log=True,
+    accepts_cli_args=True,
+    async_frame_pacing=False,
+    direct_target_present=False,
+    compose_world_at_game_res=False,
+    direct_world_upscale=False,
+    demo_realtime_catchup=False,
+    menu_preload_budget_ms=3.5,
+    default_music_volume=0.0,
+    default_sound_volume=0.0,
+    show_feedback_link=False,
+)
+
+_WEB_CAPABILITIES = RuntimeCapabilities(
+    can_quit=False,
+    can_toggle_fullscreen=False,
+    fullscreen_locked_label="BROWSER",
+    supports_scaled_display=False,
+    supports_udp_multiplayer=False,
+    supports_background_threads=False,
+    supports_dual_layer_music=False,
+    supports_death_log=False,
+    accepts_cli_args=False,
+    async_frame_pacing=True,
+    direct_target_present=True,
+    compose_world_at_game_res=True,
+    direct_world_upscale=True,
+    demo_realtime_catchup=True,
+    menu_preload_budget_ms=2.0,
+    default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
+    default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
+    show_feedback_link=True,
+)
+
+
+def capabilities() -> RuntimeCapabilities:
+    """Return the active runtime's capability flags (desktop vs browser)."""
+    return _WEB_CAPABILITIES if is_web() else _DESKTOP_CAPABILITIES
+
+
+class AsyncFramePacer:
+    """Cooperative async 60 Hz frame pacer for browser event loops."""
+
+    def __init__(
+        self,
+        fps: float = 60.0,
+        max_dt: float = 0.05,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self._period = 1.0 / fps
+        self._max_dt = max_dt
+        self._clock = clock
+        now = clock()
+        self._last_t = now
+        self._next_tick = now
+
+    def reset(self) -> None:
+        """Re-anchor pacing after a pause or hidden browser tab."""
+        now = self._clock()
+        self._last_t = now
+        self._next_tick = now
+
+    async def tick(self) -> float:
+        """Yield cleanly to the event loop at target FPS and return clamped dt."""
+        now = self._clock()
+        self._next_tick += self._period
+        if now > self._next_tick + self._max_dt:
+            self._next_tick = now
+        rem = self._next_tick - now
+        await asyncio.sleep(rem if rem > 0.002 else 0)
+        after = self._clock()
+        dt = min(self._max_dt, max(0.0, after - self._last_t))
+        self._last_t = after
+        return dt
 
 
 def _browser_window():
@@ -147,14 +258,17 @@ def sync_web_file(path: str, content: str) -> bool:
 
 
 __all__ = [
+    "AsyncFramePacer",
     "DISCUSSIONS_URL",
     "GITHUB_URL",
     "ITCH_URL",
     "PERSISTED_FILES",
     "RELEASES_URL",
+    "RuntimeCapabilities",
     "STORAGE_PREFIX",
     "WEB_DEFAULT_MUSIC_VOLUME",
     "WEB_DEFAULT_SOUND_VOLUME",
+    "capabilities",
     "desktop_download_url",
     "feedback_url",
     "is_page_hidden",

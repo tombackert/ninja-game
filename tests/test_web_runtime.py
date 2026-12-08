@@ -246,3 +246,103 @@ def test_web_menu_demo_realtime_catchup(monkeypatch: pytest.MonkeyPatch) -> None
     for _ in range(60):
         sm.update(1.0 / 60.0)
     assert ticks == 60
+
+
+def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    desk = web_runtime.capabilities()
+    assert desk.can_quit is True
+    assert desk.can_toggle_fullscreen is True
+    assert desk.fullscreen_locked_label is None
+    assert desk.supports_scaled_display is True
+    assert desk.supports_udp_multiplayer is True
+    assert desk.supports_background_threads is True
+    assert desk.supports_dual_layer_music is True
+    assert desk.supports_death_log is True
+    assert desk.accepts_cli_args is True
+    assert desk.async_frame_pacing is False
+    assert desk.direct_target_present is False
+    assert desk.compose_world_at_game_res is False
+    assert desk.direct_world_upscale is False
+    assert desk.demo_realtime_catchup is False
+    assert desk.menu_preload_budget_ms == 3.5
+    assert desk.default_music_volume == 0.0
+    assert desk.default_sound_volume == 0.0
+    assert desk.show_feedback_link is False
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    web = web_runtime.capabilities()
+    assert web.can_quit is False
+    assert web.can_toggle_fullscreen is False
+    assert web.fullscreen_locked_label == "BROWSER"
+    assert web.supports_scaled_display is False
+    assert web.supports_udp_multiplayer is False
+    assert web.supports_background_threads is False
+    assert web.supports_dual_layer_music is False
+    assert web.supports_death_log is False
+    assert web.accepts_cli_args is False
+    assert web.async_frame_pacing is True
+    assert web.direct_target_present is True
+    assert web.compose_world_at_game_res is True
+    assert web.direct_world_upscale is True
+    assert web.demo_realtime_catchup is True
+    assert web.menu_preload_budget_ms == 2.0
+    assert web.default_music_volume == web_runtime.WEB_DEFAULT_MUSIC_VOLUME
+    assert web.default_sound_volume == web_runtime.WEB_DEFAULT_SOUND_VOLUME
+    assert web.show_feedback_link is True
+
+
+def test_async_frame_pacer_clamps_hitches_and_resets(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    now = [10.0]
+    sleeps: list[float] = []
+
+    async def _fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        now[0] += max(delay, 0.005)
+
+    monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
+    pacer = web_runtime.AsyncFramePacer(fps=60.0, max_dt=0.05, clock=lambda: now[0])
+
+    # Normal frame: sleeps ~1/60s and returns ~1/60s
+    dt1 = asyncio.run(pacer.tick())
+    assert abs(dt1 - (1.0 / 60.0)) < 1e-6
+    assert abs(sleeps[-1] - (1.0 / 60.0)) < 1e-6
+
+    # Long hitch: yields with 0 and clamps dt to max_dt
+    now[0] += 0.5
+    dt2 = asyncio.run(pacer.tick())
+    assert sleeps[-1] == 0
+    assert dt2 == pytest.approx(0.05)
+
+    # Reset re-anchors cleanly after hidden tab
+    now[0] += 5.0
+    pacer.reset()
+    dt3 = asyncio.run(pacer.tick())
+    assert abs(dt3 - (1.0 / 60.0)) < 1e-6
+
+
+def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.menu_theme import click_link_pill
+    from scripts.state_manager import MenuState, OptionsState
+
+    opened: list[str] = []
+    monkeypatch.setattr(web_runtime, "open_url", lambda url: opened.append(url) or True)
+    hits = [(pygame.Rect(10, 20, 100, 24), "https://example.com")]
+    assert click_link_pill(hits, (0, 0)) is False
+    assert opened == []
+    assert click_link_pill(hits, (50, 30)) is True
+    assert opened == ["https://example.com"]
+
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    menu = MenuState()
+    menu.handle_actions(["menu_quit"])
+    assert menu.quit_requested is False
+
+    opts = OptionsState()
+    opts._refresh_options()
+    assert "BROWSER" in opts.widget.options[5]
+    assert opts._option_rows()[5]["active"] is False

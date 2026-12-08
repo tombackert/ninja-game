@@ -12,6 +12,8 @@ from typing import Dict, Optional, Tuple
 
 import pygame
 
+from scripts import web_runtime
+
 ColorRGB = Tuple[int, int, int]
 ColorRGBA = Tuple[int, int, int, int]
 
@@ -473,12 +475,10 @@ def truncate_text(font: pygame.font.Font, text: str, max_w: int) -> str:
 
 def community_links() -> list[tuple[str, str, ColorRGB]]:
     """Subtle community CTA pills (label, url, accent_rgb) for menus & victory screens."""
-    from scripts.web_runtime import GITHUB_URL, feedback_url, is_web
-
     links: list[tuple[str, str, ColorRGB]] = []
-    if is_web():
-        links.append(("Rate & Feedback", feedback_url(), READY_CYAN))
-    links.append(("★ Open Source on GitHub", GITHUB_URL, COIN_GOLD))
+    if web_runtime.capabilities().show_feedback_link:
+        links.append(("Rate & Feedback", web_runtime.feedback_url(), READY_CYAN))
+    links.append(("★ Open Source on GitHub", web_runtime.GITHUB_URL, COIN_GOLD))
     return links
 
 
@@ -532,6 +532,15 @@ def draw_link_pills(
     return hits
 
 
+def click_link_pill(link_hits: list[tuple[pygame.Rect, str]], pos: Tuple[int, int]) -> bool:
+    """Open the link pill at ``pos`` if hit; return True when handled."""
+    for rect, url in link_hits:
+        if rect.collidepoint(pos):
+            web_runtime.open_url(url)
+            return True
+    return False
+
+
 __all__ = [
     "PANEL_BG",
     "PANEL_BG_DEEP",
@@ -574,6 +583,7 @@ __all__ = [
     "format_target_ms",
     "glide",
     "truncate_text",
+    "click_link_pill",
     "community_links",
     "draw_link_pills",
 ]

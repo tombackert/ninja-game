@@ -40,6 +40,8 @@ from typing import List, Optional
 
 import pygame
 
+from scripts import web_runtime
+
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
 HINT_BOTTOM = 12  # base pixels between the control hint panel and the bottom of the screen
@@ -152,31 +154,20 @@ class Renderer:
         if seq is not None:
             seq.append("clear")
 
-        # 2. Background: when the atmosphere owns the background (lit worlds on
-        # desktop, all worlds on web), compose directly into the opaque world
-        # buffer so outline, foreground and water blits hit SDL2's fast RGBA->RGB
-        # path (3-5x faster than RGBA->RGBA over filled water) and skip the extra
-        # display_2 clear + full-screen alpha copy.
+        # 2. Background: when the atmosphere owns the background (lit worlds, or
+        # when game-resolution world composition is enabled), compose directly
+        # into the opaque world buffer so outline, foreground and water blits
+        # hit SDL2's fast RGBA->RGB path (3-5x faster than RGBA->RGBA over
+        # filled water) and skip the extra display_2 clear + full-screen copy.
         atmosphere = getattr(game, "atmosphere", None)
         direct_opaque = atmosphere is not None and atmosphere.owns_background
-        if atmosphere is not None and atmosphere.owns_background:
-            from scripts.web_runtime import is_web
-
-            web = is_web()
-            wsize = game.display_2.get_size()
-            if (
-                self._opaque is None
-                or self._opaque.get_size() != wsize
-                or (
-                    web
-                    and (
-                        self._opaque.get_bitsize() != target_surface.get_bitsize()
-                        or self._opaque.get_masks() != target_surface.get_masks()
-                    )
-                )
-            ):
-                self._opaque = pygame.Surface(wsize, 0, target_surface) if web else pygame.Surface(wsize)
-            backdrop = self._opaque
+        if atmosphere is not None and direct_opaque:
+            caps = web_runtime.capabilities()
+            backdrop = self._ensure_opaque(
+                game.display_2.get_size(),
+                target_surface,
+                match_format=caps.direct_world_upscale,
+            )
             player = getattr(game, "player", None)
             home_y = player.rect().centery - view_h / 2 if player is not None else None
             atmosphere.render_bg_and_layers(backdrop, game.scroll, home_y)
@@ -222,29 +213,23 @@ class Renderer:
             seq.append("world")
 
         # 4. Compose foreground layer, then water front tint & level-end rings.
-        # On opaque backdrops (lit worlds and all web worlds), drawing front water
-        # after backdrop.blit(display) keeps open water alpha=0 on display AND hits
-        # SDL2's 5x faster RGBA->RGB blitter. On SRCALPHA backdrops (open worlds on
-        # desktop), display_2 is already filled by water_back (dA>0), so drawing
-        # water onto display first stays faster and matches the reference pixels.
+        # On opaque backdrops, drawing front water after backdrop.blit(display)
+        # keeps open water alpha=0 on display AND hits SDL2's fast RGBA->RGB
+        # blitter. On SRCALPHA backdrops, display_2 is already filled by
+        # water_back (dA>0), so drawing water onto display first stays faster
+        # and matches the reference pixels.
         outro = getattr(game, "outro", None)
         if direct_opaque:
             backdrop.blit(game.display, (0, 0))
-            if getattr(game.tilemap, "water", None):
-                game.tilemap.render_water(backdrop, render_scroll, getattr(game, "tick", 0))
-                if not getattr(game, "dead", 0):
-                    for player in getattr(game, "players", None) or ():
-                        player.render_breath(backdrop, offset=render_scroll)
-            if outro is not None and not clean:
-                outro.render_world(backdrop, render_scroll)
-        else:
-            if getattr(game.tilemap, "water", None):
-                game.tilemap.render_water(game.display, render_scroll, getattr(game, "tick", 0))
-                if not getattr(game, "dead", 0):
-                    for player in getattr(game, "players", None) or ():
-                        player.render_breath(game.display, offset=render_scroll)
-            if outro is not None and not clean:
-                outro.render_world(game.display, render_scroll)
+        water_dst = backdrop if direct_opaque else game.display
+        if getattr(game.tilemap, "water", None):
+            game.tilemap.render_water(water_dst, render_scroll, getattr(game, "tick", 0))
+            if not getattr(game, "dead", 0):
+                for player in getattr(game, "players", None) or ():
+                    player.render_breath(water_dst, offset=render_scroll)
+        if outro is not None and not clean:
+            outro.render_world(water_dst, render_scroll)
+        if not direct_opaque:
             backdrop.blit(game.display, (0, 0))
 
         # 5. Atmosphere front particles & grade
@@ -400,6 +385,28 @@ class Renderer:
             self._perf = (overlay, size, scaled, (round(5 * sx), round(y * sy)))
         return self._perf[2], self._perf[3]
 
+    def _ensure_opaque(
+        self,
+        size: tuple[int, int],
+        fmt_surface: pygame.Surface,
+        *,
+        match_format: bool,
+    ) -> pygame.Surface:
+        """Return the cached opaque world buffer, recreating when size or format changes."""
+        if (
+            self._opaque is None
+            or self._opaque.get_size() != size
+            or (
+                match_format
+                and (
+                    self._opaque.get_bitsize() != fmt_surface.get_bitsize()
+                    or self._opaque.get_masks() != fmt_surface.get_masks()
+                )
+            )
+        ):
+            self._opaque = pygame.Surface(size, 0, fmt_surface) if match_format else pygame.Surface(size)
+        return self._opaque
+
     def _present(
         self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False, direct_opaque=False
     ) -> bool:
@@ -409,16 +416,14 @@ class Renderer:
         view_h = getattr(game, "view_h", game.BASE_H)
         wsx, wsy = size[0] / view_w, size[1] / view_h
         hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
-        from scripts.web_runtime import is_web
-
-        web = is_web()
+        caps = web_runtime.capabilities()
         # Compose background (static), world (camera-shifted) and HUD (static)
-        # in an opaque buffer. Alpha blits straight onto the window would be
-        # wrong: on macOS its surface has alpha 0, which turns them black.
-        # On web (software SDL2 in WASM), compose straight onto target_surface
-        # when unshaken (including clean menu-demo frames) to skip an extra
-        # 1280x720 copy every frame.
-        direct_target = web and shake == (0, 0) and (clean or getattr(game, "outro", None) is None)
+        # in an opaque buffer unless direct_target_present guarantees an opaque
+        # target surface (avoids macOS alpha=0 black-blending artifacts while
+        # skipping an extra full-screen copy when safe).
+        direct_target = (
+            caps.direct_target_present and shake == (0, 0) and (clean or getattr(game, "outro", None) is None)
+        )
         if direct_target:
             frame = target_surface
         else:
@@ -434,21 +439,8 @@ class Renderer:
                 # into self._opaque; apply only lighting, glows and vignette here.
                 atmosphere.apply_lit_post(self._opaque, game.scroll, self._light_at, lights=lights)
             else:
-                if (
-                    self._opaque is None
-                    or self._opaque.get_size() != world.get_size()
-                    or (
-                        web
-                        and (
-                            self._opaque.get_bitsize() != frame.get_bitsize()
-                            or self._opaque.get_masks() != frame.get_masks()
-                        )
-                    )
-                ):
-                    self._opaque = (
-                        pygame.Surface(world.get_size(), 0, frame) if web else pygame.Surface(world.get_size())
-                    )
-                atmosphere.compose_lit(self._opaque, world, game.scroll, self._light_at, lights=lights)
+                opaque = self._ensure_opaque(world.get_size(), frame, match_format=caps.direct_world_upscale)
+                atmosphere.compose_lit(opaque, world, game.scroll, self._light_at, lights=lights)
             world = self._opaque
         else:
             frame.blit(self._background(game, size), (0, 0))
@@ -461,13 +453,13 @@ class Renderer:
         ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
         oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
         if (
-            web
+            caps.direct_world_upscale
             and world is self._opaque
             and world.get_bitsize() == frame.get_bitsize()
             and world.get_masks() == frame.get_masks()
         ):
             # Single direct C upscale from game-res opaque buffer straight into frame
-            # (skips intermediate 1280x720 scaled buffer + full-screen copy in WASM).
+            # (skips intermediate scaled buffer + full-screen copy).
             crop = world.subsurface((0, 0, min(view_w, world.get_width()), min(view_h, world.get_height())))
             pygame.transform.scale(crop, size, frame)
         else:

@@ -7,7 +7,7 @@ Usage:
     python packaging/build_web.py --no-optimize --skip-pygbag   # stage only
 
 Source assets under ``data/`` are never modified. Everything is copied into
-``build/web-stage/``, trimmed to runtime-only assets, optionally compressed
+``build/ninja-game/``, trimmed to runtime-only assets, optionally compressed
 for fast (<10 s) browser loading, compiled with pygbag, and zipped into
 ``dist/ninja-game-web-itch.zip`` (with ``index.html`` at the archive root,
 ready for direct itch.io HTML5 upload or ``butler push``).

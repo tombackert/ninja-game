@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from scripts import death_log, item_fx
+from scripts import death_log, item_fx, web_runtime
 from scripts.collectables import HEART_IMAGE, Collectables, Heart
 
 COIN_IMAGE_PATH = "collectables/coin.png"
@@ -442,9 +442,7 @@ class CollectableManager:
             os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
             with open(DATA_FILE, "w") as f:
                 f.write(payload)
-            from scripts.web_runtime import sync_web_file
-
-            sync_web_file(DATA_FILE, payload)
+            web_runtime.sync_web_file(DATA_FILE, payload)
         except IOError:
             pass
 

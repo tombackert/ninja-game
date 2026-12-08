@@ -2,6 +2,7 @@ import json
 import os
 import pygame
 
+from scripts import web_runtime
 from scripts.logger import get_logger
 
 log = get_logger("settings")
@@ -31,10 +32,9 @@ class Settings:
 
     def __init__(self):
         # Default settings
-        from scripts.web_runtime import WEB_DEFAULT_MUSIC_VOLUME, WEB_DEFAULT_SOUND_VOLUME, is_web
-
-        self._music_volume = WEB_DEFAULT_MUSIC_VOLUME if is_web() else 0.0
-        self._sound_volume = WEB_DEFAULT_SOUND_VOLUME if is_web() else 0.0
+        caps = web_runtime.capabilities()
+        self._music_volume = caps.default_music_volume
+        self._sound_volume = caps.default_sound_volume
         self._selected_level = 0
         self._mp_mode = "race"  # last multiplayer mode hosted: "race", "coop" or "duel"
         self.selected_editor_level = 0
@@ -353,9 +353,7 @@ class Settings:
             os.makedirs(os.path.dirname(self.SETTINGS_FILE), exist_ok=True)
             with open(self.SETTINGS_FILE, "w") as f:
                 f.write(payload)
-            from scripts.web_runtime import sync_web_file
-
-            sync_web_file(self.SETTINGS_FILE, payload)
+            web_runtime.sync_web_file(self.SETTINGS_FILE, payload)
             self._dirty = False
             log.debug("Settings flushed")
         except IOError as e:

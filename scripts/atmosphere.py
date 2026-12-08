@@ -47,6 +47,8 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
+from scripts import web_runtime
+
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
 # The most the emissive glows may add to a channel, all lights together (of 255)
@@ -333,12 +335,10 @@ class Atmosphere:
         self.vignette_strength = grade.get("vignette", 0.0)
         self.glow_scale = float(self.spec.get("glow_scale", 1.0))
         # A lit world draws its background itself, under its light
-        # (compose_lit); the renderer then skips its own. On web (software SDL2
-        # in WASM), open worlds also compose at game resolution (5-7x fewer
-        # pixels) and upscale in a single pass.
-        from scripts.web_runtime import is_web
-
-        self.owns_background = (self.light is not None) or is_web()
+        # (compose_lit); the renderer then skips its own. When the runtime
+        # prefers game-resolution world composition, open worlds do the same
+        # (5-7x fewer pixels) and upscale in a single pass.
+        self.owns_background = (self.light is not None) or web_runtime.capabilities().compose_world_at_game_res
         self.frame = 0
         self._ref_y: Optional[float] = None
         self._layers: Optional[List[_Layer]] = None
