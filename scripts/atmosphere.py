@@ -338,7 +338,12 @@ class Atmosphere:
         # (compose_lit); the renderer then skips its own. When the runtime
         # prefers game-resolution world composition, open worlds do the same
         # (5-7x fewer pixels) and upscale in a single pass.
-        self.owns_background = (self.light is not None) or web_runtime.capabilities().compose_world_at_game_res
+        caps = web_runtime.capabilities()
+        self.owns_background = (self.light is not None) or caps.compose_world_at_game_res
+        # Only pre-shift background/layers/motes by +frac(scroll) when the
+        # renderer will cancel it with a -ox/-oy sub-pixel upscale shift;
+        # skipping this prevents a +1 game-pixel sawtooth wobble on direct scale.
+        self._compensate_subpixel = not caps.direct_world_upscale
         self.frame = 0
         self._ref_y: Optional[float] = None
         self._layers: Optional[List[_Layer]] = None
@@ -703,7 +708,7 @@ class Atmosphere:
         self._ensure()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
-        fx, fy = _frac(scroll[0]), _frac(scroll[1])
+        fx, fy = (_frac(scroll[0]), _frac(scroll[1])) if self._compensate_subpixel else (0.0, 0.0)
         sw, sh = out.get_size()
         # Fill only the 1px spare border the sub-pixel shift may leave bare
         bx, by = round(fx), round(fy)
@@ -853,7 +858,7 @@ class Atmosphere:
         if not motes:
             return
         sx, sy = scroll[0], scroll[1]
-        fx, fy = _frac(sx), _frac(sy)
+        fx, fy = (_frac(sx), _frac(sy)) if self._compensate_subpixel else (0.0, 0.0)
         t = self.frame * 0.05
         t07 = t * 0.7
         scale_steps = len(_TWINKLE) - 0.01

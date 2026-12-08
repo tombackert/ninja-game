@@ -346,3 +346,37 @@ def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) ->
     opts._refresh_options()
     assert "BROWSER" in opts.widget.options[5]
     assert opts._option_rows()[5]["active"] is False
+
+
+def test_web_background_has_no_subpixel_sawtooth_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When direct_world_upscale omits (-ox, -oy), background must not add +frac(scroll)."""
+    from scripts.atmosphere import Atmosphere
+
+    pygame.init()
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    atmo = Atmosphere("background-big.png")
+    assert atmo.owns_background is True
+    assert atmo._compensate_subpixel is False
+
+    # Use a distinct synthetic background + fill so any 1px shift is immediately visible
+    atmo._ensure()
+    bg = pygame.Surface((480, 270))
+    for x in range(480):
+        bg.fill((x % 256, 80, 160), (x, 0, 1, 270))
+    atmo._bg = bg
+    atmo._bg_fill = (255, 0, 255)
+    atmo._layers = []
+
+    out_lo = pygame.Surface((481, 271))
+    out_hi = pygame.Surface((481, 271))
+    atmo.render_bg_and_layers(out_lo, (10.1, 20.1))
+    atmo.render_bg_and_layers(out_hi, (10.9, 20.9))
+    # Crossing .5 must NOT shift the static background right by 1 game pixel
+    assert out_lo.get_at((0, 0)) == (0, 80, 160, 255)
+    assert out_hi.get_at((0, 0)) == (0, 80, 160, 255)
+    assert out_lo.get_at((5, 5)) == out_hi.get_at((5, 5))
+
+    # Desktop lit worlds still enable sub-pixel compensation to match (-ox, -oy)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    atmo_desk = Atmosphere("cave.png")
+    assert atmo_desk._compensate_subpixel is True
