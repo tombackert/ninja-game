@@ -4,10 +4,16 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-- **Playable HTML5 / WASM browser build:** Runs directly on itch.io with `requestAnimationFrame` VSync pacing, browser storage persistence, and web-optimized assets (`packaging/build_web.py`).
-- **Shadow Duel (1v1 RL Arena & PvP):** Pure-NumPy neural ninja opponents (`0.12 ms/step`), live AI showcase, and 1v1 online multiplayer duel mode.
-- **Mystery Item Blocks, moving elements & world overhaul:** Added lose-on-hit powerups (incl. Super Star), moving platforms, sawblades, spring pads, stereo OGG + underwater crossfade audio, pixel-art background architecture, and deterministic living decor.
-- **Performance & repo cleanup:** Eliminated post-feature bottlenecks across SP/MP/RL, removed ~35 MB of legacy asset bloat, split `scripts/state_manager.py` into `scripts/states/`, and tightened Mypy/Ruff quality gates.
+_Nothing yet._
+
+## [v3.4.0](docs/release-notes/v3.4.0.md) — 2026-12-09
+
+- **Playable HTML5 / WASM browser build:** Runs directly on itch.io with `requestAnimationFrame` VSync pacing, browser storage persistence, and a lean web bundle (`packaging/build_web.py`).
+- **Shadow Duel (1v1 RL Arena & PvP):** Pure-NumPy neural ninja opponents (`0.12 ms/step`), three bespoke arenas, live AI showcase, and 1v1 online multiplayer duel mode.
+- **Mystery Item Blocks, moving elements & world overhaul:** Added lose-on-hit powerups (incl. Super Star), moving platforms, sawblades, spring pads, stereo OGG + underwater crossfade audio, pixel-art background architecture, local lighting, and deterministic living decor.
+- **Performance & leaner desktop builds:** Frame p50 down to `3.05 ms` (-10 %), Water p50 `-31 %` (`2.25 ms`), Cave p50 `-27 %` (`2.36 ms`), and `-57 %` desktop asset payload (64 MB → `27.4 MB`) with full desktop quality preserved.
+
+[Full release notes](docs/release-notes/v3.4.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.4.0)
 
 ## [v3.3.0](docs/release-notes/v3.3.0.md) — 2026-11-29
 

@@ -58,7 +58,7 @@ ninja-game
 
 ## Performance & Tech
 
-<p align="center"><a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/frame_p50-3.4_ms-d96b41?style=flat-square&labelColor=2d3345" alt="3.4 ms frame p50"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/frame_p99-5.2_ms-d96b41?style=flat-square&labelColor=2d3345" alt="5.2 ms frame p99"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/RL_env-53k_steps%2Fs-2d3345?style=flat-square&labelColor=1b182b" alt="53k steps/s"></a>&nbsp;<a href="docs/route-combat-rl.md"><img src="https://img.shields.io/badge/NumPy_inference-0.12_ms%2Fstep-2d3345?style=flat-square&labelColor=1b182b" alt="0.12 ms pure NumPy inference"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/startup-226_ms-2d3345?style=flat-square&labelColor=1b182b" alt="226 ms startup"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/respawn-0.8_ms-2d3345?style=flat-square&labelColor=1b182b" alt="0.8 ms respawn"></a></p>
+<p align="center"><a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/frame_p50-3.1_ms-d96b41?style=flat-square&labelColor=2d3345" alt="3.05 ms frame p50"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/frame_p99-4.8_ms-d96b41?style=flat-square&labelColor=2d3345" alt="4.83 ms frame p99"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/water_p50-2.3_ms-2d3345?style=flat-square&labelColor=1b182b" alt="2.25 ms water frame p50"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/RL_env-53k_steps%2Fs-2d3345?style=flat-square&labelColor=1b182b" alt="53k steps/s"></a>&nbsp;<a href="docs/route-combat-rl.md"><img src="https://img.shields.io/badge/NumPy_inference-0.12_ms%2Fstep-2d3345?style=flat-square&labelColor=1b182b" alt="0.12 ms pure NumPy inference"></a>&nbsp;<a href="BENCHMARKS.md"><img src="https://img.shields.io/badge/respawn-0.8_ms-2d3345?style=flat-square&labelColor=1b182b" alt="0.80 ms respawn"></a></p>
 
 - **Fast inference in pure NumPy (`0.12 ms/step`):** Trained PPO Shadow Duel & combat policies run from `.npz` weights with zero PyTorch dependency at runtime ([RL guide](docs/route-combat-rl.md)).
 - **Single deterministic `step()`:** Drives 60 FPS play, ghost replays, UDP prediction, and `53k steps/s` headless RL ([architecture](docs/architecture.md)).
@@ -138,7 +138,7 @@ python tools/trailer.py --cut trailer         # render trailer / --cut teaser / 
   title   = {Ninja Game: A Deterministic 2D Platformer with Modular AI},
   year    = {2026},
   url     = {https://github.com/tombackert/ninja-game},
-  version = {3.3.0}
+  version = {3.4.0}
 }
 ```
 
