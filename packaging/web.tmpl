@@ -338,7 +338,12 @@ function show_infobox() {
         }
     });
     window.addEventListener("beforeunload", shutdownAudio);
-    window.__ninjaAudio = { suspend: suspendAudio, resume: resumeAudio, shutdown: shutdownAudio };
+    window.__ninjaAudio = {
+        suspend: suspendAudio,
+        resume: resumeAudio,
+        shutdown: shutdownAudio,
+        unlock: unlockAudioOnGesture,
+    };
 })();
 
 // Normalize browser keyboard/focus quirks before pythons.js / SDL2 attach:
@@ -417,6 +422,83 @@ function show_infobox() {
     window.__ninjaFocusCanvas = focusGameCanvas;
 })();
 
+// Bridge the W3C Gamepad API for pygbag/WASM (pygbag's pygame-ce build omits
+// pygame._sdl2.controller, and Emscripten's SDL_Joystick truncates gamepad IDs
+// and drops mapping/analog-trigger metadata). Fast-paths to "" when idle.
+(function initGamepadBridge() {
+    let unlockedByPad = false;
+
+    function getRawGamepads() {
+        try {
+            if (navigator && typeof navigator.getGamepads === "function") {
+                return navigator.getGamepads();
+            }
+            if (navigator && typeof navigator.webkitGetGamepads === "function") {
+                return navigator.webkitGetGamepads();
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    window.addEventListener(
+        "gamepadconnected",
+        () => {
+            if (typeof window.__ninjaFocusCanvas === "function") {
+                window.__ninjaFocusCanvas();
+            }
+            if (window.__ninjaAudio && typeof window.__ninjaAudio.unlock === "function") {
+                window.__ninjaAudio.unlock();
+            }
+        },
+        { passive: true }
+    );
+
+    window.__ninjaPollGamepads = function pollGamepads() {
+        const raw = getRawGamepads();
+        if (!raw || raw.length === 0) return "";
+        let out = null;
+        let anyPressed = false;
+        for (let idx = 0; idx < raw.length; idx++) {
+            const gp = raw[idx];
+            if (!gp || gp.connected === false) continue;
+            const btns = gp.buttons || [];
+            const axes = gp.axes || [];
+            let mask = 0;
+            const vals = new Array(btns.length);
+            for (let b = 0; b < btns.length; b++) {
+                const btn = btns[b];
+                const pressed = Boolean(btn && btn.pressed);
+                const val = btn && typeof btn.value === "number" ? btn.value : pressed ? 1 : 0;
+                if (pressed) {
+                    if (b < 30) mask |= 1 << b;
+                    anyPressed = true;
+                }
+                vals[b] = val === 0 ? 0 : val === 1 ? 1 : Math.round(val * 1000) / 1000;
+            }
+            const ax = new Array(axes.length);
+            for (let a = 0; a < axes.length; a++) {
+                const v = axes[a];
+                ax[a] = typeof v === "number" ? Math.round(v * 1000) / 1000 : 0;
+            }
+            if (out === null) out = [];
+            out.push({
+                i: typeof gp.index === "number" ? gp.index : idx,
+                id: String(gp.id || ""),
+                m: String(gp.mapping || ""),
+                p: mask,
+                v: vals,
+                a: ax,
+            });
+        }
+        if (anyPressed && !unlockedByPad) {
+            unlockedByPad = true;
+            if (window.__ninjaAudio && typeof window.__ninjaAudio.unlock === "function") {
+                window.__ninjaAudio.unlock();
+            }
+        }
+        return out === null ? "" : JSON.stringify(out);
+    };
+})();
 </script>
 
     <title>{{cookiecutter.title}}</title>

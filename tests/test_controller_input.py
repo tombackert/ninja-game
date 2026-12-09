@@ -2,7 +2,17 @@ import os
 
 import pygame
 
-from scripts.controller_input import AXIS_MAX, EAST, NORTH, SOUTH, WEST, ControllerInput, is_nintendo
+from scripts.controller_input import (
+    AXIS_MAX,
+    EAST,
+    NORTH,
+    SOUTH,
+    WEST,
+    ControllerInput,
+    _decode_hid_hat,
+    is_nintendo,
+    is_playstation,
+)
 from scripts.input_router import InputRouter
 
 os.environ["NINJA_GAME_TESTING"] = "1"
@@ -198,3 +208,229 @@ def test_a_pad_that_fails_to_open_is_skipped():
     pads = ControllerInput(opener=broken)
     pads.translate([pygame.event.Event(pygame.CONTROLLERDEVICEADDED, {"device_index": 0})], "MenuState")
     assert pads.connected == 0
+
+
+def _web_snap(
+    *,
+    index=0,
+    pad_id="DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)",
+    mapping="standard",
+    pressed=(),
+    values=None,
+    axes=(0.0, 0.0, 0.0, 0.0),
+):
+    n_btns = max(18, (max(pressed) + 1) if pressed else 0, len(values or ()))
+    vals = list(values) if values is not None else [0.0] * n_btns
+    if len(vals) < n_btns:
+        vals.extend([0.0] * (n_btns - len(vals)))
+    mask = 0
+    for b in pressed:
+        if b < 30:
+            mask |= 1 << b
+        if vals[b] == 0.0:
+            vals[b] = 1.0
+    return {"i": index, "id": pad_id, "m": mapping, "p": mask, "v": vals, "a": list(axes)}
+
+
+def test_ps5_dualsense_desktop_menus_game_and_duel():
+    for name in (
+        "DualSense Wireless Controller",
+        "DualSense Edge Wireless Controller",
+        "PS5 Controller",
+        "054c-0ce6-DualSense Wireless Controller",
+    ):
+        assert is_playstation(name)
+        assert not is_nintendo(name)
+
+    pads = make(name="DualSense Wireless Controller", iid=9)
+    # Menus: Cross (SOUTH) confirms, Circle (EAST) goes back
+    assert keys(pads.translate([down(SOUTH, iid=9)], "MenuState")) == [("down", pygame.K_RETURN)]
+    pads.translate([up(SOUTH, iid=9)], "MenuState")
+    assert keys(pads.translate([down(EAST, iid=9)], "LevelsState")) == [("down", pygame.K_BACKSPACE)]
+    pads.translate([up(EAST, iid=9)], "LevelsState")
+
+    # Campaign gameplay: Cross jumps, Circle/R1 dash, Square/R2 shoot, Touchpad/Create save
+    out = pads.translate(
+        [
+            down(SOUTH, iid=9),
+            down(EAST, iid=9),
+            down(WEST, iid=9),
+            down(20, iid=9),  # SDL_CONTROLLER_BUTTON_TOUCHPAD
+            down(pygame.CONTROLLER_BUTTON_START, iid=9),
+        ],
+        "GameState",
+    )
+    assert keys(out) == [
+        ("down", pygame.K_UP),
+        ("down", pygame.K_SPACE),
+        ("down", pygame.K_x),
+        ("down", pygame.K_p),
+        ("down", pygame.K_ESCAPE),
+    ]
+    pads.translate([up(b, iid=9) for b in (SOUTH, EAST, WEST, 20, pygame.CONTROLLER_BUTTON_START)], "GameState")
+
+    # Shooter-style shoulder/trigger layout on PS5: R1 dashes, R2 shoots
+    assert keys(pads.translate([down(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER, iid=9)], "GameState")) == [
+        ("down", pygame.K_SPACE)
+    ]
+    pads.translate([up(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER, iid=9)], "GameState")
+    assert keys(pads.translate([axis(pygame.CONTROLLER_AXIS_TRIGGERRIGHT, 0.9, iid=9)], "GameState")) == [
+        ("down", pygame.K_x)
+    ]
+    pads.translate([axis(pygame.CONTROLLER_AXIS_TRIGGERRIGHT, 0.0, iid=9)], "GameState")
+
+    # Shadow Duel: Cross=jump, Circle/R1=dash, Square=katana, Triangle/R2=shuriken, L1=block
+    duel_out = pads.translate(
+        [
+            down(SOUTH, iid=9),
+            down(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER, iid=9),
+            down(WEST, iid=9),
+            down(NORTH, iid=9),
+            down(pygame.CONTROLLER_BUTTON_LEFTSHOULDER, iid=9),
+            down(pygame.CONTROLLER_BUTTON_BACK, iid=9),
+            axis(pygame.CONTROLLER_AXIS_LEFTY, -0.9, iid=9),  # stick up must NOT jump in Duel
+        ],
+        "DuelGameState",
+    )
+    assert keys(duel_out) == [
+        ("down", pygame.K_UP),
+        ("down", pygame.K_SPACE),
+        ("down", pygame.K_x),
+        ("down", pygame.K_c),
+        ("down", pygame.K_LSHIFT),
+        ("down", pygame.K_r),
+    ]
+
+
+def test_web_gamepad_ps5_standard_mapping_buttons_triggers_sticks_and_disconnect():
+    state_snaps = [_web_snap(pressed=(0,), axes=(0.85, 0.0, 0.0, 0.0))]
+    pads = ControllerInput(web_poller=lambda: list(state_snaps))
+
+    # Menu: Cross confirms, Stick Right moves right
+    out = pads.translate([], "MenuState")
+    assert pads.connected == 1
+    assert keys(out) == [("down", pygame.K_RETURN), ("down", pygame.K_RIGHT)]
+
+    # Release Cross, switch to GameState, press Circle (dash), Square (shoot), Touchpad (checkpoint), D-pad Up (jump)
+    state_snaps[:] = [_web_snap(pressed=(1, 2, 12, 17), axes=(0.0, 0.0, 0.0, 0.0))]
+    out = pads.translate([], "GameState")
+    assert ("up", pygame.K_RETURN) in keys(out)
+    assert ("up", pygame.K_RIGHT) in keys(out)
+    assert ("down", pygame.K_SPACE) in keys(out)
+    assert ("down", pygame.K_x) in keys(out)
+    assert ("down", pygame.K_UP) in keys(out)
+    assert ("down", pygame.K_p) in keys(out)
+
+    # Neutral frame releases all buttons cleanly
+    state_snaps[:] = [_web_snap()]
+    pads.translate([], "GameState")
+
+    # PS5 shooter-style shoulder/trigger in browser: R1 (button 5) dashes, R2 (button 7) shoots
+    state_snaps[:] = [_web_snap(pressed=(5,))]
+    assert keys(pads.translate([], "GameState")) == [("down", pygame.K_SPACE)]
+    state_snaps[:] = [_web_snap()]
+    assert keys(pads.translate([], "GameState")) == [("up", pygame.K_SPACE)]
+
+    # Analog L2/R2 trigger hysteresis (buttons 6 & 7 values 0..1)
+    vals = [0.0] * 18
+    vals[6] = 0.25  # below TRIGGER_PRESS (0.5) -> no press
+    state_snaps[:] = [_web_snap(values=vals)]
+    assert keys(pads.translate([], "GameState")) == []
+
+    vals[7] = 0.8  # above TRIGGER_PRESS -> shoot
+    state_snaps[:] = [_web_snap(values=vals)]
+    assert keys(pads.translate([], "GameState")) == [("down", pygame.K_x)]
+
+    vals[7] = 0.42  # inside hysteresis band (> 0.35 RELEASE) -> stays held
+    state_snaps[:] = [_web_snap(values=vals)]
+    assert keys(pads.translate([], "GameState")) == []
+
+    # Unplug / disconnect in browser releases all held keys cleanly
+    state_snaps[:] = []
+    out = pads.translate([], "GameState")
+    assert keys(out) == [("up", pygame.K_x)]
+    assert pads.connected == 0
+
+
+def test_web_gamepad_switch_and_firefox_raw_dualsense():
+    # 1. Switch Pro Controller over browser standard mapping keeps Nintendo layout
+    sw_snaps = [
+        _web_snap(
+            pad_id="Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)",
+            mapping="standard",
+            pressed=(1,),  # East (A on Switch)
+        )
+    ]
+    sw_pads = ControllerInput(web_poller=lambda: list(sw_snaps))
+    assert keys(sw_pads.translate([], "MenuState")) == [("down", pygame.K_RETURN)]
+    sw_snaps[:] = [_web_snap(pad_id=sw_snaps[0]["id"], mapping="standard", pressed=())]
+    sw_pads.translate([], "MenuState")
+    sw_snaps[:] = [_web_snap(pad_id=sw_snaps[0]["id"], mapping="standard", pressed=(1,))]
+    assert keys(sw_pads.translate([], "GameState")) == [("down", pygame.K_UP)]
+
+    # 2. Firefox raw HID DualSense (mapping == "", Square=0, Cross=1, Circle=2, Triangle=3, axis 9 = hat)
+    assert _decode_hid_hat(-1.0) == (True, False, False, False)
+    assert _decode_hid_hat(-3.0 / 7.0) == (False, False, False, True)
+    assert _decode_hid_hat(1.0 / 7.0) == (False, True, False, False)
+    assert _decode_hid_hat(5.0 / 7.0) == (False, False, True, False)
+    assert _decode_hid_hat(0.0) == (False, False, False, False)
+    assert _decode_hid_hat(3.2857) == (False, False, False, False)
+
+    raw_axes = [0.0] * 10
+    raw_axes[9] = -3.0 / 7.0  # D-pad Right on HID hat
+    ff_snaps = [
+        _web_snap(
+            pad_id="054c-0ce6-DualSense Wireless Controller",
+            mapping="",
+            pressed=(1, 2, 0, 13),  # Cross, Circle, Square, Touchpad
+            axes=raw_axes,
+        )
+    ]
+    ff_pads = ControllerInput(web_poller=lambda: list(ff_snaps))
+    out = ff_pads.translate([], "GameState")
+    assert set(keys(out)) == {
+        ("down", pygame.K_UP),
+        ("down", pygame.K_SPACE),
+        ("down", pygame.K_x),
+        ("down", pygame.K_p),
+        ("down", pygame.K_RIGHT),
+    }
+
+
+def test_desktop_raw_joystick_fallback_for_unmapped_ps5():
+    class FakeRawJoy:
+        def get_instance_id(self):
+            return 42
+
+        def get_name(self):
+            return "DualSense Wireless Controller"
+
+    pads = ControllerInput(
+        joy_opener=lambda idx: FakeRawJoy(),
+        is_sdl_controller=lambda idx: False,
+    )
+    pads.translate([pygame.event.Event(pygame.JOYDEVICEADDED, {"device_index": 0})], "GameState")
+    assert pads.connected == 1
+
+    # Raw PS5 button 1 = Cross (jump), hat (-1, 0) = D-pad Left
+    out = pads.translate(
+        [
+            pygame.event.Event(pygame.JOYBUTTONDOWN, {"instance_id": 42, "button": 1}),
+            pygame.event.Event(pygame.JOYHATMOTION, {"instance_id": 42, "hat": 0, "value": (-1, 0)}),
+        ],
+        "GameState",
+    )
+    assert keys(out) == [("down", pygame.K_UP), ("down", pygame.K_LEFT)]
+
+    # Disconnect releases held keys
+    out = pads.translate([pygame.event.Event(pygame.JOYDEVICEREMOVED, {"instance_id": 42})], "GameState")
+    assert set(keys(out)) == {("up", pygame.K_UP), ("up", pygame.K_LEFT)}
+    assert pads.connected == 0
+
+
+def test_controller_start_uses_web_poller_on_web(monkeypatch):
+    from scripts import web_runtime
+
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    pads = ControllerInput.start()
+    assert pads._web_poller is web_runtime.poll_web_gamepads

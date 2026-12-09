@@ -69,15 +69,15 @@ ninja-game
 
 Remappable in **Options → Controls** (carries over to controllers automatically).
 
-| Action | Keyboard / Mouse | Controller |
-|--------|------------------|------------|
-| Move / Roll | `A D` / `S` or Arrows | Stick / D-Pad |
-| Jump / Wall-Jump / Swim | `W` / `↑` | Right button |
-| Dash | `Space` / Right Click | Bottom button, `L` / `ZL` |
-| Shoot / Katana | `X` / Left Click | Top / Left button, `R` / `ZR` |
-| Block / Shuriken *(Duel)* | `Shift` / `C` | |
-| Checkpoint / Restart | `P` / `R` | `-` (Checkpoint) |
-| Pause / Perf HUD / Net HUD | `Esc` / `F1` / `F2` | `+` (Pause) |
+| Action | Keyboard / Mouse | Controller (PS5 / Xbox / Switch) |
+|--------|------------------|----------------------------------|
+| Move / Roll | `A D` / `S` or Arrows | Left Stick / D-Pad |
+| Jump / Wall-Jump / Swim | `W` / `↑` | `✕` / `A` *(Switch: right `A`)* |
+| Dash | `Space` / Right Click | `○` / `B`, `L1` / `L2` / `R1` *(Xbox: `LB`/`LT`; Switch: `B`, `L`/`ZL`)* |
+| Shoot / Katana | `X` / Left Click | `□` / `△`, `R2` *(Xbox: `X`/`Y`, `RB`/`RT`; Switch: `R`/`ZR`)* |
+| Block / Shuriken *(Duel)* | `Shift` / `C` | `L1` (Block) / `△` or `R2` (Shuriken) |
+| Checkpoint / Restart | `P` / `R` | `Create` / Touchpad / `-` (Checkpoint) |
+| Pause / Perf HUD / Net HUD | `Esc` / `F1` / `F2` | `Options` / `+` (Pause) |
 
 ## More
 

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import json
 import os
 import sys
 import time
 import webbrowser
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 GITHUB_URL = "https://github.com/tombackert/ninja-game"
 RELEASES_URL = "https://github.com/tombackert/ninja-game/releases/latest"
@@ -316,6 +317,63 @@ def normalize_web_key_events(events: list) -> list:
     return events if out is None else out
 
 
+def poll_web_gamepads() -> list[dict[str, Any]]:
+    """Return snapshots of connected browser gamepads on web builds.
+
+    Uses ``window.__ninjaPollGamepads()`` from ``packaging/web.tmpl`` (one fast
+    JS call returning ``""`` when no pad is connected), with a direct
+    ``navigator.getGamepads()`` fallback for custom templates.
+    """
+    win = _browser_window()
+    if win is None:
+        return []
+    poller = getattr(win, "__ninjaPollGamepads", None)
+    if callable(poller):
+        try:
+            raw = poller()
+            if not raw:
+                return []
+            data = json.loads(str(raw))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+    try:
+        nav = getattr(win, "navigator", None)
+        getter = getattr(nav, "getGamepads", None) if nav is not None else None
+        if not callable(getter):
+            return []
+        gps = getter()
+        if not gps:
+            return []
+        out: list[dict[str, Any]] = []
+        for idx, gp in enumerate(gps):
+            if gp is None or getattr(gp, "connected", True) is False:
+                continue
+            btns = getattr(gp, "buttons", ()) or ()
+            axes = getattr(gp, "axes", ()) or ()
+            mask = 0
+            vals: list[float] = []
+            for b_idx, btn in enumerate(btns):
+                pressed = bool(getattr(btn, "pressed", False))
+                val = float(getattr(btn, "value", 1.0 if pressed else 0.0) or 0.0)
+                if pressed and b_idx < 30:
+                    mask |= 1 << b_idx
+                vals.append(val)
+            out.append(
+                {
+                    "i": int(getattr(gp, "index", idx)),
+                    "id": str(getattr(gp, "id", "") or ""),
+                    "m": str(getattr(gp, "mapping", "") or ""),
+                    "p": mask,
+                    "v": vals,
+                    "a": [float(a or 0.0) for a in axes],
+                }
+            )
+        return out
+    except Exception:
+        return []
+
+
 __all__ = [
     "AsyncFramePacer",
     "DISCUSSIONS_URL",
@@ -335,6 +393,7 @@ __all__ = [
     "is_web",
     "normalize_web_key_events",
     "open_url",
+    "poll_web_gamepads",
     "restore_web_storage",
     "sync_web_file",
 ]

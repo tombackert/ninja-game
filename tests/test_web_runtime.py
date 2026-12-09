@@ -501,5 +501,58 @@ def test_web_arrow_key_normalization_and_template_guards(monkeypatch: pytest.Mon
         "preventDefault",
         "preventScroll",
         "__ninjaFocusCanvas",
+        "initGamepadBridge",
+        "__ninjaPollGamepads",
+        "gamepadconnected",
+        "navigator.getGamepads",
     ):
         assert token in tmpl
+
+
+def test_poll_web_gamepads_bridge_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Desktop / no browser window -> empty list
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert web_runtime.poll_web_gamepads() == []
+
+    # Fast-path idle string "" from __ninjaPollGamepads -> empty list
+    idle_win = SimpleNamespace(__ninjaPollGamepads=lambda: "")
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: idle_win)
+    assert web_runtime.poll_web_gamepads() == []
+
+    # JSON snapshot from __ninjaPollGamepads
+    payload = [{"i": 0, "id": "DualSense Wireless Controller", "m": "standard", "p": 1, "v": [1], "a": [0.5, 0.0]}]
+    active_win = SimpleNamespace(__ninjaPollGamepads=lambda: json.dumps(payload))
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: active_win)
+    assert web_runtime.poll_web_gamepads() == payload
+
+    # Direct navigator.getGamepads() fallback when __ninjaPollGamepads is absent
+    btn0 = SimpleNamespace(pressed=True, value=1.0)
+    btn1 = SimpleNamespace(pressed=False, value=0.0)
+    fake_gp = SimpleNamespace(
+        index=0,
+        id="DualSense Wireless Controller",
+        mapping="standard",
+        connected=True,
+        buttons=[btn0, btn1],
+        axes=[-0.75, 0.0],
+    )
+    fallback_win = SimpleNamespace(navigator=SimpleNamespace(getGamepads=lambda: [fake_gp, None]))
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: fallback_win)
+    assert web_runtime.poll_web_gamepads() == [
+        {
+            "i": 0,
+            "id": "DualSense Wireless Controller",
+            "m": "standard",
+            "p": 1,
+            "v": [1.0, 0.0],
+            "a": [-0.75, 0.0],
+        }
+    ]
+
+    # SecurityError / blocked iframe degrades cleanly to []
+    def _blocked():
+        raise RuntimeError("SecurityError")
+
+    blocked_win = SimpleNamespace(navigator=SimpleNamespace(getGamepads=_blocked))
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: blocked_win)
+    assert web_runtime.poll_web_gamepads() == []
