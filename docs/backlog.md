@@ -1,5 +1,9 @@
 # Backlog
 
+## Issues
+- Ganz langes wall sliden verursacht respawn (in cave level entdeckt)
+- In web build ab und zu input lag (oder nur gefühlt). Untersuchen.
+
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
 - Redesign moving platforms with a Japanese ninja aesthetic
