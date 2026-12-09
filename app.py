@@ -331,7 +331,7 @@ async def run_async(argv: list[str] | None = None) -> None:
                 audio.set_paused(False)
             async_pacer.reset()
         # --- Single central event poll ---
-        events = pygame.event.get()
+        events = web_runtime.normalize_web_key_events(pygame.event.get())
         # Controller buttons and sticks become the keys a keyboard player presses
         events = pads.translate(events, sm.current.name if sm.current else "")
         for e in events:

@@ -450,3 +450,56 @@ def test_web_page_closing_and_audio_lifecycle(monkeypatch: pytest.MonkeyPatch) -
 
     build_web = (Path(__file__).resolve().parent.parent / "packaging" / "build_web.py").read_text(encoding="utf-8")
     assert '"--can_close",\n        "1",' in build_web
+
+
+def test_web_arrow_key_normalization_and_template_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    pygame.init()
+    # On desktop, keypad events pass through untouched (no-op)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    desktop_ev = [pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_KP8, "unicode": "", "mod": 0})]
+    assert web_runtime.normalize_web_key_events(desktop_ev) is desktop_ev
+    assert desktop_ev[0].key == pygame.K_KP8
+
+    # On web, Safari/Emscripten misclassified arrow keys (KP8/2/4/6 with empty unicode)
+    # remap back to standard arrow keys for both KEYDOWN and KEYUP
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    pairs = [
+        (pygame.K_KP8, pygame.K_UP),
+        (pygame.K_KP2, pygame.K_DOWN),
+        (pygame.K_KP4, pygame.K_LEFT),
+        (pygame.K_KP6, pygame.K_RIGHT),
+    ]
+    for kp_key, arrow_key in pairs:
+        raw = [
+            pygame.event.Event(pygame.KEYDOWN, {"key": kp_key, "unicode": "", "mod": 0}),
+            pygame.event.Event(pygame.KEYUP, {"key": kp_key, "unicode": "", "mod": 0}),
+        ]
+        norm = web_runtime.normalize_web_key_events(raw)
+        assert [(e.type, e.key) for e in norm] == [
+            (pygame.KEYDOWN, arrow_key),
+            (pygame.KEYUP, arrow_key),
+        ]
+
+    # Actual numeric keypad typing (non-empty unicode) and regular keys stay untouched
+    typed = [
+        pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_KP8, "unicode": "8", "mod": 0}),
+        pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_w, "unicode": "w", "mod": 0}),
+    ]
+    out = web_runtime.normalize_web_key_events(typed)
+    assert out is typed
+    assert [e.key for e in out] == [pygame.K_KP8, pygame.K_w]
+
+    # Web template normalizes Safari arrow location, prevents iframe scroll, and focuses canvas
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    for token in (
+        "initInputLifecycle",
+        "KeyboardEvent.prototype",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "preventDefault",
+        "preventScroll",
+        "__ninjaFocusCanvas",
+    ):
+        assert token in tmpl

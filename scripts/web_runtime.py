@@ -278,6 +278,44 @@ def sync_web_file(path: str, content: str) -> bool:
         return False
 
 
+def normalize_web_key_events(events: list) -> list:
+    """Normalize browser/Emscripten SDL2 arrow-key quirks on web builds.
+
+    On macOS Safari/WebKit, SDL2's ``SDL_emscriptenevents.c`` can misclassify
+    physical arrow keys (when ``location == DOM_KEY_LOCATION_NUMPAD``) as
+    keypad arrows (``K_KP8``/``K_KP2``/``K_KP4``/``K_KP6`` with empty
+    ``unicode``). Remap those navigation events back to ``K_UP``/``K_DOWN``/
+    ``K_LEFT``/``K_RIGHT`` so every state and key binding matches desktop,
+    while leaving actual numeric keypad typing (non-empty ``unicode``) intact.
+    """
+    if not is_web() or not events:
+        return events
+    import pygame
+
+    kp_to_arrow = {
+        pygame.K_KP8: (pygame.K_UP, getattr(pygame, "KSCAN_UP", 82)),
+        pygame.K_KP2: (pygame.K_DOWN, getattr(pygame, "KSCAN_DOWN", 81)),
+        pygame.K_KP4: (pygame.K_LEFT, getattr(pygame, "KSCAN_LEFT", 80)),
+        pygame.K_KP6: (pygame.K_RIGHT, getattr(pygame, "KSCAN_RIGHT", 79)),
+    }
+    out: Optional[list] = None
+    for idx, event in enumerate(events):
+        etype = getattr(event, "type", None)
+        if etype in (pygame.KEYDOWN, pygame.KEYUP):
+            key = getattr(event, "key", None)
+            mapped = kp_to_arrow.get(key) if isinstance(key, int) else None
+            if mapped is not None and not getattr(event, "unicode", ""):
+                if out is None:
+                    out = list(events[:idx])
+                attrs = dict(getattr(event, "dict", {}) or {})
+                attrs["key"], attrs["scancode"] = mapped
+                out.append(pygame.event.Event(etype, attrs))
+                continue
+        if out is not None:
+            out.append(event)
+    return events if out is None else out
+
+
 __all__ = [
     "AsyncFramePacer",
     "DISCUSSIONS_URL",
@@ -295,6 +333,7 @@ __all__ = [
     "is_page_closing",
     "is_page_hidden",
     "is_web",
+    "normalize_web_key_events",
     "open_url",
     "restore_web_storage",
     "sync_web_file",

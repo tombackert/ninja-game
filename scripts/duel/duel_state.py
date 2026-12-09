@@ -231,26 +231,19 @@ class DuelSetupState(State):
                 self.row = (self.row - 1) % 4
             elif act == "menu_down":
                 self.row = (self.row + 1) % 4
-            elif act in ("menu_left", "move_left"):
+            elif act in ("options_left", "menu_left", "move_left"):
                 self._cycle(-1)
-            elif act in ("menu_right", "move_right"):
+            elif act in ("options_right", "menu_right", "move_right"):
                 self._cycle(1)
             elif act == "menu_select":
-                if self.row == 3:
-                    self.start_request = (ALL_OPPONENTS[self.diff_idx], self.arena_idx, self.showcase)
-                else:
-                    self._cycle(1)
+                self.start_request = (ALL_OPPONENTS[self.diff_idx], self.arena_idx, self.showcase)
             elif act in ("menu_back", "menu_quit"):
                 self.request_back = True
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
             if e.type == pygame.KEYDOWN:
-                if e.key in (pygame.K_LEFT, pygame.K_a):
-                    self._cycle(-1)
-                elif e.key in (pygame.K_RIGHT, pygame.K_d):
-                    self._cycle(1)
-                elif e.key in (pygame.K_RETURN, pygame.K_SPACE):
+                if e.key in (pygame.K_RETURN, pygame.K_SPACE):
                     self.start_request = (ALL_OPPONENTS[self.diff_idx], self.arena_idx, self.showcase)
                 elif e.key == pygame.K_ESCAPE:
                     self.request_back = True
