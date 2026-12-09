@@ -6,6 +6,14 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 _Nothing yet._
 
+## [v3.4.1](docs/release-notes/v3.4.1.md) — 2026-12-09
+
+- **Browser & itch.io controller support:** Added a direct W3C Gamepad API bridge for the HTML5/WASM build with zero idle overhead, analog L2/R2 trigger hysteresis, and Firefox raw-HID fallback.
+- **PS5 DualSense & Shadow Duel controls (Web + Desktop):** Added DualSense / DualSense Edge recognition, shooter-style `R1` dash + `R2` shoot ergonomics, Touchpad checkpoint click, desktop startup scan + raw joystick fallback, and full Shadow Duel controller support.
+- **Browser arrow keys & iframe focus:** Fixed Safari/WebKit arrow-key misclassification, prevented itch.io iframe scrolling on arrows/Space, and fixed Shadow Duel setup arrow routing.
+
+[Full release notes](docs/release-notes/v3.4.1.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.4.1)
+
 ## [v3.4.0](docs/release-notes/v3.4.0.md) — 2026-12-09
 
 - **Playable HTML5 / WASM browser build:** Runs directly on itch.io with `requestAnimationFrame` VSync pacing, browser storage persistence, and a lean web bundle (`packaging/build_web.py`).

@@ -17,7 +17,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
 APP_NAME = "Ninja Game"
-VERSION = os.environ.get("NINJA_GAME_VERSION", "3.4.0")
+VERSION = os.environ.get("NINJA_GAME_VERSION", "3.4.1")
 
 # Player-state and dev-only entries under data/ that a fresh install must not carry.
 # Desktop keeps quality-first assets (lossless WAV SFX, full stereo + underwater OGG
