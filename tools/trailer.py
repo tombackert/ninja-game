@@ -70,6 +70,8 @@ FPS = 60
 BEAT = 0.375  # s: 160 BPM
 PHASE = 0.36  # s: the first beat of the music
 GIF_W, GIF_FPS = 640, 15  # 15 = every fourth 60 Hz frame, even cadence; the whole trailer stays small
+WEBP_W, WEBP_FPS, WEBP_QUALITY = 960, 15, 75  # exact 2x of 480x270 & 3x of 320x180, full 24-bit RGB (<10 MiB)
+ITCH_GIF_MAX_BYTES = 3_000_000  # itch.io per-image upload limit (< 3 MB)
 SOCIAL_VIEW = (640, 320)  # GitHub social preview, scaled 2x to 1280x640
 GRID_VIEW, GRID_SCALE = (320, 180), 2  # a cell of the level matrix: small on the page, so framed closer
 GRID_GAP = 8
@@ -643,7 +645,7 @@ class Studio:
                 self.frame_camera(g)  # cut in with a settled camera
         self.listening = False
 
-    def duel_shot(self, shot: DuelShot, frames: int, out=None, render=True):
+    def duel_shot(self, shot: DuelShot, frames: int, out=None, render=True, *, full_frame: bool = False):
         """Yield the frames of a Shadow Duel AI-vs-AI shot, rendered into `out`."""
         pygame = self.pg
         from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX
@@ -695,10 +697,9 @@ class Studio:
         while state.match.phase == "countdown":
             state.update(1 / FPS)
 
-        # Crop to the cinema band between top/bottom black bars (1920 x 824)
-        # so Shadow Duel fights stay 100% square-pixel and completely unobstructed by bars/text.
-        bar_px = 32 * SCALE  # 128 px top & bottom
-        band_h = OUT_H - 2 * bar_px  # 824 px
+        # Crop to the cinema band between top/bottom black bars (1920 x 824), or full 16:9 when full_frame=True.
+        bar_px = 0 if full_frame else 32 * SCALE  # 128 px top & bottom
+        band_h = OUT_H - 2 * bar_px  # 1080 px (full_frame) or 824 px (cinema)
         base_cw = D_VIEW_W
         cw = max(260, round(base_cw / max(1.0, shot.zoom)))
         ch = min(D_VIEW_H, round(cw * band_h / OUT_W))
@@ -772,16 +773,16 @@ class Studio:
         return surf.get_width()
 
     def caption(self, layer, text, age, left, y=VIEW_H - 16):
-        """Big line centered inside the bottom cinema bar: slides up, fades cleanly."""
+        """Big line centered at the bottom: slides up, fades cleanly."""
         rise = max(0, 5 - age)
         alpha = min(255, age * 40, left * 40)
         self.text(layer, text, 16, (VIEW_W / 2, y + rise), alpha=alpha)
 
-    def lower_third(self, layer, kicker, title, age, left, title_age):
-        """Lower-third anchored cleanly inside the bottom cinema bar (y = 242..266)."""
+    def lower_third(self, layer, kicker, title, age, left, title_age, base=VIEW_H - 4):
+        """Lower-third anchored at the bottom-left (`base` is the bottom y on the 480x270 grid)."""
         pygame = self.pg
         out = min(1.0, left / 8)
-        x, base = 18, VIEW_H - 4
+        x = 18
         bar_h = round(24 * ease_out(age / 8) * out)
         if bar_h:
             pygame.draw.rect(layer, ACCENT, (x, base - bar_h, 3, bar_h))
@@ -1084,7 +1085,7 @@ class Studio:
             yield frame
 
     # --- timeline --------------------------------------------------------
-    def frames(self, timeline, first: int = 0, last: int | None = None):
+    def frames(self, timeline, first: int = 0, last: int | None = None, *, letterbox: bool = True):
         """Yield every output frame of the timeline (of its items first to last)."""
         pygame = self.pg
         lengths = item_frames(timeline)
@@ -1120,7 +1121,7 @@ class Studio:
                 source = self.shot(item, n)
                 anims = None
             elif isinstance(item, DuelShot):
-                source = self.duel_shot(item, n)
+                source = self.duel_shot(item, n, full_frame=not letterbox)
                 anims = None
             elif item.kind in ("levels", "store", "duel_setup"):
                 source = self.ui_card(item, n)
@@ -1131,8 +1132,9 @@ class Studio:
                 anims = self.run_anims(g0) if item.kind in ("end", "end_teaser") else self.idle_anims(g0)
             for i, frame in enumerate(source):
                 layer = self.layer()
-                # Cinema bars across the entire cut: all text sits cleanly on pure black bars
-                self.letterbox(layer, 1.0)
+                if letterbox:
+                    # Cinema bars across the cut: text sits on pure black bars
+                    self.letterbox(layer, 1.0)
                 if isinstance(item, Shot):
                     if item.callouts:
                         self.callouts_bottom(layer, item.callouts, i, n - i)
@@ -1153,17 +1155,23 @@ class Studio:
                     self.end_layer(layer, i, anims, teaser=(item.kind == "end_teaser"))
                     for a in anims:
                         a.update()
-                for key, draw in (("caption", self.caption), ("heading", self.heading)):
-                    text = getattr(item, key, "")
-                    if text:
-                        age, left = ages[key]
-                        draw(layer, text, age, left)
-                        ages[key] = (age + 1, left - 1)
+                caption_y = VIEW_H - 16 if letterbox else VIEW_H - 20
+                lower_base = VIEW_H - 4 if letterbox else VIEW_H - 10
+                caption_text = getattr(item, "caption", "")
+                if caption_text:
+                    age, left = ages["caption"]
+                    self.caption(layer, caption_text, age, left, y=caption_y)
+                    ages["caption"] = (age + 1, left - 1)
+                heading_text = getattr(item, "heading", "")
+                if heading_text:
+                    age, left = ages["heading"]
+                    self.heading(layer, heading_text, age, left)
+                    ages["heading"] = (age + 1, left - 1)
                 if not getattr(item, "skins", ()) and (getattr(item, "kicker", "") or getattr(item, "title", "")):
                     # The bar stays while the chapter does; a new level's name slides in anew
                     bar_age, left = ages.get("kicker") or ages["title"]
                     title_age, _ = ages.get("title", (bar_age, left))
-                    self.lower_third(layer, item.kicker, item.title, bar_age, left, title_age)
+                    self.lower_third(layer, item.kicker, item.title, bar_age, left, title_age, base=lower_base)
                     for key in ("kicker", "title"):
                         if key in ages:
                             ages[key] = (ages[key][0] + 1, ages[key][1] - 1)
@@ -1275,8 +1283,58 @@ class Studio:
         pygame.transform.scale(sub, out.get_size(), out)
         return st
 
+    def itch_gif(self, shots: list[Shot | DuelShot], out_path: str) -> str:
+        """Render a full-16:9 pixel-crisp itch.io description GIF (< 3 MB) at 640x360 @ 15 fps."""
+        pygame = self.pg
+        step = FPS // GIF_FPS
+        frame = pygame.Surface((OUT_W, OUT_H))
+        palette = (
+            "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];"
+            "[b][p]paletteuse=dither=none:diff_mode=rectangle"
+        )
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{OUT_W}x{OUT_H}",
+            "-r",
+            str(GIF_FPS),
+            "-i",
+            "-",
+            "-filter_complex",
+            f"scale={GIF_W}:-1:flags=neighbor,{palette}",
+            out_path,
+        ]
+        enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        assert enc.stdin
+        frame_idx = 0
+        for item in shots:
+            n_frames = round(item.beats * BEAT * FPS)
+            source = (
+                self.duel_shot(item, n_frames, out=frame, full_frame=True)
+                if isinstance(item, DuelShot)
+                else self.shot(item, n_frames, out=frame)
+            )
+            for _ in source:
+                if frame_idx % step == 0:
+                    enc.stdin.write(pygame.image.tobytes(frame, "RGB"))
+                frame_idx += 1
+        enc.stdin.close()
+        if enc.wait():
+            raise SystemExit(f"ffmpeg failed to encode {out_path}")
+        size = os.path.getsize(out_path)
+        if size >= ITCH_GIF_MAX_BYTES:
+            raise SystemExit(f"{out_path} is {size / 1e6:.2f} MB (>= {ITCH_GIF_MAX_BYTES / 1e6:.2f} MB itch.io limit)")
+        return out_path
+
     def itch_assets(self, out_dir: str) -> list[str]:
-        """Render zero-stretch 630x500 itch.io covers + TIGHT 1080p preview screenshots."""
+        """Render zero-stretch 630x500 itch.io covers, 1080p screenshots, and <3 MB gameplay GIFs."""
         pygame = self.pg
         os.makedirs(out_dir, exist_ok=True)
         written: list[str] = []
@@ -1355,6 +1413,12 @@ class Studio:
                         break
             path = os.path.join(out_dir, filename)
             pygame.image.save(frame, path)
+            written.append(path)
+
+        # 4. Crisp full-16:9 <3 MB itch.io description GIFs (640x360 @ 15 fps, dedicated 256-color palette each)
+        for filename, shots in ITCH_GIFS:
+            path = os.path.join(out_dir, filename)
+            self.itch_gif(shots, path)
             written.append(path)
         return written
 
@@ -1535,20 +1599,65 @@ def parse_range(text: str | None, n: int) -> range:
     return range(int(a), int(b or a) + 1)
 
 
-def get_cut(name: str) -> tuple[list[Item], list[tuple[int, int]], str, float]:
+def encode_webp(
+    master: str, out_path: str, *, width: int = WEBP_W, fps: int = WEBP_FPS, quality: int = WEBP_QUALITY
+) -> str:
+    """Encode lossless `master` as a pixel-crisp 24-bit animated WebP via Pillow."""
+    from PIL import Image
+
+    height = width * OUT_H // OUT_W
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            master,
+            "-vf",
+            f"fps={fps},scale={width}:{height}:flags=neighbor",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]
+    )
+    frame_bytes = width * height * 3
+    n_frames = len(raw) // frame_bytes
+    if n_frames == 0:
+        raise SystemExit(f"ffmpeg produced no frames for {out_path}")
+    frames = [
+        Image.frombytes("RGB", (width, height), raw[i * frame_bytes : (i + 1) * frame_bytes]) for i in range(n_frames)
+    ]
+    frames[0].save(
+        out_path,
+        format="WEBP",
+        save_all=True,
+        append_images=frames[1:],
+        duration=round(1000 / fps),
+        loop=0,
+        lossless=False,
+        method=4,
+        quality=quality,
+        minimize_size=True,
+    )
+    return out_path
+
+
+def get_cut(name: str) -> tuple[list[Item], list[tuple[int, int]], str, float, bool]:
     if name == "teaser":
-        return TEASER_TIMELINE, MUSIC_TEASER, "teaser", 1.5
-    return TIMELINE, MUSIC, "trailer", 3.0
+        return TEASER_TIMELINE, MUSIC_TEASER, "teaser", 1.5, False
+    return TIMELINE, MUSIC, "trailer", 3.0, True
 
 
-def render_segment(studio, timeline: list[Item], items: range, out: str) -> None:
+def render_segment(studio, timeline: list[Item], items: range, out: str, *, letterbox: bool = True) -> None:
     """Items `items` of the timeline as a lossless video, their sound cues beside it."""
     pygame = studio.pg
     raw = f"-f rawvideo -pix_fmt rgb24 -s {OUT_W}x{OUT_H} -r {FPS} -i -".split()
     lossless = "-c:v libx264rgb -qp 0 -preset ultrafast".split()
     enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", *raw, *lossless, out], stdin=subprocess.PIPE)
     assert enc.stdin
-    for frame in studio.frames(timeline, first=items.start, last=items.stop - 1):
+    for frame in studio.frames(timeline, first=items.start, last=items.stop - 1, letterbox=letterbox):
         enc.stdin.write(pygame.image.tobytes(frame, "RGB"))
     enc.stdin.close()
     if enc.wait():
@@ -1608,7 +1717,7 @@ def render(args) -> None:
             print(p)
         return
 
-    timeline, music, stem, fade_s = get_cut(args.cut)
+    timeline, music, stem, fade_s, use_letterbox = get_cut(args.cut)
 
     if args.sheet is not None:
         picks_of = parse_range(args.sheet, len(timeline))
@@ -1617,7 +1726,7 @@ def render(args) -> None:
         for k in picks_of:
             n = lengths[k]
             picks = {0, n // 2, n - 1}
-            for i, frame in enumerate(studio.frames(timeline, first=k, last=k)):
+            for i, frame in enumerate(studio.frames(timeline, first=k, last=k, letterbox=use_letterbox)):
                 if i in picks:
                     thumbs.append(pygame.transform.smoothscale(frame, (w // 4, h // 4)))
         rows = (len(thumbs) + 2) // 3
@@ -1630,7 +1739,9 @@ def render(args) -> None:
         return
 
     if args.segment:
-        render_segment(studio, timeline, parse_range(args.segment, len(timeline)), args.seg_out)
+        render_segment(
+            studio, timeline, parse_range(args.segment, len(timeline)), args.seg_out, letterbox=use_letterbox
+        )
         return
 
     tmp = tempfile.mkdtemp(prefix=f"ninja-{stem}-")
@@ -1652,14 +1763,20 @@ def render(args) -> None:
             return
 
         if not args.no_gif:
-            gif = os.path.join(OUT_DIR, f"{stem}.gif")
-            # Pixel art: exact 1920/3 = 640x360, 15fps (exact 60/4), 256-color full palette (<10 MiB for GitHub)
-            palette = (
-                "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];"
-                "[b][p]paletteuse=dither=none:diff_mode=rectangle"
-            )
-            ffmpeg("-i", master, "-filter_complex", f"fps={GIF_FPS},scale={GIF_W}:-1:flags=neighbor,{palette}", gif)
-            print(gif)
+            if args.cut == "teaser":
+                webp = os.path.join(OUT_DIR, f"{stem}.webp")
+                # Pixel art: exact 960x540 (2x of 480x270, 3x of 320x180), 15fps, full 24-bit RGB (<10 MiB for GitHub)
+                encode_webp(master, webp)
+                print(webp)
+            else:
+                gif = os.path.join(OUT_DIR, f"{stem}.gif")
+                # Pixel art: exact 1920/3 = 640x360, 15fps (exact 60/4), 256-color full palette (<10 MiB for GitHub)
+                palette = (
+                    "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];"
+                    "[b][p]paletteuse=dither=none:diff_mode=rectangle"
+                )
+                ffmpeg("-i", master, "-filter_complex", f"fps={GIF_FPS},scale={GIF_W}:-1:flags=neighbor,{palette}", gif)
+                print(gif)
 
         if args.cut == "trailer":
             social = os.path.join(OUT_DIR, "social-preview.png")
@@ -1680,7 +1797,7 @@ def main() -> None:
     parser.add_argument(
         "--itch", action="store_true", help="render itch.io 630x500 covers and 1080p preview screenshots"
     )
-    parser.add_argument("--no-gif", action="store_true", help="skip the README GIF")
+    parser.add_argument("--no-gif", action="store_true", help="skip the README animation (WebP/GIF)")
     parser.add_argument("--out", help="write the sheet / only the MP4 here instead")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="render processes")
     parser.add_argument("--segment", help=argparse.SUPPRESS)
@@ -1748,6 +1865,48 @@ ITCH_SCREENSHOTS: list[tuple[str, Shot | DuelShot]] = [
             seed=106,
             zoom=1.22,
         ),
+    ),
+]
+
+# Crisp full-16:9 <3 MB GIFs for the itch.io description (dedicated 256-color palette per GIF, 640x360 @ 15 fps)
+ITCH_GIFS: list[tuple[str, list[Shot | DuelShot]]] = [
+    (
+        "itch_gameplay.gif",
+        [
+            Shot(14, 4730, 3, "dev", view=TIGHT, follow=True, skin=1, press=((12, "roll"),), slow=(10, 34)),
+            Shot(5, 2682, 3, "evening", view=CLOSE, follow=True, skin=2, weapon="Sword", fire=(40,)),
+            Shot(10, 333, 3, "dev", view=CLOSE, follow=True, skin=4, weapon="Ninja Stars", fire=(32,)),
+            Shot(
+                26, 2245, 3, "plan", view=CLOSE, follow=True, skin=3, weapon="Grapple Hook", fire=(28,), sync_until=28
+            ),
+        ],
+    ),
+    (
+        "itch_duel.gif",
+        [
+            DuelShot(
+                0,
+                220,
+                6,
+                skin0=5,
+                skin1=2,
+                policy0="shadow_duel_v3.npz",
+                policy1="shadow_duel_apprentice.npz",
+                seed=102,
+                zoom=1.22,
+            ),
+            DuelShot(
+                2,
+                205,
+                8,
+                skin0=1,
+                skin1=5,
+                policy0="shadow_duel_v3.npz",
+                policy1="shadow_duel_apprentice.npz",
+                seed=106,
+                zoom=1.22,
+            ),
+        ],
     ),
 ]
 
@@ -1962,7 +2121,7 @@ TIMELINE: list[Item] = [
     Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE)),
 ]
 
-# Hand-curated Teaser (~24.4s / 64 beats at 160 BPM), full cinema letterbox:
+# Hand-curated Teaser (~24.4s / 64 beats at 160 BPM), full 16:9 (no letterbox):
 # Crisp samurai intro -> Title Hit -> 6 biome/skin/weapon action shots -> Shadow Duel clash -> Clean Endcard
 TEASER_TIMELINE: list[Item] = [
     # Bars 0-3 (16b): Fast samurai hook across 3 contrasting worlds -> serene Coral Lagoon god-ray dive
@@ -1989,7 +2148,7 @@ TEASER_TIMELINE: list[Item] = [
     Shot(26, 2245, 4, "plan", view=CLOSE, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
     Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=6, weapon="Rifle", fire=(35,)),
     Shot(22, 600, 4, "plan", view=CLOSE, follow=True, skin=7),
-    # Bars 11.5-13.5 (8b): Explosive Shadow Duel clash (unobstructed cinema band)
+    # Bars 11.5-13.5 (8b): Explosive Shadow Duel clash (full 16:9 close framing)
     DuelShot(
         2,
         205,
@@ -1999,7 +2158,7 @@ TEASER_TIMELINE: list[Item] = [
         policy0="shadow_duel_v3.npz",
         policy1="shadow_duel_apprentice.npz",
         seed=106,
-        zoom=1.04,
+        zoom=1.18,
         flash=True,
         kicker="SHADOW DUEL",
         title="NEURAL AI 1V1",

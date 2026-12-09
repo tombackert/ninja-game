@@ -6,7 +6,7 @@
 
 <p><a href="https://tombackert.itch.io/ninja-game"><img src="https://img.shields.io/badge/%E2%96%B6%20Play%20in%20Browser-d96b41?style=for-the-badge" alt="Play in Browser on itch.io"></a>&nbsp;&nbsp;<a href="https://github.com/tombackert/ninja-game/releases/latest/download/NinjaGame-windows.zip"><img src="https://img.shields.io/badge/%E2%86%93%20Windows-2d3345?style=for-the-badge" alt="Download Windows"></a>&nbsp;&nbsp;<a href="https://github.com/tombackert/ninja-game/releases/latest/download/NinjaGame-mac-arm64.zip"><img src="https://img.shields.io/badge/%E2%86%93%20macOS%20Apple%20Silicon-2d3345?style=for-the-badge" alt="Download macOS Apple Silicon"></a>&nbsp;&nbsp;<a href="https://github.com/tombackert/ninja-game/releases/latest/download/NinjaGame-mac-intel.zip"><img src="https://img.shields.io/badge/%E2%86%93%20macOS%20Intel-2d3345?style=for-the-badge" alt="Download macOS Intel"></a></p>
 
-<img src="docs/media/teaser.gif" width="100%" alt="Ninja Game gameplay teaser">
+<img src="docs/media/teaser.webp" width="100%" alt="Ninja Game gameplay teaser">
 
 <p><a href="https://github.com/tombackert/ninja-game/releases/latest"><img src="https://img.shields.io/github/v/release/tombackert/ninja-game?style=flat-square&color=d96b41&labelColor=2d3345" alt="Release"></a>&nbsp;<img src="https://img.shields.io/badge/python-3.10+-2d3345?style=flat-square&labelColor=1b182b" alt="Python 3.10+">&nbsp;<a href="https://github.com/tombackert/ninja-game/actions"><img src="https://img.shields.io/github/actions/workflow/status/tombackert/ninja-game/ci.yml?style=flat-square&label=CI&labelColor=1b182b" alt="CI"></a>&nbsp;<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2d3345?style=flat-square&labelColor=1b182b" alt="MIT License"></a></p>
 

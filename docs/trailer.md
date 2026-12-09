@@ -10,7 +10,7 @@ Reference for the storyline, design rules, hand-curated scene selection, and ver
 # Full 1080p60 Trailer (~91s) + updated social-preview.png & levels.png
 python tools/trailer.py --cut trailer --no-gif
 
-# Short 1080p60 Teaser (~24s) + GitHub-safe (<10 MB) README teaser.gif
+# Short 1080p60 Teaser (~24s, full 16:9) + GitHub-safe (<10 MiB) README teaser.webp
 python tools/trailer.py --cut teaser
 
 # Fast contact sheets (3 stills per item) to inspect before full encode
@@ -30,8 +30,8 @@ python tools/trailer.py --itch
 | File | Cut | Purpose |
 |---|---|---|
 | `trailer.mp4` | `--cut trailer` | Full 1080p60 trailer (~91s, -14 LUFS audio) for itch.io / YouTube |
-| `teaser.mp4` | `--cut teaser` | Punchy 1080p60 teaser (~24s) for itch.io / socials |
-| `teaser.gif` | `--cut teaser` | 640×360 15fps 256-color nearest-neighbor GIF (<10 MiB for GitHub README) |
+| `teaser.mp4` | `--cut teaser` | Punchy 1080p60 full-16:9 teaser (~24s) for itch.io / socials |
+| `teaser.webp` | `--cut teaser` | 960×540 15fps full-16:9 24-bit animated WebP (<10 MiB for GitHub README) |
 | `social-preview.png` | `--cut trailer` | 1280×640 GitHub repository social card |
 | `levels.png` | `--cut trailer` / `--levels` | 5×3 biome gallery matrix for README |
 
@@ -39,11 +39,9 @@ python tools/trailer.py --itch
 
 ## Design & Framing Rules
 
-1. **Full-Cinema Letterbox Throughout (both Trailer & Teaser):**
-   - Black cinema bars (`32px` top & bottom on the `480×270` overlay grid → `128px` at 1080p) stay active on **every frame**.
-   - **All text** — captions, lower-thirds, enemy badges, skin names, and the ghost race timer — sits strictly inside the pure black top/bottom bars for maximum readability and zero overlap with gameplay.
-   - `DuelShot` crops directly to the `1920×824` visible cinema band (`zoom=1.04`) so Shadow Duel fights stay 100% square-pixel and completely unobstructed by bars or text.
-   - `Card("store")`, `Card("title")`, and `Card("end")` are scaled/positioned cleanly inside the visible cinema band (`y = 32..238`).
+1. **Framing (Cinema Letterbox for Trailer, Full 16:9 for Teaser):**
+   - **Trailer (`--cut trailer`):** Black cinema bars (`32px` top & bottom on the `480×270` overlay grid → `128px` at 1080p) stay active on **every frame**, keeping all text strictly inside the pure black bars, `DuelShot` cropped to the `1920×824` cinema band (`zoom=1.04`), and cards positioned cleanly inside `y = 32..238`.
+   - **Teaser (`--cut teaser`):** Full 16:9 edge-to-edge gameplay (no letterbox bars) so the README banner maximizes pixel-art punch, with `DuelShot` framed tighter (`zoom=1.18`, `full_frame=True`) and outlined bottom captions/lower-thirds padded cleanly off the bottom edge.
 2. **Future-Proof, Epic-Samurai Copy (no hardcoded world/level counts):**
    - Avoid hardcoded numbers like `"7 WORLDS"` or `"42 LEVELS"` (which change as the campaign grows) — use `"CAMPAIGN / SHADOW DUEL / MULTIPLAYER"`.
    - Keep `16px` captions strictly **≤ 22–24 characters** so they never clip on the `480px` overlay grid.
@@ -148,7 +146,7 @@ python tools/trailer.py --itch
 
 ## Teaser Cut (`TEASER_TIMELINE` — 64 Beats / ~24.4s)
 
-Full cinema bars, zero menus, varied worlds/skins/weapons shown directly through gameplay, plus one explosive Shadow Duel clash:
+Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown directly through gameplay, plus one explosive Shadow Duel clash:
 
 | # | Beats | Shot / Card | Config | Purpose |
 |---|---|---|---|---|
@@ -163,7 +161,7 @@ Full cinema bars, zero menus, varied worlds/skins/weapons shown directly through
 | 8 | 4 | `L26` (`plan @ 2245`) | `CLOSE`, `follow`, `skin=3`, `Grapple Hook` | Buried City 164px grapple zip |
 | 9 | 4 | `L7` (`dev @ 865`) | `CLOSE`, `follow`, `skin=6`, `Rifle` | Sky Arch rifle kill |
 | 10 | 4 | `L22` (`plan @ 600`) | `CLOSE`, `follow`, `skin=7` | Kelp Currents sunlit god-rays swim |
-| 11 | 8 | `DuelShot` Arena 2 (`start=205`) | `v3` (`skin=1`) vs `v2` (`skin=5`), `seed=106`, `zoom=1.04`, `flash=True` | `SHADOW DUEL / NEURAL AI 1V1` clash |
+| 11 | 8 | `DuelShot` Arena 2 (`start=205`) | `v3` (`skin=1`) vs `apprentice` (`skin=5`), `seed=106`, `zoom=1.18`, `full_frame=True`, `flash=True` | `SHADOW DUEL / NEURAL AI 1V1` clash |
 | 12 | 10 | `Card("end_teaser")` | `bg=L0 WIDE` | Clean `PLAY FREE NOW` endcard |
 
 ---
@@ -188,4 +186,4 @@ Full cinema bars, zero menus, varied worlds/skins/weapons shown directly through
 - **Weapons & Grapple:** Run powerups live on `player.run_weapon` / `run_ammo` / `run_gear` / `run_shield` and re-apply at `f == 0`; add `gear="Shield"` if a pre-cut hit spawns a `"LOST"` popup.
 - **Shadow Duel determinism:** Always call `agent.reset(state.sim, fighter_id)` after assigning custom `LiveDuelAgent` instances.
 - **Inspect sheets first:** Always check `--sheet` before running full `libx264 -preset veryslow` encodes.
-- **GitHub README GIF limit:** Keep `docs/media/teaser.gif` strictly under **10 MiB** (`640×360` exact `1920/3` scale, `15 fps`, `max_colors=256`, `stats_mode=full`, `diff_mode=rectangle` → `9.8 MiB`).
+- **GitHub README animation limit:** Keep `docs/media/teaser.webp` strictly under **10 MiB** (`960×540` exact `2×` scale of `480×270` / `3×` of `320×180`, `15 fps`, full 24-bit animated WebP `quality=75`, `minimize_size=True` → `9.3 MiB`).
