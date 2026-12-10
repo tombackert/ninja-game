@@ -711,23 +711,40 @@ class HeadlessGame:
         # --- Enemies: AI targets nearest player; dash kills for everyone ---
         # (idle until at least one player is connected — Enemy.update and its
         # policy dereference game.player)
-        for enemy in self.enemies.copy() if self.players else []:
-            target = self._nearest_player(enemy)
-            if target is not None:
+        if self.players and self.enemies:
+            n_players = len(self.players)
+            player_xy = [(p, p.pos[0], p.pos[1]) for p in self.players] if n_players > 1 else None
+            only_player = self.players[0]
+            dashing_players = [(p, p.rect()) for p in self.players if abs(p.dashing) >= DASH_MIN_ACTIVE_ABS]
+            survivors: List[Enemy] = []
+            for enemy in self.enemies:
+                if player_xy is None:
+                    target = only_player
+                else:
+                    ex, ey = enemy.pos[0], enemy.pos[1]
+                    target = only_player
+                    best_dist = float("inf")
+                    for p, px, py in player_xy:
+                        d = abs(px - ex) + abs(py - ey)
+                        if d < best_dist:
+                            best_dist = d
+                            target = p
                 self.player = target
-            kill = enemy.update(self.tilemap, (0, 0))
-            if kill:
-                # Enemy.update credited the dash kill via award_coin
-                self.enemies.remove(enemy)
-                continue
-            # Dash kills by players other than the AI target
-            for p in self.players:
-                if p is target:
+                if enemy.update(self.tilemap, (0, 0)):
+                    # Enemy.update credited the dash kill via award_coin
                     continue
-                if abs(p.dashing) >= DASH_MIN_ACTIVE_ABS and enemy.rect().colliderect(p.rect()):
-                    self.award_coin(p.id)
-                    self.enemies.remove(enemy)
-                    break
+                if dashing_players:
+                    er = enemy.rect()
+                    killed_by_other = False
+                    for p, pr in dashing_players:
+                        if p is not target and er.colliderect(pr):
+                            self.award_coin(p.id)
+                            killed_by_other = True
+                            break
+                    if killed_by_other:
+                        continue
+                survivors.append(enemy)
+            self.enemies = survivors
 
         self.hazards.burn_enemies(self.enemies)
 
@@ -746,12 +763,17 @@ class HeadlessGame:
 
         # --- Collectable pickups (Coin Magnet pull + first player to touch wins) ---
         if self.collectables and self.players:
-            player_rects = [(p, p.rect()) for p in self.players]
-            magnet_players = [(p, pr) for p, pr in player_rects if p.gear_name() == "Coin Magnet"]
+            player_bounds = []
+            magnet_players = []
+            for p in self.players:
+                pr = p.rect()
+                player_bounds.append((p, pr.left, pr.right, pr.top, pr.bottom))
+                if p.gear_name() == "Coin Magnet":
+                    magnet_players.append((p, pr))
             picked: Optional[List[int]] = None
             for cid, item in self.collectables.items():
                 rect = item["rect"]
-                if item["kind"] == "coin" and magnet_players:
+                if magnet_players and item["kind"] == "coin":
                     cx, cy = rect.centerx, rect.centery
                     best_pr = None
                     best_dist_sq = float(MAGNET_RADIUS * MAGNET_RADIUS)
@@ -770,8 +792,10 @@ class HeadlessGame:
                         fy = item.setdefault("fy", float(rect.y)) + dy / best_dist * step
                         item["fx"], item["fy"] = fx, fy
                         rect.x, rect.y = round(fx), round(fy)
-                for p, pr in player_rects:
-                    if rect.colliderect(pr):
+                rx, ry = rect.x, rect.y
+                rr, rb = rx + rect.w, ry + rect.h
+                for p, pl, pr_r, pt, pb in player_bounds:
+                    if rx < pr_r and rr > pl and ry < pb and rb > pt:
                         if item["kind"] == "coin":
                             p.mp_coins += 1
                         elif p.run_weapon in ("Gun", "Rifle", "Ninja Stars"):
