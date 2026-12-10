@@ -3,7 +3,6 @@
 ## Next Up
 - **Fix unintended respawn on long wall-slides**: Discovered in the cave level -prolonged wall-sliding can push `air_time` past `AIR_TIME_FATAL` (`scripts/entities.py`, `scripts/network/headless_game.py`) and trigger a death/respawn. Add a regression test and ensure wall-sliding caps or resets `air_time` cleanly without breaking real fall-out deaths.
 - **Investigate intermittent web-build input lag**: Measure whether occasional input delay in the browser/pygbag build is real or perceived - instrument input-to-render latency, event-queue handling, and async frame pacing in the web runtime, and fix any confirmed bottlenecks.
-- **Multiplayer speed, robustness & tougher benchmarks**: Profile and fix latency, CPU, and serialization/reconciliation bottlenecks across client and server (`scripts/network/`, `scripts/multiplayer_state.py`) to make online play faster and more resilient under jitter, packet loss, and desync edge cases. Upgrade `tools/mp_netbench.py` and `tools/mp_netem.py` with harder, more realistic network conditions (e.g., burst loss, correlated jitter, heavier gameplay/combat load) and stricter regression thresholds.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
 
@@ -35,6 +34,9 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `perf/multiplayer-robustness`
+- [x] **Multiplayer speed, robustness & tougher benchmarks**: Upgraded `tools/mp_netem.py` (correlated jitter, packet duplication, bidirectional congestion spikes, asymmetric loss) and `tools/mp_netbench.py` (`burst_wlan`, Level 9 `heavy_combat` workload, `--check` regression guardrails). Fixed reconciliation wall-jump grace & past-enemy replay desync (eliminating 20 px `heavy_combat` snaps), added O(1) zero-replay prediction fast path (reconcile p95 `0.19 -> 0.01 ms`), lossless fixed-point 2D vector codec + enemy-only delta/snapshot fast paths (`-18%` Level 9 delta/bandwidth, `-67%` delta CPU), 60 Hz 2-tick interpolation settle (`-15–20 ms` view age), teleport-safe interpolation, 16-tick input redundancy + adaptive burst catch-up, and malformed/stray UDP packet hardening.
 
 ## Completed on `chore/repo-cleanup`
 - [x] Remove leftover legacy asset bloat (~35 MB: `music.wav`, `music_0.wav`, `ambience.wav`, `maps-old/`, legacy thumbnails, `shadow_duel_v1/v2.npz`) and apply quality-preserving web-build exclusions to `packaging/ninja-game.spec`
