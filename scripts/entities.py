@@ -991,7 +991,11 @@ class Player(PhysicsEntity):
             touch = hazards.touching(rect)
             if touch:
                 return touch[0], touch[1].centerx
-        if abs(self.dashing) < DASH_MIN_ACTIVE_ABS and not player_safe(self.game, self):
+        if (
+            abs(self.dashing) < DASH_MIN_ACTIVE_ABS
+            and getattr(self.game, "predicting", False) is not True
+            and not player_safe(self.game, self)
+        ):
             enemies = getattr(self.game, "enemies", None)
             if isinstance(enemies, list) and enemies:
                 rl = rect.left

@@ -34,12 +34,22 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from scripts.constants import (
+    AIR_TIME_FATAL,
+    DASH_MIN_ACTIVE_ABS,
+    DASH_SPEED,
+    GUN_COOLDOWN_FRAMES,
     MAGNET_PULL_SPEED,
     MAGNET_RADIUS,
     POWERUP_LOST_FX_FRAMES,
+    PROJECTILE_LIFETIME_FRAMES,
+    PROJECTILE_SPEED,
     RIFLE_COOLDOWN_FRAMES,
+    RIFLE_PROJECTILE_SPEED,
     SAVE_DEFAULT_LIVES,
     STAR_COOLDOWN_FRAMES,
+    STAR_GRAVITY,
+    STAR_SPEED_X,
+    STAR_SPEED_Y,
     SWORD_COOLDOWN_FRAMES,
     SWORD_SLASH_VFX_FRAMES,
 )
@@ -73,6 +83,14 @@ DEAD_RECKON_MAX_PX_PER_TICK = 8.0  # Cap extrapolated speed during brief starvat
 VISUAL_SMOOTH_MAX_PX = 48.0  # Errors larger than this (e.g. respawn) snap immediately
 VISUAL_SMOOTH_CLAMP_PX = 32.0
 VISUAL_SMOOTH_DECAY = 0.72  # Exponential decay per frame (~95% gone in 9 frames)
+RESPAWN_CAMERA_SNAP_PX = 160.0  # Snap camera on far respawn back to checkpoint
+
+# Predicted local projectile visual handoff & stomp expiry
+PREDICTED_PROJ_TTL = 24  # Frames a cosmetic local shot lives if server never confirms
+PREDICTED_PROJ_BLEND_MAX_PX = 128.0  # Max handoff offset smoothed onto server bullet (~20 ticks of Rifle lead)
+PREDICTED_PROJ_BLEND_DECAY = 0.55  # Exponential decay per frame (~95% gone in 5 frames)
+PREDICTED_PROJ_BLEND_MAX_SPEED = 0.5  # Horizontal decay per frame <= this x shot speed: never flies backwards
+STOMP_EXPIRE_FRAMES = 18  # Clear local enemy.stomped if server kept enemy alive
 
 # Distinct per-player accent colors (P1..P4)
 PLAYER_COLORS: Tuple[Tuple[int, int, int], ...] = (
@@ -85,11 +103,24 @@ PLAYER_COLORS: Tuple[Tuple[int, int, int], ...] = (
 
 # Predicted client-side cooldowns (ticks) so holding LMB matches SP fire rate
 _PREDICT_WEAPON_COOLDOWNS: Dict[str, int] = {
-    "Gun": 10,
+    "Gun": GUN_COOLDOWN_FRAMES,
     "Rifle": RIFLE_COOLDOWN_FRAMES,
     "Ninja Stars": STAR_COOLDOWN_FRAMES,
     "Sword": SWORD_COOLDOWN_FRAMES,
 }
+
+
+def _predict_weapon_cooldown(player: Any, name: str) -> int:
+    """Upgrade-aware weapon cooldown matching Gun/Rifle/Stars/Sword server rules."""
+    lv_fn = getattr(player, "_upgrade_level", None)
+    lv = int(lv_fn(name)) if callable(lv_fn) else 1
+    if name == "Gun":
+        return 8 if lv >= 2 else GUN_COOLDOWN_FRAMES
+    if name == "Rifle":
+        return 20 if lv >= 2 else RIFLE_COOLDOWN_FRAMES
+    if name == "Ninja Stars":
+        return 12 if lv >= 2 else STAR_COOLDOWN_FRAMES
+    return _PREDICT_WEAPON_COOLDOWNS.get(name, 10)
 
 
 def _player_color(player_id: int) -> Tuple[int, int, int]:
@@ -208,29 +239,59 @@ class MPPlayer(Player):
             self.action = ""
             self.set_action(cur or "idle")
 
-    def note_cooldown(self, cooldown: int) -> None:
+    def note_cooldown(self, cooldown: int) -> bool:
         """Remote player: a shoot cooldown that rose since the last snapshot
-        means they fired; play the weapon's animation."""
+        means they fired; play the weapon's animation. Returns True when fired."""
         from scripts import item_fx
 
+        fired = False
         name = self.run_weapon
-        if cooldown > self._seen_cooldown and name in item_fx.FIRE_FRAMES:
-            self.fire_fx_kind = name
-            self.fire_fx = item_fx.FIRE_FRAMES[name]
+        if cooldown > self._seen_cooldown:
+            fired = True
+            if name in item_fx.FIRE_FRAMES:
+                self.fire_fx_kind = name
+                self.fire_fx = item_fx.FIRE_FRAMES[name]
+            if name == "Sword":
+                self.slash_timer = SWORD_SLASH_VFX_FRAMES
         self._seen_cooldown = cooldown
+        return fired
 
     def advance_fx(self) -> None:
         """Remote player (not simulated here): run the looks' timers one frame."""
         self.fx_tick += 1
-        for timer in ("fire_fx", "shield_break_fx", "moon_fx", "squash", "spin"):
+        for timer in (
+            "fire_fx",
+            "slash_timer",
+            "shield_break_fx",
+            "moon_fx",
+            "powerup_lost_fx",
+            "squash",
+            "spin",
+            "invulnerable",
+            "star_timer",
+        ):
             val = getattr(self, timer, 0)
-            if val > 0:
+            if isinstance(val, int) and val > 0:
                 setattr(self, timer, val - 1)
 
     def render(self, surf, offset=(0, 0)):
         vo = self.visual_offset
         eff_offset = (offset[0] - vo[0], offset[1] - vo[1]) if (vo[0] or vo[1]) else offset
         super().render(surf, offset=eff_offset)
+
+
+class _StompGhost:
+    """Where an enemy stood when the local prediction stomped it: put back for that
+    tick during replay so the stomp bounce is reproduced (other enemies stay hidden)."""
+
+    def __init__(self, pos: Sequence[float], size: Sequence[int]) -> None:
+        self.pos = [float(pos[0]), float(pos[1])]
+        self.size = (int(size[0]), int(size[1]))
+        self.stomped = False
+        self.kind = None
+
+    def rect(self) -> pygame.Rect:
+        return pygame.Rect(self.pos[0], self.pos[1], self.size[0], self.size[1])
 
 
 class _SilentAudio:
@@ -324,6 +385,15 @@ class MultiplayerGameState(State):
         # Snapshot bookkeeping
         self._last_applied_tick = -1
         self._known_projectile_ids: set[int] = set()
+        self._known_projectiles: Dict[int, Dict[str, Any]] = {}
+        self._predicted_projectiles: List[Dict[str, Any]] = []
+        self._proj_visual_offsets: Dict[int, List[float]] = {}
+        self._wall_sparked_proj_ids: set[int] = set()
+        self._local_stomped_enemies: Dict[int, int] = {}
+        # Local tick -> (pos, size) of enemies the prediction stomped then (replayed as _StompGhost)
+        self._predicted_stomps: Dict[int, List[Tuple[Tuple[float, float], Tuple[int, int]]]] = {}
+        self._enemy_prev_vy: Dict[int, float] = {}
+        self._remote_prev_state: Dict[int, Tuple[int, int, int, bool]] = {}
         self._removed_collectables: set[int] = set()
         self._collectable_registry: List[Tuple[int, str, Any]] = []
         # The own Item Blocks (opened tile positions) and the own run powerups
@@ -499,6 +569,7 @@ class MultiplayerGameState(State):
     def _on_player_left(self, player_id: int, reason: str) -> None:
         self._remote_player_buffers.pop(player_id, None)
         self._freeze_since.pop(player_id, None)
+        self._remote_prev_state.pop(player_id, None)
 
     @property
     def is_host(self) -> bool:
@@ -661,6 +732,13 @@ class MultiplayerGameState(State):
         self._enemy_buffers = {}
         self._remote_player_buffers = {}
         self._known_projectile_ids = set()
+        self._known_projectiles = {}
+        self._predicted_projectiles = []
+        self._proj_visual_offsets = {}
+        self._wall_sparked_proj_ids = set()
+        self._local_stomped_enemies = {}
+        self._enemy_prev_vy = {}
+        self._remote_prev_state = {}
         self._remote_prev_pos = {}
         self._freeze_since = {}
         # Build the collectable registry with the same stable IDs the server
@@ -678,6 +756,7 @@ class MultiplayerGameState(State):
         self._own_powerups = None
         self._input_buffer.reset()
         self._predicted_states.clear()
+        self._predicted_stomps.clear()
         # Start world music & stereo ambient soundscape for multiplayer level
         if os.environ.get("NINJA_GAME_TESTING") != "1" and hasattr(g, "audio"):
             try:
@@ -773,6 +852,8 @@ class MultiplayerGameState(State):
             self._action_buffer = []
             self._input_buffer.reset()
             self._predicted_states.clear()
+            self._predicted_stomps.clear()
+            self._predicted_projectiles.clear()
             self._client.send_input_state((False, False), [])
 
         # Decay visual reconciliation offset smoothly each frame
@@ -1166,11 +1247,103 @@ class MultiplayerGameState(State):
         if hazards is not None:
             hazards.update([player], g)
         was_wall_slide = bool(getattr(player, "wall_slide", False))
+        # Super Star also marks touched enemies stomped (no bounce): only plain stomps are replayed
+        star_before = getattr(player, "star_timer", 0)
         player.update(g.tilemap, movement)
         if use_grace:
             self._input_buffer.after_step(player, was_wall_slide=was_wall_slide)
             if self._client is not None:
                 self._record_predicted_state(self._client.local_tick, player, self._input_buffer)
+            if not getattr(g, "replaying", False):
+                # Hoist checkpoints locally for instant visual + audio feedback
+                checkpoints = getattr(g, "checkpoints", None)
+                if (
+                    checkpoints
+                    and player.lives > 0
+                    and player.air_time <= AIR_TIME_FATAL
+                    and player.breath > 0
+                    and not player.fell_out(g.tilemap)
+                ):
+                    from scripts.checkpoints import touch as touch_checkpoint
+
+                    reached = touch_checkpoint(checkpoints, player)
+                    if reached is not None:
+                        self._celebrate_checkpoint(reached)
+                # Instant stomp audio/shake feedback for predicted enemy stomps
+                for enemy in getattr(g, "enemies", ()):
+                    eid = getattr(enemy, "id", None)
+                    if (
+                        eid is not None
+                        and getattr(enemy, "stomped", False) is True
+                        and eid not in self._local_stomped_enemies
+                    ):
+                        self._local_stomped_enemies[eid] = self._frame
+                        if self._client is not None and not star_before:
+                            tick = self._client.local_tick
+                            self._predicted_stomps.setdefault(tick, []).append(
+                                ((float(enemy.pos[0]), float(enemy.pos[1])), (int(enemy.size[0]), int(enemy.size[1])))
+                            )
+                            for old_t in [t for t in self._predicted_stomps if t < tick - 128]:
+                                del self._predicted_stomps[old_t]
+                        self._play_combo("stomp", group="kill")
+                        g.screenshake = max(12, getattr(g, "screenshake", 0))
+                        if hasattr(g, "sparks") and isinstance(g.sparks, list):
+                            from scripts.effects_util import spawn_hit_sparks
+
+                            spawn_hit_sparks(g, enemy.rect().center)
+
+    def _celebrate_checkpoint(self, cp: Any) -> None:
+        """Sparks, chime, and popup when the local player reaches a checkpoint."""
+        from scripts.spark import Spark
+        from scripts.world_feedback import AMBER, BIG_LIFE
+
+        g = self._game
+        if hasattr(g, "sparks") and isinstance(g.sparks, list):
+            center = (cp.rect.x + 10, cp.rect.y + 7)
+            for k in range(12):
+                g.sparks.append(Spark(center, k * math.pi / 6, 1.5 + (k % 3) * 0.5))
+        audio = getattr(g, "audio", None)
+        if audio is not None:
+            audio.play("checkpoint")
+        popups = getattr(g, "popups", None)
+        if popups is not None:
+            popups.spawn("CHECKPOINT!", (cp.rect.centerx, cp.rect.top - 4), AMBER, life=BIG_LIFE, rise=0.42)
+
+    def _earshot(self, pos: Sequence[float]) -> float:
+        """Spatial volume (0..1) relative to the local player (1.0 if unknown)."""
+        from scripts.audio_service import earshot_volume_for
+
+        local = self._find_local_player()
+        if local is None:
+            return 1.0
+        lpos = getattr(local, "pos", None)
+        if lpos is None:
+            return 1.0
+        return earshot_volume_for(pos, lpos)
+
+    def _play_at(self, sound: str, pos: Sequence[float], *, base_volume: float = 1.0) -> None:
+        """Play `sound` attenuated by local-player earshot at world `pos`."""
+        audio = getattr(self._game, "audio", None)
+        if audio is None:
+            return
+        vol = self._earshot(pos) * base_volume
+        if vol <= 0.0:
+            return
+        if vol >= 0.999:
+            audio.play(sound)
+        else:
+            audio.play(sound, volume=vol)
+
+    def _play_combo(self, sound: str, *, group: str) -> None:
+        """Play combo-escalating SFX if AudioService supports it, else plain play."""
+        audio = getattr(self._game, "audio", None)
+        if audio is None:
+            return
+        play_combo = getattr(audio, "play_combo", None)
+        if callable(play_combo):
+            play_combo(sound, group=group)
+        else:
+            audio.play(sound)
 
     def _capture_predicted_state(self, player: Any, ib: InputBuffer) -> Tuple[Any, ...]:
         """Compact tuple of physics-affecting local player state + wall-grace for O(1) reconcile check."""
@@ -1259,8 +1432,9 @@ class MultiplayerGameState(State):
 
     def _predict_shoot(self, player: Any) -> None:
         """The grapple hook pulls the own ninja: predicted like a jump. The
-        server fires every other weapon; here it plays sound, animation and
-        instant muzzle sparks so shots feel snappy on any ping."""
+        server fires every other weapon; here it plays sound, animation,
+        instant muzzle sparks, and a cosmetic predicted projectile that hands
+        off smoothly to the authoritative server shot on arrival."""
         from scripts import item_fx
         from scripts.spark import Spark
 
@@ -1272,21 +1446,69 @@ class MultiplayerGameState(State):
         if weapon is None or not weapon.can_fire(player):
             return
         self._game.audio.play("dash" if name == "Sword" else "shoot")
-        cd = _PREDICT_WEAPON_COOLDOWNS.get(name, 10)
-        player.shoot_cooldown = cd
+        player.shoot_cooldown = _predict_weapon_cooldown(player, name)
         if name == "Sword":
             player.slash_timer = SWORD_SLASH_VFX_FRAMES
         if name in item_fx.FIRE_FRAMES:
             player.fire_fx_kind = name
             player.fire_fx = item_fx.FIRE_FRAMES[name]
+        rect = player.rect()
+        direction = -1 if getattr(player, "flip", False) else 1
         # Instant client-side muzzle sparks (purely cosmetic, never touches sim RNG)
         if hasattr(self._game, "sparks") and isinstance(self._game.sparks, list):
-            rect = player.rect()
-            direction = -1 if getattr(player, "flip", False) else 1
             muzzle = (rect.centerx + direction * 7, rect.centery)
             base_angle = math.pi if direction < 0 else 0.0
             for delta in (-0.32, 0.0, 0.32):
                 self._game.sparks.append(Spark(muzzle, base_angle + delta, 2.6))
+        # Cosmetic predicted projectile for zero-latency visual firing
+        lv_fn = getattr(player, "_upgrade_level", None)
+        lv = int(lv_fn(name)) if callable(lv_fn) else 1
+        pred: Optional[Dict[str, Any]] = None
+        if name == "Gun":
+            pred = {
+                "id": -1,
+                "pos": [float(rect.centerx + direction * 7), float(rect.centery)],
+                "vel": [float(direction * PROJECTILE_SPEED), 0.0],
+                "age": 0,
+                "owner": "player",
+                "owner_id": self._my_player_id,
+                "gravity": 0.0,
+                "kind": "bullet",
+                "predicted": True,
+                "ttl": PREDICTED_PROJ_TTL,
+            }
+        elif name == "Rifle":
+            pred = {
+                "id": -1,
+                "pos": [float(rect.centerx + direction * 9), float(rect.centery)],
+                "vel": [float(direction * RIFLE_PROJECTILE_SPEED), 0.0],
+                "age": 0,
+                "owner": "player",
+                "owner_id": self._my_player_id,
+                "gravity": 0.0,
+                "kind": "bullet",
+                "predicted": True,
+                "ttl": PREDICTED_PROJ_TTL,
+            }
+        elif name == "Ninja Stars":
+            speed_x = STAR_SPEED_X * (1.15 if lv >= 3 else 1.0)
+            pred = {
+                "id": -1,
+                "pos": [float(rect.centerx + direction * 7), float(rect.centery - 2)],
+                "vel": [float(direction * speed_x), float(STAR_SPEED_Y)],
+                "age": 0,
+                "owner": "player",
+                "owner_id": self._my_player_id,
+                "gravity": float(STAR_GRAVITY),
+                "kind": "star",
+                "predicted": True,
+                "ttl": PREDICTED_PROJ_TTL,
+            }
+        if pred is not None:
+            self._predicted_projectiles.append(pred)
+            proj_sys = getattr(self._game, "projectiles", None)
+            if proj_sys is not None and hasattr(proj_sys, "_projectiles"):
+                proj_sys._projectiles.append(pred)
 
     def _find_local_player(self) -> Any:
         if self._my_player_id is None:
@@ -1409,6 +1631,8 @@ class MultiplayerGameState(State):
             hazards_sync.sync_clock(snapshot.hazard_clock)
 
         # --- Players ---
+        fresh = level_changed or not had_snapshot
+        local_coins_gained = 0
         existing: Dict[int, Any] = {p.id: p for p in g.players}
         new_players: List[Any] = []
         for p_snap in snapshot.players:
@@ -1434,22 +1658,36 @@ class MultiplayerGameState(State):
             prev_coins = getattr(player, "mp_coins", 0)
             if p_snap.id == self._my_player_id:
                 self._reconcile_local_player(player, p_snap, hazard_clock=snapshot.hazard_clock)
-                fresh = level_changed or not had_snapshot
                 self._sync_own_blocks(p_snap, fresh=fresh)
                 now = _powerups_of(player)
-                if had_snapshot and not level_changed and hasattr(g, "popups") and g.popups is not None:
+                if had_snapshot and not level_changed:
                     if p_snap.coins > prev_coins:
-                        from scripts.world_feedback import GOLD
+                        local_coins_gained = p_snap.coins - prev_coins
+                        if hasattr(g, "popups") and g.popups is not None:
+                            from scripts.world_feedback import GOLD
 
-                        g.popups.spawn(
-                            f"+${p_snap.coins - prev_coins}", (player.rect().centerx, player.rect().top - 4), GOLD
-                        )
-                    if prev_phase == "playing" and self._phase == "playing" and self._own_powerups is not None:
+                            g.popups.spawn(
+                                f"+${local_coins_gained}", (player.rect().centerx, player.rect().top - 4), GOLD
+                            )
+                    if (
+                        hasattr(g, "popups")
+                        and g.popups is not None
+                        and prev_phase == "playing"
+                        and self._phase == "playing"
+                        and self._own_powerups is not None
+                    ):
                         self._powerup_feedback(player, self._own_powerups, now)
                 self._own_powerups = now
             else:
                 was_shield_ready = getattr(player, "shield_ready", False) is True
+                prev_remote = self._remote_prev_state.get(p_snap.id)
                 self._buffer_remote_player(p_snap, server_tick)
+                before = _powerups_of(player) if isinstance(player, MPPlayer) else None
+                player.lives = p_snap.lives
+                player.breath = p_snap.breath
+                player.air_time = p_snap.air_time
+                player.wall_slide = p_snap.wall_slide
+                player.rolling = p_snap.action == "roll"
                 player.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 player.grapple_frames = p_snap.grapple_frames
                 player.dashing = p_snap.dashing
@@ -1457,16 +1695,25 @@ class MultiplayerGameState(State):
                 player.air_jumps = getattr(p_snap, "air_jumps", 0)
                 player.shield_ready = getattr(p_snap, "shield_ready", False)
                 player.shield_rearm = getattr(p_snap, "shield_rearm", 0)
-                if was_shield_ready and not player.shield_ready and player.shield_rearm > 0:
+                shield_broke = was_shield_ready and not player.shield_ready and player.shield_rearm > 0
+                if shield_broke:
                     from scripts import item_fx
 
                     player.shield_break_fx = item_fx.SHIELD_BREAK_FRAMES
+                fired = False
                 if isinstance(player, MPPlayer):
-                    before = _powerups_of(player)
                     player.set_powerups(p_snap)
-                    if _knocked_out(before, _powerups_of(player)):
+                    if before is not None and _knocked_out(before, _powerups_of(player)):
                         player.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
-                    player.note_cooldown(p_snap.shoot_cooldown)
+                    fired = player.note_cooldown(p_snap.shoot_cooldown)
+                if not fresh and self._phase == "playing" and prev_remote is not None:
+                    self._remote_player_feedback(player, p_snap, prev_remote, shield_broke=shield_broke, fired=fired)
+                self._remote_prev_state[p_snap.id] = (
+                    int(p_snap.invulnerable),
+                    int(p_snap.dashing),
+                    int(getattr(p_snap, "air_jumps", 0)),
+                    p_snap.grapple_point is not None,
+                )
             player.mp_coins = p_snap.coins
             new_players.append(player)
         g.players = new_players
@@ -1476,20 +1723,84 @@ class MultiplayerGameState(State):
         if local is not None:
             g.player = local
             g.start_lives = SAVE_DEFAULT_LIVES + (1 if self._armory.lucky_charm else 0)
-            if level_changed or not had_snapshot:
+            if fresh:
                 g.snap_camera()
             self._credit_coins(local.mp_coins)
 
-        # --- Enemies ---
-        self._apply_enemy_snapshots(snapshot.enemies, server_tick)
-
-        # --- Projectiles ---
-        self._apply_projectile_snapshots(snapshot.projectiles)
+        # --- Enemies & Projectiles ---
+        new_proj_ids = {p.id for p in snapshot.projectiles}
+        disappeared_projs = [p for pid, p in self._known_projectiles.items() if pid not in new_proj_ids]
+        dead_enemy_centers = self._apply_enemy_snapshots(
+            snapshot.enemies,
+            server_tick,
+            fresh=fresh,
+            disappeared_projs=disappeared_projs,
+            local_coins_gained=local_coins_gained,
+        )
+        self._apply_projectile_snapshots(
+            snapshot.projectiles,
+            fresh=fresh,
+            dead_enemy_centers=dead_enemy_centers,
+        )
 
         # --- Collectables ---
-        self._apply_collected(snapshot.collected)
+        self._apply_collected(snapshot.collected, fresh=fresh, local_coins_gained=local_coins_gained)
 
         g.tick = snapshot.tick
+
+    def _remote_player_feedback(
+        self,
+        player: Any,
+        p_snap: EntitySnapshot,
+        prev_state: Tuple[int, int, int, bool],
+        *,
+        shield_broke: bool,
+        fired: bool,
+    ) -> None:
+        """Spatial audio & particle cues for nearby remote player actions and PvP hits."""
+        g = self._game
+        pos = player.pos
+        vol = self._earshot(pos)
+        if vol <= 0.0:
+            return
+        prev_inv, prev_dash, prev_air_jumps, prev_has_grapple = prev_state
+        center = player.rect().center
+        has_sparks = hasattr(g, "sparks") and isinstance(g.sparks, list)
+        if shield_broke:
+            if has_sparks:
+                from scripts.effects_util import spawn_hit_sparks
+
+                spawn_hit_sparks(g, center)
+            self._play_at("hit", pos)
+        elif p_snap.invulnerable > prev_inv + 5:
+            if has_sparks:
+                from scripts.effects_util import spawn_hit_sparks
+
+                spawn_hit_sparks(g, center)
+            self._play_at("hit", pos)
+        if abs(p_snap.dashing) > abs(prev_dash) + 5 and abs(p_snap.dashing) >= DASH_MIN_ACTIVE_ABS:
+            self._play_at("dash", pos)
+            if hasattr(g, "particles") and isinstance(g.particles, list):
+                from scripts import dust
+
+                back = -1 if p_snap.dashing > 0 else 1
+                if p_snap.air_time <= 4:
+                    dust.dash_kick(g, player.rect().midbottom, back)
+                elif getattr(player, "water", None) is None:
+                    dust.dash_burst(g, center, back)
+        air_jumps = getattr(p_snap, "air_jumps", 0)
+        if air_jumps < prev_air_jumps and p_snap.air_time > 4:
+            from scripts import item_fx
+
+            player.moon_fx = item_fx.MOON_JUMP_FRAMES
+            player.moon_fx_pos = player.rect().midbottom
+            if hasattr(player, "_start_spin"):
+                player._start_spin()
+            self._play_at("double_jump", pos)
+        if not prev_has_grapple and p_snap.grapple_point is not None:
+            self._play_at("dash", pos)
+        if fired and getattr(player, "run_weapon", "Default") == "Sword":
+            self._play_at("dash", pos)
 
     # --- The own Item Blocks and powerups ---
 
@@ -1515,9 +1826,18 @@ class MultiplayerGameState(State):
                     from scripts.effects_util import spawn_hit_sparks
 
                     ts = blocks.ts
+                    best_pos: Optional[Tuple[float, float]] = None
+                    best_vol = 0.0
                     for tx, ty in newly:
-                        spawn_hit_sparks(g, ((tx + 0.5) * ts, (ty + 0.5) * ts), count=8)
-                    g.audio.play("collect")
+                        bpos = ((tx + 0.5) * ts, (ty + 0.5) * ts)
+                        vol = self._earshot(bpos)
+                        if vol > 0.0:
+                            spawn_hit_sparks(g, bpos, count=8)
+                            if vol > best_vol:
+                                best_vol = vol
+                                best_pos = bpos
+                    if best_pos is not None:
+                        self._play_at("collect", best_pos)
         if p_snap.pickups or blocks.pickups:
             blocks.show_pickups(p_snap.pickups, rising=not fresh)
 
@@ -1571,6 +1891,7 @@ class MultiplayerGameState(State):
         started = time.perf_counter()
         predicted = list(player.pos)
         lives_before = player.lives
+        invuln_before = getattr(player, "invulnerable", 0)
 
         # O(1) zero-replay fast path: if our recorded predicted state at the
         # server's acknowledged input tick matches p_snap exactly, replaying
@@ -1680,6 +2001,9 @@ class MultiplayerGameState(State):
                                 saw.sync(hazards.clock)
                     movement = (int(move[1]) - int(move[0]), 0)
                     was_wall_slide = bool(getattr(player, "wall_slide", False))
+                    if isinstance(real_enemies, list):
+                        # Only the enemies this tick's prediction stomped, where they stood
+                        g.enemies = [_StompGhost(pos, size) for pos, size in self._predicted_stomps.get(tick, ())]
                     player.update(g.tilemap, movement)
                     if use_grace:
                         replay_ib.after_step(player, was_wall_slide=was_wall_slide)
@@ -1716,14 +2040,29 @@ class MultiplayerGameState(State):
         # The position is set hard, so every error above CORRECTION_PX is a
         # snap the player sees
         self._netstats.add("reconcile_ms", (time.perf_counter() - started) * 1000.0)
-        if err > CORRECTION_PX and p_snap.lives != lives_before:
+        if err > CORRECTION_PX and p_snap.lives != lives_before and p_snap.invulnerable == 0:
             # Died on the server and respawned: a teleport the game shows on
             # purpose, not a prediction error
             self._visual_offset = [0.0, 0.0]
             self._input_buffer.reset()
             self._predicted_states.clear()
+            self._predicted_stomps.clear()
+            self._predicted_projectiles.clear()
             player.rolling = False
             player.roll_angle = 0.0
+            cur_shake = getattr(g, "screenshake", 0)
+            g.screenshake = max(16, cur_shake) if isinstance(cur_shake, (int, float)) else 16
+            audio = getattr(g, "audio", None)
+            if audio is not None:
+                audio.play("death")
+                duck = getattr(audio, "trigger_ducking", None)
+                if callable(duck):
+                    duck(intensity=0.2)
+                reset_combo = getattr(audio, "reset_combo", None)
+                if callable(reset_combo):
+                    reset_combo("kill")
+            if err > RESPAWN_CAMERA_SNAP_PX and callable(getattr(g, "snap_camera", None)):
+                g.snap_camera()
             if hasattr(g, "popups") and g.popups is not None:
                 from scripts.world_feedback import HEART_RED
 
@@ -1731,6 +2070,30 @@ class MultiplayerGameState(State):
             self._netstats.count("respawns")
             self._netstats.event("respawn", tick=self._last_applied_tick, px=round(err, 1))
             return
+        # Server-authoritative hit (enemy bullet, rival PvP shot/sword, enemy contact):
+        # play hit sound, hit sparks, screenshake, and reset kill combo when not already predicted.
+        # Compare against our own prediction for the same (acked) tick: the current local
+        # value runs ahead by the unacked ticks and would retrigger on every reconcile.
+        predicted_at_ack = self._predicted_states.get(ack_tick) if isinstance(ack_tick, int) else None
+        if predicted_at_ack is not None:
+            invuln_before = predicted_at_ack[12]
+        if (
+            isinstance(p_snap.invulnerable, int)
+            and isinstance(invuln_before, int)
+            and p_snap.invulnerable > invuln_before + 5
+        ):
+            cur_shake = getattr(g, "screenshake", 0)
+            g.screenshake = max(16, cur_shake) if isinstance(cur_shake, (int, float)) else 16
+            audio = getattr(g, "audio", None)
+            if audio is not None:
+                audio.play("hit")
+                reset_combo = getattr(audio, "reset_combo", None)
+                if callable(reset_combo):
+                    reset_combo("kill")
+            if hasattr(g, "sparks") and isinstance(g.sparks, list):
+                from scripts.effects_util import spawn_hit_sparks
+
+                spawn_hit_sparks(g, player.rect().center)
         self._netstats.add("reconcile_px", err)
         if err > MISPREDICT_PX:
             self._netstats.count("mispredictions")
@@ -1904,6 +2267,27 @@ class MultiplayerGameState(State):
             self._netstats.count("freezes")
             self._netstats.event("remote_freeze", tick=self._client.server_tick, player=player_id, ms=round(ms, 1))
 
+    def _sync_interpolated_visuals(self, entity: Any, src: EntitySnapshot, elapsed_ticks: float = 0.0) -> None:
+        """Align discrete visual states to the interpolation clock (`src`)."""
+        if isinstance(entity, Player):
+            dt_i = max(0, int(elapsed_ticks))
+            entity.lives = src.lives
+            entity.breath = src.breath
+            entity.air_time = src.air_time
+            entity.wall_slide = src.wall_slide
+            entity.dashing = src.dashing
+            entity.invulnerable = max(0, src.invulnerable - dt_i) if src.invulnerable > 0 else 0
+            entity.grapple_point = list(src.grapple_point) if src.grapple_point else None
+            entity.grapple_frames = src.grapple_frames
+            entity.rolling = src.action == "roll"
+            entity.collisions["down"] = src.air_time <= 4
+            tilemap = getattr(self._game, "tilemap", None)
+            if tilemap is not None:
+                entity.water = entity.water_flow(tilemap)
+        elif isinstance(entity, Enemy):
+            if getattr(entity.kind, "projectile", None) == "star":
+                entity.pause = 1 if src.action == "shoot" else 0
+
     def _interpolate_onto(self, entity: Any, buffer: SnapshotBuffer) -> None:
         prev_snap, next_snap, t = buffer.get_surrounding_snapshots(self._interp_tick)
         if prev_snap is not None and next_snap is None and len(buffer.buffer) >= 2:
@@ -1930,6 +2314,7 @@ class MultiplayerGameState(State):
                 entity.flip = src.flip
                 if entity.action != src.action:
                     entity.set_action(src.action)
+                self._sync_interpolated_visuals(entity, src)
             else:
                 entity.pos[0] = p_pos[0] + dx * t
                 entity.pos[1] = p_pos[1] + dy * t
@@ -1940,6 +2325,7 @@ class MultiplayerGameState(State):
                 entity.flip = prev_state.flip
                 if entity.action != prev_state.action:
                     entity.set_action(prev_state.action)
+                self._sync_interpolated_visuals(entity, prev_state, self._interp_tick - prev_snap[0])
         elif prev_snap is not None:
             newest_tick, state = prev_snap
             entity.pos[0] = state.pos[0]
@@ -1949,6 +2335,7 @@ class MultiplayerGameState(State):
             entity.flip = state.flip
             if entity.action != state.action:
                 entity.set_action(state.action)
+            self._sync_interpolated_visuals(entity, state, self._interp_tick - newest_tick)
             # Brief starvation: dead-reckon a few ticks past the newest
             # snapshot instead of freezing. Per-tick motion is derived from
             # the last two samples because movement-driven entities carry
@@ -1967,7 +2354,15 @@ class MultiplayerGameState(State):
 
     # --- Enemies ---
 
-    def _apply_enemy_snapshots(self, enemy_snaps: List[EntitySnapshot], server_tick: int) -> None:
+    def _apply_enemy_snapshots(
+        self,
+        enemy_snaps: List[EntitySnapshot],
+        server_tick: int,
+        *,
+        fresh: bool = False,
+        disappeared_projs: Sequence[Dict[str, Any]] = (),
+        local_coins_gained: int = 0,
+    ) -> List[Tuple[float, float]]:
         g = self._game
         seen: set[int] = set()
         for e_snap in enemy_snaps:
@@ -1977,74 +2372,275 @@ class MultiplayerGameState(State):
                 enemy = Enemy(g, list(e_snap.pos), (8, 15), e_snap.id, kind=KINDS.get(e_snap.kind))
                 self._enemy_entities[e_snap.id] = enemy
                 self._enemy_buffers[e_snap.id] = SnapshotBuffer(max_size=40, allow_reorder=True)
+            else:
+                # Clear mispredicted stomp marker if server kept the enemy alive
+                stomp_frame = self._local_stomped_enemies.get(e_snap.id)
+                if stomp_frame is not None and self._frame - stomp_frame >= STOMP_EXPIRE_FRAMES:
+                    enemy.stomped = False
+                    del self._local_stomped_enemies[e_snap.id]
+                # Spatial hop cue for nearby jumper enemies
+                if not fresh and bool(getattr(enemy.kind, "hop_period", None)):
+                    prev_vy = self._enemy_prev_vy.get(e_snap.id, 0.0)
+                    if prev_vy >= -0.2 and e_snap.velocity[1] < -1.5:
+                        self._play_at("enemy_hop", e_snap.pos)
+            self._enemy_prev_vy[e_snap.id] = float(e_snap.velocity[1])
             self._enemy_buffers[e_snap.id].push(server_tick, e_snap)
             enemy.walking = e_snap.walking
 
         # Remove enemies the server no longer reports (killed)
+        dead_centers: List[Tuple[float, float]] = []
+        local = self._find_local_player()
         for enemy_id in list(self._enemy_entities.keys()):
             if enemy_id not in seen:
                 enemy = self._enemy_entities.pop(enemy_id)
                 self._enemy_buffers.pop(enemy_id, None)
-                from scripts.combat_fx import emit_enemy_death_fx
-                from scripts.effects_util import spawn_hit_sparks
+                self._enemy_prev_vy.pop(enemy_id, None)
+                was_my_stomp = self._local_stomped_enemies.pop(enemy_id, None) is not None
+                center = enemy.rect().center
+                dead_centers.append((float(center[0]), float(center[1])))
+                if fresh:
+                    continue
 
-                spawn_hit_sparks(g, enemy.rect().center)
-                emit_enemy_death_fx(g, enemy, force=True)
-                g.audio.play("hit")
+                # Determine impact direction & whether the local player scored the kill
+                impact_vel: Tuple[float, float] = (0.0, 0.0)
+                is_local_kill = was_my_stomp
+                for proj in disappeared_projs:
+                    if proj.get("owner") != "player":
+                        continue
+                    px, py = proj["pos"]
+                    if abs(px - center[0]) <= 28.0 and abs(py - center[1]) <= 28.0:
+                        impact_vel = (float(proj["vel"][0]), float(proj["vel"][1]))
+                        if proj.get("owner_id") == self._my_player_id:
+                            is_local_kill = True
+                        break
+                if not is_local_kill and local is not None:
+                    lcx, lcy = local.rect().center
+                    if abs(lcx - center[0]) <= 40.0 and abs(lcy - center[1]) <= 40.0:
+                        if (
+                            abs(getattr(local, "dashing", 0)) >= DASH_MIN_ACTIVE_ABS
+                            or getattr(local, "slash_timer", 0) > 0
+                            or getattr(local, "star_timer", 0) > 0
+                            or local_coins_gained > 0
+                        ):
+                            is_local_kill = True
+                            dashing = getattr(local, "dashing", 0)
+                            if abs(dashing) >= DASH_MIN_ACTIVE_ABS:
+                                impact_vel = (float(DASH_SPEED if dashing > 0 else -DASH_SPEED), 0.0)
+                            elif getattr(local, "velocity", None) is not None:
+                                impact_vel = (float(local.velocity[0]), float(local.velocity[1]))
+
+                vol = self._earshot(center)
+                if is_local_kill or vol > 0.0:
+                    from scripts.combat_fx import emit_enemy_death_fx
+                    from scripts.effects_util import spawn_hit_sparks
+
+                    if not was_my_stomp:
+                        spawn_hit_sparks(g, center)
+                    emit_enemy_death_fx(g, enemy, impact_vel=impact_vel, force=True)
+                    if is_local_kill and not was_my_stomp:
+                        self._play_combo("hit", group="kill")
+                        cur_shake = getattr(g, "screenshake", 0)
+                        g.screenshake = max(12, cur_shake) if isinstance(cur_shake, (int, float)) else 12
+                    elif not was_my_stomp:
+                        self._play_at("hit", center)
 
         g.enemies = list(self._enemy_entities.values())
+        return dead_centers
 
     # --- Projectiles ---
 
-    def _apply_projectile_snapshots(self, proj_snaps: List[Any]) -> None:
+    def _match_predicted_projectile(self, p: Any) -> Optional[List[float]]:
+        """Consume the oldest cosmetic local shot matching server projectile `p`
+        and return a smooth visual handoff offset (or None)."""
+        kind = getattr(p, "kind", "bullet")
+        vx = float(p.velocity)
+        for idx, pred in enumerate(self._predicted_projectiles):
+            if pred.get("kind") == kind and (pred["vel"][0] >= 0) == (vx >= 0):
+                self._predicted_projectiles.pop(idx)
+                dx = pred["pos"][0] - p.pos[0]
+                dy = pred["pos"][1] - p.pos[1]
+                if max(abs(dx), abs(dy)) <= PREDICTED_PROJ_BLEND_MAX_PX and (abs(dx) > 0.5 or abs(dy) > 0.5):
+                    return [dx, dy]
+                return None
+        return None
+
+    def _apply_projectile_snapshots(
+        self,
+        proj_snaps: List[Any],
+        *,
+        fresh: bool = False,
+        dead_enemy_centers: Sequence[Tuple[float, float]] = (),
+    ) -> None:
         g = self._game
         if not hasattr(g, "projectiles") or not hasattr(g.projectiles, "_projectiles"):
             return
-        new_ids = set()
-        rebuilt = []
+        from scripts.effects_util import spawn_projectile_sparks
+
+        prev_by_id = self._known_projectiles
+        new_ids: set[int] = set()
+        new_known: Dict[int, Dict[str, Any]] = {}
+        rebuilt: List[Dict[str, Any]] = []
+        has_sparks = hasattr(g, "sparks") and isinstance(g.sparks, list)
         for p in proj_snaps:
             new_ids.add(p.id)
-            rebuilt.append(
-                {
-                    "id": p.id,
-                    "pos": list(p.pos),
-                    "vel": [p.velocity, getattr(p, "vy", 0.0)],
-                    "age": p.timer,
-                    "owner": p.owner,
-                    "owner_id": p.owner_id,
-                    "gravity": getattr(p, "gravity", 0.0),
-                    "kind": getattr(p, "kind", "bullet"),
-                }
-            )
-            # Shot feedback for projectiles we did not fire ourselves
-            if p.id not in self._known_projectile_ids and p.owner_id != self._my_player_id:
-                g.audio.play("shoot")
+            prev = prev_by_id.get(p.id)
+            # Sword Lv 2+ reflection: existing enemy shot flips to player-owned
+            if prev is not None and prev.get("owner") == "enemy" and p.owner == "player" and not fresh:
+                if self._earshot(p.pos) > 0.0:
+                    if has_sparks:
+                        spawn_projectile_sparks(g, p.pos, p.velocity)
+                    self._play_at("dash", p.pos)
+                    if getattr(g, "popups", None) is not None:
+                        from scripts.world_feedback import CYAN
+
+                        g.popups.spawn("PARRY!", (p.pos[0], p.pos[1] - 6), CYAN)
+            if p.id not in self._known_projectile_ids:
+                if p.owner_id == self._my_player_id:
+                    vo = self._match_predicted_projectile(p)
+                    if vo is not None:
+                        self._proj_visual_offsets[p.id] = vo
+                elif not fresh and self._earshot(p.pos) > 0.0:
+                    self._play_at("shoot", p.pos)
+                    if has_sparks:
+                        spawn_projectile_sparks(g, p.pos, p.velocity)
+            rec: Dict[str, Any] = {
+                "id": p.id,
+                "pos": list(p.pos),
+                "vel": [p.velocity, getattr(p, "vy", 0.0)],
+                "age": p.timer,
+                "owner": p.owner,
+                "owner_id": p.owner_id,
+                "gravity": getattr(p, "gravity", 0.0),
+                "kind": getattr(p, "kind", "bullet"),
+            }
+            vo_active = self._proj_visual_offsets.get(p.id)
+            if vo_active is not None:
+                rec["visual_offset"] = vo_active
+            rebuilt.append(rec)
+            new_known[p.id] = {
+                "pos": list(p.pos),
+                "vel": [p.velocity, getattr(p, "vy", 0.0)],
+                "age": p.timer,
+                "owner": p.owner,
+                "owner_id": p.owner_id,
+                "kind": getattr(p, "kind", "bullet"),
+            }
+
+        # Impact sparks when a projectile vanishes before lifetime expiry
+        for old_id, old_proj in prev_by_id.items():
+            if old_id in new_ids:
+                continue
+            self._proj_visual_offsets.pop(old_id, None)
+            already_sparked = old_id in self._wall_sparked_proj_ids
+            self._wall_sparked_proj_ids.discard(old_id)
+            if fresh or already_sparked or not has_sparks:
+                continue
+            if old_proj.get("age", 0) >= PROJECTILE_LIFETIME_FRAMES:
+                continue
+            ox, oy = old_proj["pos"]
+            if any(abs(ox - ex) <= 20.0 and abs(oy - ey) <= 20.0 for ex, ey in dead_enemy_centers):
+                continue
+            if self._earshot(old_proj["pos"]) > 0.0:
+                spawn_projectile_sparks(g, old_proj["pos"], old_proj["vel"][0])
+
+        if self._predicted_projectiles:
+            rebuilt.extend(self._predicted_projectiles)
         g.projectiles._projectiles = rebuilt
         self._known_projectile_ids = new_ids
+        self._known_projectiles = new_known
 
     def _extrapolate_projectiles(self) -> None:
         g = self._game
         if not hasattr(g, "projectiles") or not hasattr(g.projectiles, "_projectiles"):
             return
+        tilemap = getattr(g, "tilemap", None)
+        water = getattr(tilemap, "water", None) if tilemap is not None else None
+        has_water = bool(water) and isinstance(water, dict)
+        solid_check = getattr(tilemap, "solid_check", None) if tilemap is not None else None
+        has_sparks = hasattr(g, "sparks") and isinstance(g.sparks, list)
+
+        survivors: List[Dict[str, Any]] = []
         for proj in g.projectiles._projectiles:
-            proj["vel"][1] += proj.get("gravity", 0.0)
-            proj["pos"][0] += proj["vel"][0]
-            proj["pos"][1] += proj["vel"][1]
+            vo = proj.get("visual_offset")
+            if vo is not None:
+                # Shrink the lead exponentially, but horizontally never by more than half the
+                # shot's own speed, so a large lead (high ping) does not make it fly backwards
+                step_x = abs(vo[0]) * (1.0 - PREDICTED_PROJ_BLEND_DECAY)
+                max_step_x = abs(proj["vel"][0]) * PREDICTED_PROJ_BLEND_MAX_SPEED
+                if max_step_x > 0.0:
+                    step_x = min(step_x, max_step_x)
+                vo[0] -= math.copysign(step_x, vo[0])
+                vo[1] *= PREDICTED_PROJ_BLEND_DECAY
+                if abs(vo[0]) < 0.25 and abs(vo[1]) < 0.25:
+                    proj.pop("visual_offset", None)
+                    self._proj_visual_offsets.pop(proj.get("id", -1), None)
+            in_water = tilemap is not None and has_water and tilemap.water_at(proj["pos"]) is not None
+            speed_scale = 0.65 if in_water else 1.0
+            proj["vel"][1] += proj.get("gravity", 0.0) * (0.5 if in_water else 1.0)
+            proj["pos"][0] += proj["vel"][0] * speed_scale
+            proj["pos"][1] += proj["vel"][1] * speed_scale
+            proj["age"] = proj.get("age", 0) + 1
+            if proj.get("predicted"):
+                proj["ttl"] = proj.get("ttl", 1) - 1
+                if proj["ttl"] <= 0:
+                    if proj in self._predicted_projectiles:
+                        self._predicted_projectiles.remove(proj)
+                    continue
+            if callable(solid_check) and solid_check(proj["pos"]):
+                if has_sparks and self._earshot(proj["pos"]) > 0.0:
+                    from scripts.effects_util import spawn_projectile_sparks
+
+                    spawn_projectile_sparks(g, proj["pos"], proj["vel"][0])
+                if proj.get("predicted"):
+                    if proj in self._predicted_projectiles:
+                        self._predicted_projectiles.remove(proj)
+                else:
+                    self._wall_sparked_proj_ids.add(proj["id"])
+                continue
+            survivors.append(proj)
+        g.projectiles._projectiles = survivors
 
     # --- Collectables ---
 
-    def _apply_collected(self, collected: List[int]) -> None:
+    def _apply_collected(
+        self,
+        collected: List[int],
+        *,
+        fresh: bool = False,
+        local_coins_gained: Optional[int] = None,
+    ) -> None:
         g = self._game
         newly = set(collected) - self._removed_collectables
         if not newly:
             return
+        local = self._find_local_player()
+        lpos = getattr(local, "pos", None) if local is not None else None
         for cid, kind, obj in self._collectable_registry:
             if cid in newly:
                 if kind == "coin" and obj in g.cm.coin_list:
                     g.cm.coin_list.remove(obj)
                 elif kind == "ammo" and obj in getattr(g.cm, "ammo_pickups", []):
                     g.cm.ammo_pickups.remove(obj)
-                g.audio.play("collect")
+                if not fresh:
+                    opos = getattr(obj, "pos", None)
+                    if kind == "coin":
+                        near_local = (
+                            lpos is None
+                            or opos is None
+                            or (abs(opos[0] - lpos[0]) <= 48.0 and abs(opos[1] - lpos[1]) <= 48.0)
+                        )
+                        is_my_coin = (local_coins_gained is None and near_local) or (
+                            local_coins_gained is not None and local_coins_gained > 0 and near_local
+                        )
+                        if is_my_coin:
+                            self._play_combo("coin", group="coin")
+                        elif opos is not None:
+                            self._play_at("coin", opos)
+                    else:
+                        if opos is not None:
+                            self._play_at("collect", opos)
+                        else:
+                            g.audio.play("collect")
         self._removed_collectables.update(newly)
 
     # ------------------------------------------------------------------

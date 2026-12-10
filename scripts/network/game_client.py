@@ -581,17 +581,26 @@ class GameClient:
     def _handle_duel_state(self, payload: Dict[str, Any]) -> None:
         """Keep a duel server's state; an older one arriving late is dropped."""
         self._last_server_message_time = time.time()
+        arrival = self.transport.last_arrival or self._last_server_message_time
         tick = payload.get("tick")
-        if not isinstance(tick, int) or (self.duel_states and tick <= self.duel_states[-1]["tick"]):
+        if (
+            not isinstance(tick, int)
+            or (self._joined and tick <= self._server_tick)
+            or (self.duel_states and tick <= self.duel_states[-1]["tick"])
+        ):
             return
         self._server_tick = tick
         self._level = payload.get("arena", self._level)
         self._mode = "duel"
         self._host_id = payload.get("host", self._host_id)
-        self.newest_snapshot_arrival = self.transport.last_arrival or time.time()
+        self.newest_snapshot_arrival = arrival
         ack = (payload.get("acks") or {}).get(str(self._player_id))
         if isinstance(ack, int):
             self._input_ack_tick = max(self._input_ack_tick, ack)
+            hold_ms = (payload.get("holds") or {}).get(str(self._player_id))
+            sent = self._input_sent_at.get(ack)
+            if hold_ms is not None and sent is not None:
+                self._add_rtt_sample(arrival - sent - hold_ms / 1000.0, "rtt_ms")
         if not self._joined and self._connect_started:
             self._joined = True
             self.netstats.event(

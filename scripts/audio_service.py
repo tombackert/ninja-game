@@ -240,6 +240,18 @@ EARSHOT_Y = 240
 EARSHOT_EDGE_VOLUME = 0.35
 
 
+def earshot_volume_for(pos, listener_pos) -> float:
+    """Volume (0..1) of a world sound at `pos` as heard from a single `listener_pos`."""
+    if listener_pos is None or pos is None:
+        return 1.0
+    d = max(abs(listener_pos[0] - pos[0]) / EARSHOT_X, abs(listener_pos[1] - pos[1]) / EARSHOT_Y)
+    if d > 1.0:
+        return 0.0
+    if d <= 0.5:
+        return 1.0
+    return 1.0 - (1.0 - EARSHOT_EDGE_VOLUME) * (d - 0.5) / 0.5
+
+
 def earshot_volume(game, pos) -> float:
     """Volume (0..1) of a sound at world position `pos` (px) for the players of
     `game`: full near the nearest player, fading towards the edge of earshot
@@ -1237,6 +1249,8 @@ __all__ = [
     "WORLD_AMBIENCE",
     "WORLD_MUSIC",
     "ambience_for",
+    "earshot_volume",
+    "earshot_volume_for",
     "finale_levels",
     "music_for",
     "surface_step_sfx",
