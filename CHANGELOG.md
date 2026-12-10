@@ -6,6 +6,15 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 _Nothing yet._
 
+## [v3.5.0](docs/release-notes/v3.5.0.md) — 2026-12-10
+
+- **Sturdier, lower-latency multiplayer:** 16-tick input redundancy, faster burst catch-up, O(1) reconciliation that keeps wall-jump grace and stomp bounces, 2-tick interpolation, a compact lossless vector codec (protocol v9), and hardening against malformed/stray UDP packets — 0 snaps across all six `mp_netbench` profiles.
+- **Multiplayer feedback sync:** Instant local shots with smooth server handoff, server-confirmed hit/respawn feedback, directional kill FX and combos, spatial earshot audio, instant checkpoint hoisting, and visible/audible remote dashes, jumps, grapples, sword swings, parries, and hits.
+- **Multiplayer fixes:** No phantom enemy hits from prediction, no enemies left harmless by unconfirmed stomps, no stuck "power-up lost" effect on other players, and stale-state/RTT handling for online Shadow Duel.
+- **Joy-Con (R) sideways mapping:** Fixed single sideways Joy-Con (R) buttons on Safari and SDL2.
+
+[Full release notes](docs/release-notes/v3.5.0.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.5.0)
+
 ## [v3.4.1](docs/release-notes/v3.4.1.md) — 2026-12-09
 
 - **Browser & itch.io controller support:** Added a direct W3C Gamepad API bridge for the HTML5/WASM build with zero idle overhead, analog L2/R2 trigger hysteresis, and Firefox raw-HID fallback.
