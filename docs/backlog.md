@@ -1,8 +1,11 @@
 # Backlog
 
-## Issues
-- Ganz langes wall sliden verursacht respawn (in cave level entdeckt)
-- In web build ab und zu input lag (oder nur gefühlt). Untersuchen.
+## Next Up
+- **Fix unintended respawn on long wall-slides**: Discovered in the cave level -prolonged wall-sliding can push `air_time` past `AIR_TIME_FATAL` (`scripts/entities.py`, `scripts/network/headless_game.py`) and trigger a death/respawn. Add a regression test and ensure wall-sliding caps or resets `air_time` cleanly without breaking real fall-out deaths.
+- **Investigate intermittent web-build input lag**: Measure whether occasional input delay in the browser/pygbag build is real or perceived - instrument input-to-render latency, event-queue handling, and async frame pacing in the web runtime, and fix any confirmed bottlenecks.
+- **Multiplayer speed, robustness & tougher benchmarks**: Profile and fix latency, CPU, and serialization/reconciliation bottlenecks across client and server (`scripts/network/`, `scripts/multiplayer_state.py`) to make online play faster and more resilient under jitter, packet loss, and desync edge cases. Upgrade `tools/mp_netbench.py` and `tools/mp_netem.py` with harder, more realistic network conditions (e.g., burst loss, correlated jitter, heavier gameplay/combat load) and stricter regression thresholds.
+- **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
+	- Unify pixel-art style across all remaining legacy sprites and tiles
 
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
@@ -15,7 +18,6 @@
 - Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
-- Unify pixel-art style across all remaining legacy sprites and tiles
 
 ## Campaign, Enemies & Level Pipeline
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
