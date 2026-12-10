@@ -10,6 +10,7 @@ from scripts.controller_input import (
     WEST,
     ControllerInput,
     _decode_hid_hat,
+    is_joycon_r,
     is_nintendo,
     is_playstation,
 )
@@ -434,3 +435,50 @@ def test_controller_start_uses_web_poller_on_web(monkeypatch):
     monkeypatch.setattr(web_runtime, "is_web", lambda: True)
     pads = ControllerInput.start()
     assert pads._web_poller is web_runtime.poll_web_gamepads
+
+
+def test_single_sideways_joycon_r_safari_and_desktop():
+    for name in (
+        "Joy-Con (R) Extended Gamepad",
+        "Nintendo Switch Joy-Con (R)",
+        "Joy-Con (R) (STANDARD GAMEPAD Vendor: 057e Product: 2007)",
+    ):
+        assert is_nintendo(name)
+        assert is_joycon_r(name)
+    assert not is_joycon_r("Nintendo Switch Joy-Con (L/R)")
+    assert not is_joycon_r("Nintendo Switch Pro Controller")
+
+    # Safari / macOS GCController reports single Joy-Con (R) as 0=A (bottom), 1=B (left), 2=X (right), 3=Y (top)
+    jc_id = "Joy-Con (R) Extended Gamepad"
+    snaps = [_web_snap(pad_id=jc_id, mapping="standard", pressed=(0,))]  # A -> Confirm in menu
+    pads = ControllerInput(web_poller=lambda: list(snaps))
+    assert keys(pads.translate([], "MenuState")) == [("down", pygame.K_RETURN)]
+
+    snaps[:] = [_web_snap(pad_id=jc_id, mapping="standard", pressed=(1,))]  # B -> Back in menu
+    out = pads.translate([], "LevelsState")
+    assert ("down", pygame.K_BACKSPACE) in keys(out)
+
+    # Neutral frame, then GameState: A(0)=jump, X(2)=dash, SL(4)=dash, B(1)=shoot, Y(3)=shoot, SR(5)=shoot
+    snaps[:] = [_web_snap(pad_id=jc_id, mapping="standard")]
+    pads.translate([], "GameState")
+
+    for btn, expected_key in (
+        (0, pygame.K_UP),  # A (bottom) -> jump
+        (2, pygame.K_SPACE),  # X (right) -> dash
+        (4, pygame.K_SPACE),  # SL (top-left rail) -> dash
+        (1, pygame.K_x),  # B (left) -> shoot
+        (3, pygame.K_x),  # Y (top) -> shoot
+        (5, pygame.K_x),  # SR (top-right rail) -> shoot
+    ):
+        snaps[:] = [_web_snap(pad_id=jc_id, mapping="standard", pressed=(btn,))]
+        assert keys(pads.translate([], "GameState")) == [("down", expected_key)], btn
+        snaps[:] = [_web_snap(pad_id=jc_id, mapping="standard")]
+        assert keys(pads.translate([], "GameState")) == [("up", expected_key)], btn
+
+    # Desktop SDL2 single Joy-Con (R) follows the exact same layout
+    desk = make(name="Nintendo Switch Joy-Con (R)", iid=11)
+    assert keys(desk.translate([down(SOUTH, iid=11), down(WEST, iid=11), down(EAST, iid=11)], "GameState")) == [
+        ("down", pygame.K_UP),  # A -> jump
+        ("down", pygame.K_SPACE),  # X -> dash
+        ("down", pygame.K_x),  # B -> shoot
+    ]

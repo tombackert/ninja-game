@@ -22,12 +22,18 @@ Buttons are read by *position* (``SDL_GAMECONTROLLER_USE_BUTTON_LABELS=0``), so
 Xbox pad, Cross (X) on a PlayStation DualSense/DualShock pad.
 
 Gameplay layout:
-- Nintendo Switch (Joy-Con held sideways / Pro Controller):
-    right   (A / sideways X)   jump
-    bottom  (B / sideways A)   dash
-    top, left  (X, Y / Y, B)   shoot
-    SL / L / ZL                dash
-    SR / R / ZR                shoot
+- Nintendo Switch single sideways Joy-Con (R) (macOS Safari / SDL2 report
+  printed labels A=south, B=east, X=west, Y=north):
+    bottom  (A)                jump
+    right   (X), SL            dash
+    top, left  (Y, B), SR      shoot
+    stick                      run, roll
+    +                          pause
+
+- Nintendo Switch Pro Controller / combined Joy-Con (L/R):
+    right   (A)                jump
+    bottom  (B), L / ZL        dash
+    top, left  (X, Y), R / ZR  shoot
     stick / D-pad              run, roll
     -                          save point
     +                          pause
@@ -132,6 +138,7 @@ _EV_JOY_HAT = getattr(pygame, "JOYHATMOTION", -1)
 _HAS_CONTROLLER_API = _EV_BTN_DOWN != -1 and _EV_ADDED != -1
 
 NINTENDO_NAMES = ("nintendo", "switch", "joy-con", "joycon", "pro controller", "057e")
+JOYCON_R_NAMES = ("joy-con (r)", "joycon (r)", "joy-con r", "2007")
 PLAYSTATION_NAMES = (
     "dualsense",
     "dualshock",
@@ -196,6 +203,12 @@ def is_nintendo(name: str) -> bool:
     return any(n in low for n in NINTENDO_NAMES)
 
 
+def is_joycon_r(name: str) -> bool:
+    """Return True for a single Right Joy-Con (R), not a combined L/R pair."""
+    low = (name or "").lower()
+    return any(n in low for n in JOYCON_R_NAMES)
+
+
 def is_playstation(name: str) -> bool:
     low = (name or "").lower()
     return any(p in low for p in PLAYSTATION_NAMES)
@@ -225,7 +238,11 @@ def _back_key(state: str) -> int:
     return pygame.K_BACKSPACE
 
 
-def _face_actions(nintendo: bool) -> Dict[int, str]:
+def _face_actions(nintendo: bool, joycon_r: bool = False) -> Dict[int, str]:
+    if joycon_r:
+        # Single sideways Joy-Con (R) on macOS (Safari GCController & SDL2):
+        # SOUTH=A (bottom, jump), WEST=X (right, dash), NORTH=Y & EAST=B (shoot)
+        return {SOUTH: "jump", WEST: "dash", NORTH: "shoot", EAST: "shoot"}
     if nintendo:
         return {EAST: "jump", SOUTH: "dash", NORTH: "shoot", WEST: "shoot"}
     # PlayStation (Cross=jump, Circle=dash) and Xbox (A=jump, B=dash)
@@ -236,7 +253,13 @@ def _face_actions(nintendo: bool) -> Dict[int, str]:
 FACE_ACTIONS = _face_actions(True)
 
 
-def button_key(button: int, state: str, nintendo: bool, playstation: bool = False) -> Optional[int]:
+def button_key(
+    button: int,
+    state: str,
+    nintendo: bool,
+    playstation: bool = False,
+    joycon_r: bool = False,
+) -> Optional[int]:
     """The key a controller button stands for in `state`, or None."""
     if button == _DPAD_LEFT:
         return pygame.K_LEFT
@@ -249,7 +272,7 @@ def button_key(button: int, state: str, nintendo: bool, playstation: bool = Fals
         multiplayer = state == "MultiplayerGameState"
         if button == _DPAD_UP:
             return game_key("jump")
-        face = _face_actions(nintendo)
+        face = _face_actions(nintendo, joycon_r=joycon_r)
         if button in face:
             return game_key(face[button])
         if button == _LEFTSHOULDER:
@@ -266,12 +289,17 @@ def button_key(button: int, state: str, nintendo: bool, playstation: bool = Fals
     if state in DUEL_STATES:
         if button == _DPAD_UP:
             return game_key("jump")
-        jump_btn, dash_btn = (EAST, SOUTH) if nintendo else (SOUTH, EAST)
+        if joycon_r:
+            jump_btn, dash_btn, katana_btn = SOUTH, WEST, EAST
+        elif nintendo:
+            jump_btn, dash_btn, katana_btn = EAST, SOUTH, WEST
+        else:
+            jump_btn, dash_btn, katana_btn = SOUTH, EAST, WEST
         if button == jump_btn:
             return game_key("jump")
         if button == dash_btn:
             return game_key("dash")
-        if button == WEST:
+        if button == katana_btn:
             return game_key("shoot")  # katana slash
         if button == _RIGHTSHOULDER:
             return game_key("dash") if playstation else game_key("shoot")
@@ -287,7 +315,10 @@ def button_key(button: int, state: str, nintendo: bool, playstation: bool = Fals
 
     if button == _DPAD_UP:
         return pygame.K_UP
-    confirm, back = (EAST, SOUTH) if nintendo else (SOUTH, EAST)
+    if joycon_r:
+        confirm, back = SOUTH, EAST  # A confirms, B goes back
+    else:
+        confirm, back = (EAST, SOUTH) if nintendo else (SOUTH, EAST)
     if button == confirm:
         return pygame.K_RETURN
     if button == back:
@@ -381,6 +412,7 @@ class ControllerInput:
         self._raw_ps: Dict[int, bool] = {}  # raw Joystick instance id -> PlayStation raw HID
         self._web_pads: Dict[int, str] = {}  # synthetic negative id -> browser gamepad id
         self._nintendo: Dict[int, bool] = {}
+        self._joycon_r: Dict[int, bool] = {}
         self._playstation: Dict[int, bool] = {}
         self._held: Dict[Source, int] = {}  # what is down -> the key it pressed
 
@@ -486,6 +518,7 @@ class ControllerInput:
         self._pads[iid] = pad
         name = getattr(pad, "name", "") or ""
         self._nintendo[iid] = is_nintendo(name)
+        self._joycon_r[iid] = is_joycon_r(name)
         self._playstation[iid] = is_playstation(name)
         log.info(f"controller connected: {name or iid}")
 
@@ -495,6 +528,7 @@ class ControllerInput:
         self._raw_ps.pop(iid, None)
         self._web_pads.pop(iid, None)
         self._nintendo.pop(iid, None)
+        self._joycon_r.pop(iid, None)
         self._playstation.pop(iid, None)
         for source in [s for s in self._held if s[0] == iid]:
             self._release(source, out)
@@ -514,6 +548,7 @@ class ControllerInput:
         self._raw_joys[iid] = joy
         self._raw_ps[iid] = is_playstation(name)
         self._nintendo[iid] = is_nintendo(name)
+        self._joycon_r[iid] = is_joycon_r(name)
         self._playstation[iid] = is_playstation(name)
         log.info(f"joystick connected: {name or iid}")
 
@@ -540,6 +575,7 @@ class ControllerInput:
             if iid not in self._web_pads:
                 self._web_pads[iid] = name
                 self._nintendo[iid] = is_nintendo(name)
+                self._joycon_r[iid] = is_joycon_r(name)
                 self._playstation[iid] = is_playstation(name)
                 log.info(f"web controller connected: {name or idx} (mapping={mapping or 'raw'})")
 
@@ -652,7 +688,8 @@ class ControllerInput:
             if source not in self._held:
                 nintendo = self._nintendo.get(iid, False)
                 playstation = self._playstation.get(iid, False)
-                self._press(source, button_key(button, state, nintendo, playstation), out)
+                joycon_r = self._joycon_r.get(iid, False)
+                self._press(source, button_key(button, state, nintendo, playstation, joycon_r), out)
         elif source in self._held:
             self._release(source, out)
 
@@ -663,7 +700,8 @@ class ControllerInput:
             return
         nintendo = self._nintendo.get(iid, False)
         playstation = self._playstation.get(iid, False)
-        self._press(source, button_key(button, state, nintendo, playstation), out)
+        joycon_r = self._joycon_r.get(iid, False)
+        self._press(source, button_key(button, state, nintendo, playstation, joycon_r), out)
 
     def _stick_x(self, iid: int, value: float, out: List[pygame.event.Event]) -> None:
         self._direction((iid, "stick-left"), -value, pygame.K_LEFT, PRESS, out)
@@ -695,4 +733,4 @@ class ControllerInput:
             self._press(source, key, out)
 
 
-__all__ = ["ControllerInput", "button_key", "trigger_key", "is_nintendo", "is_playstation"]
+__all__ = ["ControllerInput", "button_key", "trigger_key", "is_joycon_r", "is_nintendo", "is_playstation"]
