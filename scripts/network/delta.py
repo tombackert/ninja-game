@@ -73,34 +73,28 @@ def compute_delta(prev: SimulationSnapshot, curr: SimulationSnapshot) -> Dict[st
 
 def compute_entity_list_delta(prev_list: List[EntitySnapshot], curr_list: List[EntitySnapshot]) -> Dict[str, Any]:
     """Compute delta for entity list using ID-based matching."""
+    if prev_list is curr_list or (not prev_list and not curr_list):
+        return {}
     result: Dict[str, Any] = {}
 
-    # Build ID -> entity maps
     prev_by_id = {e.id: e for e in prev_list}
-    curr_by_id = {e.id: e for e in curr_list}
+    added: List[Dict[str, Any]] = []
+    changed: Dict[int, Dict[str, Any]] = {}
 
-    prev_ids = set(prev_by_id.keys())
-    curr_ids = set(curr_by_id.keys())
+    for curr_e in curr_list:
+        eid = curr_e.id
+        prev_e = prev_by_id.pop(eid, None)
+        if prev_e is None:
+            added.append(asdict_shallow(curr_e))
+        elif prev_e is not curr_e:
+            diff = diff_entity(prev_e, curr_e)
+            if diff:
+                changed[eid] = diff
 
-    # Find added, removed, and potentially changed entities
-    added_ids = curr_ids - prev_ids
-    removed_ids = prev_ids - curr_ids
-    common_ids = prev_ids & curr_ids
-
-    # Added entities - send full data
-    if added_ids:
-        result["added"] = [asdict_shallow(curr_by_id[eid]) for eid in added_ids]
-
-    # Removed entities - send IDs
-    if removed_ids:
-        result["removed"] = list(removed_ids)
-
-    # Changed entities - send diffs keyed by ID
-    changed = {}
-    for eid in common_ids:
-        diff = diff_entity(prev_by_id[eid], curr_by_id[eid])
-        if diff:
-            changed[eid] = diff
+    if added:
+        result["added"] = added
+    if prev_by_id:
+        result["removed"] = list(prev_by_id.keys())
     if changed:
         result["diff"] = changed
 
@@ -111,34 +105,28 @@ def compute_projectile_list_delta(
     prev_list: List[ProjectileSnapshot], curr_list: List[ProjectileSnapshot]
 ) -> Dict[str, Any]:
     """Compute delta for projectile list using ID-based matching."""
+    if prev_list is curr_list or (not prev_list and not curr_list):
+        return {}
     result: Dict[str, Any] = {}
 
-    # Build ID -> projectile maps
     prev_by_id = {p.id: p for p in prev_list}
-    curr_by_id = {p.id: p for p in curr_list}
+    added: List[Dict[str, Any]] = []
+    changed: Dict[int, Dict[str, Any]] = {}
 
-    prev_ids = set(prev_by_id.keys())
-    curr_ids = set(curr_by_id.keys())
+    for curr_p in curr_list:
+        pid = curr_p.id
+        prev_p = prev_by_id.pop(pid, None)
+        if prev_p is None:
+            added.append(asdict_shallow(curr_p))
+        elif prev_p is not curr_p:
+            diff = diff_projectile(prev_p, curr_p)
+            if diff:
+                changed[pid] = diff
 
-    # Find added, removed, and potentially changed projectiles
-    added_ids = curr_ids - prev_ids
-    removed_ids = prev_ids - curr_ids
-    common_ids = prev_ids & curr_ids
-
-    # Added projectiles - send full data
-    if added_ids:
-        result["added"] = [asdict_shallow(curr_by_id[pid]) for pid in added_ids]
-
-    # Removed projectiles - send IDs
-    if removed_ids:
-        result["removed"] = list(removed_ids)
-
-    # Changed projectiles - send diffs keyed by ID
-    changed = {}
-    for pid in common_ids:
-        diff = diff_projectile(prev_by_id[pid], curr_by_id[pid])
-        if diff:
-            changed[pid] = diff
+    if added:
+        result["added"] = added
+    if prev_by_id:
+        result["removed"] = list(prev_by_id.keys())
     if changed:
         result["diff"] = changed
 
@@ -283,10 +271,33 @@ def apply_projectile_list_delta(
 
 
 def asdict_shallow(obj):
+    if isinstance(obj, EntitySnapshot) and obj.type == "enemy":
+        return {
+            "type": obj.type,
+            "id": obj.id,
+            "pos": list(obj.pos),
+            "velocity": list(obj.velocity),
+            "flip": obj.flip,
+            "action": obj.action,
+            "walking": obj.walking,
+            "kind": obj.kind,
+        }
     return obj.__dict__.copy()
 
 
 def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
+    # Fast path for enemies: only 8 fields are ever non-default
+    if e.type == "enemy":
+        return EntitySnapshot(
+            type="enemy",
+            id=e.id,
+            pos=list(e.pos),
+            velocity=list(e.velocity),
+            flip=e.flip,
+            action=e.action,
+            walking=e.walking,
+            kind=e.kind,
+        )
     # Dataclass, mutable fields (lists) need copy
     return EntitySnapshot(
         type=e.type,
@@ -349,6 +360,12 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["flip"] = b.flip
     if a.action != b.action:
         d["action"] = b.action
+    if a.type == "enemy" and b.type == "enemy":
+        if a.walking != b.walking:
+            d["walking"] = b.walking
+        if a.kind != b.kind:
+            d["kind"] = b.kind
+        return d
     if a.owner_id != b.owner_id:
         d["owner_id"] = b.owner_id
     if a.lives != b.lives:

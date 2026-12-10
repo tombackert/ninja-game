@@ -17,7 +17,9 @@ import json
 #    run powerups (``star_timer``) and each player's own blocks and pickups
 # 8: Shadow Duel as a multiplayer mode (``mode`` "duel"): the server sends the whole
 #    duel every tick as ``duel_state`` (scripts/duel/net_game.py)
-PROTOCOL_VERSION = 8
+# 9: compact lossless fixed-point 2D vector tags in binary codec (``_T_PAIR_DEC16`` /
+#    ``_T_PAIR_DEC32``) and compact enemy snapshot serialization
+PROTOCOL_VERSION = 9
 
 
 @dataclass

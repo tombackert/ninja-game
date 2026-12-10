@@ -265,7 +265,10 @@ class UDPTransport:
                 if self.raw_handler is not None:
                     self.raw_handler(data, addr)
                 continue
-            return self._accept(data, addr, arrival)
+            accepted = self._accept(data, addr, arrival)
+            if accepted is None:
+                continue  # Ignore malformed packet and keep draining queued valid packets
+            return accepted
 
     def _accept(
         self, data: bytes, addr: Tuple[str, int], arrival: float

@@ -300,6 +300,10 @@ class ProjectileSystem:
 
         for proj in self._projectiles:
             x, y = proj["pos"]
+            vo = proj.get("visual_offset")
+            if vo is not None:
+                x += vo[0]
+                y += vo[1]
             vx, vy = proj["vel"]
             if proj.get("kind") == "star":
                 # Spinning, with a faint after-image of the turn before

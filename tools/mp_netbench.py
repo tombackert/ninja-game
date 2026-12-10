@@ -87,6 +87,137 @@ PROFILES: Dict[str, tuple[str, Optional[List[str]]]] = {
             "300",
         ],
     ),
+    "burst_wlan": (
+        "bursty Wi-Fi (Gilbert-Elliott loss, correlated jitter, doze, dups)",
+        [
+            "--delay-ms",
+            "20",
+            "--jitter-ms",
+            "25",
+            "--jitter-corr",
+            "0.65",
+            "--loss",
+            "0.03",
+            "--burst-loss",
+            "0.45",
+            "--mtu",
+            "1200",
+            "--doze-ms",
+            "80",
+            "--doze-period-ms",
+            "350",
+            "--dup",
+            "0.005",
+        ],
+    ),
+    "heavy_combat": (
+        "Level 9 (48 enemies) + Rifle combat over bursty congested internet",
+        [
+            "--delay-ms",
+            "30",
+            "--jitter-ms",
+            "20",
+            "--jitter-corr",
+            "0.60",
+            "--loss",
+            "0.025",
+            "--burst-loss",
+            "0.40",
+            "--mtu",
+            "1200",
+            "--spike-ms",
+            "85",
+            "--spike-period-ms",
+            "2500",
+            "--spike-duration-ms",
+            "180",
+            "--dup",
+            "0.005",
+        ],
+    ),
+}
+
+# Per-profile gameplay workload overrides (defaults: level 0, runner, Default weapon)
+PROFILE_WORKLOADS: Dict[str, Dict[str, Any]] = {
+    "heavy_combat": {"level": 9, "pattern": "combat", "start_weapon": "Rifle"},
+}
+
+# Strict guardrail & regression thresholds checked by --check.
+# Each entry is (metric_key, op, limit) where op is "<=" or ">=".
+THRESHOLDS: Dict[str, List[tuple[str, str, float]]] = {
+    "loopback": [
+        ("friend.corrections_per_min", "<=", 0.5),
+        ("host.corrections_per_min", "<=", 0.5),
+        ("friend.freezes_per_min", "<=", 0.5),
+        ("host.freezes_per_min", "<=", 0.5),
+        ("friend.view_age_p95_ms", "<=", 60.0),
+        ("host.view_age_p95_ms", "<=", 60.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 2.5),
+        ("friend.reconcile_ms_p95", "<=", 0.25),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
+    "internet": [
+        ("friend.corrections_per_min", "<=", 1.0),
+        ("host.corrections_per_min", "<=", 1.0),
+        ("friend.freezes_per_min", "<=", 1.0),
+        ("host.freezes_per_min", "<=", 1.0),
+        ("friend.view_age_p95_ms", "<=", 85.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 2.5),
+        ("friend.reconcile_ms_p95", "<=", 0.35),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
+    "wlan": [
+        ("friend.corrections_per_min", "<=", 1.0),
+        ("host.corrections_per_min", "<=", 1.0),
+        ("friend.freezes_per_min", "<=", 1.0),
+        ("host.freezes_per_min", "<=", 1.0),
+        ("friend.view_age_p95_ms", "<=", 110.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 2.5),
+        ("friend.reconcile_ms_p95", "<=", 0.35),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
+    "bad_wlan": [
+        ("friend.corrections_per_min", "<=", 2.0),
+        ("host.corrections_per_min", "<=", 1.0),
+        ("friend.freezes_per_min", "<=", 2.0),
+        ("friend.freeze_max_ms", "<=", 250.0),
+        ("friend.view_age_p95_ms", "<=", 190.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 3.0),
+        ("friend.reconcile_ms_p95", "<=", 0.45),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
+    "burst_wlan": [
+        ("friend.corrections_per_min", "<=", 4.0),
+        ("host.corrections_per_min", "<=", 1.0),
+        ("friend.freezes_per_min", "<=", 4.0),
+        ("friend.freeze_max_ms", "<=", 250.0),
+        ("friend.view_age_p95_ms", "<=", 220.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 3.0),
+        ("friend.reconcile_ms_p95", "<=", 0.45),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
+    "heavy_combat": [
+        ("friend.corrections_per_min", "<=", 6.0),
+        ("host.corrections_per_min", "<=", 2.0),
+        ("friend.freezes_per_min", "<=", 4.0),
+        ("friend.freeze_max_ms", "<=", 250.0),
+        ("friend.view_age_p95_ms", "<=", 220.0),
+        ("server.max_packet_bytes", "<=", 1200.0),
+        ("server.friend_s2c_kbps", "<=", 500.0),
+        ("server.tick_ms_p95", "<=", 3.5),
+        ("friend.reconcile_ms_p95", "<=", 0.55),
+        ("friend.fps_p50", ">=", 55.0),
+    ],
 }
 
 # The friend's first seconds (joining, interpolation delay settling) are not scored
@@ -108,6 +239,7 @@ ROWS: List[tuple[str, str, int]] = [
     ("server.host_starved_pct", "ticks w/o new host input (%)", 1),
     ("server.friend_no_step_pct", "ticks friend's ninja made no step (%)", 1),
     ("server.friend_multi_step_pct", "ticks friend's ninja made 2+ steps (%)", 1),
+    ("server.friend_filled", "server: filled input holes (count)", 0),
     ("friend.mispredictions_per_min", "friend: mispredictions / min", 0),
     ("friend.correction_max_px", "friend: largest snap (px)", 1),
     ("friend.rtt_p50_ms", "friend: RTT p50 (ms)", 1),
@@ -201,9 +333,20 @@ def _wait_for_marker(
 # ---------------------------------------------------------------------------
 
 
-def run_once(profile: str, seed: int, duration: float, port: int, level: int, workdir: str) -> Dict[str, Any]:
+def run_once(
+    profile: str,
+    seed: int,
+    duration: float,
+    port: int,
+    level: Optional[int],
+    workdir: str,
+) -> Dict[str, Any]:
     """Server + host client + friend client (through netem); returns the reduced metrics."""
     _, netem_args = PROFILES[profile]
+    workload = PROFILE_WORKLOADS.get(profile, {})
+    eff_level = workload.get("level", 0) if level is None else level
+    pattern = workload.get("pattern", "runner")
+    start_weapon = workload.get("start_weapon", "Default")
     server_log = os.path.join(workdir, "server.jsonl")
     host_log = os.path.join(workdir, "host.jsonl")
     friend_log = os.path.join(workdir, "friend.jsonl")
@@ -219,20 +362,21 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
 
     friend_port = port
     try:
-        server = spawn(
-            [
-                "server.py",
-                "--port",
-                str(port),
-                "--level",
-                str(level),
-                "--countdown",
-                "0",
-                "--auto-start",
-                "--metrics-file",
-                server_log,
-            ]
-        )
+        server_cmd = [
+            "server.py",
+            "--port",
+            str(port),
+            "--level",
+            str(eff_level),
+            "--countdown",
+            "0",
+            "--auto-start",
+            "--metrics-file",
+            server_log,
+        ]
+        if start_weapon != "Default":
+            server_cmd.extend(["--start-weapon", start_weapon])
+        server = spawn(server_cmd)
         _wait_for_marker(server_log, '"type": "session"', server, timeout=5.0)
         if netem_args is not None:
             friend_port = port + 1
@@ -258,6 +402,8 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
                 str(port),
                 "--name",
                 "Host",
+                "--pattern",
+                pattern,
                 "--duration",
                 str(duration + 5),
                 "--log",
@@ -276,6 +422,8 @@ def run_once(profile: str, seed: int, duration: float, port: int, level: int, wo
                 str(friend_port),
                 "--name",
                 "Friend",
+                "--pattern",
+                pattern,
                 "--duration",
                 str(duration),
                 "--log",
@@ -378,6 +526,7 @@ def _server_metrics(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
         out[f"{prefix}_burst_pct"] = 100.0 * sum(p["ticks"]["burst"] for p in peers) / ticks if ticks else 0.0
         for key in ("no_step", "multi_step"):
             out[f"{prefix}_{key}_pct"] = 100.0 * sum(p["ticks"].get(key, 0) for p in peers) / ticks if ticks else 0.0
+        out[f"{prefix}_filled"] = sum(p["ticks"].get("filled", 0) for p in peers)
         out[f"{prefix}_c2s_loss_pct"] = 100.0 * lost / expected if expected else 0.0
         out[f"{prefix}_s2c_kbps"] = sum(x["tx_bytes"] for x in link) * 8 / 1000.0 / len(peers)
         out[f"{prefix}_c2s_kbps"] = sum(x.get("rx_bytes", 0) for x in link) * 8 / 1000.0 / len(peers)
@@ -415,6 +564,25 @@ def median_of_runs(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def check_thresholds(results: Dict[str, Any]) -> List[str]:
+    """Return a list of threshold violation messages (empty if every check passes)."""
+    failures: List[str] = []
+    for profile, data in results.get("profiles", {}).items():
+        rules = THRESHOLDS.get(profile)
+        if not rules:
+            continue
+        med = data.get("median", {})
+        for key, op, limit in rules:
+            val = med.get(key)
+            if val is None:
+                failures.append(f"{profile}: {key} missing (required {op} {limit})")
+                continue
+            ok = (val <= limit) if op == "<=" else (val >= limit)
+            if not ok:
+                failures.append(f"{profile}: {key} = {val:.2f} (limit {op} {limit})")
+    return failures
+
+
 def _fmt(value: Optional[float], decimals: int) -> str:
     return "-" if value is None else f"{value:.{decimals}f}"
 
@@ -435,9 +603,8 @@ def print_table(results: Dict[str, Any], baseline: Optional[Dict[str, Any]]) -> 
                 cells.append(_fmt(new, decimals))
         print(f"{label:38}" + "".join(f"{c:>{width}}" for c in cells))
     runs = {p: len(results["profiles"][p]["runs"]) for p in profiles}
-    print(
-        f"\nmedian of {runs} runs, {results['duration']} s each, level {results['level']}, commit {results['commit']}"
-    )
+    lvl_desc = "per-profile" if results.get("level") is None else f"level {results['level']}"
+    print(f"\nmedian of {runs} runs, {results['duration']} s each, {lvl_desc}, commit {results['commit']}")
     if baseline:
         print(f"compared with commit {baseline.get('commit')} ({baseline.get('date')})")
 
@@ -490,11 +657,14 @@ def bench_main(args: argparse.Namespace) -> int:
             jobs.append((name, i, args.seed + i, port, workdir))
             port += 10
 
-    default_workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+    # Each job runs 3-4 real-time 60 Hz processes (server, host, friend, netem);
+    # cap default concurrency to avoid CPU oversubscription stalls.
+    default_workers = min(3, max(1, (os.cpu_count() or 4) // 4))
     workers = max(1, min(len(jobs), args.workers if args.workers is not None else default_workers))
+    lvl_label = "per-profile" if args.level is None else f"level {args.level}"
     print(
         f"[netbench] {len(profiles)} profiles x {runs} runs x {duration:.0f} s "
-        f"(level {args.level}, workers={workers}), logs in {tmp}"
+        f"({lvl_label}, workers={workers}), logs in {tmp}"
     )
 
     by_profile: Dict[str, List[Optional[Dict[str, Any]]]] = {name: [None] * runs for name in profiles}
@@ -535,9 +705,18 @@ def bench_main(args: argparse.Namespace) -> int:
         print(f"[netbench] WARNING: player data changed during the benchmark: {', '.join(changed)}")
         return 1
     failed = sum("error" in r for p in results["profiles"].values() for r in p["runs"])
-    if not failed and not args.keep_logs:
+    threshold_failures: List[str] = []
+    if args.check:
+        threshold_failures = check_thresholds(results)
+        if threshold_failures:
+            print("\n[netbench] CHECK FAILED:")
+            for msg in threshold_failures:
+                print(f"  - {msg}")
+        else:
+            print("\n[netbench] CHECK PASSED: all profile guardrails within thresholds.")
+    if not failed and not threshold_failures and not args.keep_logs:
         shutil.rmtree(tmp, ignore_errors=True)
-    return 1 if failed else 0
+    return 1 if (failed or threshold_failures) else 0
 
 
 def _log_run_result(name: str, idx: int, workdir: str, result: Dict[str, Any]) -> None:
@@ -561,11 +740,14 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=None, help="runs per profile (default 3, --quick 1)")
     parser.add_argument("--duration", type=float, default=None, help="seconds per run (default 20, --quick 12)")
     parser.add_argument("--quick", action="store_true", help="one short run per profile")
-    parser.add_argument("--level", type=int, default=0)
+    parser.add_argument(
+        "--level", type=int, default=None, help="override level for all profiles (default: per-profile)"
+    )
     parser.add_argument("--seed", type=int, default=7, help="netem seed of the first run")
     parser.add_argument("--port", type=int, default=25700, help="first server port")
     parser.add_argument("--workers", type=int, default=None, help="parallel benchmark runs (default auto up to 4)")
     parser.add_argument("--keep-logs", action="store_true", help="keep temporary session logs after a passing run")
+    parser.add_argument("--check", action="store_true", help="fail with exit code 1 if any profile guardrail regresses")
     parser.add_argument("--save", action="store_true", help="record the results as the new reference point")
     parser.add_argument("--out", help="also write the results to this JSON file")
     parser.add_argument("--compare", help="compare with this results file instead of the reference point")

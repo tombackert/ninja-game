@@ -162,6 +162,28 @@ class TestUDPTransport(unittest.TestCase):
         finally:
             server.close()
 
+    def test_malformed_packet_does_not_stall_following_valid_packet(self):
+        """A malformed datagram must not abort draining valid packets queued right behind it."""
+        server = UDPTransport(port=0)
+        client = UDPTransport(port=0)
+
+        try:
+            raw_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            raw_socket.sendto(b"\x4e\x00bad", ("127.0.0.1", server.port))
+            raw_socket.close()
+            client.send(Message(type="ping", payload={"ok": True}), ("127.0.0.1", server.port))
+
+            time.sleep(0.01)
+
+            result = server.receive()
+            self.assertIsNotNone(result)
+            msg, _, _ = result
+            self.assertEqual(msg.type, "ping")
+            self.assertEqual(msg.payload, {"ok": True})
+        finally:
+            server.close()
+            client.close()
+
     def test_context_manager(self):
         """Transport should work as context manager."""
         with UDPTransport(port=17783) as transport:

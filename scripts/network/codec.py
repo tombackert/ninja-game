@@ -38,6 +38,27 @@ _U32 = struct.Struct("!I")
 _I64 = struct.Struct("!q")
 _F64 = struct.Struct("!d")
 _PAIR_F64 = struct.Struct("!dd")
+_PAIR_DEC16 = struct.Struct("!hh")
+_PAIR_DEC32 = struct.Struct("!ii")
+
+_PACK_U16 = _U16.pack
+_PACK_I16 = _I16.pack
+_PACK_I32 = _I32.pack
+_PACK_I64 = _I64.pack
+_PACK_F64 = _F64.pack
+_PACK_PAIR_F64 = _PAIR_F64.pack
+_PACK_PAIR_DEC16 = _PAIR_DEC16.pack
+_PACK_PAIR_DEC32 = _PAIR_DEC32.pack
+
+_UNPACK_U16 = _U16.unpack_from
+_UNPACK_I8 = _I8.unpack_from
+_UNPACK_I16 = _I16.unpack_from
+_UNPACK_I32 = _I32.unpack_from
+_UNPACK_I64 = _I64.unpack_from
+_UNPACK_F64 = _F64.unpack_from
+_UNPACK_PAIR_F64 = _PAIR_F64.unpack_from
+_UNPACK_PAIR_DEC16 = _PAIR_DEC16.unpack_from
+_UNPACK_PAIR_DEC32 = _PAIR_DEC32.unpack_from
 
 # Known message types -> 1-byte ID
 _MSG_TYPES: Tuple[str, ...] = (
@@ -87,6 +108,8 @@ _T_LIST = 11
 _T_DICT = 12
 _T_PAIR_F64 = 13
 _T_BIGINT = 14
+_T_PAIR_DEC16 = 15  # 2x int16 fixed-point tenths (-3276.8..3276.7), 5B vs 17B
+_T_PAIR_DEC32 = 16  # 2x int32 fixed-point tenths, 9B vs 17B
 
 # Frequently used dictionary keys and enum strings -> 1-byte intern ID (max 255)
 _INTERN_STRINGS: Tuple[str, ...] = (
@@ -348,7 +371,7 @@ def _try_encode_input(payload: Dict[str, Any]) -> Optional[bytes]:
     return bytes(buf)
 
 
-def _decode_input(data: memoryview, pos: int) -> Tuple[Dict[str, Any], int]:
+def _decode_input(data: bytes, pos: int) -> Tuple[Dict[str, Any], int]:
     flags = data[pos]
     pos += 1
     (tick,) = _U32.unpack_from(data, pos)
@@ -388,12 +411,12 @@ def _decode_input(data: memoryview, pos: int) -> Tuple[Dict[str, Any], int]:
         if aid == _ACTION_CUSTOM:
             slen = data[pos]
             pos += 1
-            name = bytes(data[pos : pos + slen]).decode("utf-8")
+            name = data[pos : pos + slen].decode("utf-8")
             pos += slen
         else:
             name = _ACTION_NAMES[aid]
         if has_act_tick:
-            (delta_t,) = _I16.unpack_from(data, pos)
+            (delta_t,) = _UNPACK_I16(data, pos)
             pos += 2
             actions.append([seq, name, tick + delta_t])
         else:
@@ -402,36 +425,45 @@ def _decode_input(data: memoryview, pos: int) -> Tuple[Dict[str, Any], int]:
     return payload, pos
 
 
-def _encode_value(val: Any, buf: bytearray) -> None:
+def _encode_value(
+    val: Any,
+    buf: bytearray,
+    *,
+    _intern_get=_INTERN_TO_ID.get,
+    _pack_u16=_PACK_U16,
+    _pack_i16=_PACK_I16,
+    _pack_i32=_PACK_I32,
+    _pack_i64=_PACK_I64,
+    _pack_f64=_PACK_F64,
+    _pack_pair_f64=_PACK_PAIR_F64,
+    _pack_pair_dec16=_PACK_PAIR_DEC16,
+    _pack_pair_dec32=_PACK_PAIR_DEC32,
+    _round=round,
+) -> None:
     if val is None:
         buf.append(_T_NONE)
         return
     t = type(val)
-    if t is bool:
-        buf.append(_T_TRUE if val else _T_FALSE)
-    elif t is int:
+    if t is int:
         if -128 <= val <= 127:
             buf.append(_T_I8)
-            buf.extend(_I8.pack(val))
+            buf.append(val & 0xFF)
         elif -32768 <= val <= 32767:
             buf.append(_T_I16)
-            buf.extend(_I16.pack(val))
+            buf.extend(_pack_i16(val))
         elif -2147483648 <= val <= 2147483647:
             buf.append(_T_I32)
-            buf.extend(_I32.pack(val))
+            buf.extend(_pack_i32(val))
         elif -9223372036854775808 <= val <= 9223372036854775807:
             buf.append(_T_I64)
-            buf.extend(_I64.pack(val))
+            buf.extend(_pack_i64(val))
         else:
             raw = str(val).encode("ascii")
             buf.append(_T_BIGINT)
-            buf.extend(_U16.pack(len(raw)))
+            buf.extend(_pack_u16(len(raw)))
             buf.extend(raw)
-    elif t is float:
-        buf.append(_T_F64)
-        buf.extend(_F64.pack(val))
     elif t is str:
-        iid = _INTERN_TO_ID.get(val)
+        iid = _intern_get(val)
         if iid is not None:
             buf.append(_T_INTERN)
             buf.append(iid)
@@ -443,23 +475,8 @@ def _encode_value(val: Any, buf: bytearray) -> None:
                 buf.append(n)
             else:
                 buf.append(_T_STR16)
-                buf.extend(_U16.pack(n))
+                buf.extend(_pack_u16(n))
             buf.extend(raw)
-    elif t is list or t is tuple:
-        n = len(val)
-        # Fast path for 2D position/velocity vectors [x, y]
-        if n == 2 and type(val[0]) in (int, float) and type(val[1]) in (int, float):
-            buf.append(_T_PAIR_F64)
-            buf.extend(_PAIR_F64.pack(float(val[0]), float(val[1])))
-            return
-        buf.append(_T_LIST)
-        if n < 255:
-            buf.append(n)
-        else:
-            buf.append(255)
-            buf.extend(_U16.pack(n))
-        for item in val:
-            _encode_value(item, buf)
     elif t is dict:
         n = len(val)
         buf.append(_T_DICT)
@@ -467,10 +484,59 @@ def _encode_value(val: Any, buf: bytearray) -> None:
             buf.append(n)
         else:
             buf.append(255)
-            buf.extend(_U16.pack(n))
+            buf.extend(_pack_u16(n))
         for k, v in val.items():
-            _encode_value(k, buf)
+            tk = type(k)
+            if tk is str:
+                iid = _intern_get(k)
+                if iid is not None:
+                    buf.append(_T_INTERN)
+                    buf.append(iid)
+                else:
+                    _encode_value(k, buf)
+            elif tk is int and -128 <= k <= 127:
+                buf.append(_T_I8)
+                buf.append(k & 0xFF)
+            else:
+                _encode_value(k, buf)
             _encode_value(v, buf)
+    elif t is list or t is tuple:
+        n = len(val)
+        # Fast path for 2D position/velocity vectors [x, y]
+        if n == 2:
+            v0, v1 = val[0], val[1]
+            t0, t1 = type(v0), type(v1)
+            if (t0 is float or t0 is int) and (t1 is float or t1 is int):
+                f0 = float(v0)
+                f1 = float(v1)
+                # Lossless fixed-point tenths for quantized vectors (enemies, projectiles, integers)
+                if -214748364.0 <= f0 <= 214748364.0 and -214748364.0 <= f1 <= 214748364.0:
+                    i0 = _round(f0 * 10.0)
+                    i1 = _round(f1 * 10.0)
+                    if i0 / 10.0 == f0 and i1 / 10.0 == f1:
+                        if -32768 <= i0 <= 32767 and -32768 <= i1 <= 32767:
+                            buf.append(_T_PAIR_DEC16)
+                            buf.extend(_pack_pair_dec16(i0, i1))
+                            return
+                        buf.append(_T_PAIR_DEC32)
+                        buf.extend(_pack_pair_dec32(i0, i1))
+                        return
+                buf.append(_T_PAIR_F64)
+                buf.extend(_pack_pair_f64(f0, f1))
+                return
+        buf.append(_T_LIST)
+        if n < 255:
+            buf.append(n)
+        else:
+            buf.append(255)
+            buf.extend(_pack_u16(n))
+        for item in val:
+            _encode_value(item, buf)
+    elif t is float:
+        buf.append(_T_F64)
+        buf.extend(_pack_f64(val))
+    elif t is bool:
+        buf.append(_T_TRUE if val else _T_FALSE)
     else:
         # Subclasses (e.g. IntEnum, etc.)
         if isinstance(val, bool):
@@ -479,75 +545,103 @@ def _encode_value(val: Any, buf: bytearray) -> None:
             _encode_value(int(val), buf)
         elif isinstance(val, float):
             buf.append(_T_F64)
-            buf.extend(_F64.pack(float(val)))
+            buf.extend(_pack_f64(float(val)))
         else:
             _encode_value(str(val), buf)
 
 
-def _decode_value(data: memoryview, pos: int) -> Tuple[Any, int]:
+def _decode_value(
+    data: bytes,
+    pos: int,
+    *,
+    _intern=_INTERN_STRINGS,
+    _unpack_u16=_UNPACK_U16,
+    _unpack_i16=_UNPACK_I16,
+    _unpack_i32=_UNPACK_I32,
+    _unpack_i64=_UNPACK_I64,
+    _unpack_f64=_UNPACK_F64,
+    _unpack_pair_f64=_UNPACK_PAIR_F64,
+    _unpack_pair_dec16=_UNPACK_PAIR_DEC16,
+    _unpack_pair_dec32=_UNPACK_PAIR_DEC32,
+) -> Tuple[Any, int]:
     tag = data[pos]
     pos += 1
-    if tag == _T_NONE:
-        return None, pos
-    if tag == _T_FALSE:
-        return False, pos
-    if tag == _T_TRUE:
-        return True, pos
-    if tag == _T_I8:
-        (v,) = _I8.unpack_from(data, pos)
-        return v, pos + 1
-    if tag == _T_I16:
-        (v,) = _I16.unpack_from(data, pos)
-        return v, pos + 2
-    if tag == _T_I32:
-        (v,) = _I32.unpack_from(data, pos)
-        return v, pos + 4
-    if tag == _T_I64:
-        (v,) = _I64.unpack_from(data, pos)
-        return v, pos + 8
-    if tag == _T_F64:
-        (v,) = _F64.unpack_from(data, pos)
-        return v, pos + 8
     if tag == _T_INTERN:
-        return _INTERN_STRINGS[data[pos]], pos + 1
-    if tag == _T_STR8:
+        return _intern[data[pos]], pos + 1
+    if tag == _T_I8:
+        v = data[pos]
+        return (v - 256 if v >= 128 else v), pos + 1
+    if tag == _T_DICT:
         n = data[pos]
         pos += 1
-        return bytes(data[pos : pos + n]).decode("utf-8"), pos + n
-    if tag == _T_STR16:
-        (n,) = _U16.unpack_from(data, pos)
-        pos += 2
-        return bytes(data[pos : pos + n]).decode("utf-8"), pos + n
+        if n == 255:
+            (n,) = _unpack_u16(data, pos)
+            pos += 2
+        out_d: Dict[Any, Any] = {}
+        for _ in range(n):
+            ktag = data[pos]
+            if ktag == _T_INTERN:
+                k: Any = _intern[data[pos + 1]]
+                pos += 2
+            elif ktag == _T_I8:
+                kv = data[pos + 1]
+                k = kv - 256 if kv >= 128 else kv
+                pos += 2
+            else:
+                k, pos = _decode_value(data, pos)
+            v, pos = _decode_value(data, pos)
+            out_d[k] = v
+        return out_d, pos
+    if tag == _T_PAIR_DEC16:
+        i0, i1 = _unpack_pair_dec16(data, pos)
+        return [i0 / 10.0, i1 / 10.0], pos + 4
     if tag == _T_PAIR_F64:
-        x, y = _PAIR_F64.unpack_from(data, pos)
+        x, y = _unpack_pair_f64(data, pos)
         return [x, y], pos + 16
+    if tag == _T_PAIR_DEC32:
+        i0, i1 = _unpack_pair_dec32(data, pos)
+        return [i0 / 10.0, i1 / 10.0], pos + 8
+    if tag == _T_I16:
+        (v,) = _unpack_i16(data, pos)
+        return v, pos + 2
     if tag == _T_LIST:
         n = data[pos]
         pos += 1
         if n == 255:
-            (n,) = _U16.unpack_from(data, pos)
+            (n,) = _unpack_u16(data, pos)
             pos += 2
         out = []
         for _ in range(n):
             item, pos = _decode_value(data, pos)
             out.append(item)
         return out, pos
-    if tag == _T_DICT:
+    if tag == _T_FALSE:
+        return False, pos
+    if tag == _T_TRUE:
+        return True, pos
+    if tag == _T_NONE:
+        return None, pos
+    if tag == _T_F64:
+        (v,) = _unpack_f64(data, pos)
+        return v, pos + 8
+    if tag == _T_I32:
+        (v,) = _unpack_i32(data, pos)
+        return v, pos + 4
+    if tag == _T_STR8:
         n = data[pos]
         pos += 1
-        if n == 255:
-            (n,) = _U16.unpack_from(data, pos)
-            pos += 2
-        out_d: Dict[Any, Any] = {}
-        for _ in range(n):
-            k, pos = _decode_value(data, pos)
-            v, pos = _decode_value(data, pos)
-            out_d[k] = v
-        return out_d, pos
-    if tag == _T_BIGINT:
-        (n,) = _U16.unpack_from(data, pos)
+        return data[pos : pos + n].decode("utf-8"), pos + n
+    if tag == _T_STR16:
+        (n,) = _unpack_u16(data, pos)
         pos += 2
-        return int(bytes(data[pos : pos + n]).decode("ascii")), pos + n
+        return data[pos : pos + n].decode("utf-8"), pos + n
+    if tag == _T_I64:
+        (v,) = _unpack_i64(data, pos)
+        return v, pos + 8
+    if tag == _T_BIGINT:
+        (n,) = _unpack_u16(data, pos)
+        pos += 2
+        return int(data[pos : pos + n].decode("ascii")), pos + n
     raise ValueError(f"Unknown codec tag: {tag}")
 
 
@@ -626,28 +720,27 @@ def decode_packet(data: bytes) -> Optional[Tuple[int, int, int, float, Message]]
             body = data[_HEADER_SIZE:]
             if magic == MAGIC_BIN_ZLIB:
                 body = zlib.decompress(body)
-            mv = memoryview(body)
             pos = 0
             if type_id == _MSG_TYPE_CUSTOM:
-                tlen = mv[pos]
+                tlen = body[pos]
                 pos += 1
-                msg_type = bytes(mv[pos : pos + tlen]).decode("utf-8")
+                msg_type = body[pos : pos + tlen].decode("utf-8")
                 pos += tlen
             elif type_id < len(_MSG_TYPES):
                 msg_type = _MSG_TYPES[type_id]
             else:
                 return None
-            fmt = mv[pos]
+            fmt = body[pos]
             pos += 1
             if fmt == _FMT_INPUT:
-                payload, pos = _decode_input(mv, pos)
+                payload, pos = _decode_input(body, pos)
             elif fmt == _FMT_VALUE:
-                payload, pos = _decode_value(mv, pos)
+                payload, pos = _decode_value(body, pos)
                 if not isinstance(payload, dict):
                     return None
             else:
                 return None
-            if pos != len(mv):
+            if pos != len(body):
                 return None
             return seq, ack, ack_bf, send_time, Message(type=msg_type, payload=payload)
         except (IndexError, KeyError, TypeError, ValueError, UnicodeDecodeError, struct.error, zlib.error):

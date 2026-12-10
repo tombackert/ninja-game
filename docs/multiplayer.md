@@ -201,27 +201,33 @@ Protocol decisions:
   most 2 steps per tick. Before, the server applied the newest movement
   once per tick, and arrival jitter alone made the friend's ninja snap up
   to 200 times a minute (see `docs/design/online-benchmark.md`).
-- **Inputs survive loss.** Each packet carries the movement of the 3
-  previous ticks (`history`); a hole that stays anyway is filled with the
-  last movement after 3 ticks. Actions (jump/dash/shoot) carry a sequence
+- **Inputs survive loss.** Each packet carries the movement of the 15
+  previous ticks (`history`, 16 ticks total in 4 bytes, covering ~267 ms of
+  consecutive packet loss); a hole that stays anyway is filled with the
+  last movement after 3 ticks. Actions (jump/dash/shoot/roll) carry a sequence
   number and their tick, are re-sent until the server has run that tick,
   and are deduplicated server-side. Client ticks advance by exactly one
   per input, so they are never resynced to the server's tick.
 - **Acks for prediction.** Snapshots carry per-player `acks`: the newest
-  input that has run. The client rewinds to server state and replays the
-  inputs after it — no threshold rubber-banding.
+  input that has run. An O(1) predicted-state ring buffer skips rewind and
+  replay whenever server state matches local prediction; on divergence, the
+  client rewinds to server state and replays unacked inputs with full
+  wall-jump grace parity and smooth visual offset decay.
 - **Deltas against the acked snapshot.** Every input carries `snap`, the
   newest snapshot the client has reconstructed; the server keeps its last
-  32 broadcasts and sends each client a delta against its acked one (as
-  Quake 3 does), or a full snapshot without a usable ack. A lost packet
-  only makes the next delta a little larger. Before, deltas went against
+  128 broadcasts (~2.1 s at 60 Hz) and sends each client a delta against its
+  acked one (as Quake 3 does), or a full snapshot without a usable ack. A lost
+  packet only makes the next delta a little larger. Before, deltas went against
   the previous broadcast, and one lost delta made every following one
   unusable until a requested full snapshot arrived.
-- **Snapshots exclude RNG state** (was ~5 KB JSON per snapshot, now ~2.2 KB
-  total for a full snapshot).
+- **Compact binary wire codec.** Snapshots exclude RNG state, omit player-only
+  fields for enemies, use lossless fixed-point 2D vectors for quantized
+  coordinates, and compress large packets with zlib (keeping even 48-enemy
+  levels well below the 1200 B internet MTU).
 - **Remote entities render on a 60 Hz interpolation clock** trailing the
-  newest snapshot by `INTERP_DELAY` (4 ticks ≈ 67 ms), so 30 Hz snapshots
-  still produce fluid motion.
+  newest snapshot by an adaptive `INTERP_DELAY` (settling down to 2 ticks ≈
+  33 ms on clean 60 Hz links, growing on gaps and snapping cleanly across
+  remote respawns).
 - **Collectables sync by stable ID** — extraction order from the level JSON
   (coins, then ammo) is identical on client and server.
 - **Packet sequence numbers are per peer**, so a receiver counts loss from
@@ -266,37 +272,44 @@ Windowed instances can run scripted too:
 NINJA_MP_AUTOPILOT=runner NINJA_MP_METRICS=/tmp/a.jsonl python app.py --multiplayer
 ```
 
-Patterns: `runner` (moves/jumps/dashes), `shooter` (jumps/shoots).
+Patterns: `runner` (moves/jumps/dashes), `shooter` (jumps/shoots), `combat` (moves/jumps/dashes/rolls/shoots).
 `mp_e2e.py` starts its server with `--start-weapon Gun` so the shooter bot
 has a weapon without finding one first (a tool option, not a game rule).
 `NINJA_MP_METRICS` writes the client's session log to that file.
 
 To test against an emulated bad network, put `tools/mp_netem.py` between a
-client and the server (delay, jitter, loss, Wi-Fi doze bursts).
+client and the server (delay, uniform or correlated jitter, independent or
+Gilbert-Elliott burst loss, MTU fragmentation, duplication, Wi-Fi doze bursts,
+and bidirectional congestion spikes).
 
 ## Netbench
 
 ```bash
-python tools/mp_netbench.py           # 4 network profiles x 3 runs (~6 min)
+python tools/mp_netbench.py           # 6 network profiles x 3 runs (~3 min)
+python tools/mp_netbench.py --check   # fail if any profile regresses past its guardrail
 python tools/mp_netbench.py --quick   # 1 short run per profile
 python tools/mp_netbench.py --save    # record a new reference point
 ```
 
 Each run plays a real two-player session: the server, the host's game
 client on loopback and the friend's game client behind `tools/mp_netem.py`,
-both the real game with the `runner` autopilot and closing their window at
+both the real game with a scripted autopilot (`runner` by default, `combat`
+with Rifle on Level 9 for `heavy_combat`) and closing their window at
 the end. The session logs are reduced to the core metrics (own-ninja snaps
 per minute, freezes, view age, inputs per server tick, RTT, loss,
-bandwidth), and the median of the runs is shown next to the reference
-point `docs/benchmarks/netbench-baseline.json`. The netbench fails if any
-player data file changes during the runs.
+bandwidth, server tick and client reconcile CPU), and the median of the runs
+is shown next to the reference point `docs/benchmarks/netbench-baseline.json`.
+The netbench fails if any player data file changes during the runs, or (with
+`--check`) if any profile violates its guardrail thresholds.
 
-| Profile | Emulates | `mp_netem` settings |
+| Profile | Emulates | `mp_netem` / workload settings |
 | --- | --- | --- |
 | `loopback` | both on one machine | none |
-| `internet` | wired lines within Germany | 12 ms delay, 0-4 ms jitter, 0.5 % loss |
-| `wlan` | friend on Wi-Fi at home | 15 ms, 0-10 ms, 1 %, 40 ms doze every 500 ms |
-| `bad_wlan` | weak Wi-Fi with power-save bursts | 15 ms, 0-25 ms, 2 %, 80 ms doze every 300 ms |
+| `internet` | wired lines within Germany | 12 ms delay, 0-4 ms jitter, 0.5 % loss, MTU 1200 |
+| `wlan` | friend on Wi-Fi at home | 15 ms, 0-10 ms, 1 %, MTU 1200, 40 ms doze every 500 ms |
+| `bad_wlan` | weak Wi-Fi with power-save bursts | 15 ms, 0-25 ms, 2 %, MTU 1200, 80 ms doze every 300 ms |
+| `burst_wlan` | bursty Wi-Fi with queue waves & dups | 20 ms, 0-25 ms (corr 0.65), 3 % loss (0.45 burst), 0.5 % dup, MTU 1200, 80 ms doze / 350 ms |
+| `heavy_combat` | Level 9 (48 enemies) + Rifle combat on congested internet | 30 ms, 0-20 ms (corr 0.60), 2.5 % loss (0.40 burst), 0.5 % dup, MTU 1200, 85 ms spikes / 2.5 s |
 
 The profiles are starting values until a real session calibrates them.
 `mp_netem` adds jitter independently per packet, so it reorders more than a

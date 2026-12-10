@@ -1,8 +1,10 @@
 # Backlog
 
-## Issues
-- Ganz langes wall sliden verursacht respawn (in cave level entdeckt)
-- In web build ab und zu input lag (oder nur gefühlt). Untersuchen.
+## Next Up
+- **Fix unintended respawn on long wall-slides**: Discovered in the cave level -prolonged wall-sliding can push `air_time` past `AIR_TIME_FATAL` (`scripts/entities.py`, `scripts/network/headless_game.py`) and trigger a death/respawn. Add a regression test and ensure wall-sliding caps or resets `air_time` cleanly without breaking real fall-out deaths.
+- **Investigate intermittent web-build input lag**: Measure whether occasional input delay in the browser/pygbag build is real or perceived - instrument input-to-render latency, event-queue handling, and async frame pacing in the web runtime, and fix any confirmed bottlenecks.
+- **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
+	- Unify pixel-art style across all remaining legacy sprites and tiles
 
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
@@ -15,7 +17,6 @@
 - Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
-- Unify pixel-art style across all remaining legacy sprites and tiles
 
 ## Campaign, Enemies & Level Pipeline
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
@@ -33,6 +34,10 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `perf/multiplayer-robustness`
+- [x] **Multiplayer speed, robustness & tougher benchmarks**: Upgraded `tools/mp_netem.py` (correlated jitter, packet duplication, bidirectional congestion spikes, asymmetric loss) and `tools/mp_netbench.py` (`burst_wlan`, Level 9 `heavy_combat` workload, `--check` regression guardrails). Fixed reconciliation wall-jump grace & past-enemy replay desync (eliminating 20 px `heavy_combat` snaps), added O(1) zero-replay prediction fast path (reconcile p95 `0.19 -> 0.01 ms`), lossless fixed-point 2D vector codec + enemy-only delta/snapshot fast paths (`-18%` Level 9 delta/bandwidth, `-67%` delta CPU), 60 Hz 2-tick interpolation settle (`-15–20 ms` view age), teleport-safe interpolation, 16-tick input redundancy + adaptive burst catch-up, and malformed/stray UDP packet hardening.
+- [x] **Multiplayer UX sync (projectiles, enemies, sounds & remote visuals)**: Added local-player spatial earshot attenuation across shots, enemy deaths, collectables, and Item Blocks; fixed coin combo sound and kill combo/screenshake/directional death FX; added server-authoritative local hit/respawn audio, sparks, shake, and far-respawn camera snap (eliminating false `RESPAWN` popups on non-fatal hits); synced local checkpoint hoisting and celebration; fixed projectile water drag, Ninja Star spin age, solid-wall stops, muzzle/impact sparks, Sword parry popups, and zero-latency cosmetic local shots with smooth server handoff; removed phantom past-enemy contact damage during prediction and stuck `enemy.stomped` flags; time-aligned remote player visuals (`lives`, `breath`, `dashing`, `grapple_point`, `rolling`, `invulnerable`) to the interpolation clock, fixed stuck `powerup_lost_fx`, added remote PvP/movement feedback, and hardened Shadow Duel stale-tick/RTT handling.
 
 ## Completed on `chore/repo-cleanup`
 - [x] Remove leftover legacy asset bloat (~35 MB: `music.wav`, `music_0.wav`, `ambience.wav`, `maps-old/`, legacy thumbnails, `shadow_duel_v1/v2.npz`) and apply quality-preserving web-build exclusions to `packaging/ninja-game.spec`

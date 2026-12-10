@@ -188,42 +188,58 @@ class SnapshotService:
 
         # Capture Enemies (Skip if optimized)
         enemies: List[EntitySnapshot] = []
-        if not optimized:
-            for e in game.enemies:
-                if network:
-                    ex = round(float(e.pos[0]), 1)
-                    ey_raw = float(e.pos[1])
-                    evx = round(float(e.velocity[0]), 1)
-                    evy_raw = float(e.velocity[1])
+        if not optimized and game.enemies:
+            _floor = math.floor
+            _round = round
+            _append_e = enemies.append
+            if network:
+                for e in game.enemies:
+                    pos = e.pos
+                    vel = e.velocity
+                    ex = _round(float(pos[0]), 1)
+                    ey_raw = float(pos[1])
+                    evx = _round(float(vel[0]), 1)
+                    evy_raw = float(vel[1])
                     # Stationary grounded enemies oscillate y by 0.0 -> 0.1 -> 0.3 -> 0.6 -> 0.0
                     # because pygame.Rect truncates pos[1] to int; collapse that no-op bounce
                     # so idle enemies produce zero delta traffic.
-                    ey_floor = math.floor(ey_raw)
+                    ey_floor = _floor(ey_raw)
                     if 0.0 <= evy_raw <= 0.45 and (ey_raw - ey_floor) < 0.95:
                         ey = float(ey_floor)
                         evy = 0.0
                     else:
-                        ey = round(ey_raw, 1)
-                        evy = round(evy_raw, 1)
-                    epos = [ex, ey]
-                    evel = [evx, evy]
-                    ewalking = 0  # AI-only timer, unused by multiplayer clients
-                else:
-                    epos = list(e.pos)
-                    evel = list(e.velocity)
-                    ewalking = e.walking
-                enemy_snap = EntitySnapshot(
-                    type="enemy",
-                    id=e.id,
-                    pos=epos,
-                    velocity=evel,
-                    flip=e.flip,
-                    action=e.action,
-                    owner_id=None,  # Enemies are server-owned in multiplayer
-                    walking=ewalking,
-                    kind=getattr(getattr(e, "kind", None), "name", ""),
-                )
-                enemies.append(enemy_snap)
+                        ey = _round(ey_raw, 1)
+                        evy = _round(evy_raw, 1)
+                    kind_obj = getattr(e, "kind", None)
+                    _append_e(
+                        EntitySnapshot(
+                            type="enemy",
+                            id=e.id,
+                            pos=[ex, ey],
+                            velocity=[evx, evy],
+                            flip=e.flip,
+                            action=e.action,
+                            owner_id=None,
+                            walking=0,
+                            kind=kind_obj.name if kind_obj is not None else "",
+                        )
+                    )
+            else:
+                for e in game.enemies:
+                    kind_obj = getattr(e, "kind", None)
+                    _append_e(
+                        EntitySnapshot(
+                            type="enemy",
+                            id=e.id,
+                            pos=list(e.pos),
+                            velocity=list(e.velocity),
+                            flip=e.flip,
+                            action=e.action,
+                            owner_id=None,
+                            walking=e.walking,
+                            kind=kind_obj.name if kind_obj is not None else "",
+                        )
+                    )
 
         # Capture Projectiles (Skip if optimized)
         projectiles: List[ProjectileSnapshot] = []
@@ -418,30 +434,8 @@ class SnapshotService:
                     "velocity": list(e.velocity),
                     "flip": e.flip,
                     "action": e.action,
-                    "owner_id": e.owner_id,
-                    "lives": e.lives,
-                    "air_time": e.air_time,
-                    "jumps": e.jumps,
-                    "wall_slide": e.wall_slide,
-                    "dashing": e.dashing,
-                    "shoot_cooldown": e.shoot_cooldown,
                     "walking": e.walking,
                     "kind": e.kind,
-                    "coins": e.coins,
-                    "ammo": e.ammo,
-                    "breath": e.breath,
-                    "swim_cooldown": e.swim_cooldown,
-                    "invulnerable": e.invulnerable,
-                    "weapon": e.weapon,
-                    "grapple_point": list(e.grapple_point) if e.grapple_point is not None else None,
-                    "grapple_frames": e.grapple_frames,
-                    "name": e.name,
-                    "skin": e.skin,
-                    "gear": e.gear,
-                    "air_jumps": e.air_jumps,
-                    "shield_ready": e.shield_ready,
-                    "shield_rearm": e.shield_rearm,
-                    "shield_charges": e.shield_charges,
                 }
                 for e in snapshot.enemies
             ],

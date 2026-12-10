@@ -41,10 +41,11 @@ MAX_CONNECT_ATTEMPTS = 5  # give up after this many
 HEARTBEAT_INTERVAL = 1.0  # seconds between heartbeats
 SERVER_TIMEOUT = 10.0  # disconnect if no messages for this long
 TICK_LEAD = 2  # the first local tick: this far ahead of the server's tick at connect
-INPUT_REDUNDANCY = 8  # each input packet carries this many ticks of movement (2 bytes in binary)
-ACTION_RESEND_WINDOW = 30  # re-send unacked actions for this many ticks
+INPUT_REDUNDANCY = 16  # 16 ticks of movement (4 B binary, covers ~267 ms burst loss)
+ACTION_RESEND_WINDOW = 45  # re-send unacked actions for this many ticks (~750 ms)
 STALL_MS = 100.0  # a snapshot gap this long is a visible network stall (3 snapshot intervals)
 MAX_RTT_SAMPLE = 5.0  # seconds; anything outside 0..this is a clock step, not a measurement
+RECENT_SNAPSHOT_LIMIT = 128  # delta bases kept client-side (~2.1 s at 60 Hz)
 
 
 HOST_CMD_RETRY_INTERVAL = 0.15  # seconds between retries of unacked host commands
@@ -431,12 +432,14 @@ class GameClient:
     # --- Internal: message processing ---
 
     def _process_incoming_messages(self) -> None:
-        """Process all pending incoming messages."""
+        """Process all pending incoming messages from our server."""
         while True:
             result = self.transport.receive()
             if result is None:
                 break
             message, addr, header = result
+            if addr is not None and addr != self._server_addr:
+                continue
             self._handle_message(message)
 
     def _handle_message(self, message: Message) -> None:
@@ -520,11 +523,14 @@ class GameClient:
         if not is_delta:
             self.net_stats["fulls_recv"] += 1
         if self._last_snap_recv_tick is not None:
-            gap = tick - self._last_snap_recv_tick
-            if gap > 2:
-                self.net_stats["snap_late"] += 1
-            self.net_stats["snap_gap_max"] = max(self.net_stats["snap_gap_max"], gap)
-        self._last_snap_recv_tick = tick
+            if tick > self._last_snap_recv_tick:
+                gap = tick - self._last_snap_recv_tick
+                if gap > 2:
+                    self.net_stats["snap_late"] += 1
+                self.net_stats["snap_gap_max"] = max(self.net_stats["snap_gap_max"], gap)
+                self._last_snap_recv_tick = tick
+        else:
+            self._last_snap_recv_tick = tick
 
         # Input acknowledgement for prediction reconciliation. It belongs to
         # this snapshot's state, so it only counts once the snapshot is
@@ -549,6 +555,10 @@ class GameClient:
             base_tick = payload.get("base_tick")
             base = self._resolve_delta_base(base_tick)
             if base is None:
+                if tick <= self._server_tick:
+                    # Stale reordered delta whose base is already gone: ignore without requesting a full snapshot
+                    self.net_stats["deltas_dropped"] += 1
+                    return
                 if base_tick is not None and len(self._pending_deltas) < 8:
                     self._pending_deltas[base_tick] = (tick, data, ack)
                     self.net_stats["deltas_deferred"] += 1
@@ -571,17 +581,26 @@ class GameClient:
     def _handle_duel_state(self, payload: Dict[str, Any]) -> None:
         """Keep a duel server's state; an older one arriving late is dropped."""
         self._last_server_message_time = time.time()
+        arrival = self.transport.last_arrival or self._last_server_message_time
         tick = payload.get("tick")
-        if not isinstance(tick, int) or (self.duel_states and tick <= self.duel_states[-1]["tick"]):
+        if (
+            not isinstance(tick, int)
+            or (self._joined and tick <= self._server_tick)
+            or (self.duel_states and tick <= self.duel_states[-1]["tick"])
+        ):
             return
         self._server_tick = tick
         self._level = payload.get("arena", self._level)
         self._mode = "duel"
         self._host_id = payload.get("host", self._host_id)
-        self.newest_snapshot_arrival = self.transport.last_arrival or time.time()
+        self.newest_snapshot_arrival = arrival
         ack = (payload.get("acks") or {}).get(str(self._player_id))
         if isinstance(ack, int):
             self._input_ack_tick = max(self._input_ack_tick, ack)
+            hold_ms = (payload.get("holds") or {}).get(str(self._player_id))
+            sent = self._input_sent_at.get(ack)
+            if hold_ms is not None and sent is not None:
+                self._add_rtt_sample(arrival - sent - hold_ms / 1000.0, "rtt_ms")
         if not self._joined and self._connect_started:
             self._joined = True
             self.netstats.event(
@@ -626,8 +645,9 @@ class GameClient:
         if len(self._new_snapshots) > 60:
             self._new_snapshots.pop(0)
         self._recent_by_tick[tick] = snapshot
-        while len(self._recent_by_tick) > 64:
-            self._recent_by_tick.pop(next(iter(self._recent_by_tick)))
+        while len(self._recent_by_tick) > RECENT_SNAPSHOT_LIMIT:
+            oldest_tick = min(self._recent_by_tick)
+            del self._recent_by_tick[oldest_tick]
 
         pending = self._pending_deltas.pop(tick, None)
         if pending is not None:

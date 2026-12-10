@@ -172,7 +172,10 @@ class ClientState:
         for i, mv in enumerate(moves):
             t = first + i
             if t > self.last_processed_tick and t not in self.input_queue:
-                self.input_queue[t] = ([bool(mv[0]), bool(mv[1])], arrival)
+                # Only the packet's newest tick carries its arrival time for RTT;
+                # history-recovered ticks use 0.0 so packet loss doesn't inflate RTT.
+                entry_arrival = arrival if t == tick else 0.0
+                self.input_queue[t] = ([bool(mv[0]), bool(mv[1])], entry_arrival)
         for action in sorted(actions, key=lambda a: int(a[0])):
             seq, name = int(action[0]), str(action[1])
             if seq <= self.last_action_seq:
@@ -204,8 +207,18 @@ class ClientState:
                 self.late_actions.extend(self.queued_actions.pop(t))
             self.last_processed_tick = keep[0] - 1
             self.tick_counts["dropped"] += skipped
+        # Scale catch-up speed when a large burst backlog builds up after a
+        # doze/congestion stall (>100 ms) while keeping small jitter bursts at
+        # MAX_STEPS_PER_TICK and preserving _target_buffer cushion.
+        eff_max_steps = max_steps
+        if max_steps == MAX_STEPS_PER_TICK:
+            backlog = len(self.input_queue) - self._target_buffer
+            if backlog > 12:
+                eff_max_steps = 4
+            elif backlog > 6:
+                eff_max_steps = 3
         steps: List[Tuple[int, List[bool], List[str]]] = []
-        while len(steps) < max_steps:
+        while len(steps) < eff_max_steps:
             if steps and len(self.input_queue) <= self._target_buffer:
                 break
             nxt = self.last_processed_tick + 1
