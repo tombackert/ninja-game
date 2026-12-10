@@ -47,7 +47,7 @@ from scripts.enemy_kinds import KINDS
 from scripts.entities import Enemy, Player
 from scripts.input_buffer import InputBuffer
 from scripts.net_hud import NetHUD
-from scripts.network.interpolation import SnapshotBuffer, interpolate_entity
+from scripts.network.interpolation import SnapshotBuffer
 from scripts.network.netstats import NetStats, SessionLog
 from scripts.perf_hud import HITCH_MS
 from scripts.snapshot import EntitySnapshot, SimulationSnapshot
@@ -56,12 +56,18 @@ from scripts.weapons import WEAPON_KEYS, equipped_weapon, get_weapon
 from scripts.weapons.armory import Armory, brought_armory, brought_skin
 
 # Tuning constants
-INTERP_DELAY = 3  # Minimum ticks the remote-entity clock trails the newest snapshot (~50ms at 60Hz)
+INTERP_DELAY = 3  # Initial ticks the remote-entity clock trails the newest snapshot (~50ms at 60Hz)
+INTERP_DELAY_MIN = 2.0  # Minimum delay on clean 60 Hz snapshot streams (~33ms)
 INTERP_DELAY_MAX = 24  # Adaptive ceiling under jitter/burst delivery (~400ms)
 INTERP_HARD_SNAP = 40  # Snap the interp clock if it drifts further than this
 INTERP_HEADROOM_MARGIN = 2.5  # Spare buffered ticks required before shrinking the delay
 INTERP_GROW_MARGIN = 1.0  # Ticks of delay beyond the snapshot gap that starved the clock
 INTERP_SHRINK_WINDOW = 300  # Frames of sustained headroom before shrinking (~5s)
+INTERP_SETTLE_WINDOW = 60  # Faster 60 Hz settle from 3 -> 2 ticks when link is clean (~1s)
+
+# Remote interpolation safety bounds
+REMOTE_TELEPORT_SNAP_PX = 48.0  # Snap instead of lerping across remote respawns/teleports
+DEAD_RECKON_MAX_PX_PER_TICK = 8.0  # Cap extrapolated speed during brief starvation
 
 # Visual reconciliation smoothing (physics remains 100% authoritative)
 VISUAL_SMOOTH_MAX_PX = 48.0  # Errors larger than this (e.g. respawn) snap immediately
@@ -140,6 +146,17 @@ def _autopilot_input(pattern: str, frame: int) -> Tuple[Tuple[bool, bool], List[
         if frame % 120 == 60:
             actions.append("jump")
         if frame % 45 == 10:
+            actions.append("shoot")
+    elif pattern == "combat":
+        phase = (frame // 90) % 2
+        move = (False, True) if phase == 0 else (True, False)
+        if frame % 55 == 20:
+            actions.append("jump")
+        if frame % 110 == 50:
+            actions.append("dash")
+        if frame % 140 == 70:
+            actions.append("roll")
+        if frame % 12 == 4:
             actions.append("shoot")
     else:
         move = (False, False)
@@ -273,6 +290,9 @@ class MultiplayerGameState(State):
         self._movement = [False, False]  # [left, right]
         self._action_buffer: List[str] = []
         self._input_buffer = InputBuffer()
+        # Per-tick predicted local player states for O(1) zero-replay reconciliation
+        # and exact wall-jump grace restoration on replay: tick -> state tuple
+        self._predicted_states: Dict[int, Tuple[Any, ...]] = {}
         self._visual_offset: List[float] = [0.0, 0.0]
         self._spawn_x: float = 0.0
         self._flag_x: Optional[float] = None
@@ -299,6 +319,7 @@ class MultiplayerGameState(State):
         self._headroom_frames = 0
         self._last_newest_tick = -1
         self._frames_without_snapshot = 0  # frames since the newest snapshot tick last advanced
+        self._window_snap_frames = 0  # frames in current settle window where newest snapshot advanced
 
         # Snapshot bookkeeping
         self._last_applied_tick = -1
@@ -656,6 +677,7 @@ class MultiplayerGameState(State):
         self._own_opened = set()
         self._own_powerups = None
         self._input_buffer.reset()
+        self._predicted_states.clear()
         # Start world music & stereo ambient soundscape for multiplayer level
         if os.environ.get("NINJA_GAME_TESTING") != "1" and hasattr(g, "audio"):
             try:
@@ -750,6 +772,7 @@ class MultiplayerGameState(State):
         else:
             self._action_buffer = []
             self._input_buffer.reset()
+            self._predicted_states.clear()
             self._client.send_input_state((False, False), [])
 
         # Decay visual reconciliation offset smoothly each frame
@@ -1146,6 +1169,93 @@ class MultiplayerGameState(State):
         player.update(g.tilemap, movement)
         if use_grace:
             self._input_buffer.after_step(player, was_wall_slide=was_wall_slide)
+            if self._client is not None:
+                self._record_predicted_state(self._client.local_tick, player, self._input_buffer)
+
+    def _capture_predicted_state(self, player: Any, ib: InputBuffer) -> Tuple[Any, ...]:
+        """Compact tuple of physics-affecting local player state + wall-grace for O(1) reconcile check."""
+        gp = getattr(player, "grapple_point", None)
+        gp_t = (float(gp[0]), float(gp[1])) if isinstance(gp, (list, tuple)) else None
+        hazards = getattr(self._game, "hazards", None)
+        h_clock = getattr(hazards, "clock", 0) if hazards is not None else 0
+        w = getattr(player, "run_weapon", "")
+        weapon_s = w if isinstance(w, str) and w != "Default" else ""
+        gear = getattr(player, "run_gear", "None")
+        gear_s = gear if isinstance(gear, str) and gear else "None"
+        return (
+            float(player.pos[0]),
+            float(player.pos[1]),
+            float(player.velocity[0]),
+            float(player.velocity[1]),
+            bool(player.flip),
+            player.action,
+            int(player.air_time),
+            int(player.jumps),
+            bool(player.wall_slide),
+            int(player.dashing),
+            int(getattr(player, "breath", 0)),
+            int(getattr(player, "swim_cooldown", 0)),
+            int(getattr(player, "invulnerable", 0)),
+            gp_t,
+            int(getattr(player, "grapple_frames", 0)),
+            int(player.lives),
+            int(getattr(player, "air_jumps", 0)),
+            bool(getattr(player, "shield_ready", False)),
+            int(getattr(player, "shield_rearm", 0)),
+            weapon_s,
+            gear_s,
+            int(getattr(player, "star_timer", 0)),
+            int(h_clock) if isinstance(h_clock, int) else 0,
+            ib.wall_grace,
+            ib.wall_grace_dir,
+        )
+
+    def _record_predicted_state(self, tick: int, player: Any, ib: InputBuffer) -> None:
+        self._predicted_states[tick] = self._capture_predicted_state(player, ib)
+        if len(self._predicted_states) > 128:
+            cutoff = max(self._client.input_ack_tick - 4, tick - 96) if self._client is not None else tick - 96
+            for old_t in [t for t in self._predicted_states if t < cutoff]:
+                del self._predicted_states[old_t]
+
+    @staticmethod
+    def _matches_predicted_state(
+        saved: Tuple[Any, ...], p_snap: EntitySnapshot, hazard_clock: int, *, check_hazards: bool = True
+    ) -> bool:
+        """True if server state at ack_tick matches our recorded prediction within float epsilon."""
+        if (
+            abs(saved[0] - p_snap.pos[0]) > 1e-4
+            or abs(saved[1] - p_snap.pos[1]) > 1e-4
+            or abs(saved[2] - p_snap.velocity[0]) > 1e-4
+            or abs(saved[3] - p_snap.velocity[1]) > 1e-4
+        ):
+            return False
+        gp = p_snap.grapple_point
+        gp_t = (float(gp[0]), float(gp[1])) if gp is not None else None
+        if saved[13] != gp_t:
+            if saved[13] is None or gp_t is None:
+                return False
+            if abs(saved[13][0] - gp_t[0]) > 1e-4 or abs(saved[13][1] - gp_t[1]) > 1e-4:
+                return False
+        return (
+            saved[4] == p_snap.flip
+            and saved[5] == p_snap.action
+            and saved[6] == p_snap.air_time
+            and saved[7] == p_snap.jumps
+            and saved[8] == p_snap.wall_slide
+            and saved[9] == p_snap.dashing
+            and saved[10] == p_snap.breath
+            and saved[11] == p_snap.swim_cooldown
+            and saved[12] == p_snap.invulnerable
+            and saved[14] == p_snap.grapple_frames
+            and saved[15] == p_snap.lives
+            and saved[16] == getattr(p_snap, "air_jumps", 0)
+            and saved[17] == getattr(p_snap, "shield_ready", False)
+            and saved[18] == getattr(p_snap, "shield_rearm", 0)
+            and saved[19] == (p_snap.weapon or "")
+            and saved[20] == (getattr(p_snap, "gear", "None") or "None")
+            and saved[21] == getattr(p_snap, "star_timer", 0)
+            and (not check_hazards or saved[22] == hazard_clock)
+        )
 
     def _predict_shoot(self, player: Any) -> None:
         """The grapple hook pulls the own ninja: predicted like a jump. The
@@ -1200,16 +1310,18 @@ class MultiplayerGameState(State):
         if len(new_snaps) > 1:
             new_snaps.sort(key=lambda s: s.tick)
         newest: Optional[SimulationSnapshot] = new_snaps[-1]
-        for snap in new_snaps[:-1]:
-            for p_snap in snap.players:
-                if p_snap.id != self._my_player_id:
-                    self._buffer_remote_player(p_snap, snap.tick)
-            for e_snap in snap.enemies:
-                if e_snap.id in self._enemy_buffers:
-                    self._enemy_buffers[e_snap.id].push(snap.tick, e_snap)
 
         snapshot = newest
         if snapshot is None or snapshot.tick <= self._last_applied_tick:
+            # Older burst snapshots still serve as interpolation samples if on the same level/round
+            for snap in new_snaps:
+                if snap.level == getattr(self._game, "level", snap.level) and snap.round_number == self._round_number:
+                    for p_snap in snap.players:
+                        if p_snap.id != self._my_player_id:
+                            self._buffer_remote_player(p_snap, snap.tick)
+                    for e_snap in snap.enemies:
+                        if e_snap.id in self._enemy_buffers:
+                            self._enemy_buffers[e_snap.id].push(snap.tick, e_snap)
             return
         had_snapshot = self._last_applied_tick >= 0
         self._last_applied_tick = snapshot.tick
@@ -1247,11 +1359,26 @@ class MultiplayerGameState(State):
         if level_changed:
             self._save_wallet()
             self._setup_level(snapshot.level)
-            self._interp_tick = float(server_tick)
+            self._interp_tick = float(server_tick) - self._interp_delay
+            self._last_newest_tick = server_tick
+            self._frames_without_snapshot = 0
+            self._window_snap_frames = 0
+            self._headroom_min = float("inf")
+            self._headroom_frames = 0
             self._last_countdown_sec = None
             self._go_flash = 0
             # Re-bind g reference after reload
             g = self._game
+
+        # Push intermediate burst snapshots belonging to this level/round into interp buffers
+        for snap in new_snaps[:-1]:
+            if snap.level == snapshot.level and snap.round_number == snapshot.round_number:
+                for p_snap in snap.players:
+                    if p_snap.id != self._my_player_id:
+                        self._buffer_remote_player(p_snap, snap.tick)
+                for e_snap in snap.enemies:
+                    if e_snap.id in self._enemy_buffers:
+                        self._enemy_buffers[e_snap.id].push(snap.tick, e_snap)
 
         # Keep the HUD timer synced to authoritative round elapsed time
         if hasattr(g, "timer") and g.timer is not None:
@@ -1279,7 +1406,7 @@ class MultiplayerGameState(State):
 
         hazards_sync = getattr(g, "hazards", None)
         if hazards_sync is not None and hasattr(hazards_sync, "sync_clock"):
-            hazards_sync.sync_clock(snapshot.round_elapsed)
+            hazards_sync.sync_clock(snapshot.hazard_clock)
 
         # --- Players ---
         existing: Dict[int, Any] = {p.id: p for p in g.players}
@@ -1306,7 +1433,7 @@ class MultiplayerGameState(State):
                 player.set_skin(getattr(p_snap, "skin", 0))
             prev_coins = getattr(player, "mp_coins", 0)
             if p_snap.id == self._my_player_id:
-                self._reconcile_local_player(player, p_snap)
+                self._reconcile_local_player(player, p_snap, hazard_clock=snapshot.hazard_clock)
                 fresh = level_changed or not had_snapshot
                 self._sync_own_blocks(p_snap, fresh=fresh)
                 now = _powerups_of(player)
@@ -1437,11 +1564,52 @@ class MultiplayerGameState(State):
 
     # --- Local player reconciliation (rewind + replay) ---
 
-    def _reconcile_local_player(self, player: Any, p_snap: EntitySnapshot) -> None:
+    def _reconcile_local_player(
+        self, player: Any, p_snap: EntitySnapshot, *, hazard_clock: Optional[int] = None
+    ) -> None:
         g = self._game
         started = time.perf_counter()
         predicted = list(player.pos)
         lives_before = player.lives
+
+        # O(1) zero-replay fast path: if our recorded predicted state at the
+        # server's acknowledged input tick matches p_snap exactly, replaying
+        # unacked ticks would reproduce our current state identically.
+        ack_tick = getattr(self._client, "input_ack_tick", 0)
+        eff_hclock = self._round_elapsed if hazard_clock is None else hazard_clock
+        hazards_obj = getattr(g, "hazards", None)
+        has_clock_hazards = bool(
+            hazards_obj is not None
+            and (
+                getattr(hazards_obj, "platforms", None)
+                or getattr(hazards_obj, "saws", None)
+                or getattr(hazards_obj, "jets", None)
+            )
+        )
+        if (
+            self._phase == "playing"
+            and isinstance(ack_tick, int)
+            and ack_tick > 0
+            and ack_tick in self._predicted_states
+            and isinstance(player, Player)
+            and self._matches_predicted_state(
+                self._predicted_states[ack_tick], p_snap, eff_hclock, check_hazards=has_clock_hazards
+            )
+        ):
+            # Sync non-physics fields without disturbing current predicted pos/vel
+            if isinstance(player, MPPlayer):
+                player.set_powerups(p_snap)
+            player.shoot_cooldown = min(player.shoot_cooldown, p_snap.shoot_cooldown)
+            # Re-sync hazards clock to our latest predicted frame (local_tick - 1, since
+            # _predict_local for local_tick has not run yet on this frame).
+            latest_pred = self._predicted_states.get(self._client.local_tick - 1)
+            hazards = getattr(g, "hazards", None)
+            if latest_pred is not None and hazards is not None and hasattr(hazards, "sync_clock"):
+                hazards.sync_clock(latest_pred[22])
+            self._stats["reconcile_error_px"] = 0.0
+            self._netstats.add("reconcile_ms", (time.perf_counter() - started) * 1000.0)
+            self._netstats.add("reconcile_px", 0.0)
+            return
 
         # Rewind to authoritative state
         self._snap_player_to_state(player, p_snap)
@@ -1457,12 +1625,17 @@ class MultiplayerGameState(State):
             real_particles = g.particles
             real_sparks = g.sparks
             real_popups = getattr(g, "popups", None)
+            real_enemies = getattr(g, "enemies", None)
             real_screenshake = getattr(g, "screenshake", 0)
             real_hitstop = getattr(g, "hitstop", 0)
             g.audio = _SilentAudio()
             g.particles = []
             g.sparks = []
             g.popups = None
+            # Hide interpolated past enemies during replay so unacked ticks never
+            # trigger phantom stomps or contact knockback against stale enemy positions.
+            if isinstance(real_enemies, list):
+                g.enemies = []
             g.replaying = True
             # Replayed throws / jumps / hits must not restart cosmetic timers
             looks = (
@@ -1475,12 +1648,22 @@ class MultiplayerGameState(State):
             )
             grapple = equipped_weapon(player) == "Grapple Hook"
             hazards = getattr(g, "hazards", None)
+            use_grace = isinstance(player, Player)
+            replay_ib = InputBuffer()
+            if use_grace and isinstance(ack_tick, int) and ack_tick in self._predicted_states:
+                saved_at_ack = self._predicted_states[ack_tick]
+                replay_ib.wall_grace = saved_at_ack[23]
+                replay_ib.wall_grace_dir = saved_at_ack[24]
+                replay_ib._player_id = id(player)
             try:
                 for tick in sorted(unacked.keys()):
                     move, actions = unacked[tick]
                     for act in actions:
                         if act == "jump":
-                            player.jump()
+                            if use_grace:
+                                replay_ib._try_jump(player)
+                            else:
+                                player.jump()
                         elif act == "dash":
                             player.dash()
                         elif act == "roll":
@@ -1496,7 +1679,11 @@ class MultiplayerGameState(State):
                             for saw in hazards.saws:
                                 saw.sync(hazards.clock)
                     movement = (int(move[1]) - int(move[0]), 0)
+                    was_wall_slide = bool(getattr(player, "wall_slide", False))
                     player.update(g.tilemap, movement)
+                    if use_grace:
+                        replay_ib.after_step(player, was_wall_slide=was_wall_slide)
+                        self._predicted_states[tick] = self._capture_predicted_state(player, replay_ib)
                     self._stats["replayed_ticks"] += 1
             finally:
                 g.replaying = False
@@ -1504,8 +1691,13 @@ class MultiplayerGameState(State):
                 g.particles = real_particles
                 g.sparks = real_sparks
                 g.popups = real_popups
+                if isinstance(real_enemies, list):
+                    g.enemies = real_enemies
                 g.screenshake = real_screenshake
                 g.hitstop = real_hitstop
+                if use_grace:
+                    self._input_buffer.wall_grace = replay_ib.wall_grace
+                    self._input_buffer.wall_grace_dir = replay_ib.wall_grace_dir
                 (
                     player.fire_fx,
                     player.fire_fx_kind,
@@ -1514,6 +1706,8 @@ class MultiplayerGameState(State):
                     player.moon_fx,
                     player.powerup_lost_fx,
                 ) = looks
+        elif isinstance(player, Player) and isinstance(ack_tick, int) and ack_tick > 0:
+            self._predicted_states[ack_tick] = self._capture_predicted_state(player, self._input_buffer)
 
         # Diagnostics: how far prediction was off
         err = max(abs(player.pos[0] - predicted[0]), abs(player.pos[1] - predicted[1]))
@@ -1527,6 +1721,7 @@ class MultiplayerGameState(State):
             # purpose, not a prediction error
             self._visual_offset = [0.0, 0.0]
             self._input_buffer.reset()
+            self._predicted_states.clear()
             player.rolling = False
             player.roll_angle = 0.0
             if hasattr(g, "popups") and g.popups is not None:
@@ -1611,10 +1806,13 @@ class MultiplayerGameState(State):
         """
         newest = self._client.server_tick
         if newest != self._last_newest_tick:
+            gap_frames = self._frames_without_snapshot
             self._last_newest_tick = newest
             self._frames_without_snapshot = 0
+            self._window_snap_frames += 1
         else:
             self._frames_without_snapshot += 1
+            gap_frames = self._frames_without_snapshot
         headroom = newest - self._interp_tick
 
         # Grow on starvation (a freeze is imminent or already visible) so
@@ -1626,19 +1824,31 @@ class MultiplayerGameState(State):
         # stays starved for the whole gap: that overshot 2-3x), and lets the
         # normal 2-frame snapshot cadence never count as a gap.
         if headroom < 0.5:
-            needed = self._frames_without_snapshot + INTERP_GROW_MARGIN
+            needed = gap_frames + INTERP_GROW_MARGIN
             if needed > self._interp_delay:
                 self._interp_delay = min(needed, INTERP_DELAY_MAX)
             self._headroom_min = float("inf")
+            self._window_snap_frames = 0
             self._headroom_frames = 0
 
-        # Shrink slowly once delivery has been smooth for a sustained window
+        # Shrink slowly once delivery has been smooth for a sustained window.
+        # On smooth 60 Hz streams (>= 80% of frames receive a new snapshot vs
+        # ~50% on 30 Hz streams), settle from INTERP_DELAY (3) down to
+        # INTERP_DELAY_MIN (2).
         self._headroom_min = min(self._headroom_min, headroom)
         self._headroom_frames += 1
-        if self._headroom_frames >= INTERP_SHRINK_WINDOW:
+        if self._interp_delay <= INTERP_DELAY and self._interp_delay > INTERP_DELAY_MIN:
+            if self._headroom_frames >= INTERP_SETTLE_WINDOW:
+                if self._window_snap_frames >= int(INTERP_SETTLE_WINDOW * 0.8) and self._headroom_min >= 1.8:
+                    self._interp_delay = max(INTERP_DELAY_MIN, self._interp_delay - 0.5)
+                self._headroom_min = float("inf")
+                self._window_snap_frames = 0
+                self._headroom_frames = 0
+        elif self._headroom_frames >= INTERP_SHRINK_WINDOW:
             if self._headroom_min > INTERP_HEADROOM_MARGIN and self._interp_delay > INTERP_DELAY:
                 self._interp_delay = max(INTERP_DELAY, self._interp_delay - 0.5)
             self._headroom_min = float("inf")
+            self._window_snap_frames = 0
             self._headroom_frames = 0
 
         target = newest - self._interp_delay
@@ -1702,16 +1912,40 @@ class MultiplayerGameState(State):
         if prev_snap is not None and next_snap is not None:
             _, prev_state = prev_snap
             _, next_state = next_snap
-            interp = interpolate_entity(prev_state, next_state, t)
-            entity.pos = list(interp.pos)
-            entity.velocity = list(interp.velocity)
-            entity.flip = interp.flip
-            if entity.action != interp.action:
-                entity.set_action(interp.action)
+            p_pos = prev_state.pos
+            n_pos = next_state.pos
+            dx = n_pos[0] - p_pos[0]
+            dy = n_pos[1] - p_pos[1]
+            # Snap across remote respawns/teleports instead of sliding across the map
+            if (
+                abs(dx) > REMOTE_TELEPORT_SNAP_PX
+                or abs(dy) > REMOTE_TELEPORT_SNAP_PX
+                or prev_state.lives != next_state.lives
+            ):
+                src = next_state if t >= 0.5 else prev_state
+                entity.pos[0] = src.pos[0]
+                entity.pos[1] = src.pos[1]
+                entity.velocity[0] = src.velocity[0]
+                entity.velocity[1] = src.velocity[1]
+                entity.flip = src.flip
+                if entity.action != src.action:
+                    entity.set_action(src.action)
+            else:
+                entity.pos[0] = p_pos[0] + dx * t
+                entity.pos[1] = p_pos[1] + dy * t
+                p_vel = prev_state.velocity
+                n_vel = next_state.velocity
+                entity.velocity[0] = p_vel[0] + (n_vel[0] - p_vel[0]) * t
+                entity.velocity[1] = p_vel[1] + (n_vel[1] - p_vel[1]) * t
+                entity.flip = prev_state.flip
+                if entity.action != prev_state.action:
+                    entity.set_action(prev_state.action)
         elif prev_snap is not None:
             newest_tick, state = prev_snap
-            entity.pos = list(state.pos)
-            entity.velocity = list(state.velocity)
+            entity.pos[0] = state.pos[0]
+            entity.pos[1] = state.pos[1]
+            entity.velocity[0] = state.velocity[0]
+            entity.velocity[1] = state.velocity[1]
             entity.flip = state.flip
             if entity.action != state.action:
                 entity.set_action(state.action)
@@ -1723,9 +1957,13 @@ class MultiplayerGameState(State):
                 prev_tick, prev_state = buffer.buffer[-2]
                 span = newest_tick - prev_tick
                 ahead = min(self._interp_tick - newest_tick, 4.0)
-                if span > 0 and ahead > 0:
-                    entity.pos[0] += (state.pos[0] - prev_state.pos[0]) / span * ahead
-                    entity.pos[1] += (state.pos[1] - prev_state.pos[1]) / span * ahead
+                if span > 0 and ahead > 0 and prev_state.lives == state.lives:
+                    vx = (state.pos[0] - prev_state.pos[0]) / span
+                    vy = (state.pos[1] - prev_state.pos[1]) / span
+                    # Clamp extrapolated velocity so a respawn/teleport never flings off-screen
+                    if abs(vx) <= DEAD_RECKON_MAX_PX_PER_TICK and abs(vy) <= DEAD_RECKON_MAX_PX_PER_TICK:
+                        entity.pos[0] += vx * ahead
+                        entity.pos[1] += vy * ahead
 
     # --- Enemies ---
 

@@ -55,9 +55,9 @@ class GameServer:
     # Broadcast snapshot every N ticks (60 Hz with compact binary deltas)
     SNAPSHOT_INTERVAL = 1
 
-    # Broadcasts kept as delta bases (~1 s at 60 Hz): a client whose acked
+    # Broadcasts kept as delta bases (~2.1 s at 60 Hz): a client whose acked
     # snapshot is older than that gets a full snapshot
-    SNAPSHOT_HISTORY = 64
+    SNAPSHOT_HISTORY = 128
 
     # Client timeout in seconds
     CLIENT_TIMEOUT = 10.0
@@ -299,16 +299,38 @@ class GameServer:
             return  # Unknown client
 
         tick = payload.get("tick", 0)
+        if isinstance(tick, bool) or not isinstance(tick, int) or tick < 0:
+            return
         move = payload.get("move", [False, False])
+        if not isinstance(move, (list, tuple)) or len(move) != 2:
+            return
         actions = payload.get("actions", [])
         history = payload.get("history", [])
+        if not isinstance(actions, (list, tuple)) or not isinstance(history, (list, tuple)):
+            return
+        valid_history = [mv for mv in history if isinstance(mv, (list, tuple)) and len(mv) == 2]
+        valid_actions = [
+            a
+            for a in actions
+            if isinstance(a, (list, tuple))
+            and len(a) in (2, 3)
+            and not isinstance(a[0], bool)
+            and isinstance(a[0], int)
+        ]
         # The newest snapshot the client has reconstructed: the base of its
         # next delta (inputs can arrive reordered, so only ever move forward)
         snap = payload.get("snap")
-        if isinstance(snap, int) and (client.snapshot_ack is None or snap > client.snapshot_ack):
-            client.snapshot_ack = snap
+        if isinstance(snap, int) and not isinstance(snap, bool) and snap >= 0:
+            if client.snapshot_ack is None or snap > client.snapshot_ack:
+                client.snapshot_ack = snap
         previous = client.last_input_arrival
-        client.receive_input(tick, move, actions, arrival=self.transport.last_arrival, history=history)
+        client.receive_input(
+            tick,
+            list(move),
+            valid_actions,
+            arrival=self.transport.last_arrival,
+            history=valid_history,
+        )
         gap_ms = (client.last_input_arrival - previous) * 1000.0
         if previous and gap_ms >= INPUT_STALL_MS:
             self.netstats.count("input_stalls")
@@ -357,7 +379,7 @@ class GameServer:
             return
         client.last_activity = time.time()
         seq = payload.get("seq", 0)
-        if not isinstance(seq, int):
+        if isinstance(seq, bool) or not isinstance(seq, int):
             seq = 0
 
         if client.player_id != self._host_player_id:

@@ -472,3 +472,238 @@ class TestMultiplayerSPParityBugs:
         for _ in range(DEFAULT_LIFE + 2):
             renderer.render(g, surf)
         assert len(g.popups.items) == 0
+
+
+class TestSpeedAndRobustnessUpgrades:
+    """Tests for lossless compact pair codec, O(1) reconciliation, wall-grace replay,
+    teleport-safe interpolation, burst-loss recovery, and transport hardening."""
+
+    def test_codec_lossless_fixed_point_pairs_and_exact_float64(self):
+        from scripts.network.codec import _T_PAIR_DEC16, _T_PAIR_DEC32, _T_PAIR_F64, _encode_value
+
+        small_tenth = [123.4, -56.7]
+        large_tenth = [3821.5, 177.0]
+        arbitrary_f64 = [78.0, 177.29999999999998]
+
+        b1 = bytearray()
+        _encode_value(small_tenth, b1)
+        assert b1[0] == _T_PAIR_DEC16 and len(b1) == 5
+
+        b2 = bytearray()
+        _encode_value(large_tenth, b2)
+        assert b2[0] == _T_PAIR_DEC32 and len(b2) == 9
+
+        b3 = bytearray()
+        _encode_value(arbitrary_f64, b3)
+        assert b3[0] == _T_PAIR_F64 and len(b3) == 17
+
+        msg = Message("snapshot", {"a": small_tenth, "b": large_tenth, "c": arbitrary_f64})
+        raw = encode_packet(1, 0, 0, 1.0, msg)
+        decoded = decode_packet(raw)
+        assert decoded is not None
+        assert decoded[4].payload["a"] == small_tenth
+        assert decoded[4].payload["b"] == large_tenth
+        assert decoded[4].payload["c"] == arbitrary_f64
+
+    def test_o1_reconciliation_fast_path_and_mismatch_fallback(self):
+        from game import Game
+        from scripts.multiplayer_state import MPPlayer, MultiplayerGameState
+
+        g = Game(fullscreen=False)
+        g.level = 0
+        g.load_level(0)
+        g.predicting = True
+        g.replaying = False
+        hg = HeadlessGame(level=0, countdown_ticks=0)
+        p_srv = hg.add_player(1, name="Host")
+        p_cli = MPPlayer(g, list(p_srv.pos), (8, 15), 1, lives=3, respawn_pos=list(p_srv.pos))
+        g.players = [p_cli]
+        g.player = p_cli
+
+        state = MultiplayerGameState()
+        state._game = g
+        state._my_player_id = 1
+        state._phase = "playing"
+
+        class _FakeClient:
+            local_tick = 0
+            input_ack_tick = 0
+
+            def __init__(self):
+                self.hist = {}
+
+            def get_unacknowledged_inputs(self):
+                return {t: v for t, v in self.hist.items() if t > self.input_ack_tick}
+
+        cli = _FakeClient()
+        state._client = cli
+
+        snaps = []
+        for f in range(1, 30):
+            cli.local_tick = f
+            if len(snaps) >= 4:
+                ack, snap = snaps.pop(0)
+                cli.input_ack_tick = ack
+                g.hazards.sync_clock(snap.hazard_clock)
+                state._reconcile_local_player(p_cli, snap.players[0], hazard_clock=snap.hazard_clock)
+            cli.hist[f] = ((False, True), [])
+            state._predict_local((False, True), [])
+            hg._pending_steps[1] = [((1, 0), [])]
+            hg.simulate_tick()
+            snaps.append((f, SnapshotService.capture(hg, include_rng=False, network=True)))
+
+        # Perfect prediction hit the O(1) fast path on every snapshot (0 replayed ticks!)
+        assert state._stats["replayed_ticks"] == 0
+
+        # Inject a server-authoritative position divergence -> must fall back to full replay
+        ack, snap = snaps.pop(0)
+        cli.input_ack_tick = ack
+        snap.players[0].pos[0] -= 12.0
+        g.hazards.sync_clock(snap.hazard_clock)
+        state._reconcile_local_player(p_cli, snap.players[0], hazard_clock=snap.hazard_clock)
+        assert state._stats["replayed_ticks"] > 0
+
+    def test_reconciliation_preserves_wall_jump_grace_on_replay(self):
+        from game import Game
+        from scripts.multiplayer_state import MPPlayer, MultiplayerGameState
+
+        g = Game(fullscreen=False)
+        g.level = 0
+        g.load_level(0)
+        g.predicting = True
+        g.replaying = False
+        p = MPPlayer(g, [100.0, 100.0], (8, 15), 1, lives=3, respawn_pos=[100.0, 100.0])
+        p.air_time = 10
+        p.jumps = 0
+        p.wall_slide = False
+        g.players = [p]
+        g.player = p
+
+        state = MultiplayerGameState()
+        state._game = g
+        state._my_player_id = 1
+        state._phase = "playing"
+
+        class _FakeClient:
+            local_tick = 11
+            input_ack_tick = 10
+
+            def get_unacknowledged_inputs(self):
+                return {11: ((False, False), ["jump"])}
+
+        state._client = _FakeClient()
+        # Simulate saved wall-jump grace state at ack tick 10 (just left a left wall)
+        state._input_buffer.wall_grace = 4
+        state._input_buffer.wall_grace_dir = -1
+        state._predicted_states[10] = state._capture_predicted_state(p, state._input_buffer)
+
+        # Force replay via a slight x mismatch at ack tick 10; tick 11 jump must still wall-jump!
+        snap = EntitySnapshot(
+            type="player",
+            id=1,
+            pos=[101.0, 100.0],
+            velocity=[0.0, 1.0],
+            flip=False,
+            action="jump",
+            lives=3,
+            air_time=10,
+            jumps=0,
+            wall_slide=False,
+        )
+        state._reconcile_local_player(p, snap, hazard_clock=0)
+        # Wall-jump kicks velocity up (negative y) and away from the left wall (positive x)
+        assert p.velocity[1] < 0.0
+        assert p.velocity[0] > 0.0
+
+    def test_remote_interpolation_snaps_on_respawn_and_clamps_dead_reckoning(self):
+        from unittest.mock import MagicMock
+
+        from scripts.multiplayer_state import MultiplayerGameState
+
+        state = MultiplayerGameState()
+        buf = SnapshotBuffer(max_size=10, allow_reorder=True)
+        buf.push(10, EntitySnapshot("player", 2, [400.0, 200.0], [2.0, 0.0], False, "run", lives=3))
+        buf.push(11, EntitySnapshot("player", 2, [50.0, 100.0], [0.0, 0.0], False, "idle", lives=2))
+
+        entity = MagicMock()
+        entity.pos = [400.0, 200.0]
+        entity.velocity = [2.0, 0.0]
+        entity.action = "run"
+
+        # Midpoint between pre-respawn and post-respawn must snap, not lerp to x=225
+        state._interp_tick = 10.6
+        state._interpolate_onto(entity, buf)
+        assert entity.pos == [50.0, 100.0]
+
+        # Starvation dead-reckoning past a respawn must NOT fling entity to negative infinity
+        state._interp_tick = 13.0
+        state._interpolate_onto(entity, buf)
+        assert entity.pos == [50.0, 100.0]
+
+    def test_burst_loss_recovery_and_adaptive_catchup(self):
+        from scripts.network.game_client import INPUT_REDUNDANCY
+
+        assert INPUT_REDUNDANCY >= 16
+        cs = ClientState(player_id=1, player_name="Friend", address=("127.0.0.1", 5000))
+        cs.receive_input(1, [False, True], [], arrival=1.0)
+        cs.take_steps()
+
+        # Drop 12 consecutive packets (ticks 2..13); tick 14 arrives with 13 ticks of history
+        history = [[False, True] for _ in range(12)]
+        cs.receive_input(14, [False, True], [[1, "jump", 6]], arrival=1.22, history=history)
+        assert cs.tick_counts["filled"] == 0
+        # History-recovered ticks carry arrival=0.0 so RTT is not distorted by packet loss
+        assert cs.input_queue[6][1] == 0.0
+        assert cs.input_queue[14][1] == 1.22
+
+        # Large backlog (13 > 10) catches up at 4 steps/tick instead of 2
+        steps = cs.take_steps()
+        assert len(steps) == 4
+        # Drain remaining ticks and verify action fired on exact tick 6 with zero filled holes
+        all_steps = list(steps)
+        while cs.input_queue:
+            all_steps.extend(cs.take_steps())
+        assert [t for t, _, _ in all_steps] == list(range(2, 15))
+        assert next(acts for t, _, acts in all_steps if t == 6) == ["jump"]
+        assert cs.tick_counts["filled"] == 0
+
+    def test_server_ignores_malformed_input_and_client_ignores_stray_sender(self):
+        from unittest.mock import MagicMock
+
+        from scripts.network.game_client import GameClient
+        from scripts.network.game_server import GameServer
+
+        server = GameServer.__new__(GameServer)
+        server.clients = MagicMock()
+        cs = ClientState(player_id=1, player_name="P1", address=("127.0.0.1", 5000))
+        server.clients.get_client.return_value = cs
+        server.transport = MagicMock()
+        server.transport.last_arrival = 1.0
+        server.netstats = MagicMock()
+        server.game = None
+
+        # Malformed payloads (bool tick, negative tick, wrong move len, bad actions container) are rejected
+        for bad in (
+            {"tick": True, "move": [False, False]},
+            {"tick": -5, "move": [False, False]},
+            {"tick": 1, "move": [False]},
+            {"tick": 1, "move": [False, False], "actions": "bad"},
+        ):
+            server._handle_input(bad, ("127.0.0.1", 5000))
+        assert cs.last_processed_tick is None
+
+        # Valid move with a malformed action entry drops the bad action without crashing
+        server._handle_input({"tick": 1, "move": [False, False], "actions": [[True, "jump"]]}, ("127.0.0.1", 5000))
+        assert cs.queued_actions == {}
+        assert cs.late_actions == []
+
+        # GameClient ignores packets from non-server addresses
+        mock_transport = MagicMock()
+        mock_transport.receive.side_effect = [
+            (Message("server_shutdown", {}), ("10.0.0.99", 9999), PacketHeader()),
+            None,
+        ]
+        client = GameClient(server_host="127.0.0.1", server_port=7777, transport=mock_transport)
+        client._state = cs.state  # CONNECTED
+        client._process_incoming_messages()
+        assert client.is_connected  # Stray shutdown from wrong IP ignored

@@ -1038,6 +1038,8 @@ class Player(PhysicsEntity):
         rb = rect.bottom
         stomped = None
         for e in enemies:
+            if getattr(e, "stomped", False) is True:
+                continue
             ep = e.pos
             es = e.size
             ex = ep[0]
