@@ -6,6 +6,12 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 _Nothing yet._
 
+## [v3.5.1](docs/release-notes/v3.5.1.md) — 2026-12-11
+
+- **itch.io fullscreen icon:** The web title menu's link pills no longer sit under itch.io's fullscreen icon, which covered the "b" of "★ Open Source on GitHub".
+
+[Full release notes](docs/release-notes/v3.5.1.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.5.1)
+
 ## [v3.5.0](docs/release-notes/v3.5.0.md) — 2026-12-10
 
 - **Sturdier, lower-latency multiplayer:** 16-tick input redundancy, faster burst catch-up, O(1) reconciliation that keeps wall-jump grace and stomp bounces, 2-tick interpolation, a compact lossless vector codec (protocol v9), and hardening against malformed/stray UDP packets — 0 snaps across all six `mp_netbench` profiles.
