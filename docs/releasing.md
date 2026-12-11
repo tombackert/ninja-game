@@ -19,35 +19,35 @@ Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`)
 
 ## Release Checklist
 
-0. **Branch off `main`:**
+1. **Branch off `main`:**
    ```bash
    git checkout main && git pull
    git checkout -b release/X.Y.Z
    ```
-1. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
+2. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
    ```bash
    python -m tools.bench --save
    python -m tools.mp_netbench --save   # when multiplayer/netcode changed
    ```
-2. **Write release notes & update changelog:**
+3. **Write release notes & update changelog:**
    - Create `docs/release-notes/vX.Y.Z.md` in concise, player-focused prose.
    - Move `## [Unreleased]` highlights into `## [vX.Y.Z]` in `CHANGELOG.md` with date and links.
-3. **Bump versions & verify consistency:**
+4. **Bump versions & verify consistency:**
    ```bash
    python tools/release.py --bump X.Y.Z
    python tools/release.py --check X.Y.Z --allow-dirty
    ```
-4. **Run full CI, commit & open the PR:**
+5. **Run full CI, commit & open the PR:**
    ```bash
    ./tools/ci.sh --dirty
    git commit -m "chore: prepare release X.Y.Z"
    python tools/release.py --check X.Y.Z
    ./tools/ci.sh
    git push -u origin release/X.Y.Z
-   gh pr create --base main --title "Release X.Y.Z: <headline>"
+   gh pr create --base main --title "Release X.Y.Z: <headline>" --body-file docs/release-notes/vX.Y.Z.md
    ```
-   Merge the PR once `lint` and `test` are green.
-5. **Tag the merge & publish:**
+   Merge the PR once `lint` and `test` are green. Merging builds `main` but publishes nothing; only the tag publishes.
+6. **Tag the merge & publish:**
    ```bash
    git checkout main && git pull
    python tools/release.py --check X.Y.Z
