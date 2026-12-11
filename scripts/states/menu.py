@@ -313,7 +313,7 @@ class MenuState(State):
             self._link_hits = draw_link_pills(
                 surface,
                 community_links(),
-                right=w - 20,
+                right=w - 56 if web_runtime.is_web() else w - 20,
                 bottom=h - 14,
                 hover_pos=self._hover_pos,
             )
