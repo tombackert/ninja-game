@@ -36,7 +36,7 @@ Green locally means green on GitHub. `tools/ci.sh lint` or `tools/ci.sh test` ru
 4. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything players notice.
 5. Open the PR against `main` and fill in the template.
 
-`main` is protected: every change lands through a pull request with green `lint` and `test` checks and is squash-merged.
+`main` is protected: every change lands through a pull request with green `lint` and `test` checks and is merged with a merge commit.
 On a first-time contributor's PR, CI starts once a maintainer approves the run.
 
 ## License
