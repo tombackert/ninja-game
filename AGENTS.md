@@ -1,0 +1,28 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in this repository. Humans: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Python / pygame-ce game. Game code in `scripts/`, tests in `tests/`, tooling in `tools/`, docs in `docs/`.
+
+## Setup
+
+```bash
+pip install -r requirements.txt && pip install -e .
+pre-commit install
+ninja-game          # also: ninja-editor, ninja-server
+```
+
+## Checks
+
+- `tools/ci.sh` runs `lint` (ruff, black, mypy) and `test` (pytest) as CI does. Run it before every push.
+- It checks committed `HEAD` only; `--dirty` checks the working tree. `tools/ci.sh lint` or `test` runs one job.
+- It needs the exact Python in `.python-version`: `pyenv install "$(cat .python-version)"` if missing.
+
+## Git and PRs
+
+- Never commit to `main`. It accepts only PRs that are up to date with `main` and have green `lint` and `test`.
+- Work on a branch off `main` named `<tag>/<topic>` (e.g. `fix/shuriken-walls`) and open a PR using the template.
+- PRs are merged with a merge commit, so every commit stays in history: keep each one meaningful.
+- Commit subject: `<tag>: <imperative summary>`, lowercase. Tags: `add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`.
+- Player-facing changes: add a line under `## [Unreleased]` in `CHANGELOG.md`.
+- Releases: follow [docs/releasing.md](docs/releasing.md).

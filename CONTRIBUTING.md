@@ -9,14 +9,14 @@ Thanks for helping out! Bug reports, levels, fixes and features are all welcome.
 
 ## Setup
 
-Python 3.12 (see `.python-version`) is what CI uses; 3.10+ runs the game.
+The game runs on Python 3.10+. `tools/ci.sh` needs the exact version in `.python-version` (`pyenv install "$(cat .python-version)"`).
 
 ```bash
 git clone https://github.com/<you>/ninja-game.git && cd ninja-game
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && pip install -e .
 pre-commit install          # ruff + black on every commit
-ninja-game                  # play; editor.py opens the level editor
+ninja-game                  # play; ninja-editor opens the level editor
 ```
 
 ## Before you open a pull request
@@ -29,14 +29,14 @@ Green locally means green on GitHub. `tools/ci.sh lint` or `tools/ci.sh test` ru
 
 ## Pull requests
 
-1. Fork the repo and branch off `main` (`fix/...`, `add/...`, `docs/...`).
+1. Fork the repo and branch off `main`, named after the commit tag (`fix/...`, `add/...`, `docs/...`).
 2. Keep each PR to one change; small PRs get reviewed and merged faster.
 3. Commit subjects follow `<tag>: <short imperative summary>`, lowercase, e.g. `fix: stop shuriken passing through thin walls`.
    Tags: `add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`.
 4. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything players notice.
 5. Open the PR against `main` and fill in the template.
 
-`main` is protected: every change lands through a pull request with green `lint` and `test` checks and is merged with a merge commit.
+`main` is protected: every change lands through a pull request that is up to date with `main`, has green `lint` and `test` checks, and is merged with a merge commit.
 On a first-time contributor's PR, CI starts once a maintainer approves the run.
 
 ## License

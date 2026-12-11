@@ -13,36 +13,46 @@ Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`)
 
 ### Guiding Principles
 
-- **`main` stays releasable:** Every code push to `main` passes CI (`./tools/ci.sh`). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
+- **`main` stays releasable:** `main` is protected; every change, release prep included, lands through a pull request that passes CI (`lint` + `test`, as `./tools/ci.sh` runs them). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
 - **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready.
 - **One source of truth per release:** Detailed player-facing notes live in `docs/release-notes/vX.Y.Z.md` and automatically populate GitHub Releases (`.github/workflows/desktop-build.yml`).
 
 ## Release Checklist
 
-1. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
+1. **Branch off `main`:**
+   ```bash
+   git checkout main && git pull
+   git checkout -b release/X.Y.Z
+   ```
+2. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
    ```bash
    python -m tools.bench --save
    python -m tools.mp_netbench --save   # when multiplayer/netcode changed
    ```
-2. **Write release notes & update changelog:**
+3. **Write release notes & update changelog:**
    - Create `docs/release-notes/vX.Y.Z.md` in concise, player-focused prose.
    - Move `## [Unreleased]` highlights into `## [vX.Y.Z]` in `CHANGELOG.md` with date and links.
-3. **Bump versions & verify consistency:**
+4. **Bump versions & verify consistency:**
    ```bash
    python tools/release.py --bump X.Y.Z
    python tools/release.py --check X.Y.Z --allow-dirty
    ```
-4. **Run full CI & commit:**
+5. **Run full CI, commit & open the PR:**
    ```bash
    ./tools/ci.sh --dirty
    git commit -m "chore: prepare release X.Y.Z"
    python tools/release.py --check X.Y.Z
    ./tools/ci.sh
+   git push -u origin release/X.Y.Z
+   gh pr create --base main --title "Release X.Y.Z: <headline>" --body-file docs/release-notes/vX.Y.Z.md
    ```
-5. **Tag & publish:**
+   Merge the PR once `lint` and `test` are green. Merging builds `main` but publishes nothing; only the tag publishes.
+6. **Tag the merge & publish:**
    ```bash
+   git checkout main && git pull
+   python tools/release.py --check X.Y.Z
    git tag -a vX.Y.Z -m "Ninja Game X.Y.Z"
-   git push origin main vX.Y.Z
+   git push origin vX.Y.Z
    ```
    Pushing the `vX.Y.Z` tag triggers:
    - `.github/workflows/desktop-build.yml` — builds Windows/macOS zips and publishes/updates the GitHub Release using `docs/release-notes/vX.Y.Z.md`.
