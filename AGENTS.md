@@ -1,28 +1,24 @@
-# Agent guide
+# AGENTS.md
 
-Instructions for AI coding agents working in this repository. Humans: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Python 3.12 / pygame game. Entry points in `scripts/launcher.py`; game code in `scripts/`, tests in `tests/`, tooling in `tools/`, docs in `docs/`.
 
-## Workflow
+## Setup
 
-- **Never commit to `main`.** `main` is protected: changes land only through a pull request with green `lint` and `test` checks. Direct pushes are rejected, by anyone.
-- Branch off an up-to-date `main`: `fix/...`, `add/...`, `perf/...`, `refactor/...`, `docs/...`, `chore/...`.
-- Run `tools/ci.sh` before pushing. It runs the same `lint` (ruff, black, mypy) and `test` (pytest) jobs as GitHub; green locally means green there.
-- Open a PR against `main` and fill in `.github/pull_request_template.md`. PRs are merged with a merge commit (squash and rebase are off), so keep each commit meaningful.
-- Commit subjects: `<tag>: <short imperative summary>`, lowercase tag, no trailing period. Tags: `add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`.
-- Player-facing changes get a line under `## [Unreleased]` in `CHANGELOG.md`.
-- Releases follow [docs/releasing.md](docs/releasing.md): the release prep goes through a PR, the `vX.Y.Z` tag is pushed after the merge.
-
-## Layout
-
-- `app.py` — main loop shared by desktop and web; `scripts/launcher.py` — `ninja-game`, `ninja-editor`, `ninja-server` entry points.
-- `scripts/` — game code (states, entities, rendering, AI, `network/`, `duel/`).
-- `data/` — levels, maps, images, models. `tests/` — pytest suite. `tools/` — CI, release, benchmarks.
-- `docs/` — architecture, multiplayer, campaign, release notes.
+```bash
+pip install -r requirements.txt && pip install -e .
+pre-commit install
+```
 
 ## Checks
 
-```bash
-tools/ci.sh            # lint + test on a clean checkout of HEAD
-tools/ci.sh --dirty    # same, on the working tree
-tools/ci.sh lint       # or: test
-```
+- `tools/ci.sh` runs lint (ruff, black, mypy) and test (pytest) exactly as CI does. Run it before every push.
+- `tools/ci.sh lint|test` runs one job; `--dirty` checks the working tree instead of HEAD.
+
+## Git and PRs
+
+- Never commit to `main`: it only accepts PRs with green `lint` and `test`.
+- Work on a branch off `main` (`fix/`, `add/`, `docs/`, `chore/`, ...) and open a PR using the template.
+- PRs are merged with a merge commit; keep each commit meaningful.
+- Commit subject: `<tag>: <imperative summary>`, lowercase tag (`add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`).
+- Player-facing changes: add a line under `## [Unreleased]` in `CHANGELOG.md`.
+- Releases: follow `docs/releasing.md`.
