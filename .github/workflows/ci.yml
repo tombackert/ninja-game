@@ -4,8 +4,12 @@ name: CI
 # packages of requirements-ci.txt. `tools/ci.sh` runs the same jobs locally on
 # a clean checkout of HEAD: green there means green here.
 
+# Pull requests (forks included) run on pull_request; main runs again after each
+# merge. Branch pushes without a pull request run no CI.
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
