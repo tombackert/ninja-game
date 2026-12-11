@@ -138,7 +138,7 @@ python tools/trailer.py --cut trailer         # render trailer / --cut teaser / 
   title   = {Ninja Game: A Deterministic 2D Platformer with Modular AI},
   year    = {2026},
   url     = {https://github.com/tombackert/ninja-game},
-  version = {3.5.0}
+  version = {3.5.1}
 }
 ```
 
