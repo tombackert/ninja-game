@@ -5,6 +5,13 @@
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
 
+## Open Experiments
+- **2x pixel-density art (to be continued)**: The world drawn at twice the pixel density (e.g. the 14x18 ninja at 28x36, 16x16 tiles at 32x32, same size on screen) with machine-made 2x twins of all art, behind `NINJA_HD=1`. Spike, frame-time measurements and screenshots on branch `chore/hd-art-spike` (`docs/experiments/hd-art-spike.md`): about 2x today's frame time (close camera 4.8–6.1 ms p50, under 9 ms p99 on an M1), finer stone, grass, characters and smooth light. Next steps:
+	- Measure the web build's frame time at 2x
+	- Hand-drawn 2x art file by file via `data/images_hd/`, starting with the player and one world's tiles
+	- Make twins at build time instead of in the menu preload
+	- Cut the remaining per-pixel cost (silhouette outline pass, render chunk builds when the camera reaches a new row)
+
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
 - Redesign moving platforms with a Japanese ninja aesthetic
