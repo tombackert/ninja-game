@@ -23,6 +23,9 @@
 - Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
+- More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
+- Lighting polish: smarter light-source placement logic (e.g. no torches next to crystals that already glow)
+- Improve and refine auto-tile logic: handle single-row/single-column tile runs (currently no rule applies) and other uncovered edge cases
 
 ## Campaign, Enemies & Level Pipeline
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
