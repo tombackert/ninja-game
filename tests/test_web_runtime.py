@@ -509,6 +509,22 @@ def test_web_arrow_key_normalization_and_template_guards(monkeypatch: pytest.Mon
         assert token in tmpl
 
 
+def test_latency_probe_only_when_the_page_installs_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert web_runtime.latency_probe() is None  # desktop
+
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace())
+    assert web_runtime.latency_probe() is None  # page opened without ?latency
+
+    probe = SimpleNamespace(poll=lambda n: None, flip=lambda *a: None)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace(__ninjaLatency=probe))
+    assert web_runtime.latency_probe() is probe
+
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    for token in ("initLatencyProbe", "__ninjaLatency", "ninja_game_v1:latency", "P.summary", "P.poll", "P.flip"):
+        assert token in tmpl
+
+
 def test_poll_web_gamepads_bridge_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     # Desktop / no browser window -> empty list
     monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)

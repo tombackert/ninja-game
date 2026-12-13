@@ -499,6 +499,87 @@ function show_infobox() {
         return out === null ? "" : JSON.stringify(out);
     };
 })();
+
+// Input-latency probe, off unless the page URL has ?latency or localStorage
+// holds "ninja_game_v1:latency" = "1" (works inside the itch.io iframe too).
+// app.py calls poll(n) after each event poll (n = keydowns it got) and flip()
+// after each present; __ninjaLatency.summary() reports keydown -> poll -> flip
+// times, frame intervals and the browser's own Event Timing for keydowns.
+(function initLatencyProbe() {
+    let on = false;
+    try {
+        on = /[?&]latency\b/.test(location.search) || localStorage.getItem("ninja_game_v1:latency") === "1";
+    } catch (_) {}
+    if (!on) return;
+    const MAX = 5000;
+    const push = (arr, v) => { if (arr.length < MAX) arr.push(v); };
+    const P = { keys: [], samples: [], flips: [], rafs: [], polls: [], timing: [], update: [], render: [], present: [] };
+    let rafCount = 0, lastRaf = 0, lastFlip = 0;
+    function onRaf(ts) {
+        if (lastRaf) push(P.rafs, ts - lastRaf);
+        lastRaf = ts;
+        rafCount++;
+        requestAnimationFrame(onRaf);
+    }
+    requestAnimationFrame(onRaf);
+    window.addEventListener("keydown", (ev) => {
+        if (!ev.repeat) P.keys.push({ t: performance.now(), raf: rafCount });
+    }, { capture: true, passive: true });
+    try {
+        new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) {
+                if (e.name === "keydown") push(P.timing, { delay: e.processingStart - e.startTime, dur: e.duration });
+            }
+        }).observe({ type: "event", durationThreshold: 16, buffered: true });
+    } catch (_) {}
+    let pollT = 0, polled = [];
+    P.poll = function (n) {
+        pollT = performance.now();
+        push(P.polls, pollT - lastRaf);
+        polled = P.keys.splice(0, Math.min(n, P.keys.length));
+    };
+    P.flip = function (updateMs, renderMs, presentMs) {
+        const t = performance.now();
+        if (lastFlip) push(P.flips, t - lastFlip);
+        if (typeof updateMs === "number") {
+            push(P.update, updateMs);
+            push(P.render, renderMs);
+            push(P.present, presentMs);
+        }
+        lastFlip = t;
+        for (const k of polled) {
+            push(P.samples, { wait: pollT - k.t, work: t - pollT, e2e: t - k.t, rafs: rafCount - k.raf });
+        }
+        polled = [];
+    };
+    P.reset = function () {
+        for (const k of ["keys", "samples", "flips", "rafs", "polls", "timing", "update", "render", "present"]) P[k].length = 0;
+    };
+    function stats(vals) {
+        const s = vals.slice().sort((a, b) => a - b);
+        const q = (p) => (s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10 : null);
+        return { n: s.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1) };
+    }
+    P.summary = function () {
+        const col = (k) => P.samples.map((x) => x[k]);
+        return {
+            key_to_poll_ms: stats(col("wait")),
+            poll_to_flip_ms: stats(col("work")),
+            key_to_flip_ms: stats(col("e2e")),
+            rafs_until_poll: stats(col("rafs")),
+            frame_interval_ms: stats(P.flips),
+            update_ms: stats(P.update),
+            render_ms: stats(P.render),
+            present_ms: stats(P.present),
+            raf_interval_ms: stats(P.rafs),
+            poll_after_raf_ms: stats(P.polls),
+            frames_over_20ms: P.flips.filter((x) => x > 20).length,
+            event_timing_delay_ms: stats(P.timing.map((x) => x.delay)),
+            event_timing_duration_ms: stats(P.timing.map((x) => x.dur)),
+        };
+    };
+    window.__ninjaLatency = P;
+})();
 </script>
 
     <title>{{cookiecutter.title}}</title>
