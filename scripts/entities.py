@@ -1263,6 +1263,9 @@ class Player(PhysicsEntity):
         if (self.collisions["right"] or self.collisions["left"]) and self.air_time > 4:
             self.wall_slide = True
             self.spin = 0
+            # The wall holds the player: still airborne, but a slide is no fall
+            # toward AIR_TIME_FATAL (the count starts over on leaving the wall)
+            self.air_time = 5
             self.velocity[1] = min(self.velocity[1], WALL_SLIDE_MAX_SPEED)
             if self.collisions["right"]:
                 self.flip = False
