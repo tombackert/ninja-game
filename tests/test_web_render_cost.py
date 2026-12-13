@@ -15,6 +15,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from scripts import menu_demo, web_runtime  # noqa: E402
+from scripts.atmosphere import Atmosphere  # noqa: E402
 from scripts.ui import UI  # noqa: E402
 
 SIZE = (1280, 720)
@@ -84,3 +85,19 @@ def test_the_mask_outline_draws_the_blended_outline(monkeypatch, kind):
     # The same picture, up to the 1-step rounding of a surface-alpha blend
     assert max(abs(a - b) for a, b in zip(desktop, browser)) <= 1
     assert desktop != pygame.image.tobytes(backdrop(), "RGBA")  # (there is an outline)
+
+
+def test_the_grade_blits_what_a_blend_fill_would(monkeypatch):
+    atmo = Atmosphere("background-mars.png")
+    rng = random.Random(3)
+    for flags in (0, pygame.SRCALPHA):
+        surf = pygame.Surface((64, 36), flags)
+        for x in range(64):
+            for y in range(36):
+                rgb = (rng.randrange(256), rng.randrange(256), rng.randrange(256))
+                surf.set_at((x, y), (*rgb, rng.choice((0, 90, 255))))
+        expected = surf.copy()
+        expected.fill(atmo._grade_mul, special_flags=pygame.BLEND_RGB_MULT)
+        expected.fill(atmo._grade_add, special_flags=pygame.BLEND_RGB_ADD)
+        atmo.grade_level(surf)
+        assert pygame.image.tobytes(surf, "RGBA") == pygame.image.tobytes(expected, "RGBA")
