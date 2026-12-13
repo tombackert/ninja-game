@@ -4,7 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-_Nothing yet._
+- **No more deaths from long wall-slides:** Sliding down a tall wall no longer counts as a fatal fall and triggers a respawn (single player and multiplayer); real falls off the wall still do.
 
 ## [v3.5.1](docs/release-notes/v3.5.1.md) — 2026-12-11
 

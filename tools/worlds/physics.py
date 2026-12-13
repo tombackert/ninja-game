@@ -438,6 +438,7 @@ def step(s: tuple, m: int, solids: set) -> tuple:
     wall = False
     if (right or left) and air > 4:
         wall = True
+        air = 5  # the wall holds the player: no fall toward AIR_TIME_FATAL
         if vy > WALL_SLIDE_MAX_SPEED:
             vy = WALL_SLIDE_MAX_SPEED
         flip = not right

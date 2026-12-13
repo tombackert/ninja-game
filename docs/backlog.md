@@ -1,7 +1,6 @@
 # Backlog
 
 ## Next Up
-- **Fix unintended respawn on long wall-slides**: Discovered in the cave level -prolonged wall-sliding can push `air_time` past `AIR_TIME_FATAL` (`scripts/entities.py`, `scripts/network/headless_game.py`) and trigger a death/respawn. Add a regression test and ensure wall-sliding caps or resets `air_time` cleanly without breaking real fall-out deaths.
 - **Investigate intermittent web-build input lag**: Measure whether occasional input delay in the browser/pygbag build is real or perceived - instrument input-to-render latency, event-queue handling, and async frame pacing in the web runtime, and fix any confirmed bottlenecks.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
