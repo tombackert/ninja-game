@@ -1,7 +1,7 @@
 # Backlog
 
 ## Next Up
-- **Investigate intermittent web-build input lag**: Measure whether occasional input delay in the browser/pygbag build is real or perceived - instrument input-to-render latency, event-queue handling, and async frame pacing in the web runtime, and fix any confirmed bottlenecks.
+- **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display; if frames still miss 60 FPS there, decide on a fixed-timestep catch-up so the game keeps its speed.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
 
@@ -43,6 +43,9 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `fix/web-input-lag`
+- [x] **Investigate intermittent web-build input lag**: Measured with a switchable in-page probe (`?latency`): the input path reads every key on the next frame, but per-pixel blends cost ~9 ns a pixel in WASM, so the title screen ran at ~37 FPS and gameplay used ~70 % of the frame budget on an M1. Mask-based world outline, blit-based grade, menu shades at game size and the underwater ambience decoded at level start bring the menu to 60 FPS (render 25 -> 14 ms) and gameplay render to 7-8 ms (`docs/experiments/web-input-latency.md`).
 
 ## Completed on `perf/multiplayer-robustness`
 - [x] **Multiplayer speed, robustness & tougher benchmarks**: Upgraded `tools/mp_netem.py` (correlated jitter, packet duplication, bidirectional congestion spikes, asymmetric loss) and `tools/mp_netbench.py` (`burst_wlan`, Level 9 `heavy_combat` workload, `--check` regression guardrails). Fixed reconciliation wall-jump grace & past-enemy replay desync (eliminating 20 px `heavy_combat` snaps), added O(1) zero-replay prediction fast path (reconcile p95 `0.19 -> 0.01 ms`), lossless fixed-point 2D vector codec + enemy-only delta/snapshot fast paths (`-18%` Level 9 delta/bandwidth, `-67%` delta CPU), 60 Hz 2-tick interpolation settle (`-15–20 ms` view age), teleport-safe interpolation, 16-tick input redundancy + adaptive burst catch-up, and malformed/stray UDP packet hardening.
