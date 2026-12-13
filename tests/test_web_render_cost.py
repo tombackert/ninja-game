@@ -101,3 +101,25 @@ def test_the_grade_blits_what_a_blend_fill_would(monkeypatch):
         expected.fill(atmo._grade_add, special_flags=pygame.BLEND_RGB_ADD)
         atmo.grade_level(surf)
         assert pygame.image.tobytes(surf, "RGBA") == pygame.image.tobytes(expected, "RGBA")
+
+
+def test_the_browser_draws_the_menu_demo_at_game_size_then_upscales_it(monkeypatch):
+    clips = list(menu_demo.load_clips())[:1]
+    pictures = []
+
+    def shade(picture):
+        pictures.append(picture.get_size())
+        picture.fill((255, 0, 0), (0, 0, 2, 2))
+
+    _web(monkeypatch, True)
+    demo = menu_demo.MenuDemo(clips)
+    surface = pygame.Surface(SIZE, 0, pygame.display.get_surface())
+    demo.render(surface, overlay=shade)
+    assert pictures == [GAME]
+    # The shade went on before the upscale: one game pixel is 2x2 window pixels
+    assert surface.get_at((3, 3))[:3] == (255, 0, 0) and surface.get_at((4, 4))[:3] != (255, 0, 0)
+
+    _web(monkeypatch, False)
+    pictures.clear()
+    demo.render(surface, overlay=shade)
+    assert pictures == [SIZE]  # the desktop shades the window-sized picture

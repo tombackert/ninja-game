@@ -209,6 +209,18 @@ class DuelSetupState(State):
         self._am = AssetManager.get()
         self._skin_cache: Dict[int, Any] = {}
         self._row_rects: List[pygame.Rect] = []
+        self._scrim_surf: Optional[pygame.Surface] = None
+
+    def _scrim(self, size: Tuple[int, int]) -> pygame.Surface:
+        """The subtle dark scrim over the backdrop (built once per size): one
+        colour and one surface alpha, far faster to blend in the browser than
+        a new per-pixel-alpha surface each frame."""
+        scrim = self._scrim_surf
+        if scrim is None or scrim.get_size() != size:
+            scrim = self._scrim_surf = pygame.Surface(size)
+            scrim.fill((8, 12, 24))
+            scrim.set_alpha(175)
+        return scrim
 
     def _skin_frame(self, skin_idx: int) -> Optional[pygame.Surface]:
         if skin_idx not in self._skin_cache:
@@ -281,16 +293,14 @@ class DuelSetupState(State):
 
             demo = menu_demo.menu_demo()
             if demo is not None:
-                demo.render(surface)
+                # Subtle dark scrim, over the picture before the browser upscales it
+                demo.render(surface, overlay=lambda pic: pic.blit(self._scrim(pic.get_size()), (0, 0)))
             else:
                 surface.fill((12, 16, 30))
+                surface.blit(self._scrim((w, h)), (0, 0))
         except Exception:
             surface.fill((12, 16, 30))
-
-        # Subtle dark scrim
-        scrim = pygame.Surface((w, h), pygame.SRCALPHA)
-        scrim.fill((8, 12, 24, 175))
-        surface.blit(scrim, (0, 0))
+            surface.blit(self._scrim((w, h)), (0, 0))
 
         card_w = min(900, w - 48)
         card_h = min(560, h - 48)

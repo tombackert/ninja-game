@@ -44,11 +44,12 @@ import re
 from bisect import bisect_right
 from contextlib import contextmanager
 from functools import lru_cache
-from typing import Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 
 import pygame
 
 from game import Game
+from scripts import web_runtime
 from scripts.entity_id import EntityIDGenerator
 from scripts.logger import get_logger
 from scripts.rng_service import RNGService
@@ -348,6 +349,7 @@ class MenuDemo:
         self._fade_out: Optional[int] = None  # frames into the fade to black
         self._fade_in = FADE_FRAMES
         self._black: Optional[pygame.Surface] = None
+        self._small: Optional[pygame.Surface] = None  # the game-sized picture (browser)
         # The demo's own place in the shared RNG and entity ids
         self._rng_state = RNGService.get().get_state()
         self._id_state = EntityIDGenerator.get().get_state()
@@ -459,22 +461,50 @@ class MenuDemo:
         g.update_camera()
 
     # Drawing ----------------------------------------------------------
-    def render(self, surface: pygame.Surface) -> None:
-        """The world over the whole of `surface`, without HUD, faded between clips."""
+    def render(self, surface: pygame.Surface, overlay: Optional[Callable[[pygame.Surface], None]] = None) -> None:
+        """The world over the whole of `surface`, without HUD, faded between
+        clips, then `overlay(picture)`: a menu's shade over the picture.
+
+        In the browser the picture is the game-sized world upscaled as it is
+        (direct_world_upscale), so it is drawn, faded and shaded at game size
+        and upscaled last: blends there cost a quarter of the window's pixels
+        (the title screen's scrim: 4.9 -> 1.2 ms a frame).
+        """
         g = self.game
+        picture = self._picture(surface)
         scroll = g.scroll[0]
         g.scroll[0] = scroll - CAMERA_LEAD * g.BASE_W
         try:
             with self._own_randomness():
-                self.renderer.render(g, surface, clean=True)
+                self.renderer.render(g, picture, clean=True)
         finally:
             g.scroll[0] = scroll
         alpha = self.fade_alpha()
         if alpha:
-            if self._black is None or self._black.get_size() != surface.get_size():
-                self._black = pygame.Surface(surface.get_size())
+            if self._black is None or self._black.get_size() != picture.get_size():
+                self._black = pygame.Surface(picture.get_size())
             self._black.set_alpha(alpha)
-            surface.blit(self._black, (0, 0))
+            picture.blit(self._black, (0, 0))
+        if overlay is not None:
+            overlay(picture)
+        if picture is not surface:
+            pygame.transform.scale(picture, surface.get_size(), surface)
+
+    def _picture(self, surface: pygame.Surface) -> pygame.Surface:
+        """Where render draws: `surface`, or in the browser a buffer of the
+        game's view size in `surface`'s format (upscaled onto it after)."""
+        if not web_runtime.capabilities().direct_world_upscale:
+            return surface
+        g: Any = self.game
+        if hasattr(g, "sync_camera_zoom"):
+            g.sync_camera_zoom()
+        size = (int(getattr(g, "view_w", g.BASE_W)), int(getattr(g, "view_h", g.BASE_H)))
+        if size == surface.get_size():
+            return surface
+        small = self._small
+        if small is None or small.get_size() != size or small.get_masks() != surface.get_masks():
+            small = self._small = pygame.Surface(size, 0, surface)
+        return small
 
     def fade_alpha(self) -> int:
         """How dark the picture is (0-255): the fade between clips."""
@@ -528,18 +558,20 @@ def backdrop(surface: pygame.Surface, shade: int = SHADE_ALPHA) -> bool:
     demo = menu_demo()
     if demo is None:
         return False
+
+    def dim(picture: pygame.Surface) -> None:
+        global _SHADE
+        if _SHADE is None or _SHADE.get_size() != picture.get_size():
+            _SHADE = pygame.Surface(picture.get_size())
+            _SHADE.fill(SHADE_COLOR)
+        _SHADE.set_alpha(shade)
+        picture.blit(_SHADE, (0, 0))
+
     try:
-        demo.render(surface)
+        demo.render(surface, overlay=dim if shade else None)
     except Exception as exc:  # the menus work without it
         disable(exc)
         return False
-    if shade:
-        global _SHADE
-        if _SHADE is None or _SHADE.get_size() != surface.get_size():
-            _SHADE = pygame.Surface(surface.get_size())
-            _SHADE.fill(SHADE_COLOR)
-        _SHADE.set_alpha(shade)
-        surface.blit(_SHADE, (0, 0))
     return True
 
 
