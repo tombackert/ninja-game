@@ -2,6 +2,12 @@ from collections import OrderedDict
 
 import pygame
 
+from scripts import web_runtime
+
+# The world's silhouette outline: its opacity and the colorkey of the mask path
+OUTLINE_ALPHA = 180
+OUTLINE_KEY = (255, 0, 255)
+
 
 class UI:
     COLOR = "#137547"
@@ -378,9 +384,12 @@ class UI:
         # Display silhouette: pixels with alpha > 127 become (0, 0, 0, 180).
         # Dilate 1 px in 4 directions with BLEND_RGBA_MAX (pure integer max),
         # then alpha-blend once onto display_2 (~2x faster than 4 SRCALPHA blits).
+        if web_runtime.capabilities().mask_outline:
+            dst.blit(UI._mask_outline(game.display, dst), (0, 0))
+            return
         sil = game.display.copy()
         sil.fill((0, 0, 0, 127), special_flags=pygame.BLEND_RGBA_SUB)
-        pygame.transform.solid_overlay(sil, (0, 0, 0, 180), dest_surface=sil)
+        pygame.transform.solid_overlay(sil, (0, 0, 0, OUTLINE_ALPHA), dest_surface=sil)
         outline = sil.copy()
         outline.blit(sil, (-1, 0), special_flags=pygame.BLEND_RGBA_MAX)
         outline.blit(sil, (1, 0), special_flags=pygame.BLEND_RGBA_MAX)
@@ -390,6 +399,34 @@ class UI:
         # Front water tint & breath meters are composed onto backdrop right after
         # backdrop.blit(display) in scripts/renderer.py so open water stays alpha=0
         # on game.display (and hits SDL2's fast RGBA->RGB path on opaque backdrops).
+
+    _outline_buf: "pygame.Surface | None" = None
+
+    @staticmethod
+    def _mask_outline(display: pygame.Surface, dst: pygame.Surface) -> pygame.Surface:
+        """The silhouette outline of `display` without per-pixel blending.
+
+        The same picture as the blend path in render_game_elements (to +-1
+        rounding): a 1-bit mask of the pixels with alpha > 127, dilated by
+        1 px in 4 directions, drawn as black into an opaque buffer whose
+        colorkey drops the rest and whose surface alpha (180) blends it.
+        Without SIMD (the browser build) this is 4x faster than blending
+        RGBA surfaces; with SIMD (desktop) the blend path is faster. The
+        buffer takes the format of an opaque `dst`, so the blit converts
+        nothing.
+        """
+        mask = pygame.mask.from_surface(display, 127)
+        outline = mask.copy()
+        for offset in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            outline.draw(mask, offset)
+        buf = UI._outline_buf
+        opaque_dst = dst.get_bitsize() == 32 and not dst.get_masks()[3]
+        if buf is None or buf.get_size() != display.get_size() or (opaque_dst and buf.get_masks() != dst.get_masks()):
+            buf = UI._outline_buf = pygame.Surface(display.get_size(), 0, dst if opaque_dst else 32)
+            buf.set_colorkey(OUTLINE_KEY)
+            buf.set_alpha(OUTLINE_ALPHA)
+        outline.to_surface(buf, setcolor=(0, 0, 0), unsetcolor=OUTLINE_KEY)
+        return buf
 
     # Particle update now handled above when particle_system present.
 

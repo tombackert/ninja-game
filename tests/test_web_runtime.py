@@ -265,6 +265,7 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert desk.compose_world_at_game_res is False
     assert desk.direct_world_upscale is False
     assert desk.demo_realtime_catchup is False
+    assert desk.mask_outline is False
     assert desk.menu_preload_budget_ms == 3.5
     assert desk.default_music_volume == 0.0
     assert desk.default_sound_volume == 0.0
@@ -286,6 +287,7 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert web.compose_world_at_game_res is True
     assert web.direct_world_upscale is True
     assert web.demo_realtime_catchup is True
+    assert web.mask_outline is True
     assert web.menu_preload_budget_ms == 2.0
     assert web.default_music_volume == web_runtime.WEB_DEFAULT_MUSIC_VOLUME
     assert web.default_sound_volume == web_runtime.WEB_DEFAULT_SOUND_VOLUME

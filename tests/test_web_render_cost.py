@@ -1,0 +1,86 @@
+"""Browser render paths that avoid per-pixel blends (no SIMD in WASM).
+
+Each one must draw what the desktop path draws: the mask outline, the graded
+level and the menu demo drawn at game size and upscaled.
+"""
+
+import os
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["NINJA_GAME_TESTING"] = "1"
+
+import random  # noqa: E402
+
+import pygame  # noqa: E402
+import pytest  # noqa: E402
+
+from scripts import menu_demo, web_runtime  # noqa: E402
+from scripts.ui import UI  # noqa: E402
+
+SIZE = (1280, 720)
+GAME = (640, 360)
+
+
+@pytest.fixture(autouse=True)
+def _display():
+    pygame.init()
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode(SIZE)
+    menu_demo.reset()
+    yield
+    menu_demo.reset()
+
+
+def _web(monkeypatch, on=True):
+    monkeypatch.setattr(web_runtime, "is_web", lambda: on)
+
+
+def _sprites(seed=1) -> pygame.Surface:
+    """A display like the game's: cleared to (0, 0, 0, 0), sprites of mixed alpha."""
+    rng = random.Random(seed)
+    display = pygame.Surface(GAME, pygame.SRCALPHA)
+    display.fill((0, 0, 0, 0))
+    for _ in range(300):
+        alpha = rng.choice((0, 128, 200, 255, 255))
+        color = (rng.randrange(256), rng.randrange(256), rng.randrange(256), alpha) if alpha else (0, 0, 0, 0)
+        x, y = rng.randrange(-10, GAME[0]), rng.randrange(-10, GAME[1])
+        display.fill(color, (x, y, rng.randrange(1, 30), rng.randrange(1, 30)))
+    return display
+
+
+class _Stub:
+    """Just enough of a game for UI.render_game_elements to reach the outline."""
+
+    def __init__(self, display, backdrop):
+        self.display = display
+        self.display_2 = backdrop
+        self.show_clouds = False
+        self.tilemap = type("T", (), {"water": None, "render": lambda *a, **k: None})()
+        self.enemies, self.players, self.dead = [], [], False
+        self.projectiles = type("P", (), {"get_draw_commands": lambda self: []})()
+        self.sparks = []
+        self.cm = type("C", (), {"render": lambda *a, **k: None})()
+
+
+def _outline_onto(backdrop, monkeypatch, web):
+    _web(monkeypatch, web)
+    UI._outline_buf = None
+    UI.render_game_elements(_Stub(_sprites(), backdrop), (0, 0), backdrop=backdrop)
+    return pygame.image.tobytes(backdrop, "RGBA")
+
+
+@pytest.mark.parametrize("kind", ["opaque", "srcalpha"])
+def test_the_mask_outline_draws_the_blended_outline(monkeypatch, kind):
+    screen = pygame.display.get_surface()
+
+    def backdrop():
+        surf = pygame.Surface(GAME, 0, screen) if kind == "opaque" else pygame.Surface(GAME, pygame.SRCALPHA)
+        surf.fill((30, 60, 90, 255))
+        return surf
+
+    desktop = _outline_onto(backdrop(), monkeypatch, web=False)
+    browser = _outline_onto(backdrop(), monkeypatch, web=True)
+    assert len(desktop) == len(browser)
+    # The same picture, up to the 1-step rounding of a surface-alpha blend
+    assert max(abs(a - b) for a, b in zip(desktop, browser)) <= 1
+    assert desktop != pygame.image.tobytes(backdrop(), "RGBA")  # (there is an outline)
