@@ -177,6 +177,24 @@ def test_underwater_crossfade_and_wall_slide_envelopes(patch_sounds):
     assert svc._wall_slide_level == pytest.approx(0.0)
 
 
+def test_underwater_ambience_decodes_once_and_ahead_of_the_first_dive(patch_sounds, monkeypatch):
+    from scripts import audio_service
+
+    svc, _ = patch_sounds
+    submitted = []
+    monkeypatch.setattr(audio_service._DECODER, "submit", lambda fn: submitted.append(fn))
+    svc._ambience_uw_snd = None
+    svc._ambience_uw_loading = False
+    svc.preload_underwater_ambience()
+    svc.preload_underwater_ambience()  # (already decoding)
+    assert len(submitted) == 1
+    submitted[0]()  # the decode runs (synchronously in the browser)
+    svc.update()  # installs it; nothing plays above water
+    assert svc._ambience_uw_snd is not None or not pygame.mixer.get_init()
+    svc.preload_underwater_ambience()
+    assert len(submitted) == 1
+
+
 def test_combo_pitch_escalation_and_expiry(patch_sounds, monkeypatch):
     import scripts.audio_service as audio_mod
 

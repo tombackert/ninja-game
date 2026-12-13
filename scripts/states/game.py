@@ -102,6 +102,8 @@ class GameState(State):
                 self._game.audio.dim_music(1.0, 45)
                 self._game.audio.play_world_ambience(amb, fade_frames=40)
                 self._game.audio.set_underwater(False, immediate=True)
+                if has_water and hasattr(self._game.audio, "preload_underwater_ambience"):
+                    self._game.audio.preload_underwater_ambience()  # now, not on the first dive
                 self._game.audio.set_wall_slide(False)
                 self._game.audio.reset_combo()
                 self._initialized_audio = True

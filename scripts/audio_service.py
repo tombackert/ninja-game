@@ -588,7 +588,16 @@ class AudioService:
                 return
         except Exception:
             return
-        if self._ambience_uw_loading:
+        self.preload_underwater_ambience()
+
+    def preload_underwater_ambience(self) -> None:
+        """Decode the underwater ambience loop unless it is decoded or decoding.
+
+        A level with water calls this when it starts: in the browser the
+        decode runs on the main thread (no background threads) and took
+        ~17 ms, a dropped frame the moment the ninja first dove in.
+        """
+        if self._ambience_uw_snd is not None or self._ambience_uw_loading:
             return
         self._ambience_uw_loading = True
         path = self._ambience_file_path(UNDERWATER_AMBIENCE)
