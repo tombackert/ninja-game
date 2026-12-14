@@ -1,0 +1,62 @@
+name: Changelog site
+
+# Builds the changelog website (tools/changelog_page.py) from CHANGELOG.md and
+# docs/release-notes/ and publishes it to GitHub Pages:
+# https://tombackert.github.io/ninja-game/
+# Needs Settings → Pages → Source set to "GitHub Actions" once.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - CHANGELOG.md
+      - docs/release-notes/**
+      - docs/media/logo.png
+      - data/font.ttf
+      - tools/changelog_page.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer push waits instead of cancelling a deploy halfway
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      - name: Build changelog page
+        run: python tools/changelog_page.py --out _site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

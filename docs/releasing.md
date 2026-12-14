@@ -15,7 +15,7 @@ Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`)
 
 - **`main` stays releasable:** `main` is protected; every change, release prep included, lands through a pull request that passes CI (`lint` + `test`, as `./tools/ci.sh` runs them). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
 - **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready.
-- **One source of truth per release:** Detailed player-facing notes live in `docs/release-notes/vX.Y.Z.md` and automatically populate GitHub Releases (`.github/workflows/desktop-build.yml`).
+- **One source of truth per release:** Detailed player-facing notes live in `docs/release-notes/vX.Y.Z.md` and automatically populate GitHub Releases (`.github/workflows/desktop-build.yml`) and the [changelog website](https://tombackert.github.io/ninja-game/) (`.github/workflows/pages.yml`, built by `tools/changelog_page.py`).
 
 ## Release Checklist
 
@@ -30,7 +30,26 @@ Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`)
    python -m tools.mp_netbench --save   # when multiplayer/netcode changed
    ```
 3. **Write release notes & update changelog:**
-   - Create `docs/release-notes/vX.Y.Z.md` in concise, player-focused prose.
+   - Create `docs/release-notes/vX.Y.Z.md` in concise, player-focused prose:
+     ```markdown
+     ## What's new in X.Y.Z
+
+     <One summary paragraph.>
+
+     ### New
+
+     #### Multiplayer
+
+     - **Short lead-in:** One change per bullet.
+
+     ### Improvements
+
+     ### Fixes
+
+     ### Developers
+     ```
+     Use only the sections that apply, in this order. Under each section, `#### <Area>` headings say which part of the game changed; use these names: Campaign, Gameplay, Combat, Worlds, Controls, Audio, Menus, Store, Replays, Multiplayer, Shadow Duel, Browser, Desktop, Performance, Level editor, and for Developers Architecture, Tooling, CI. `tools/release.py --check` checks the shape: a headline, a summary, and bullets under sections.
+     Preview the website with `python tools/changelog_page.py --open`.
    - Move `## [Unreleased]` highlights into `## [vX.Y.Z]` in `CHANGELOG.md` with date and links.
 4. **Bump versions & verify consistency:**
    ```bash
