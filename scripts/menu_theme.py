@@ -12,7 +12,7 @@ from typing import Dict, Optional, Tuple
 
 import pygame
 
-from scripts import web_runtime
+from scripts import web_gpu, web_runtime
 
 ColorRGB = Tuple[int, int, int]
 ColorRGBA = Tuple[int, int, int, int]
@@ -166,6 +166,9 @@ def draw_divider(surface: pygame.Surface, x1: int, x2: int, y: int, color: Color
     w = x2 - x1
     if w <= 0:
         return
+    if web_gpu.is_gpu_surface(surface):
+        surface.fill_blend(color, (x1, y, w, 2))  # type: ignore[attr-defined]
+        return
     rule = pygame.Surface((w, 2), pygame.SRCALPHA)
     rule.fill(color)
     surface.blit(rule, (x1, y))
@@ -181,17 +184,17 @@ def draw_progress_bar(
     secondary_color: ColorRGB = (52, 86, 120),
 ) -> None:
     """Crisp pixel progress bar with optional secondary (e.g. unlocked vs cleared) fill."""
-    pygame.draw.rect(surface, BAR_TRACK_BG, rect, border_radius=2)
+    web_gpu.draw_rect(surface, BAR_TRACK_BG, rect, border_radius=2)
     if secondary_fraction is not None:
         sec_w = round(rect.w * max(0.0, min(1.0, secondary_fraction)))
         if sec_w > 0:
-            pygame.draw.rect(surface, secondary_color, pygame.Rect(rect.x, rect.y, sec_w, rect.h), border_radius=2)
+            web_gpu.draw_rect(surface, secondary_color, pygame.Rect(rect.x, rect.y, sec_w, rect.h), border_radius=2)
     fill_w = round(rect.w * max(0.0, min(1.0, fraction)))
     if fill_w > 0:
-        pygame.draw.rect(surface, fill_color, pygame.Rect(rect.x, rect.y, fill_w, rect.h), border_radius=2)
+        web_gpu.draw_rect(surface, fill_color, pygame.Rect(rect.x, rect.y, fill_w, rect.h), border_radius=2)
         if rect.h >= 6:
-            pygame.draw.line(surface, (255, 255, 255), (rect.x + 1, rect.y + 1), (rect.x + fill_w - 2, rect.y + 1))
-    pygame.draw.rect(surface, (118, 166, 204), rect, width=1, border_radius=2)
+            web_gpu.draw_line(surface, (255, 255, 255), (rect.x + 1, rect.y + 1), (rect.x + fill_w - 2, rect.y + 1))
+    web_gpu.draw_rect(surface, (118, 166, 204), rect, width=1, border_radius=2)
 
 
 def draw_media_frame(
@@ -202,9 +205,9 @@ def draw_media_frame(
 ) -> pygame.Rect:
     """Double-framed pixel bezel around a level thumbnail or item preview stage."""
     outer = content_rect.inflate(8, 8)
-    pygame.draw.rect(surface, (6, 9, 18), outer, border_radius=3)
-    pygame.draw.rect(surface, (18, 26, 44), content_rect.inflate(4, 4), border_radius=2)
-    pygame.draw.rect(surface, border_color, outer.inflate(-2, -2), width=2, border_radius=2)
+    web_gpu.draw_rect(surface, (6, 9, 18), outer, border_radius=3)
+    web_gpu.draw_rect(surface, (18, 26, 44), content_rect.inflate(4, 4), border_radius=2)
+    web_gpu.draw_rect(surface, border_color, outer.inflate(-2, -2), width=2, border_radius=2)
     return outer
 
 
@@ -381,7 +384,9 @@ def pixel_coin_icon(height: int = 20) -> Optional[pygame.Surface]:
     if height in _COIN_CACHE:
         return _COIN_CACHE[height]
     try:
-        img = pygame.image.load("data/images/collectables/coin/0.png").convert_alpha()
+        img = pygame.image.load("data/images/collectables/coin/0.png")
+        if pygame.display.get_surface() is not None:
+            img = img.convert_alpha()
         w = max(1, round(img.get_width() * height / max(1, img.get_height())))
         scaled = pygame.transform.scale(img, (w, height))
         out = pygame.Surface((w + 2, height + 2), pygame.SRCALPHA)

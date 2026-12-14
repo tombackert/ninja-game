@@ -24,6 +24,7 @@ class ResultScreen(State):
     """
 
     # Frames of the screen's intro and outro
+    gpu_native = True
     INPUT_DELAY = 20
     FADE_IN = 16
     OPTIONS = (38, 56)  # the options fade in
@@ -231,7 +232,9 @@ class ResultScreen(State):
         key = ("coin", height)
         if key not in self._cache:
             try:
-                img = pygame.image.load("data/images/collectables/coin/0.png").convert_alpha()
+                img = pygame.image.load("data/images/collectables/coin/0.png")
+                if pygame.display.get_surface() is not None:
+                    img = img.convert_alpha()
                 self._cache[key] = pygame.transform.scale(img, (img.get_width() * height // img.get_height(), height))
             except Exception:  # pragma: no cover - asset optional
                 self._cache[key] = None
@@ -747,7 +750,14 @@ class GameOverState(ResultScreen):
                 frames = []
                 for f in files:
                     try:
-                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png").convert()
+                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
+                        if pygame.display.get_surface() is not None:
+                            img = img.convert()
+                        elif img.get_flags() & pygame.SRCALPHA:
+                            opaque = pygame.Surface(img.get_size(), 0, 32)
+                            opaque.fill((0, 0, 0))
+                            opaque.blit(img, (0, 0))
+                            img = opaque
                     except Exception:  # pragma: no cover - asset optional
                         continue
                     img.set_colorkey((0, 0, 0))

@@ -14,7 +14,7 @@ import time
 
 import pygame
 
-from scripts import perf_hud, web_runtime
+from scripts import perf_hud, web_gpu, web_runtime
 from scripts.controller_input import ControllerInput
 from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.input_router import InputRouter
@@ -370,7 +370,10 @@ async def run_async(argv: list[str] | None = None) -> None:
         sm.render(screen)
         if caps.async_frame_pacing:
             t_flip = time.perf_counter()
-            pygame.display.flip()
+            if web_gpu.active():
+                web_gpu.present()
+            else:
+                pygame.display.flip()
             t_done = time.perf_counter()
             perf_hud.record_flip_ms((t_done - t_flip) * 1000.0, is_cpu=True)
             if latency is not None:

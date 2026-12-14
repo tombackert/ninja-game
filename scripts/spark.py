@@ -1,6 +1,6 @@
 import math
 
-import pygame
+from scripts import web_gpu
 
 
 class Spark:
@@ -36,4 +36,4 @@ class Spark:
             ),
         ]
 
-        pygame.draw.polygon(surf, (255, 255, 255), render_points)
+        web_gpu.draw_polygon(surf, (255, 255, 255), render_points)

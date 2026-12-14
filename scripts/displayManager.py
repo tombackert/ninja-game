@@ -1,3 +1,5 @@
+from typing import Any
+
 import pygame
 
 from scripts import web_runtime
@@ -45,7 +47,7 @@ def vsync_enabled() -> bool:
     return _vsync_active
 
 
-def apply_window_mode(fullscreen: bool) -> pygame.Surface:
+def apply_window_mode(fullscreen: bool) -> Any:
     """Open (or switch) the game window: 1280x720, or fullscreen.
 
     Both modes keep the 1280x720 surface and let SDL present it on the GPU
@@ -56,7 +58,15 @@ def apply_window_mode(fullscreen: bool) -> pygame.Surface:
     mode switches.
     """
     global _vsync_active
-    if not web_runtime.capabilities().supports_scaled_display:
+    caps = web_runtime.capabilities()
+    if caps.gpu_renderer:
+        from scripts import web_gpu
+
+        gpu_screen = web_gpu.init(WINDOW_SIZE, "Ninja Game")
+        if gpu_screen is not None:
+            _vsync_active = False
+            return gpu_screen
+    if not caps.supports_scaled_display:
         _vsync_active = False
         return pygame.display.set_mode(WINDOW_SIZE)
     # SDL keeps the last error message even when nothing failed (the mouse

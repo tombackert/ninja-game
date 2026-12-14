@@ -22,6 +22,7 @@ class LevelsState(State):
     """
 
     living_backdrop = True
+    gpu_native = True
     name = "LevelsState"
 
     VISIBLE_ROWS = 9

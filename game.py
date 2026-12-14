@@ -132,9 +132,14 @@ class Game:
         self.WIN_W = dm.WIN_W
         self.WIN_H = dm.WIN_H
 
-        pygame.display.set_caption("Ninja Game")
+        from scripts import web_gpu
+
+        if not web_gpu.active():
+            pygame.display.set_caption("Ninja Game")
         if fullscreen:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        elif web_gpu.active():
+            self.screen = web_gpu.screen_surface()
         else:
             # Every level start builds a new Game: keep a window that is
             # already open at this size (recreating it stalls 5-12 ms)

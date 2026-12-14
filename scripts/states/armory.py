@@ -7,6 +7,8 @@ from typing import Sequence
 
 import pygame
 
+from scripts import web_gpu
+
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
 from scripts.ui_widgets import BackButton, ScrollableListWidget
@@ -24,6 +26,7 @@ class ArmoryState(State):
     """
 
     living_backdrop = True
+    gpu_native = True
     name = "ArmoryState"
 
     CATEGORIES = ("weapons", "gear", "skins")
@@ -631,8 +634,8 @@ class ArmoryState(State):
                 pr = pygame.Rect(px0 + p_i * (pip_w + pip_gap), y, pip_w, pip_h)
                 filled = p_i < lv
                 fill_col = COIN_GOLD if lv >= MAX_UPGRADE_LEVEL else (READY_CYAN if filled else (46, 58, 78))
-                pygame.draw.rect(surface, fill_col, pr, border_radius=2)
-                pygame.draw.rect(surface, (14, 18, 28), pr, width=1, border_radius=2)
+                web_gpu.draw_rect(surface, fill_col, pr, border_radius=2)
+                web_gpu.draw_rect(surface, (14, 18, 28), pr, width=1, border_radius=2)
             y += 14
             if lv > 0:
                 tier_txt = f"Level {lv}/{MAX_UPGRADE_LEVEL}: {perks[lv - 1]}"

@@ -58,6 +58,7 @@ class RuntimeCapabilities:
     direct_world_upscale: bool
     demo_realtime_catchup: bool
     mask_outline: bool
+    gpu_renderer: bool
     menu_preload_budget_ms: float
     default_music_volume: float
     default_sound_volume: float
@@ -80,6 +81,7 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     direct_world_upscale=False,
     demo_realtime_catchup=False,
     mask_outline=False,
+    gpu_renderer=False,
     menu_preload_budget_ms=3.5,
     default_music_volume=0.0,
     default_sound_volume=0.0,
@@ -104,6 +106,9 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     # WASM has no SIMD blitters: per-pixel blends cost ~9 ns a pixel there,
     # so the world outline comes from a 1-bit mask (6.8 -> 1.7 ms a frame)
     mask_outline=True,
+    # SDL2's opengles2 (WebGL) renderer runs blits, outlines, grade, lighting,
+    # and upscaling on the GPU (~0.5 ms vs 6-14 ms software WASM loops).
+    gpu_renderer=True,
     menu_preload_budget_ms=2.0,
     default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
