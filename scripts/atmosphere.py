@@ -313,6 +313,26 @@ def _frac(v: float) -> float:
     return v - math.floor(v)
 
 
+_FLAT: dict = {}
+
+
+def _flat(like: pygame.Surface, color: Tuple[int, int, int]) -> pygame.Surface:
+    """A surface of `like`'s size and format filled with `color` (cached).
+
+    Blitting it with a blend flag gives the same pixels as `fill` with that
+    flag, but in the browser build (no SIMD) `fill` takes a per-pixel path
+    that is 4-5x slower (BLEND_RGB_MULT over 640x360: 1.95 -> 0.54 ms).
+    """
+    key = (like.get_size(), like.get_bitsize(), like.get_masks(), color)
+    flat = _FLAT.get(key)
+    if flat is None:
+        if len(_FLAT) >= 8:
+            _FLAT.pop(next(iter(_FLAT)))
+        flat = _FLAT[key] = pygame.Surface(like.get_size(), 0, like)
+        flat.fill((*color, 255))
+    return flat
+
+
 class Atmosphere:
     """The look of one level's world; Game builds one per level load."""
 
@@ -441,9 +461,9 @@ class Atmosphere:
         """Tint display_2 (the level, entities and particles) toward the world's
         light and haze. Only RGB changes: transparent pixels stay transparent."""
         if self._grade_mul != (255, 255, 255):
-            surf.fill(self._grade_mul, special_flags=pygame.BLEND_RGB_MULT)
+            surf.blit(_flat(surf, self._grade_mul), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
         if any(self._grade_add):
-            surf.fill(self._grade_add, special_flags=pygame.BLEND_RGB_ADD)
+            surf.blit(_flat(surf, self._grade_add), (0, 0), special_flags=pygame.BLEND_RGB_ADD)
 
     def apply_vignette(self, surf: pygame.Surface) -> None:
         """Darken the edges of the finished picture `surf` (opaque)."""

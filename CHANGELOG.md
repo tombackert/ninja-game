@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Smoother, more responsive browser build:** The title screen now runs at a steady 60 FPS in the browser (it dropped to ~37 FPS), gameplay frames take ~40 % less time, so slower machines keep 60 FPS and quick input response, and the first dive into water no longer stutters.
 - **No more deaths from long wall-slides:** Sliding down a tall wall no longer counts as a fatal fall and triggers a respawn (single player and multiplayer); real falls off the wall still do.
 
 ## [v3.5.1](docs/release-notes/v3.5.1.md) — 2026-12-11

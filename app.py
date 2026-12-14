@@ -244,6 +244,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     screen = apply_window_mode(window_fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
     pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if vsync_enabled() else 0.0)
     async_pacer = web_runtime.AsyncFramePacer(60)
+    latency = web_runtime.latency_probe()  # None unless the page asks for it
 
     sm = StateManager()
     router = InputRouter()
@@ -331,7 +332,10 @@ async def run_async(argv: list[str] | None = None) -> None:
                 audio.set_paused(False)
             async_pacer.reset()
         # --- Single central event poll ---
-        events = web_runtime.normalize_web_key_events(pygame.event.get())
+        events = pygame.event.get()
+        if latency is not None:
+            latency.poll(sum(1 for e in events if e.type == pygame.KEYDOWN))
+        events = web_runtime.normalize_web_key_events(events)
         # Controller buttons and sticks become the keys a keyboard player presses
         events = pads.translate(events, sm.current.name if sm.current else "")
         for e in events:
@@ -360,13 +364,21 @@ async def run_async(argv: list[str] | None = None) -> None:
         # --- Update & Render cycle ---
         t_update = time.perf_counter()
         sm.update(dt)
-        perf_hud.record_update_ms((time.perf_counter() - t_update) * 1000.0)
+        t_render = time.perf_counter()
+        perf_hud.record_update_ms((t_render - t_update) * 1000.0)
         # Mark end of work segment just after state update & render prep but before present
         sm.render(screen)
         if caps.async_frame_pacing:
             t_flip = time.perf_counter()
             pygame.display.flip()
-            perf_hud.record_flip_ms((time.perf_counter() - t_flip) * 1000.0, is_cpu=True)
+            t_done = time.perf_counter()
+            perf_hud.record_flip_ms((t_done - t_flip) * 1000.0, is_cpu=True)
+            if latency is not None:
+                latency.flip(
+                    (t_render - t_update) * 1000.0,
+                    (t_flip - t_render) * 1000.0,
+                    (t_done - t_flip) * 1000.0,
+                )
             dt = await async_pacer.tick()
         else:
             dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)

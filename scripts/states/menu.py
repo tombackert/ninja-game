@@ -177,7 +177,8 @@ class MenuState(State):
         drawn = False
         if demo is not None:
             try:
-                demo.render(surface)
+                # (the scrim goes over the picture before the browser upscales it)
+                demo.render(surface, overlay=lambda pic: pic.blit(self._scrim(pic.get_size()), (0, 0)))
                 drawn = True
             except Exception as exc:  # the menu works without it
                 from scripts import menu_demo
@@ -185,7 +186,7 @@ class MenuState(State):
                 menu_demo.disable(exc)
         if not drawn:
             UI.render_menu_bg(surface, self.display, self.bg)
-        surface.blit(self._scrim((w, h)), (0, 0))
+            surface.blit(self._scrim((w, h)), (0, 0))
 
         column_x = round(w * self.COLUMN_X)
         px = max(1, round(w / self.BASE_W))  # window pixels per game pixel
@@ -326,6 +327,8 @@ class WebMultiplayerInfoState(State):
 
     living_backdrop = True
     name = "WebMultiplayerInfoState"
+    VEIL_COLOR = (6, 10, 22)
+    VEIL_ALPHA = 168
 
     def __init__(self) -> None:
         from scripts.asset_manager import AssetManager
@@ -349,6 +352,17 @@ class WebMultiplayerInfoState(State):
         self.enter = False
         self.status_msg = ""
         self._bar_y: float | None = None
+        self._veil_surf: pygame.Surface | None = None
+
+    def _veil(self, size: tuple[int, int]) -> pygame.Surface:
+        """The even dark veil over the backdrop: one colour and one surface
+        alpha, which blends far faster than per-pixel alpha in the browser."""
+        veil = self._veil_surf
+        if veil is None or veil.get_size() != size:
+            veil = self._veil_surf = pygame.Surface(size)
+            veil.fill(self.VEIL_COLOR)
+            veil.set_alpha(self.VEIL_ALPHA)
+        return veil
 
     def pointer_widgets(self):
         return (self.widget,)
@@ -403,18 +417,13 @@ class WebMultiplayerInfoState(State):
 
             demo = menu_demo.menu_demo()
             if demo is not None:
-                demo.render(surface)
+                demo.render(surface, overlay=lambda pic: pic.blit(self._veil(pic.get_size()), (0, 0)))
                 drawn = True
         except Exception:
             pass
         if not drawn:
             UI.render_menu_bg(surface, self.display, self.bg)
-        veil = getattr(self, "_veil_surf", None)
-        if veil is None or veil.get_size() != (w, h):
-            veil = pygame.Surface((w, h), pygame.SRCALPHA)
-            veil.fill((6, 10, 22, 168))
-            self._veil_surf = veil
-        surface.blit(veil, (0, 0))
+            surface.blit(self._veil((w, h)), (0, 0))
 
         card_w = min(820, w - 48)
         card_h = 410

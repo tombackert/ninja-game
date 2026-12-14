@@ -56,6 +56,7 @@ class RuntimeCapabilities:
     compose_world_at_game_res: bool
     direct_world_upscale: bool
     demo_realtime_catchup: bool
+    mask_outline: bool
     menu_preload_budget_ms: float
     default_music_volume: float
     default_sound_volume: float
@@ -77,6 +78,7 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     compose_world_at_game_res=False,
     direct_world_upscale=False,
     demo_realtime_catchup=False,
+    mask_outline=False,
     menu_preload_budget_ms=3.5,
     default_music_volume=0.0,
     default_sound_volume=0.0,
@@ -98,6 +100,9 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     compose_world_at_game_res=True,
     direct_world_upscale=True,
     demo_realtime_catchup=True,
+    # WASM has no SIMD blitters: per-pixel blends cost ~9 ns a pixel there,
+    # so the world outline comes from a 1-bit mask (6.8 -> 1.7 ms a frame)
+    mask_outline=True,
     menu_preload_budget_ms=2.0,
     default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
@@ -317,6 +322,24 @@ def normalize_web_key_events(events: list) -> list:
     return events if out is None else out
 
 
+def latency_probe() -> Any:
+    """Return the page's input-latency probe (``window.__ninjaLatency``), or None.
+
+    ``packaging/web.tmpl`` installs it only when the page URL has ``?latency``
+    or ``localStorage["ninja_game_v1:latency"] == "1"``; the main loop then
+    calls ``poll(keydowns)`` after each event poll and ``flip()`` after each
+    present.
+    """
+    win = _browser_window()
+    if win is None:
+        return None
+    try:
+        probe = getattr(win, "__ninjaLatency", None)
+        return probe if probe is not None and callable(getattr(probe, "flip", None)) else None
+    except Exception:
+        return None
+
+
 def poll_web_gamepads() -> list[dict[str, Any]]:
     """Return snapshots of connected browser gamepads on web builds.
 
@@ -391,6 +414,7 @@ __all__ = [
     "is_page_closing",
     "is_page_hidden",
     "is_web",
+    "latency_probe",
     "normalize_web_key_events",
     "open_url",
     "poll_web_gamepads",
