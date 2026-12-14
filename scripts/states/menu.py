@@ -12,6 +12,9 @@ from scripts.audio_service import ui_sound
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
 from scripts.ui_widgets import BackButton, ScrollableListWidget
+from scripts.version import VERSION
+
+WHATS_NEW_URL = f"{web_runtime.CHANGELOG_URL}#v{VERSION}"
 
 
 class MenuState(State):
@@ -66,11 +69,14 @@ class MenuState(State):
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         from scripts.menu_theme import click_link_pill
+        from scripts.settings import settings
 
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                if any(url == WHATS_NEW_URL and rect.collidepoint(e.pos) for rect, url in self._link_hits):
+                    settings.mark_whats_new_seen()
                 if click_link_pill(self._link_hits, e.pos):
                     ui_sound("menu_select")
                     return
@@ -295,7 +301,8 @@ class MenuState(State):
             )
 
         # Clean bottom footer hint aligned to menu card
-        from scripts.menu_theme import community_links, draw_link_pills
+        from scripts.menu_theme import ACCENT, community_links, draw_link_pills
+        from scripts.settings import settings
 
         hint_key = "menu.title_hint" if web_runtime.capabilities().can_quit else "menu.enter_hint"
         hint = self.loc.translate(hint_key)
@@ -311,12 +318,15 @@ class MenuState(State):
             scale=2,
         )
         if w >= 640:
+            # "What's new" opens the changelog at this version; a dot marks an update not yet looked at
+            whats_new = ("What's new", WHATS_NEW_URL, ACCENT)
             self._link_hits = draw_link_pills(
                 surface,
-                community_links(),
+                [whats_new, *community_links()],
                 right=w - 56 if web_runtime.is_web() else w - 20,
                 bottom=h - 14,
                 hover_pos=self._hover_pos,
+                dot_urls=(WHATS_NEW_URL,) if settings.whats_new_unseen else (),
             )
         else:
             self._link_hits = []

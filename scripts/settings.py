@@ -4,6 +4,7 @@ import pygame
 
 from scripts import web_runtime
 from scripts.logger import get_logger
+from scripts.version import VERSION
 
 log = get_logger("settings")
 
@@ -47,6 +48,8 @@ class Settings:
         self._camera_style = "classic"  # one of CAMERA_STYLES
         self._camera_zoom = "close"  # one of CAMERA_ZOOMS
         self._fullscreen = False  # GPU-scaled fullscreen (scripts/displayManager.apply_window_mode)
+        # The version whose "What's new" the player has seen; a new player starts up to date
+        self._whats_new_seen = VERSION
         self._dirty = False
         self.playable_levels = {
             0: True,
@@ -195,6 +198,17 @@ class Settings:
             self.flush()
 
     @property
+    def whats_new_unseen(self) -> bool:
+        """True after an update until the player opens "What's new"."""
+        return self._whats_new_seen != VERSION
+
+    def mark_whats_new_seen(self) -> None:
+        if self._whats_new_seen != VERSION:
+            self._whats_new_seen = VERSION
+            self._dirty = True
+            self.flush()
+
+    @property
     def fullscreen(self) -> bool:
         return self._fullscreen
 
@@ -298,6 +312,8 @@ class Settings:
                     if camera_zoom in CAMERA_ZOOMS:
                         self._camera_zoom = camera_zoom
                     self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
+                    # Saves from before "What's new" existed count as an update
+                    self._whats_new_seen = str(data.get("whats_new_seen", ""))
                     playable_levels = data.get("playable_levels", {})
                     # Every saved level, not only the defaults (levels 11+ were dropped on restart)
                     for level, playable in playable_levels.items():
@@ -346,6 +362,7 @@ class Settings:
             "camera_style": self._camera_style,
             "camera_zoom": self._camera_zoom,
             "fullscreen": self._fullscreen,
+            "whats_new_seen": self._whats_new_seen,
             "key_bindings": self.key_bindings,
         }
         try:

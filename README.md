@@ -8,9 +8,9 @@
 
 <img src="docs/media/teaser.webp" width="100%" alt="Ninja Game gameplay teaser">
 
-<p><a href="https://github.com/tombackert/ninja-game/releases/latest"><img src="https://img.shields.io/github/v/release/tombackert/ninja-game?style=flat-square&color=d96b41&labelColor=2d3345" alt="Release"></a>&nbsp;<img src="https://img.shields.io/badge/python-3.10+-2d3345?style=flat-square&labelColor=1b182b" alt="Python 3.10+">&nbsp;<a href="https://github.com/tombackert/ninja-game/actions"><img src="https://img.shields.io/github/actions/workflow/status/tombackert/ninja-game/ci.yml?style=flat-square&label=CI&labelColor=1b182b" alt="CI"></a>&nbsp;<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2d3345?style=flat-square&labelColor=1b182b" alt="MIT License"></a></p>
+<p><a href="https://tombackert.github.io/ninja-game/"><img src="https://img.shields.io/github/v/release/tombackert/ninja-game?style=flat-square&color=d96b41&labelColor=2d3345" alt="Release"></a>&nbsp;<img src="https://img.shields.io/badge/python-3.10+-2d3345?style=flat-square&labelColor=1b182b" alt="Python 3.10+">&nbsp;<a href="https://github.com/tombackert/ninja-game/actions"><img src="https://img.shields.io/github/actions/workflow/status/tombackert/ninja-game/ci.yml?style=flat-square&label=CI&labelColor=1b182b" alt="CI"></a>&nbsp;<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2d3345?style=flat-square&labelColor=1b182b" alt="MIT License"></a></p>
 
-<p><sub><a href="#play">Play</a> · <a href="#features">Features</a> · <a href="#performance--tech">Performance</a> · <a href="#controls">Controls</a> · <a href="#more">More</a> · <a href="docs/media/trailer.mp4">Full Trailer</a></sub></p>
+<p><sub><a href="#play">Play</a> · <a href="#features">Features</a> · <a href="#performance--tech">Performance</a> · <a href="#controls">Controls</a> · <a href="#more">More</a> · <a href="docs/media/trailer.mp4">Full Trailer</a> · <a href="https://tombackert.github.io/ninja-game/">Changelog</a></sub></p>
 
 </div>
 

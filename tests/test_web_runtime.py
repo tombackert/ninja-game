@@ -99,7 +99,7 @@ def test_menu_and_options_adapt_on_web(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "menu.duel" in menu.options_keys
 
     menu.render(surf)
-    assert len(menu._link_hits) == 2  # Rate & Feedback + Open Source on GitHub
+    assert len(menu._link_hits) == 3  # What's new + Rate & Feedback + Open Source on GitHub
     rect, url = menu._link_hits[0]
     click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})
     menu.handle([click])

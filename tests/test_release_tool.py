@@ -18,6 +18,8 @@ def _seed_repo(tmp_path: Path, version: str = "3.3.0") -> Path:
     (tmp_path / "packaging" / "ninja-game.spec").write_text(
         f'VERSION = os.environ.get("NINJA_GAME_VERSION", "{version}")\n', encoding="utf-8"
     )
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "version.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
     (tmp_path / "README.md").write_text(f"```bibtex\n  version = {{{version}}}\n```\n", encoding="utf-8")
     (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n", encoding="utf-8")
     return tmp_path
@@ -34,7 +36,7 @@ def test_bump_and_check_release(tmp_path: Path) -> None:
     root = _seed_repo(tmp_path, "3.3.0")
 
     changed = bump_version(root, "3.4.0")
-    assert changed == ["pyproject.toml", "packaging/ninja-game.spec", "README.md"]
+    assert changed == ["pyproject.toml", "packaging/ninja-game.spec", "scripts/version.py", "README.md"]
     assert bump_version(root, "3.4.0") == []
 
     # Missing release notes and changelog entry are flagged

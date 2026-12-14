@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 GITHUB_URL = "https://github.com/tombackert/ninja-game"
 RELEASES_URL = "https://github.com/tombackert/ninja-game/releases/latest"
 DISCUSSIONS_URL = "https://github.com/tombackert/ninja-game/discussions"
+CHANGELOG_URL = "https://tombackert.github.io/ninja-game/"
 # Public itch.io game page (can be overridden via packaging/build_web.py --itch-url)
 ITCH_URL = "https://tombackert.itch.io/ninja-game"
 
@@ -400,6 +401,7 @@ def poll_web_gamepads() -> list[dict[str, Any]]:
 __all__ = [
     "AsyncFramePacer",
     "DISCUSSIONS_URL",
+    "CHANGELOG_URL",
     "GITHUB_URL",
     "ITCH_URL",
     "PERSISTED_FILES",
