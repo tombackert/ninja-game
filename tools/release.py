@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.changelog_page import validate_notes  # noqa: E402
+
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 VERSION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
@@ -83,6 +88,9 @@ def check_release(root: Path, version: str, *, allow_dirty: bool = False) -> lis
         errors.append(f"Missing release notes file: docs/release-notes/{tag}.md")
     elif len(notes.read_text(encoding="utf-8").strip()) < 20:
         errors.append(f"Release notes file looks empty: docs/release-notes/{tag}.md")
+    else:
+        for err in validate_notes(notes.read_text(encoding="utf-8")):
+            errors.append(f"docs/release-notes/{tag}.md: {err}")
 
     changelog = root / "CHANGELOG.md"
     if not changelog.is_file():

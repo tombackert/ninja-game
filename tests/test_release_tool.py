@@ -42,11 +42,18 @@ def test_bump_and_check_release(tmp_path: Path) -> None:
     assert any("docs/release-notes/v3.4.0.md" in e for e in errors)
     assert any("CHANGELOG.md" in e for e in errors)
 
-    # Once both are present, check passes cleanly
-    (root / "docs" / "release-notes" / "v3.4.0.md").write_text(
-        "## What's new in 3.4.0\n\nNew features and fixes.\n", encoding="utf-8"
-    )
+    # Notes without any section are flagged
+    notes = root / "docs" / "release-notes" / "v3.4.0.md"
+    notes.write_text("## What's new in 3.4.0\n\nNew features and fixes.\n", encoding="utf-8")
     (root / "CHANGELOG.md").write_text(
         "# Changelog\n\n## [v3.4.0](docs/release-notes/v3.4.0.md) — 2026-12-09\n", encoding="utf-8"
+    )
+    errors = check_release(root, "3.4.0", allow_dirty=True)
+    assert errors and "needs at least one section" in errors[0]
+
+    # Once both are present and well formed, check passes cleanly
+    notes.write_text(
+        "## What's new in 3.4.0\n\nNew features and fixes.\n\n### New\n\n#### Browser\n\n- Plays in the browser.\n",
+        encoding="utf-8",
     )
     assert check_release(root, "3.4.0", allow_dirty=True) == []
