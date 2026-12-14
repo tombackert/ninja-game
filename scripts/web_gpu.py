@@ -49,7 +49,12 @@ _TexEntry = List[Any]
 _WHITE = (255, 255, 255)
 
 
-def _norm_color(color: Sequence[int], default_alpha: int = 255) -> Tuple[int, int, int, int]:
+def _norm_color(color: Any, default_alpha: int = 255) -> Tuple[int, int, int, int]:
+    if isinstance(color, str):
+        c = pygame.Color(color)
+        return (c.r, c.g, c.b, c.a)
+    if isinstance(color, pygame.Color):
+        return (color.r, color.g, color.b, color.a)
     if len(color) >= 4:
         return (int(color[0]), int(color[1]), int(color[2]), int(color[3]))
     return (int(color[0]), int(color[1]), int(color[2]), default_alpha)

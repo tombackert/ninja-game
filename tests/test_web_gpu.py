@@ -195,6 +195,8 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
     rt_dst = ctx.target_surface("dst", (160, 90))
 
     rt_src.fill((0, 0, 0, 0))
+    rt_src.fill("#ff6600", pygame.Rect(1, 1, 6, 6))
+    rt_src.fill(pygame.Color(10, 20, 30, 200), pygame.Rect(2, 2, 4, 4))
     rt_src.fill_blend((10, 20, 30, 128), (2, 3, 20, 10))
     rt_src.set_at((5, 6), (255, 128, 0))
 
