@@ -515,8 +515,12 @@ def draw_link_pills(
     align: str = "right",
     font_size: int = 12,
     gap: int = 8,
+    dot_urls: tuple[str, ...] = (),
 ) -> list[tuple[pygame.Rect, str]]:
-    """Draw a row of subtle clickable link pills; returns ``[(rect, url), ...]``."""
+    """Draw a row of subtle clickable link pills; returns ``[(rect, url), ...]``.
+
+    A pill whose url is in ``dot_urls`` gets a small notification dot on its corner.
+    """
     base_surfs = [_render_link_pill(label, accent, False, font_size) for label, _, accent in links]
     total_w = sum(s.get_width() for s in base_surfs) + gap * max(0, len(base_surfs) - 1)
     x = right - total_w // 2 if align == "center" else right - total_w
@@ -527,6 +531,13 @@ def draw_link_pills(
         hovered = hover_pos is not None and rect.collidepoint(hover_pos)
         surf = _render_link_pill(label, accent, True, font_size) if hovered else base
         surface.blit(surf, rect)
+        if url in dot_urls:
+            from scripts.ui import UI
+
+            dot = pygame.Rect(0, 0, 8, 8)
+            dot.center = (rect.right - 2, rect.top + 2)
+            surface.fill(PANEL_BG_DEEP[:3], dot)
+            surface.fill(UI.SELECTOR_COLOR, dot.inflate(-2, -2))
         hits.append((rect, url))
         x += pw + gap
     return hits

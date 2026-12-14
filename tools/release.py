@@ -2,7 +2,7 @@
 """Release version synchronization and pre-tag verification helper.
 
 Usage:
-    python tools/release.py --bump 3.4.0         # sync version in pyproject.toml, spec, README
+    python tools/release.py --bump 3.4.0         # sync version in pyproject.toml, spec, scripts/version.py, README
     python tools/release.py --check 3.4.0        # verify version, notes, changelog, clean git tree
     python tools/release.py --check 3.4.0 --allow-dirty
 """
@@ -32,6 +32,11 @@ VERSION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "packaging/ninja-game.spec",
         re.compile(r'^(VERSION\s*=\s*os\.environ\.get\("NINJA_GAME_VERSION",\s*")(\d+\.\d+\.\d+)("\))$', re.MULTILINE),
+        r"\g<1>{version}\g<3>",
+    ),
+    (
+        "scripts/version.py",
+        re.compile(r'^(VERSION\s*=\s*")(\d+\.\d+\.\d+)(")$', re.MULTILINE),
         r"\g<1>{version}\g<3>",
     ),
     (

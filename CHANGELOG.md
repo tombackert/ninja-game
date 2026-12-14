@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **What's new in the title menu:** A "What's new" link next to the GitHub link opens the changelog at your version. After an update, a small dot on it shows there is something you haven't looked at yet.
 - **Changelog website:** Every update can now be read at [tombackert.github.io/ninja-game](https://tombackert.github.io/ninja-game/), sorted into New, Improvements and Fixes, with an RSS feed.
 - **Smoother, more responsive browser build:** The title screen now runs at a steady 60 FPS in the browser (it dropped to ~37 FPS), gameplay frames take ~40 % less time, so slower machines keep 60 FPS and quick input response, and the first dive into water no longer stutters.
 - **No more deaths from long wall-slides:** Sliding down a tall wall no longer counts as a fatal fall and triggers a respawn (single player and multiplayer); real falls off the wall still do.
