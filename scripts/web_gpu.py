@@ -118,6 +118,55 @@ class WebGPUContext:
         # Fallback software buffer for states that draw directly with pygame.draw
         self._fallback_buf: Optional[pygame.Surface] = None
         self.screen = GPUSurface(self, self.size, target=None)
+        # Keep SDL2 window sized to the canvas CSS size with a fixed logical_size
+        # so SDL2 handles scaling and mouse-coordinate mapping natively in C
+        # (prevents Emscripten + SDL 2.28.4 double-scaling on CSS-resized canvases).
+        self._apply_logical_size()
+        self.sync_canvas_size(force=True)
+
+    def _apply_logical_size(self) -> None:
+        try:
+            self.renderer.logical_size = self.size
+        except Exception:
+            pass
+
+    def sync_canvas_size(self, *, force: bool = False) -> bool:
+        """Fit SDL window and canvas CSS to the browser viewport at native 16:9.
+
+        Keeping ``window.size == canvas CSS size`` with ``renderer.logical_size``
+        at ``(1280, 720)`` lets SDL2 handle upscaling and mouse coordinates
+        natively in C without Emscripten's CSS double-scaling bug.
+        """
+        from scripts import web_runtime
+
+        if not web_runtime.is_web():
+            return False
+        win = web_runtime._browser_window()
+        if win is None:
+            return False
+        if not force and not getattr(win, "__ninjaCanvasDirty", False):
+            return False
+        try:
+            vw = int(getattr(win, "innerWidth", 0) or 0)
+            vh = int(getattr(win, "innerHeight", 0) or 0)
+            if vw < 64 or vh < 64:
+                return False
+            lw, lh = self.size
+            scale = min(vw / lw, vh / lh)
+            cw = max(64, int(round(lw * scale)))
+            ch = max(64, int(round(lh * scale)))
+            setattr(win, "__ninjaCanvasDirty", False)
+            canvas = win.document.getElementById("canvas")
+            if canvas is not None:
+                canvas.style.width = f"{cw}px"
+                canvas.style.height = f"{ch}px"
+            if tuple(self.window.size) != (cw, ch):
+                self.window.size = (cw, ch)
+                self._apply_logical_size()
+                return True
+        except Exception:
+            pass
+        return False
 
     def bind_target(self, target: Any) -> None:
         if self._current_target is not target:
@@ -228,6 +277,7 @@ class WebGPUContext:
         """Present the current WebGL backbuffer to the browser canvas."""
         self.bind_target(None)
         self.renderer.present()
+        self.sync_canvas_size()
 
     def clear_caches(self) -> None:
         self._tex_cache.clear()
@@ -270,7 +320,7 @@ class GPUSurface:
         return pygame.SRCALPHA if self._target is not None else 0
 
     # Drawing primitives -------------------------------------------------
-    def fill(self, color: Sequence[int], rect: Any = None, special_flags: int = 0) -> pygame.Rect:
+    def fill(self, color: Any, rect: Any = None, special_flags: int = 0) -> pygame.Rect:
         """Match ``pygame.Surface.fill`` semantics (overwrite on flags=0; ADD/MULT supported)."""
         ctx = self.ctx
         ren = ctx.renderer
@@ -316,7 +366,7 @@ class GPUSurface:
             ren.fill_rect((rx, ry, rw, rh))
         return pygame.Rect(rx, ry, rw, rh)
 
-    def fill_blend(self, color: Sequence[int], rect: Any = None) -> pygame.Rect:
+    def fill_blend(self, color: Any, rect: Any = None) -> pygame.Rect:
         """Alpha-blended solid fill (fast GPU replacement for translucent scrim/veil blits)."""
         ctx = self.ctx
         ren = ctx.renderer
@@ -498,11 +548,21 @@ class GPUSurface:
             tex = source._target
             if tex is None:
                 return
+            tex.blend_mode = blend_mode
+            tex.alpha = alpha
+            tex.color = _WHITE
         else:
-            tex, _ = ctx.texture_for(source)
-        tex.blend_mode = blend_mode
-        tex.alpha = alpha
-        tex.color = (255, 255, 255)
+            entry = ctx._tex_entry(source)
+            tex = entry[1]
+            if entry[5] != blend_mode:
+                tex.blend_mode = blend_mode
+                entry[5] = blend_mode
+            if entry[6] != alpha:
+                tex.alpha = alpha
+                entry[6] = alpha
+            if entry[7] != _WHITE:
+                tex.color = _WHITE
+                entry[7] = _WHITE
         tex.draw(srcrect=srcrect, dstrect=dstrect)
 
     def draw_streaming_rect(
@@ -577,7 +637,7 @@ class GPUSurface:
         out_tex.alpha = alpha
         out_tex.draw(dstrect=(0, 0, sw, sh))
 
-    def set_at(self, pos: Sequence[int], color: Sequence[int]) -> None:
+    def set_at(self, pos: Sequence[int], color: Any) -> None:
         """Draw a single pixel onto this GPU target (e.g. falling leaves)."""
         ctx = self.ctx
         ren = ctx.renderer
@@ -605,7 +665,7 @@ def is_gpu_surface(surf: Any) -> bool:
 
 def draw_rect(
     surf: Any,
-    color: Sequence[int],
+    color: Any,
     rect: Any,
     width: int = 0,
     border_radius: int = 0,
@@ -634,7 +694,7 @@ def draw_rect(
 
 def draw_line(
     surf: Any,
-    color: Sequence[int],
+    color: Any,
     start_pos: Sequence[float],
     end_pos: Sequence[float],
     width: int = 1,
@@ -674,21 +734,23 @@ def draw_line(
 
 def draw_circle(
     surf: Any,
-    color: Sequence[int],
+    color: Any,
     center: Sequence[float],
     radius: float,
     width: int = 0,
 ) -> pygame.Rect:
     if not isinstance(surf, GPUSurface):
         return pygame.draw.circle(surf, color, center, radius, width)
-    r = max(1, int(round(radius)))
     cx, cy = int(round(center[0])), int(round(center[1]))
+    r = int(round(radius))
+    if r <= 0:
+        return pygame.Rect(cx, cy, 0, 0)
     rgba = _norm_color(color)
     csurf = surf.ctx.circle_surface(rgba, r, width)
     return surf.blit(csurf, (cx - r, cy - r))
 
 
-def draw_polygon(surf: Any, color: Sequence[int], points: Sequence[Sequence[float]]) -> pygame.Rect:
+def draw_polygon(surf: Any, color: Any, points: Sequence[Sequence[float]]) -> pygame.Rect:
     if not isinstance(surf, GPUSurface):
         return pygame.draw.polygon(surf, color, points)
     n = len(points)

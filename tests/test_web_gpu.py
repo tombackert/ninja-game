@@ -93,6 +93,7 @@ class _FakeRenderer:
     def __init__(self, *, support_min_blend: bool = True) -> None:
         self.support_min_blend = support_min_blend
         self.target: Any = None
+        self.logical_size: tuple[int, int] = (0, 0)
         self.draw_color: Any = (0, 0, 0, 255)
         self._draw_blend_mode: int = web_gpu.BLEND_NONE
         self.from_surface_calls = 0
@@ -204,7 +205,22 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
     web_gpu.draw_rect(rt_src, (0, 255, 0), (0, 0, 10, 10), width=1)
     web_gpu.draw_line(rt_src, (0, 0, 255), (0, 0), (10, 10))
     web_gpu.draw_circle(rt_src, (255, 255, 0), (15, 15), 3)
+    # Zero/negative radius circle must be a no-op matching pygame.draw.circle
+    ops_before = len(ren.ops)
+    assert web_gpu.draw_circle(rt_src, (255, 255, 0), (15, 15), 0).size == (0, 0)
+    assert len(ren.ops) == ops_before
     web_gpu.draw_polygon(rt_src, (255, 255, 255), [(0, 0), (4, 0), (4, 4), (0, 4)])
+
+    # draw_scaled on a cached Surface must keep texture cache metadata in sync for later blits
+    s_alpha = pygame.Surface((8, 8), pygame.SRCALPHA)
+    s_alpha.fill((10, 20, 30, 128))
+    rt_src.draw_scaled(s_alpha, (0, 0, 16, 16), blend_mode=web_gpu.BLEND_NONE, alpha=100)
+    entry = ctx._tex_cache[id(s_alpha)]
+    assert entry[5] == web_gpu.BLEND_NONE
+    assert entry[6] == 100
+    rt_src.blit(s_alpha, (0, 0))
+    assert entry[1].blend_mode == web_gpu.BLEND_ALPHA
+    assert entry[1].alpha == 255
 
     # 4-dir outline draws src 4 times onto world_outline, then once onto rt_dst
     ren.ops.clear()
@@ -340,3 +356,40 @@ def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.Mo
     demo.render(ctx.screen)
     assert not any(tag == "menu_demo" for tag, _, _ in ctx._targets)
     menu_demo.reset()
+
+
+def test_native_sdl_logical_size_syncs_window_to_canvas_css(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Native SDL2 fix: window.size fits viewport at 16:9 while logical_size stays (1280, 720)."""
+    ctx, ren = _make_ctx((1280, 720))
+    assert ren.logical_size == (1280, 720)
+
+    canvas = SimpleNamespace(style=SimpleNamespace(width="", height=""))
+    fake_win = SimpleNamespace(
+        __ninjaCanvasDirty=True,
+        innerWidth=900,
+        innerHeight=600,
+        document=SimpleNamespace(getElementById=lambda elem_id: canvas if elem_id == "canvas" else None),
+    )
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: fake_win)
+
+    assert ctx.sync_canvas_size() is True
+    assert ctx.window.size == (900, 506)
+    assert canvas.style.width == "900px"
+    assert canvas.style.height == "506px"
+    assert ren.logical_size == (1280, 720)
+    assert fake_win.__ninjaCanvasDirty is False
+    # Subsequent frame with dirty=False is a zero-cost no-op
+    assert ctx.sync_canvas_size() is False
+
+    # Scaling up above 1280x720 fits cleanly at 16:9 too
+    fake_win.innerWidth = 1440
+    fake_win.innerHeight = 860
+    fake_win.__ninjaCanvasDirty = True
+    assert ctx.sync_canvas_size() is True
+    assert ctx.window.size == (1440, 810)
+    assert canvas.style.width == "1440px"
+    assert canvas.style.height == "810px"
+
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    assert "__ninjaCanvasDirty" in tmpl
