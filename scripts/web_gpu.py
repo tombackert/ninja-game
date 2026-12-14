@@ -442,6 +442,9 @@ class GPUSurface:
                 mode = BLEND_ALPHA
             return self._draw_texture(tex, sw, sh, dx, dy, area, mode, 255)
 
+        if source.get_width() <= 0 or source.get_height() <= 0:
+            return pygame.Rect(dx, dy, 0, 0)
+
         entry = ctx._tex_entry(source)
         tex, sw, sh, has_trans = entry[1], entry[2], entry[3], entry[4]
         src_alpha = source.get_alpha()
@@ -509,6 +512,8 @@ class GPUSurface:
                 tex.color = _WHITE
                 tex.draw(dstrect=(dx, dy, sw, sh))
                 continue
+            if src.get_width() <= 0 or src.get_height() <= 0:
+                continue
             entry = tex_entry(src)
             tex, sw, sh, has_trans = entry[1], entry[2], entry[3], entry[4]
             src_alpha = src.get_alpha()
@@ -552,6 +557,8 @@ class GPUSurface:
             tex.alpha = alpha
             tex.color = _WHITE
         else:
+            if source.get_width() <= 0 or source.get_height() <= 0:
+                return
             entry = ctx._tex_entry(source)
             tex = entry[1]
             if entry[5] != blend_mode:
@@ -576,6 +583,8 @@ class GPUSurface:
         alpha: int = 255,
     ) -> None:
         """Upload ``surf.subsurface(srcrect)`` into a cached streaming texture and draw scaled."""
+        if surf.get_width() <= 0 or surf.get_height() <= 0 or srcrect.w <= 0 or srcrect.h <= 0:
+            return
         ctx = self.ctx
         tex = ctx.streaming_texture(tag, surf.get_size(), blend_mode=blend_mode)
         sub = surf.subsurface(srcrect)
@@ -594,6 +603,8 @@ class GPUSurface:
         alpha: int = 255,
     ) -> None:
         """Upload a transient/mutated surface (e.g. colorkey iris mask) and draw scaled."""
+        if surf.get_width() <= 0 or surf.get_height() <= 0:
+            return
         ctx = self.ctx
         tex = ctx._sdl2v.Texture.from_surface(ctx.renderer, surf)
         tex.blend_mode = blend_mode

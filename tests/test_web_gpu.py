@@ -48,8 +48,11 @@ class _FakeTexture:
 
     @classmethod
     def from_surface(cls, renderer: "_FakeRenderer", surf: pygame.Surface) -> "_FakeTexture":
+        w, h = surf.get_size()
+        if w <= 0 or h <= 0:
+            raise ValueError("Texture dimensions can't be 0")
         renderer.from_surface_calls += 1
-        return cls(renderer, surf.get_size())
+        return cls(renderer, (w, h))
 
     @property
     def blend_mode(self) -> int:
@@ -393,3 +396,43 @@ def test_native_sdl_logical_size_syncs_window_to_canvas_css(monkeypatch: pytest.
 
     tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
     assert "__ninjaCanvasDirty" in tmpl
+
+
+def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
+    """Zero-width/height surfaces (e.g. badge pop-in at scale=0.01) must be silent no-ops on GPU."""
+    from scripts.states.results import LevelCompleteState
+
+    ctx, ren = _make_ctx((1280, 720))
+    ops_before = len(ren.ops)
+    for zsurf in (pygame.Surface((2, 0), pygame.SRCALPHA), pygame.Surface((0, 5), pygame.SRCALPHA)):
+        assert ctx.screen.blit(zsurf, (10, 10)).size == (0, 0)
+        ctx.screen.fblits([(zsurf, (10, 10))])
+        ctx.screen.draw_scaled(zsurf, (0, 0, 10, 10))
+        ctx.screen.draw_ephemeral_scaled(zsurf, (0, 0, 10, 10))
+    assert len(ren.ops) == ops_before
+
+    # Full LevelCompleteState intro including frame 50 (VERDICT: NEW BEST! badge scale=0.01 -> bh=0)
+    sm = StateManager()
+    lc = LevelCompleteState(
+        current_level=0,
+        next_level=41,
+        time_str="00:12.34",
+        best_time_str="00:12.34",
+        new_best=True,
+        old_best_str=None,
+        time_ms=12340,
+        old_best_ms=None,
+        coins=5,
+        clear_bonus=10,
+        backdrop=pygame.Surface((1280, 720)),
+    )
+    sm.set(lc)
+    for _ in range(70):
+        sm.update(1 / 60)
+        sm.render(ctx.screen)
+    assert lc.intro_done is True
+    assert lc.accepts_input is True
+    sm.handle_actions(["menu_select"])
+    sm.update(1 / 60)
+    assert lc._leaving == 1
+    assert lc._choice == "level_complete.next_level"

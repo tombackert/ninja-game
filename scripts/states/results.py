@@ -6,6 +6,7 @@ from typing import Sequence
 
 import pygame
 
+from scripts import web_gpu
 from scripts.states.base import State, opaque_surface
 from scripts.ui_widgets import ScrollableListWidget
 
@@ -339,8 +340,16 @@ class ResultScreen(State):
                 self._layer = pygame.Surface(size, pygame.SRCALPHA)
             self._layer.fill((0, 0, 0, 0))
             self.widget.render(self._layer, cx, options_y)
-            self._layer.set_alpha(round(255 * opt_alpha))
-            surface.blit(self._layer, (0, 0))
+            if isinstance(surface, web_gpu.GPUSurface):
+                surface.draw_ephemeral_scaled(
+                    self._layer,
+                    (0, 0, w, h),
+                    blend_mode=web_gpu.BLEND_ALPHA,
+                    alpha=round(255 * opt_alpha),
+                )
+            else:
+                self._layer.set_alpha(round(255 * opt_alpha))
+                surface.blit(self._layer, (0, 0))
 
         self._render_extras(surface, panel)
 
