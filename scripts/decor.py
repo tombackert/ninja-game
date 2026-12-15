@@ -40,6 +40,7 @@ from scripts import dressing
 CHUNK = 16  # tiles per side of a plan chunk
 TS = 16  # tile size the plan's pixel positions assume
 REACH = 56  # the farthest a prop's picture reaches past its own tile (px)
+ROWS = 3  # rows above and below a spot in which a big prop looks for a neighbour that wants it more
 
 # Trees: on grass, in worlds with open sky
 TREE_WORLDS = ("sky", "desert", "mars")
@@ -55,8 +56,10 @@ CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (c
 # Cave torches: on stone ledges, where nothing else lights the cave
 TORCH_WORLDS = ("cave",)
 TORCH_SHARE = 34
+# A torch's light reaches ~4 tiles every way, through rock too: so torches keep
+# TORCH_GAP tiles apart across and up or down, and TORCH_CLEAR tiles from any crystal
 TORCH_GAP = 5
-TORCH_CLEAR = 5  # tiles a torch keeps from a crystal: its light (~4 tiles) would only repeat the crystal's
+TORCH_CLEAR = 5
 TORCH_LIGHT = (68, (255, 162, 68), 0.92, 0.30)
 
 # Stone lanterns
@@ -275,23 +278,26 @@ class DecorPlan:
         if prop == "lantern":
             return self._ledge(x, y, 2)
         # A torch: rock beside it, two cells of air above, no small sprite on its
-        # tile, and no crystal near it: that part of the cave is lit already.
+        # tile, and no crystal within TORCH_CLEAR tiles, above and below too:
+        # that part of the cave is lit already.
         if not (self._open(x, y - 1) and self._open(x, y - 2)):
             return False
         if self._tile(x - 1, y) is None and self._tile(x + 1, y) is None:
             return False
         if dressing.top_pick_at(kind, True, x, y) >= 0:
             return False
+        r = TORCH_CLEAR
         crystal_at = self.crystal_at
-        for oy in range(y - 3, y + 4):
-            for ox in range(x - TORCH_CLEAR, x + TORCH_CLEAR + 1):
-                if crystal_at(ox, oy):
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if dx * dx + dy * dy <= r * r and crystal_at(x + dx, y + dy):
                     return False
         return True
 
-    def _wins(self, prop: str, x: int, y: int, gap: int) -> bool:
-        """(x, y) wants the prop and no spot near it wants it more: the same
-        answer whichever chunk asks first."""
+    def _wins(self, prop: str, x: int, y: int, gap: int, rows: int = ROWS) -> bool:
+        """(x, y) wants the prop and no spot less than `gap` tiles across and
+        `rows` rows up or down wants it more: the same answer whichever chunk
+        asks first."""
         ground = self._ground[prop]
         if not ground:
             return False
@@ -304,7 +310,7 @@ class DecorPlan:
             sget = solids.get
             rget = ranks.get
             want = self._want
-            for oy in range(y - 3, y + 4):
+            for oy in range(y - rows, y + rows + 1):
                 for ox in range(x - gap + 1, x + gap):
                     if ox == x and oy == y:
                         continue
@@ -318,7 +324,7 @@ class DecorPlan:
                     if r > rank:
                         return False
             return True
-        for oy in range(y - 3, y + 4):
+        for oy in range(y - rows, y + rows + 1):
             for ox in range(x - gap + 1, x + gap):
                 if (ox, oy) != (x, y) and self._rank(prop, ox, oy) > rank:
                     return False
@@ -334,7 +340,7 @@ class DecorPlan:
         return self._wins("lantern", x, y, LANTERN_GAP)
 
     def torch_at(self, x: int, y: int) -> bool:
-        return self._wins("torch", x, y, TORCH_GAP)
+        return self._wins("torch", x, y, TORCH_GAP, TORCH_GAP - 1)
 
     # --- the plan -------------------------------------------------------------
 
@@ -415,7 +421,7 @@ class DecorPlan:
                             pick = top_pick_at(kind, True, tx, ty)
                             if pick >= 0:
                                 out.append(self._top(kind, pick, tx, ty))
-                            elif kind in torch_ground and self._wins("torch", tx, ty, TORCH_GAP):
+                            elif kind in torch_ground and self.torch_at(tx, ty):
                                 out.append(self._torch(tx, ty))
                     if below:
                         pick = under_pick_at(kind, True, tx, ty)

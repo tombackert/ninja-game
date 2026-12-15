@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from typing import Dict, Optional, Tuple
 
@@ -104,22 +105,24 @@ def test_lighting_and_foliage_read_the_plan():
 
 
 def _cave() -> _Map:
-    """Long stone ledges at two heights: room for crystals and for torches."""
-    return _Map().row(-40, 199, 10, "stone").row(-40, 199, 11, "stone").row(20, 120, 3, "stone")
+    """A labyrinth: long stone corridors stacked four and three rows apart,
+    room for crystals and torches on every floor."""
+    m = _Map().row(-40, 199, 10, "stone").row(-40, 199, 11, "stone")
+    return m.row(-20, 160, 6, "stone").row(20, 120, 3, "stone")
 
 
-def test_no_torch_where_a_crystal_already_glows():
+def test_no_torch_where_a_crystal_already_glows_across_or_up_and_down():
     props = _all(decor.plan_for(_cave(), "cave"), cxs=range(-3, 13))
     torches = [p for p in props if p.kind == "torch"]
     crystals = [p for p in props if p.kind == "crystal"]
-    assert torches and crystals
+    assert torches and {c.ty for c in crystals} >= {6, 10}  # crystals on stacked floors
     for t in torches:
         assert not [
-            c for c in crystals if abs(c.tx - t.tx) <= decor.TORCH_CLEAR and abs(c.ty - t.ty) <= 3
+            c for c in crystals if math.hypot(c.tx - t.tx, c.ty - t.ty) <= decor.TORCH_CLEAR
         ], f"torch at {(t.tx, t.ty)} next to a crystal"
 
 
-def test_torches_keep_apart_across_chunk_borders_whichever_chunk_comes_first():
+def test_torches_keep_apart_across_floors_and_chunk_borders_whichever_chunk_comes_first():
     m = _cave()
     a, b = decor.DecorPlan(m, "cave"), decor.DecorPlan(m, "cave")
     chunks = [(cx, cy) for cy in range(-1, 2) for cx in range(-3, 13)]
@@ -127,10 +130,10 @@ def test_torches_keep_apart_across_chunk_borders_whichever_chunk_comes_first():
     second = [b.chunk(cx, cy) for cx, cy in reversed(chunks)]
     assert first == list(reversed(second))
     torches = [p for chunk in first for p in chunk if p.kind == "torch"]
-    assert {p.tx // decor.CHUNK for p in torches} != {torches[0].tx // decor.CHUNK}  # in several chunks
+    assert len({p.tx // decor.CHUNK for p in torches}) > 1 and len({p.ty for p in torches}) > 1
     for i, t in enumerate(torches):
         for o in torches[i + 1 :]:
-            assert abs(t.tx - o.tx) >= decor.TORCH_GAP or abs(t.ty - o.ty) > 3, (t, o)
+            assert abs(t.tx - o.tx) >= decor.TORCH_GAP or abs(t.ty - o.ty) >= decor.TORCH_GAP, (t, o)
 
 
 def test_torches_burn_only_in_the_caves_and_never_under_water():
