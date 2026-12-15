@@ -618,3 +618,21 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     layer_texs = {id(ctx._tex_entry(img)[1]) for img in g.atmosphere._scaled[1]}
     layer_draws = [i for i, op in enumerate(ren.ops) if op[0] == "draw" and id(op[2]) in layer_texs]
     assert layer_draws and all(ren.ops[i][1] is frame_tex and i < world_at for i in layer_draws)
+
+
+def test_gpu_fill_rejects_blend_flags_it_cannot_do() -> None:
+    """Unsupported special_flags raise instead of silently overwriting the target."""
+    ctx, ren = _make_ctx((64, 64), support_min_blend=True)
+    ctx_es2, ren_es2 = _make_ctx((64, 64), support_min_blend=False)
+    for flags in (pygame.BLEND_RGBA_MULT, pygame.BLEND_RGBA_ADD, pygame.BLEND_RGB_SUB, pygame.BLEND_RGB_MAX):
+        with pytest.raises(ValueError):
+            ctx.screen.fill((10, 20, 30), special_flags=flags)
+    with pytest.raises(ValueError):  # no SDL min blend operation (WebGL1)
+        ctx_es2.screen.fill((84, 84, 84), (0, 0, 8, 8), special_flags=pygame.BLEND_RGB_MIN)
+    assert not [op for op in ren.ops + ren_es2.ops if op[0] in ("clear", "fill_rect")]
+
+    ctx.screen.fill((84, 84, 84), (0, 0, 8, 8), special_flags=pygame.BLEND_RGB_MIN)
+    ctx.screen.fill((5, 5, 5), special_flags=pygame.BLEND_RGB_ADD)
+    ctx.screen.fill((1, 2, 3))
+    fills = [(op[0], op[-1]) for op in ren.ops if op[0] in ("clear", "fill_rect")]
+    assert fills == [("fill_rect", 0x1000), ("fill_rect", ctx._add_by_dst_alpha), ("clear", (1, 2, 3, 255))]

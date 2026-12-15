@@ -392,8 +392,15 @@ class GPUSurface:
 
     # Drawing primitives -------------------------------------------------
     def fill(self, color: Any, rect: Any = None, special_flags: int = 0) -> pygame.Rect:
-        """Match ``pygame.Surface.fill`` semantics (overwrite on flags=0; ADD/MULT supported)."""
+        """Match ``pygame.Surface.fill`` semantics for flags 0 (overwrite),
+        BLEND_RGB_MULT, BLEND_RGB_ADD and, where the GPU supports it, BLEND_RGB_MIN.
+        Any other flag raises ValueError instead of overwriting."""
         ctx = self.ctx
+        supported = special_flags in (0, pygame.BLEND_RGB_MULT, pygame.BLEND_RGB_ADD) or (
+            special_flags == pygame.BLEND_RGB_MIN and ctx._min_blend_mode is not None
+        )
+        if not supported:
+            raise ValueError(f"GPUSurface.fill does not support special_flags={special_flags}")
         ren = ctx.renderer
         ctx.bind_target(self._target)
         rgba = _norm_color(color)
@@ -422,7 +429,7 @@ class GPUSurface:
             ren.draw_blend_mode = BLEND_NONE
             return pygame.Rect(rx, ry, rw, rh)
 
-        if special_flags == pygame.BLEND_RGB_MIN and ctx._min_blend_mode is not None:
+        if special_flags == pygame.BLEND_RGB_MIN:
             ren.draw_blend_mode = ctx._min_blend_mode
             ren.draw_color = (rgba[0], rgba[1], rgba[2], 255)
             ren.fill_rect((rx, ry, rw, rh))
