@@ -11,6 +11,13 @@ so existing rendering code works transparently when handed a ``GPUSurface``,
 while regular ``pygame.Surface`` callers (headless CI tests, one-shot
 blur/screenshot captures, and software fallback when no GPU driver exists)
 stay completely untouched.
+
+A ``pygame.Surface`` drawn onto a ``GPUSurface`` is uploaded once, on its
+first draw, and its texture is cached for as long as the surface lives (keyed
+by the surface object, weakref-backed). Such a surface must not change after
+it was first drawn: the cache never sees the change. Surfaces that are redrawn
+in place are drawn with ``draw_streaming_rect(s)`` (uploaded on every call) or
+``draw_ephemeral_scaled`` instead.
 """
 
 from __future__ import annotations
@@ -288,15 +295,6 @@ class GPUContext:
         entry = [ref, tex, sw, sh, has_trans, init_blend, init_alpha, _WHITE, self._frame_id]
         cache[sid] = entry
         return entry
-
-    def texture_for(self, surf: pygame.Surface) -> Tuple[Any, bool]:
-        """Return ``(Texture, has_alpha_or_colorkey)`` for ``surf`` (weakref-cached)."""
-        entry = self._tex_entry(surf)
-        return entry[1], entry[4]
-
-    def invalidate_surface(self, surf: pygame.Surface) -> None:
-        """Drop ``surf`` from the GPU texture cache if it was mutated in place."""
-        self._tex_cache.pop(id(surf), None)
 
     def circle_surface(self, color: Tuple[int, int, int, int], radius: int, width: int = 0) -> pygame.Surface:
         """Cached small circle sprite so GPU callers never allocate per frame."""

@@ -45,6 +45,7 @@ class _FakeTexture:
         self.color_sets = 0
         self.draws: list[tuple[Any, Any]] = []
         self.updates: list[tuple[pygame.Surface, Any]] = []
+        self.source = b""
 
     @classmethod
     def from_surface(cls, renderer: "_FakeRenderer", surf: pygame.Surface) -> "_FakeTexture":
@@ -52,7 +53,9 @@ class _FakeTexture:
         if w <= 0 or h <= 0:
             raise ValueError("Texture dimensions can't be 0")
         renderer.from_surface_calls += 1
-        return cls(renderer, (w, h))
+        tex = cls(renderer, (w, h))
+        tex.source = pygame.image.tobytes(surf, "RGBA")  # the pixels uploaded
+        return tex
 
     @property
     def blend_mode(self) -> int:
@@ -189,7 +192,7 @@ def test_texture_cache_dedup_weakref_and_safe_eviction() -> None:
     # Filling past _MAX_TEX_CACHE evicts a batch cleanly without RuntimeError
     survivors = [pygame.Surface((4, 4)) for _ in range(gpu_renderer._MAX_TEX_CACHE + 20)]
     for surf in survivors:
-        ctx.texture_for(surf)
+        ctx._tex_entry(surf)
     assert len(ctx._tex_cache) <= gpu_renderer._MAX_TEX_CACHE
     assert len(ctx._tex_cache) >= gpu_renderer._MAX_TEX_CACHE - gpu_renderer._EVICT_BATCH
 
@@ -444,15 +447,15 @@ def test_texture_cache_lru_and_batched_streaming_uploads() -> None:
 
     # 1. LRU keeps recently used core textures when cache overflows
     hot = pygame.Surface((8, 8))
-    ctx.texture_for(hot)
+    ctx._tex_entry(hot)
     ctx.present()  # frame 1
     cold = [pygame.Surface((4, 4)) for _ in range(gpu_renderer._MAX_TEX_CACHE - 1)]
     for s in cold:
-        ctx.texture_for(s)
+        ctx._tex_entry(s)
     ctx.present()  # frame 2
-    ctx.texture_for(hot)  # touch hot on frame 2 before overflow
+    ctx._tex_entry(hot)  # touch hot on frame 2 before overflow
     trigger = pygame.Surface((4, 4))
-    ctx.texture_for(trigger)
+    ctx._tex_entry(trigger)
     assert id(hot) in ctx._tex_cache
 
     # 2. draw_streaming_rects uploads the tight union ONCE to (0, 0, w, h) and
@@ -530,7 +533,7 @@ def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.
 
         # 2. Toggling fullscreen reuses the same GPUContext & window without recreating it
         probe_surf = pygame.Surface((8, 8))
-        ctx.texture_for(probe_surf)
+        ctx._tex_entry(probe_surf)
         full = apply_window_mode(True)
         assert full is scr
         assert full.get_flags() & pygame.FULLSCREEN
@@ -618,6 +621,37 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     layer_texs = {id(ctx._tex_entry(img)[1]) for img in g.atmosphere._scaled[1]}
     layer_draws = [i for i, op in enumerate(ren.ops) if op[0] == "draw" and id(op[2]) in layer_texs]
     assert layer_draws and all(ren.ops[i][1] is frame_tex and i < world_at for i in layer_draws)
+
+
+def test_cached_textures_still_match_their_surfaces_after_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The texture cache's contract: a surface drawn through it never changes
+    afterwards (surfaces redrawn in place go through the streaming/ephemeral draws)."""
+    from game import Game
+    from scripts.renderer import Renderer
+
+    ctx, _ = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    g = Game(fullscreen=False, level=0)
+    r = Renderer(show_perf=True)
+    for i in range(30):
+        g.scroll = [10.0 + 1.7 * i, 20.0 + 0.3 * i]
+        r.render(g, ctx.screen)
+
+    def changed() -> list[tuple[int, int]]:
+        return [
+            surf.get_size()
+            for ref, tex, *_ in ctx._tex_cache.values()
+            if (surf := ref()) is not None and pygame.image.tobytes(surf, "RGBA") != tex.source
+        ]
+
+    assert len(ctx._tex_cache) > 10
+    assert changed() == []
+    # The check does see a surface changed in place after its first draw
+    probe = pygame.Surface((3, 5))
+    ctx.screen.blit(probe, (0, 0))
+    probe.fill((255, 0, 0))
+    assert changed() == [(3, 5)]
 
 
 def test_gpu_fill_rejects_blend_flags_it_cannot_do() -> None:
