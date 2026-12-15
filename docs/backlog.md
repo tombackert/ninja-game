@@ -2,6 +2,7 @@
 
 ## Next Up
 - **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display; if frames still miss 60 FPS there, decide on a fixed-timestep catch-up so the game keeps its speed.
+- **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible.
 - **Web benchmark history & web-vs-desktop comparison in benchmark dashboard**: Add a repeatable browser/WASM benchmark capture feeding into `docs/benchmarks/dashboard.html` (`tools/bench/dashboard_template.html`), with a historical web-performance graph alongside a web-vs-desktop comparison graph across the tracked scenes/levels.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
