@@ -26,7 +26,6 @@
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
-- Lighting polish: smarter light-source placement logic (e.g. no torches next to crystals that already glow)
 - Improve and refine auto-tile logic: handle single-row/single-column tile runs (currently no rule applies) and other uncovered edge cases
 
 ## Campaign, Enemies & Level Pipeline
@@ -45,6 +44,9 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `fix/torch-placement`
+- [x] **Lighting polish: smarter light-source placement**: Cave torches are picked like trees, crystals and lanterns (the spot that wants one most within `TORCH_GAP` wins, whichever chunk asks first), never within `TORCH_CLEAR` tiles of a crystal that already glows and never under water. Campaign caves (levels 9, 10, 12): 82 -> 43 torches, 52 -> 0 next to a crystal, 4 -> 0 pairs too close at chunk borders, lit floor the same (all other decor of the 42 levels unchanged).
 
 ## Completed on `fix/web-input-lag`
 - [x] **Investigate intermittent web-build input lag**: Measured with a switchable in-page probe (`?latency`): the input path reads every key on the next frame, but per-pixel blends cost ~9 ns a pixel in WASM, so the title screen ran at ~37 FPS and gameplay used ~70 % of the frame budget on an M1. Mask-based world outline, blit-based grade, menu shades at game size and the underwater ambience decoded at level start bring the menu to 60 FPS (render 25 -> 14 ms) and gameplay render to 7-8 ms (`docs/experiments/web-input-latency.md`).
