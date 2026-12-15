@@ -4,7 +4,11 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.6.2](docs/release-notes/v3.6.2.md) — 2026-12-15
+
 - **Clean black bars in fullscreen on non-16:9 screens:** On displays that are not 16:9, such as a MacBook's built-in screen, the bars above and below the picture in fullscreen are black again instead of flickering with leftover pixels.
+
+[Full release notes](docs/release-notes/v3.6.2.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.6.2)
 
 ## [v3.6.1](docs/release-notes/v3.6.1.md) — 2026-12-15
 
