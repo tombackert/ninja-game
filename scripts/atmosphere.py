@@ -21,7 +21,9 @@ Where it is drawn (scripts/renderer.py):
   positions like the level does (render_layers). Drawn into the game-sized
   display_2 they would snap to its pixels and shimmer as the camera glides,
   and every pixel they cover there makes the alpha blits drawn on top of
-  them (outlines, clouds, water) and the window-sized upscale dearer.
+  them (outlines, clouds, water) and the window-sized upscale dearer. The
+  GPU renderer (desktop and browser) draws them the same way; only the
+  browser's software fallback composes open worlds at game resolution.
 - Lit worlds have to darken the background and the layers too, so they
   compose background, layers, level and light at game resolution into an
   opaque buffer (compose_lit). The light is a multiply blit: ~0.06 ms, where
@@ -385,16 +387,6 @@ class Atmosphere:
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 
-    def _ensure_bg(self) -> None:
-        if self._bg is not None:
-            return
-        from scripts.asset_manager import AssetManager
-
-        # Without the asset's black colorkey: an opaque blit is a plain copy
-        self._bg = AssetManager.get().get_image(self.background).copy()
-        self._bg.set_colorkey(None)
-        self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
-
     def _ensure(self) -> None:
         if self._layers is not None:
             return
@@ -402,7 +394,10 @@ class Atmosphere:
 
         am = AssetManager.get()
         if self.owns_background:
-            self._ensure_bg()
+            # Without the asset's black colorkey: an opaque blit is a plain copy
+            self._bg = am.get_image(self.background).copy()
+            self._bg.set_colorkey(None)
+            self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
         self._layers = []
         for i, spec in enumerate(self.spec["layers"]):
             try:
@@ -489,7 +484,7 @@ class Atmosphere:
     def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
         """Open worlds: the layers onto the window-sized `frame`, over its
         background and under the upscaled level, at exact window pixels."""
-        if self.owns_background or not self._layers or self._ref_y is None:
+        if self.light is not None or not self._layers or self._ref_y is None:
             return
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
@@ -776,7 +771,6 @@ class Atmosphere:
     ) -> None:
         """Draw background and parallax layers onto the opaque `out` buffer."""
         self._ensure()
-        self._ensure_bg()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
         fx, fy = (

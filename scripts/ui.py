@@ -314,9 +314,9 @@ class UI:
         return surface.blit(text_surf, (draw_x, draw_y))
 
     @staticmethod
-    def render_backdrop_elements(game, render_scroll, dst):
-        # Clouds
-        if getattr(game, "show_clouds", True):
+    def render_backdrop_elements(game, render_scroll, dst, clouds=True):
+        # Clouds (the GPU renderer draws them at window pixels instead)
+        if clouds and getattr(game, "show_clouds", True):
             game.clouds.render(dst, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
         atmosphere = getattr(game, "atmosphere", None)

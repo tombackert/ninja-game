@@ -33,7 +33,11 @@ BLEND_ADD = 2
 BLEND_MOD = 4
 
 # SDL_BlendFactor / SDL_BlendOperation constants for compose_custom_blend_mode
+_FACTOR_ZERO = 1
 _FACTOR_ONE = 2
+_FACTOR_ONE_MINUS_SRC_ALPHA = 6
+_FACTOR_DST_ALPHA = 9
+_OP_ADD = 1
 _OP_MINIMUM = 4
 
 # Bounds for cached GPU textures uploaded from immutable pygame.Surfaces
@@ -110,6 +114,22 @@ class GPUContext:
         self._white_tex.blend_mode = BLEND_MOD
         # Cached small circle surfaces for Dust / combat_fx / hazard fallbacks
         self._circles: Dict[Tuple[Tuple[int, int, int, int], int, int], pygame.Surface] = {}
+        # A render target cleared to transparent holds premultiplied colors
+        # (color * alpha) once drawn on: blend_premultiplied composites it
+        # ("over"), and _add_by_dst_alpha adds a color as pygame's BLEND_RGB_ADD
+        # fill does to straight colors (on opaque pixels: a plain add). Both are
+        # required: if the GPU rejects them, init() falls back to software.
+        self.blend_premultiplied = renderer.compose_custom_blend_mode(
+            (_FACTOR_ONE, _FACTOR_ONE_MINUS_SRC_ALPHA, _OP_ADD),
+            (_FACTOR_ONE, _FACTOR_ONE_MINUS_SRC_ALPHA, _OP_ADD),
+        )
+        self._add_by_dst_alpha = renderer.compose_custom_blend_mode(
+            (_FACTOR_DST_ALPHA, _FACTOR_ONE, _OP_ADD),
+            (_FACTOR_ZERO, _FACTOR_ONE, _OP_ADD),
+        )
+        renderer.draw_blend_mode = self.blend_premultiplied
+        renderer.draw_blend_mode = self._add_by_dst_alpha
+        renderer.draw_blend_mode = BLEND_NONE
         # Optional SDL_BLENDOPERATION_MINIMUM mode for capped additive glow clusters
         # (OpenGL ES 2 / WebGL1 rejects MIN when bound to draw_blend_mode, so probe it now).
         self._min_blend_mode: Optional[int] = None
@@ -396,7 +416,7 @@ class GPUSurface:
             return pygame.Rect(rx, ry, rw, rh)
 
         if special_flags in (pygame.BLEND_RGB_ADD, pygame.BLEND_ADD):
-            ren.draw_blend_mode = BLEND_ADD
+            ren.draw_blend_mode = ctx._add_by_dst_alpha
             ren.draw_color = (rgba[0], rgba[1], rgba[2], 255)
             ren.fill_rect((rx, ry, rw, rh))
             ren.draw_blend_mode = BLEND_NONE

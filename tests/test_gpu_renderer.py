@@ -104,7 +104,8 @@ class _FakeRenderer:
         self.ops: list[tuple[Any, ...]] = []
 
     def compose_custom_blend_mode(self, color: tuple[int, int, int], alpha: tuple[int, int, int]) -> int:
-        return 0x1000
+        # The MIN mode the context probes stays 0x1000; others get their own ids
+        return 0x1000 if color[2] == gpu_renderer._OP_MINIMUM else 0x2000 + color[0] * 16 + color[1]
 
     @property
     def draw_blend_mode(self) -> int:
@@ -579,19 +580,28 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     monkeypatch.setattr(web_runtime, "is_web", lambda: False)
 
     # 1. Sub-pixel glide shifts the +1 spare-pixel world target by (-ox, -oy)
+    #    inside the window-sized frame, which goes onto the window unshifted
     g = Game(fullscreen=False, level=0)
+    assert g.atmosphere.light is None  # an open world
     g.scroll = [10.5, 20.25]
     r = Renderer(show_perf=False)
     ren.ops.clear()
     r.render(g, ctx.screen, clean=True)
+    frame_tex = ctx.target_surface("world_frame", (1280, 720))._target
+    backdrop_tex = ctx.target_surface("world_backdrop", g.display.get_size())._target
     backbuffer_draws = [op for op in ren.ops if op[0] == "draw" and op[1] is None]
-    assert len(backbuffer_draws) == 1
-    _, _, _, srcrect, dstrect, _ = backbuffer_draws[0]
+    assert [(op[2], op[4]) for op in backbuffer_draws] == [(frame_tex, (0, 0, 1280, 720))]
+    world_draws = [op for op in ren.ops if op[0] == "draw" and op[2] is backdrop_tex]
+    assert len(world_draws) == 1
+    _, target, _, srcrect, dstrect, blend = world_draws[0]
     wsx = 1280 / g.view_w
     wsy = 720 / g.view_h
+    assert target is frame_tex
     assert srcrect == (0, 0, g.view_w + 1, g.view_h + 1)
     assert dstrect[0] == -round(0.5 * wsx)
     assert dstrect[1] == -round(0.25 * wsy)
+    # Transparent where the sky shows: background and layers lie under it
+    assert blend == ctx.blend_premultiplied
 
     # 2. Desktop-only non-native states render cleanly via software fallback upload
     sm = StateManager()
@@ -602,12 +612,9 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
         sm.render(ctx.screen)
     assert ("fallback_screen", 1280, 720) in ctx._streaming
 
-    # 3. Desktop open-world Atmosphere loads its background lazily in render_bg_and_layers
-    #    even though owns_background is False on desktop (regression for black sky bug).
-    atmo = Atmosphere("background-big.png")
-    assert atmo.owns_background is False
-    assert atmo._bg is None
-    bd = ctx.target_surface("bg_check", (481, 271))
-    atmo.render_bg_and_layers(bd, (0.0, 0.0))
-    assert atmo._bg is not None
-    assert atmo._bg_fill != (0, 0, 0)
+    # 3. Open worlds draw their parallax layers at window pixels onto the frame,
+    #    before (under) the world, not into the sub-pixel-shifted backdrop
+    world_at = ren.ops.index(world_draws[0])
+    layer_texs = {id(ctx._tex_entry(img)[1]) for img in g.atmosphere._scaled[1]}
+    layer_draws = [i for i, op in enumerate(ren.ops) if op[0] == "draw" and id(op[2]) in layer_texs]
+    assert layer_draws and all(ren.ops[i][1] is frame_tex and i < world_at for i in layer_draws)
