@@ -747,10 +747,10 @@ class GPUSurface:
         ren.draw_point((int(pos[0]), int(pos[1])))
         ren.draw_blend_mode = BLEND_NONE
 
-    def to_surface(self) -> pygame.Surface:
-        """Read back this target into a CPU ``pygame.Surface`` (used for one-shot captures)."""
+    def to_surface(self, surface: Optional[pygame.Surface] = None) -> pygame.Surface:
+        """Read back this target into a CPU ``pygame.Surface``: a new one, or ``surface``."""
         self.ctx.bind_target(self._target)
-        return self.ctx.renderer.to_surface()
+        return self.ctx.renderer.to_surface(surface)
 
 
 # ---------------------------------------------------------------------------

@@ -692,15 +692,22 @@ class Renderer:
         if outro is not None:
             gray = outro.gray()
             if gray > 0:
-                if self._gray is None or self._gray.get_size() != size:
-                    self._gray = pygame.Surface(size)
-                pygame.transform.grayscale(frame.to_surface(), self._gray)
+                # Read back the frame at game size: a window-sized readback and
+                # grey cost several times as much (glReadPixels and WASM loops)
+                view = (view_w, view_h)
+                small = target_surface.ctx.target_surface("outro_gray", view)
+                small.draw_scaled(frame, (0, 0, view_w, view_h))
+                if self._gray is None or self._gray.get_size() != view:
+                    self._gray = pygame.Surface(view)
+                small.to_surface(self._gray)
+                pygame.transform.grayscale(self._gray, self._gray)
                 if outro.TINT is not None:
                     self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
-                target_surface.draw_ephemeral_scaled(
+                target_surface.draw_streaming_rect(
+                    "outro_gray",
                     self._gray,
+                    self._gray.get_rect(),
                     (sx_off, sy_off, size[0], size[1]),
-                    blend_mode=gpu_renderer.BLEND_ALPHA,
                     alpha=round(255 * gray),
                 )
             if outro.HERO:

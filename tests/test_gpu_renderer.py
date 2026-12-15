@@ -6,7 +6,7 @@ import gc
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -105,6 +105,7 @@ class _FakeRenderer:
         self.from_surface_calls = 0
         self.presented = 0
         self.ops: list[tuple[Any, ...]] = []
+        self.reads: list[tuple[Any, tuple[int, int]]] = []
 
     def compose_custom_blend_mode(self, color: tuple[int, int, int], alpha: tuple[int, int, int]) -> int:
         # The MIN mode the context probes stays 0x1000; others get their own ids
@@ -141,9 +142,10 @@ class _FakeRenderer:
     def fill_quad(self, p1: Any, p2: Any, p3: Any, p4: Any) -> None:
         self.ops.append(("fill_quad", self.target, p1, p2, p3, p4, self.draw_color, self._draw_blend_mode))
 
-    def to_surface(self) -> pygame.Surface:
+    def to_surface(self, surface: Optional[pygame.Surface] = None) -> pygame.Surface:
         size = self.target.size if self.target is not None else (1280, 720)
-        return pygame.Surface(size)
+        self.reads.append((self.target, size))
+        return surface if surface is not None else pygame.Surface(size)
 
     def present(self) -> None:
         self.presented += 1
@@ -621,6 +623,30 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     layer_texs = {id(ctx._tex_entry(img)[1]) for img in g.atmosphere._scaled[1]}
     layer_draws = [i for i, op in enumerate(ren.ops) if op[0] == "draw" and id(op[2]) in layer_texs]
     assert layer_draws and all(ren.ops[i][1] is frame_tex and i < world_at for i in layer_draws)
+
+
+def test_gpu_grey_outro_reads_back_only_the_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The game-over grey reads the frame back at game size, not window size
+    (a window-sized readback and grey stutter in the browser), and covers the window."""
+    from game import Game
+    from scripts.renderer import Renderer
+    from scripts.transitions import GameOverOutro
+
+    ctx, ren = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    g = Game(fullscreen=False, level=0)
+    g.outro = GameOverOutro()
+    g.outro.age = 60  # past the fade: full grey
+    r = Renderer(show_perf=False)
+    for _ in range(2):
+        ren.ops.clear()
+        ren.reads.clear()
+        r.render(g, ctx.screen)
+        view = (g.view_w, g.view_h)
+        assert ren.reads == [(ctx.target_surface("outro_gray", view)._target, view)]
+        grey = ctx._streaming[("outro_gray", *view)]
+        assert [op[4] for op in ren.ops if op[0] == "draw" and op[1] is None and op[2] is grey] == [(0, 0, 1280, 720)]
 
 
 def test_cached_textures_still_match_their_surfaces_after_frames(monkeypatch: pytest.MonkeyPatch) -> None:
