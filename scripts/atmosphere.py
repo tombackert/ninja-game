@@ -8,7 +8,9 @@ A level's world follows from its background image (map meta_data
 - ambient particles: motes, sand or dust that drift through the picture,
   most behind the level and some in front of it
 - light (caves, the deep sea): darkness with a pool of light around the
-  player
+  player; in the caves the local lights (torches, crystals...) fade toward
+  the picture's edges too, so a torch there keeps its glow and its colour
+  but no longer lifts the dark edges the vignette draws (light_fade)
 - a grade: the level (tiles, entities, particles) is tinted toward the
   world's light and mixed a few percent into its haze, so tiles from any
   tileset sit in the world's air instead of on top of it; plus a soft
@@ -171,7 +173,7 @@ WORLDS: Dict[str, dict] = {
         # silhouettes (gunners see ~336 px).
         # Radii in game px of the classic view; compose_lit shrinks them with
         # a closer camera, so the pool fills the same share of the screen
-        "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270},
+        "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270, "edge_dim": 0.7},
     },
 }
 
@@ -187,6 +189,17 @@ def world_for(background: Optional[str]) -> str:
 def _smoothstep(e0: float, e1: float, x: float) -> float:
     t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
     return t * t * (3 - 2 * t)
+
+
+# Local lights fade from this far out from the picture's middle (1: its edge, along an ellipse)
+LIGHT_FADE_FROM = 0.4
+
+
+def light_fade(x: float, y: float, w: int, h: int, dim: float) -> float:
+    """How much of a local light at (x, y) of a `w` x `h` picture shines: all
+    of it in the middle, fading to 1 - `dim` at the picture's edges and beyond."""
+    d = math.hypot(2 * x / w - 1, 2 * y / h - 1)
+    return 1.0 - dim * _smoothstep(LIGHT_FADE_FROM, 1.0, d)
 
 
 # Light surfaces depend only on their parameters: each is built once per session
@@ -859,9 +872,15 @@ class Atmosphere:
             floor_sx = math.floor(scroll[0])
             floor_sy = math.floor(scroll[1])
             scale = self.glow_scale
+            dim = light.get("edge_dim", 0.0)
             for wx, wy, radius, color, mul_b, add_s in lights:
-                lx = round(wx - floor_sx) - radius
-                ly = round(wy - floor_sy) - radius
+                x, y = wx - floor_sx, wy - floor_sy
+                if dim:
+                    fade = light_fade(x, y, sw, sh, dim)
+                    mul_b *= fade
+                    add_s *= fade
+                lx = round(x) - radius
+                ly = round(y) - radius
                 if mul_b > 0.01:
                     img = radial_glow(radius, radius, color, mul_b)
                     if img is not None:
@@ -947,4 +966,4 @@ class Atmosphere:
         surf.fblits(blits)
 
 
-__all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light", "vignette"]
+__all__ = ["Atmosphere", "WORLDS", "world_for", "glow_light", "light_fade", "vignette"]
