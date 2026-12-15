@@ -21,7 +21,9 @@ Where it is drawn (scripts/renderer.py):
   positions like the level does (render_layers). Drawn into the game-sized
   display_2 they would snap to its pixels and shimmer as the camera glides,
   and every pixel they cover there makes the alpha blits drawn on top of
-  them (outlines, clouds, water) and the window-sized upscale dearer.
+  them (outlines, clouds, water) and the window-sized upscale dearer. The
+  GPU renderer (desktop and browser) draws them the same way; only the
+  browser's software fallback composes open worlds at game resolution.
 - Lit worlds have to darken the background and the layers too, so they
   compose background, layers, level and light at game resolution into an
   opaque buffer (compose_lit). The light is a multiply blit: ~0.06 ms, where
@@ -47,7 +49,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -460,6 +462,12 @@ class Atmosphere:
     def grade_level(self, surf: pygame.Surface) -> None:
         """Tint display_2 (the level, entities and particles) toward the world's
         light and haze. Only RGB changes: transparent pixels stay transparent."""
+        if gpu_renderer.is_gpu_surface(surf):
+            if self._grade_mul != (255, 255, 255):
+                surf.fill(self._grade_mul, special_flags=pygame.BLEND_RGB_MULT)
+            if any(self._grade_add):
+                surf.fill(self._grade_add, special_flags=pygame.BLEND_RGB_ADD)
+            return
         if self._grade_mul != (255, 255, 255):
             surf.blit(_flat(surf, self._grade_mul), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
         if any(self._grade_add):
@@ -476,7 +484,7 @@ class Atmosphere:
     def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
         """Open worlds: the layers onto the window-sized `frame`, over its
         background and under the upscaled level, at exact window pixels."""
-        if self.owns_background or not self._layers or self._ref_y is None:
+        if self.light is not None or not self._layers or self._ref_y is None:
             return
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
@@ -623,8 +631,7 @@ class Atmosphere:
         scale = self.glow_scale
         scroll_x, scroll_y = scroll
         blits = []
-        safe = []
-        cap_limit = ADD_CAP - 4.0  # radial_glow quantizes RGB to multiples of 8 (at most +4)
+        peaks = []
         for wx, wy, radius, color, _mul_b, add_s in lights:
             strength = add_s * scale
             if strength <= 0.01:
@@ -636,18 +643,18 @@ class Atmosphere:
                 gx = round((wx - scroll_x) * sx) - rx
                 gy = round((wy - scroll_y) * sy) - ry
                 blits.append((img, (gx, gy)))
-                safe.append(max(color) * strength <= cap_limit)
+                peaks.append(min(255.0, max(color) * strength + 4.0))
         if blits:
-            self._add_capped(frame, blits, safe)
+            self._add_capped(frame, blits, peaks)
 
-    def _add_capped(self, target: pygame.Surface, blits, under_cap=None) -> None:
+    def _add_capped(self, target: pygame.Surface, blits, peak_channels=None) -> None:
         """Add the emissive glows `blits` onto `target`, their sum capped at ADD_CAP a channel:
         where many lights meet (torches, crystals, coins, a dash) they glow, but never bleach
         the ninja or the ground to white."""
         global _ADDMAP
         tw, th = target.get_size()
         # Clip each blit to target and group overlapping bounding boxes into disjoint clusters
-        # Entry: [x0, y0, x1, y1, list_of_blits, single_under_cap]
+        # Entry: [x0, y0, x1, y1, list_of_blits, peak_sum]
         clusters: list = []
         for idx, item in enumerate(blits):
             img, (x, y) = item
@@ -661,8 +668,8 @@ class Atmosphere:
                 y1 = th
             if x0 >= x1 or y0 >= y1:
                 continue
-            ok = bool(under_cap[idx]) if under_cap is not None else False
-            c = [x0, y0, x1, y1, [item], ok]
+            peak = float(ADD_CAP + 1) if peak_channels is None else float(peak_channels[idx])
+            c = [x0, y0, x1, y1, [item], peak]
             # Merge with any existing cluster whose bbox overlaps (transitive)
             merged = True
             while merged:
@@ -681,7 +688,7 @@ class Atmosphere:
                             c[3] = o[3]
                         o[4].extend(c[4])
                         c[4] = o[4]
-                        c[5] = False
+                        c[5] += o[5]
                         clusters.pop(i)
                         merged = True
                     else:
@@ -692,28 +699,59 @@ class Atmosphere:
             return
 
         direct = []
-        for x0, y0, x1, y1, items, ok in clusters:
-            if ok and len(items) == 1:
-                direct.append(items[0])
+        gpu_target = gpu_renderer.is_gpu_surface(target)
+        gpu_min_rects = []
+        gpu_stream_items = []
+        gpu_buf = None
+        for x0, y0, x1, y1, items, peak_sum in clusters:
+            if peak_sum <= ADD_CAP:
+                direct.extend(items)
                 continue
             w = x1 - x0
             h = y1 - y0
+            if gpu_target and target.ctx._min_blend_mode is not None:  # type: ignore[attr-defined]
+                gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+                rect = (x0, y0, w, h)
+                gbuf.fill((0, 0, 0, 255), rect)
+                gbuf.fblits(items, pygame.BLEND_RGB_ADD)
+                gbuf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect, special_flags=pygame.BLEND_RGB_MIN)
+                gpu_min_rects.append(rect)
+                continue
             buf = _ADDMAP
+            req_w = tw if gpu_target else w
+            req_h = th if gpu_target else h
             if (
                 buf is None
-                or buf.get_width() < w
-                or buf.get_height() < h
-                or buf.get_bitsize() != target.get_bitsize()
-                or buf.get_masks() != target.get_masks()
+                or buf.get_width() < req_w
+                or buf.get_height() < req_h
+                or (
+                    not gpu_target
+                    and (buf.get_bitsize() != target.get_bitsize() or buf.get_masks() != target.get_masks())
+                )
             ):
-                bw = max(w, buf.get_width() if buf is not None else 0)
-                bh = max(h, buf.get_height() if buf is not None else 0)
-                buf = _ADDMAP = pygame.Surface((bw, bh), 0, target)
-            sub = (0, 0, w, h)
-            buf.fill((0, 0, 0), sub)
-            buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
-            buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
-            target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
+                bw = max(req_w, buf.get_width() if buf is not None else 0)
+                bh = max(req_h, buf.get_height() if buf is not None else 0)
+                buf = _ADDMAP = pygame.Surface((bw, bh)) if gpu_target else pygame.Surface((bw, bh), 0, target)
+            if gpu_target:
+                rect_obj = pygame.Rect(x0, y0, w, h)
+                buf.fill((0, 0, 0), rect_obj)
+                buf.fblits(items, pygame.BLEND_RGB_ADD)
+                buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect_obj, special_flags=pygame.BLEND_RGB_MIN)
+                gpu_buf = buf
+                gpu_stream_items.append((rect_obj, (x0, y0, w, h)))
+            else:
+                sub = (0, 0, w, h)
+                buf.fill((0, 0, 0), sub)
+                buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
+                buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
+                target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
+
+        if gpu_min_rects:
+            gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+            for rect in gpu_min_rects:
+                target.blit(gbuf, (rect[0], rect[1]), rect, special_flags=pygame.BLEND_RGB_ADD)
+        if gpu_stream_items and gpu_buf is not None:
+            target.draw_streaming_rects("addmap", gpu_buf, gpu_stream_items, blend_mode=gpu_renderer.BLEND_ADD)  # type: ignore[attr-defined]
 
         if direct:
             target.fblits(direct, pygame.BLEND_RGB_ADD)
@@ -728,7 +766,11 @@ class Atmosphere:
         self._ensure()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
-        fx, fy = (_frac(scroll[0]), _frac(scroll[1])) if self._compensate_subpixel else (0.0, 0.0)
+        fx, fy = (
+            (_frac(scroll[0]), _frac(scroll[1]))
+            if (self._compensate_subpixel or gpu_renderer.is_gpu_surface(out))
+            else (0.0, 0.0)
+        )
         sw, sh = out.get_size()
         # Fill only the 1px spare border the sub-pixel shift may leave bare
         bx, by = round(fx), round(fy)
@@ -779,9 +821,8 @@ class Atmosphere:
                 floor_sx = math.floor(scroll[0])
                 floor_sy = math.floor(scroll[1])
                 scale = self.glow_scale
-                cap_limit = ADD_CAP - 4.0
                 add_blits = []
-                add_safe = []
+                add_peaks = []
                 for wx, wy, radius, color, _mul_b, add_s in lights:
                     strength = add_s * scale
                     if strength <= 0.01:
@@ -791,9 +832,9 @@ class Atmosphere:
                         lx = round(wx - floor_sx) - radius
                         ly = round(wy - floor_sy) - radius
                         add_blits.append((img, (lx, ly)))
-                        add_safe.append(max(color) * strength <= cap_limit)
+                        add_peaks.append(min(255.0, max(color) * strength + 4.0))
                 if add_blits:
-                    self._add_capped(out, add_blits, add_safe)
+                    self._add_capped(out, add_blits, add_peaks)
             self.apply_vignette(out)
             return
         # The pool is sized for the classic view: a closer camera (smaller
@@ -811,14 +852,13 @@ class Atmosphere:
 
         mul_blits = []
         add_blits = []
-        add_safe = []
+        add_peaks = []
         if lights:
             from scripts.lighting import radial_glow
 
             floor_sx = math.floor(scroll[0])
             floor_sy = math.floor(scroll[1])
             scale = self.glow_scale
-            cap_limit = ADD_CAP - 4.0
             for wx, wy, radius, color, mul_b, add_s in lights:
                 lx = round(wx - floor_sx) - radius
                 ly = round(wy - floor_sy) - radius
@@ -831,25 +871,31 @@ class Atmosphere:
                     img = radial_glow(radius, radius, color, strength)
                     if img is not None:
                         add_blits.append((img, (lx, ly)))
-                        add_safe.append(max(color) * strength <= cap_limit)
+                        add_peaks.append(min(255.0, max(color) * strength + 4.0))
 
         if mul_blits:
-            if (
-                self._lightmap is None
-                or self._lightmap.get_size() != (sw, sh)
-                or self._lightmap.get_bitsize() != out.get_bitsize()
-                or self._lightmap.get_masks() != out.get_masks()
-            ):
-                self._lightmap = pygame.Surface((sw, sh), 0, out)
-            lmap = self._lightmap
-            lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
-            lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
-            out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+            if gpu_renderer.is_gpu_surface(out):
+                lmap = out.ctx.target_surface("world_lightmap", (sw, sh))  # type: ignore[attr-defined]
+                lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
+                lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
+                out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+            else:
+                if (
+                    self._lightmap is None
+                    or self._lightmap.get_size() != (sw, sh)
+                    or self._lightmap.get_bitsize() != out.get_bitsize()
+                    or self._lightmap.get_masks() != out.get_masks()
+                ):
+                    self._lightmap = pygame.Surface((sw, sh), 0, out)
+                lmap = self._lightmap
+                lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
+                lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
+                out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
         else:
             out.blit(overlay, (0, 0), (ox, oy, sw, sh), special_flags=pygame.BLEND_RGB_MULT)
 
         if add_blits:
-            self._add_capped(out, add_blits, add_safe)
+            self._add_capped(out, add_blits, add_peaks)
 
         self.apply_vignette(out)
 
@@ -878,7 +924,9 @@ class Atmosphere:
         if not motes:
             return
         sx, sy = scroll[0], scroll[1]
-        fx, fy = (_frac(sx), _frac(sy)) if self._compensate_subpixel else (0.0, 0.0)
+        fx, fy = (
+            (_frac(sx), _frac(sy)) if (self._compensate_subpixel or gpu_renderer.is_gpu_surface(surf)) else (0.0, 0.0)
+        )
         t = self.frame * 0.05
         t07 = t * 0.7
         scale_steps = len(_TWINKLE) - 0.01

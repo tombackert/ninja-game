@@ -7,7 +7,7 @@ from typing import Sequence
 
 import pygame
 
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
@@ -19,6 +19,7 @@ WHATS_NEW_URL = f"{web_runtime.CHANGELOG_URL}#v{VERSION}"
 
 class MenuState(State):
     living_backdrop = True
+    gpu_native = True
     name = "MenuState"
 
     def __init__(self) -> None:
@@ -183,8 +184,16 @@ class MenuState(State):
         drawn = False
         if demo is not None:
             try:
-                # (the scrim goes over the picture before the browser upscales it)
-                demo.render(surface, overlay=lambda pic: pic.blit(self._scrim(pic.get_size()), (0, 0)))
+                # (on GPU draw a 1px-tall scrim strip stretched vertically; on CPU shade before upscale)
+                def _draw_scrim(pic: pygame.Surface) -> None:
+                    if gpu_renderer.is_gpu_surface(pic):
+                        pw, ph = pic.get_size()
+                        strip = self._scrim((pw, 1))
+                        pic.draw_scaled(strip, (0, 0, strip.get_width(), ph), blend_mode=gpu_renderer.BLEND_ALPHA)  # type: ignore[attr-defined]
+                    else:
+                        pic.blit(self._scrim(pic.get_size()), (0, 0))
+
+                demo.render(surface, overlay=_draw_scrim)
                 drawn = True
             except Exception as exc:  # the menu works without it
                 from scripts import menu_demo
@@ -336,6 +345,7 @@ class WebMultiplayerInfoState(State):
     """Browser-friendly info screen for UDP online/LAN multiplayer (Desktop Edition)."""
 
     living_backdrop = True
+    gpu_native = True
     name = "WebMultiplayerInfoState"
     VEIL_COLOR = (6, 10, 22)
     VEIL_ALPHA = 168
@@ -427,7 +437,14 @@ class WebMultiplayerInfoState(State):
 
             demo = menu_demo.menu_demo()
             if demo is not None:
-                demo.render(surface, overlay=lambda pic: pic.blit(self._veil(pic.get_size()), (0, 0)))
+                demo.render(
+                    surface,
+                    overlay=lambda pic: (
+                        pic.fill_blend((*self.VEIL_COLOR, self.VEIL_ALPHA))  # type: ignore[attr-defined]
+                        if gpu_renderer.is_gpu_surface(pic)
+                        else pic.blit(self._veil(pic.get_size()), (0, 0))
+                    ),
+                )
                 drawn = True
         except Exception:
             pass

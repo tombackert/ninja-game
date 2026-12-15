@@ -6,6 +6,7 @@ from typing import Sequence
 
 import pygame
 
+from scripts import gpu_renderer
 from scripts.states.base import State
 from scripts.states.results import GameOverState, LevelCompleteState
 
@@ -25,6 +26,7 @@ def fresh_game_state(level) -> "GameState":
 
 
 class GameState(State):
+    gpu_native = True
     name = "GameState"
 
     def __init__(self, level=None) -> None:
@@ -532,6 +534,7 @@ class GameState(State):
 
 
 class PauseState(State):
+    gpu_native = True
     name = "PauseState"
 
     # Visual language aligned with ResultScreen
@@ -685,7 +688,15 @@ class PauseState(State):
             renderer = getattr(self._underlying, "_renderer", None)
             if renderer is not None:
                 renderer.perf_hud.note_frame()
-        surface.blit(self._backdrop, (0, 0))
+        if live and isinstance(surface, gpu_renderer.GPUSurface):
+            surface.draw_streaming_rect(
+                "pause_live",
+                self._backdrop,
+                self._backdrop.get_rect(),
+                (0, 0, *self._backdrop.get_size()),
+            )
+        else:
+            surface.blit(self._backdrop, (0, 0))
 
         from scripts.ui import UI
 
@@ -751,9 +762,12 @@ class PauseState(State):
                 center=True,
                 scale=2,
             )
-            rule = pygame.Surface((inner_right - inner_left, 2), pygame.SRCALPHA)
-            rule.fill((*self.ACCENT, 110))
-            surface.blit(rule, (inner_left, panel.top + 48))
+            if gpu_renderer.is_gpu_surface(surface):
+                surface.fill_blend((*self.ACCENT, 110), (inner_left, panel.top + 48, inner_right - inner_left, 2))  # type: ignore[attr-defined]
+            else:
+                rule = pygame.Surface((inner_right - inner_left, 2), pygame.SRCALPHA)
+                rule.fill((*self.ACCENT, 110))
+                surface.blit(rule, (inner_left, panel.top + 48))
             options_y = panel.top + 82
         else:
             options_y = panel.top + 60
@@ -762,10 +776,16 @@ class PauseState(State):
         target_y = options_y + spacing * self.widget.visible_selected_local_index()
         self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
         bar_w = max(80, inner_right - inner_left + 12)
-        bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
-        bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
-        bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
-        surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
+        if gpu_renderer.is_gpu_surface(surface):
+            bar_rect = pygame.Rect(0, 0, bar_w, spacing - 8)
+            bar_rect.center = (cx, round(self._bar_y))
+            surface.fill_blend((*self.BAR_FILL, self.BAR_ALPHA), bar_rect)  # type: ignore[attr-defined]
+            surface.fill_blend((*self.BAR, 210), (bar_rect.x, bar_rect.y, 4, bar_rect.h))  # type: ignore[attr-defined]
+        else:
+            bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
+            bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
+            bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
+            surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
 
         # Options list (centered, keeps hit_rects clickable)
         self.widget.render(surface, cx, options_y)

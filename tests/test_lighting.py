@@ -210,11 +210,13 @@ def test_add_capped_clusters_match_full_buffer_reference():
     assert g_lo is not None and g_hi is not None
     # Mix of isolated low-peak, isolated high-peak, and overlapping cluster
     blits = [(g_lo, (10, 10)), (g_hi, (180, 10)), (g_lo, (80, 50)), (g_hi, (90, 55)), (g_hi, (95, 60))]
-    under_cap = [True, False, True, False, False]
+    # Peak channel each glow can add: max(color) * strength + 4 (radial_glow rounding)
+    lo, hi = 255 * 0.12 + 4, 255 * 0.55 + 4
+    peaks = [lo, hi, lo, hi, hi]
 
     got = pygame.Surface((260, 140))
     got.fill((40, 50, 60))
-    atmo._add_capped(got, blits, under_cap)
+    atmo._add_capped(got, blits, peaks)
 
     ref = pygame.Surface((260, 140))
     ref.fill((40, 50, 60))

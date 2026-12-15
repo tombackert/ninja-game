@@ -125,17 +125,19 @@ class AssetManager:
         if surf is None:
             full = os.path.join(IMG_ROOT, rel_path)
             raw = pygame.image.load(full)
-            # When no display mode set (headless tests), convert() raises error.
+            # When no display mode set (headless tests or SDL2 WebGL window),
+            # convert() raises error. Flatten RGBA PNGs onto opaque black so
+            # set_colorkey((0, 0, 0)) matches convert() identically.
             if pygame.display.get_init() and pygame.display.get_surface():
                 try:
                     raw = raw.convert()
                 except pygame.error:
                     pass
-            else:  # keep original format
-                try:
-                    raw = raw.convert_alpha()
-                except pygame.error:
-                    pass
+            elif raw.get_flags() & pygame.SRCALPHA:
+                opaque = pygame.Surface(raw.get_size(), 0, 32)
+                opaque.fill((0, 0, 0))
+                opaque.blit(raw, (0, 0))
+                raw = opaque
             raw.set_colorkey((0, 0, 0))
             surf = raw
             self._images[rel_path] = surf
@@ -227,7 +229,9 @@ class AssetManager:
 
 def _preload_vignette(strength: float) -> None:
     if pygame.display.get_init():
-        surf = pygame.display.get_surface()
+        from scripts import gpu_renderer
+
+        surf = pygame.display.get_surface() or gpu_renderer.screen_surface()
         if surf is not None:
             from scripts import atmosphere as atmo
 

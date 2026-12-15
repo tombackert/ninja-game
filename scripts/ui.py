@@ -2,7 +2,7 @@ from collections import OrderedDict
 
 import pygame
 
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # The world's silhouette outline: its opacity and the colorkey of the mask path
 OUTLINE_ALPHA = 180
@@ -314,10 +314,9 @@ class UI:
         return surface.blit(text_surf, (draw_x, draw_y))
 
     @staticmethod
-    def render_game_elements(game, render_scroll, backdrop=None):
-        dst = backdrop if backdrop is not None else game.display_2
-        # Clouds
-        if getattr(game, "show_clouds", True):
+    def render_backdrop_elements(game, render_scroll, dst, clouds=True):
+        # Clouds (the GPU renderer draws them at window pixels instead)
+        if clouds and getattr(game, "show_clouds", True):
             game.clouds.render(dst, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
         atmosphere = getattr(game, "atmosphere", None)
@@ -330,6 +329,13 @@ class UI:
             atmosphere.render_background_arch(dst, game.tilemap, render_scroll)
         if getattr(game.tilemap, "water", None) and atmosphere is not None:
             atmosphere.render_water_godrays(dst, game.tilemap, render_scroll)
+
+    @staticmethod
+    def render_game_elements(game, render_scroll, backdrop=None, *, skip_backdrop: bool = False):
+        dst = backdrop if backdrop is not None else game.display_2
+        atmosphere = getattr(game, "atmosphere", None)
+        if not skip_backdrop:
+            UI.render_backdrop_elements(game, render_scroll, dst)
         if atmosphere is not None:
             atmosphere.render_trees(game.display, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
@@ -382,6 +388,11 @@ class UI:
         game.cm.render(game.display, offset=render_scroll)
 
         # Display silhouette: pixels with alpha > 127 become (0, 0, 0, 180).
+        # On WebGL GPU targets, compose the 4-direction union on a GPU render
+        # target and blend once (~0.01 ms vs 1.7 ms CPU mask).
+        if gpu_renderer.is_gpu_surface(dst) and gpu_renderer.is_gpu_surface(game.display):
+            dst.draw_outline_from(game.display, OUTLINE_ALPHA)
+            return
         # Dilate 1 px in 4 directions with BLEND_RGBA_MAX (pure integer max),
         # then alpha-blend once onto display_2 (~2x faster than 4 SRCALPHA blits).
         if web_runtime.capabilities().mask_outline:
@@ -506,6 +517,10 @@ class UI:
         from scripts import menu_demo
 
         if menu_demo.backdrop(screen):
+            return
+        if gpu_renderer.is_gpu_surface(screen):
+            sw, sh = screen.get_size()
+            screen.draw_scaled(bg, (0, 0, sw, sh), blend_mode=gpu_renderer.BLEND_NONE)
             return
         display.blit(bg, (0, 0))
         scaled_display = pygame.transform.scale(display, screen.get_size())

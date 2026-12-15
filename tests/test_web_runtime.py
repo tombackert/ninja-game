@@ -266,6 +266,7 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert desk.direct_world_upscale is False
     assert desk.demo_realtime_catchup is False
     assert desk.mask_outline is False
+    assert desk.gpu_renderer is True
     assert desk.menu_preload_budget_ms == 3.5
     assert desk.default_music_volume == 0.0
     assert desk.default_sound_volume == 0.0
@@ -288,6 +289,7 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert web.direct_world_upscale is True
     assert web.demo_realtime_catchup is True
     assert web.mask_outline is True
+    assert web.gpu_renderer is True
     assert web.menu_preload_budget_ms == 2.0
     assert web.default_music_volume == web_runtime.WEB_DEFAULT_MUSIC_VOLUME
     assert web.default_sound_volume == web_runtime.WEB_DEFAULT_SOUND_VOLUME
@@ -340,6 +342,22 @@ def test_async_frame_pacer_locks_to_raf_and_skips_120hz(monkeypatch: pytest.Monk
     dt_reset = asyncio.run(pacer120.tick())
     assert sleeps == [0, 0]
     assert dt_reset == pytest.approx(1.0 / 60.0)
+
+    # 5. 144 Hz display (6.94 ms rAF) and fast 4.3 ms sub-frame timer wakeups both lock
+    #    to exact 60.0 Hz over 1 s instead of drifting to 72-76 FPS.
+    for step in (1.0 / 144.0, 0.0043):
+        now[0] = 100.0
+        t0 = now[0]
+
+        async def _fake_fast(delay: float, dt_step: float = step) -> None:
+            now[0] += dt_step
+
+        monkeypatch.setattr(asyncio, "sleep", _fake_fast)
+        p = web_runtime.AsyncFramePacer(fps=60.0, max_dt=0.05, clock=lambda: now[0])
+        for _ in range(60):
+            asyncio.run(p.tick())
+        elapsed = now[0] - t0
+        assert elapsed == pytest.approx(1.0, abs=step)
 
 
 def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:

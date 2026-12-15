@@ -6,6 +6,7 @@ from typing import Sequence
 
 import pygame
 
+from scripts import gpu_renderer
 from scripts.states.base import State, opaque_surface
 from scripts.ui_widgets import ScrollableListWidget
 
@@ -24,6 +25,7 @@ class ResultScreen(State):
     """
 
     # Frames of the screen's intro and outro
+    gpu_native = True
     INPUT_DELAY = 20
     FADE_IN = 16
     OPTIONS = (38, 56)  # the options fade in
@@ -231,7 +233,9 @@ class ResultScreen(State):
         key = ("coin", height)
         if key not in self._cache:
             try:
-                img = pygame.image.load("data/images/collectables/coin/0.png").convert_alpha()
+                img = pygame.image.load("data/images/collectables/coin/0.png")
+                if pygame.display.get_surface() is not None:
+                    img = img.convert_alpha()
                 self._cache[key] = pygame.transform.scale(img, (img.get_width() * height // img.get_height(), height))
             except Exception:  # pragma: no cover - asset optional
                 self._cache[key] = None
@@ -336,8 +340,16 @@ class ResultScreen(State):
                 self._layer = pygame.Surface(size, pygame.SRCALPHA)
             self._layer.fill((0, 0, 0, 0))
             self.widget.render(self._layer, cx, options_y)
-            self._layer.set_alpha(round(255 * opt_alpha))
-            surface.blit(self._layer, (0, 0))
+            if isinstance(surface, gpu_renderer.GPUSurface):
+                surface.draw_ephemeral_scaled(
+                    self._layer,
+                    (0, 0, w, h),
+                    blend_mode=gpu_renderer.BLEND_ALPHA,
+                    alpha=round(255 * opt_alpha),
+                )
+            else:
+                self._layer.set_alpha(round(255 * opt_alpha))
+                surface.blit(self._layer, (0, 0))
 
         self._render_extras(surface, panel)
 
@@ -747,7 +759,14 @@ class GameOverState(ResultScreen):
                 frames = []
                 for f in files:
                     try:
-                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png").convert()
+                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
+                        if pygame.display.get_surface() is not None:
+                            img = img.convert()
+                        elif img.get_flags() & pygame.SRCALPHA:
+                            opaque = pygame.Surface(img.get_size(), 0, 32)
+                            opaque.fill((0, 0, 0))
+                            opaque.blit(img, (0, 0))
+                            img = opaque
                     except Exception:  # pragma: no cover - asset optional
                         continue
                     img.set_colorkey((0, 0, 0))

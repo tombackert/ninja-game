@@ -6,7 +6,7 @@ from typing import List, Sequence
 
 import pygame
 
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.logger import get_logger
 from scripts.ui_widgets import BackButton, PointerRouter, ScrollableListWidget
@@ -36,6 +36,9 @@ class State:
     # The menu screens show the title screen's living world behind them
     # (scripts/menu_demo.py): the manager plays it on while one is open
     living_backdrop: bool = False
+    # States that render directly onto a GPUSurface (WebGL SDL2 renderer)
+    # without calling raw pygame.draw.* on the target surface set this True.
+    gpu_native: bool = False
 
     # Lifecycle -----------------------------------------------------
     def on_enter(self, previous: "State | None") -> None:  # pragma: no cover - default no-op
@@ -213,10 +216,17 @@ class StateManager:
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
+            if gpu_renderer.is_gpu_surface(surface):
+                if getattr(self.current, "gpu_native", False):
+                    self.current.render(surface)
+                else:
+                    buf = surface.ctx.fallback_surface()  # type: ignore[attr-defined]
+                    self.current.render(buf)
+                    surface.ctx.present_fallback(buf)  # type: ignore[attr-defined]
             # When the target window surface can carry alpha=0 (e.g. non-SCALED
             # macOS windows), alpha overlays overwrite pixels beneath instead of
             # blending, so compose in an opaque 24-bit buffer first.
-            if (not web_runtime.capabilities().direct_target_present) and (
+            elif (not web_runtime.capabilities().direct_target_present) and (
                 surface.get_flags() & pygame.SRCALPHA or surface.get_masks()[3]
             ):
                 size = surface.get_size()

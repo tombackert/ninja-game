@@ -58,6 +58,7 @@ class RuntimeCapabilities:
     direct_world_upscale: bool
     demo_realtime_catchup: bool
     mask_outline: bool
+    gpu_renderer: bool
     menu_preload_budget_ms: float
     default_music_volume: float
     default_sound_volume: float
@@ -80,6 +81,9 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     direct_world_upscale=False,
     demo_realtime_catchup=False,
     mask_outline=False,
+    # SDL2 hardware GPU renderer (Metal/D3D/OpenGL on desktop; falls back to
+    # software display cleanly on headless/dummy drivers or NINJA_GPU=0).
+    gpu_renderer=True,
     menu_preload_budget_ms=3.5,
     default_music_volume=0.0,
     default_sound_volume=0.0,
@@ -104,6 +108,9 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     # WASM has no SIMD blitters: per-pixel blends cost ~9 ns a pixel there,
     # so the world outline comes from a 1-bit mask (6.8 -> 1.7 ms a frame)
     mask_outline=True,
+    # SDL2's opengles2 (WebGL) renderer runs blits, outlines, grade, lighting,
+    # and upscaling on the GPU (~0.5 ms vs 6-14 ms software WASM loops).
+    gpu_renderer=True,
     menu_preload_budget_ms=2.0,
     default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
@@ -117,14 +124,15 @@ def capabilities() -> RuntimeCapabilities:
 
 
 class AsyncFramePacer:
-    """VSync-coupled async 60 Hz frame pacer for browser requestAnimationFrame loops.
+    """Deadline-locked async 60 Hz frame pacer for the browser event loop.
 
-    Always yields via ``asyncio.sleep(0)`` rather than unsynchronized timer
-    sleeps so frames stay locked to the browser's VBlank without phase drift
-    (especially under Safari's 1 ms clock quantization and timer coalescing).
-    On high-refresh displays (e.g. 120 Hz ProMotion rAF), intermediate VBlanks
-    are skipped by yielding additional ``asyncio.sleep(0)`` frames until the
-    target 60 Hz cadence is reached.
+    Always yields via ``asyncio.sleep(0)`` rather than timer-based sleeps so
+    frames stay coupled to the browser loop without phase drift. Advancing a
+    fixed ``1/fps`` deadline (like desktop ``FramePacer``) instead of resetting
+    to ``now`` guarantees the simulation stays locked to exactly 60.0 Hz across
+    60/75/120/144/240 Hz displays and sub-frame pygbag timer wakeups, while a
+    small jitter tolerance keeps 60 Hz Safari 1 ms clock quantization from
+    falsely skipping a VBlank.
     """
 
     def __init__(
@@ -132,31 +140,39 @@ class AsyncFramePacer:
         fps: float = 60.0,
         max_dt: float = 0.05,
         clock: Callable[[], float] = time.perf_counter,
+        jitter_tolerance: float = 0.0025,
     ) -> None:
         self._period = 1.0 / fps
         self._max_dt = max_dt
         self._clock = clock
-        # Leave a 25% margin (~4.17 ms at 60 Hz) so 60 Hz VBlanks with 1 ms
-        # Safari clock jitter (15-17 ms) never falsely skip a VBlank, while
-        # 120 Hz VBlanks (~8.33 ms) reliably skip the intermediate frame.
-        self._min_step = self._period * 0.75
-        self._last_t = clock()
+        self._jitter = max(0.0, min(jitter_tolerance, self._period * 0.25))
+        now = clock()
+        self._deadline = now
+        self._last_t = now
 
     def reset(self) -> None:
         """Re-anchor pacing after a pause or hidden browser tab."""
-        self._last_t = self._clock()
+        now = self._clock()
+        self._deadline = now
+        self._last_t = now
 
     async def tick(self) -> float:
-        """Yield to the next browser VBlank (skipping extra high-Hz VBlanks)."""
+        """Yield until the next 1/fps deadline; return clamped elapsed dt."""
+        target = self._deadline + self._period
         await asyncio.sleep(0)
         now = self._clock()
-        while (now - self._last_t) < self._min_step:
+        while now + self._jitter < target:
             await asyncio.sleep(0)
             after = self._clock()
             if after <= now:
                 now = after
                 break
             now = after
+        if now - target > self._period * 0.5:
+            # Hitch / slow frame / tab switch: re-anchor instead of rushing catch-up frames
+            self._deadline = now
+        else:
+            self._deadline = target
         dt = min(self._max_dt, max(0.0, now - self._last_t))
         self._last_t = now
         return dt
@@ -169,6 +185,37 @@ def _browser_window():
         import platform
 
         return getattr(platform, "window", None)
+    except Exception:
+        return None
+
+
+def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[int, int]]:
+    """Size the page's canvas to the largest box of `size`'s aspect that fits
+    the browser viewport, once the page flagged a resize (or when `force`).
+
+    Returns that CSS size in pixels, or None when there was nothing to do
+    (not in a browser, no resize pending, or a viewport too small to read).
+    """
+    win = _browser_window()
+    if win is None:
+        return None
+    if not force and not getattr(win, "__ninjaCanvasDirty", False):
+        return None
+    try:
+        vw = int(getattr(win, "innerWidth", 0) or 0)
+        vh = int(getattr(win, "innerHeight", 0) or 0)
+        if vw < 64 or vh < 64:
+            return None
+        lw, lh = size
+        scale = min(vw / lw, vh / lh)
+        cw = max(64, int(round(lw * scale)))
+        ch = max(64, int(round(lh * scale)))
+        win.__ninjaCanvasDirty = False
+        canvas = win.document.getElementById("canvas")
+        if canvas is not None:
+            canvas.style.width = f"{cw}px"
+            canvas.style.height = f"{ch}px"
+        return cw, ch
     except Exception:
         return None
 
@@ -413,6 +460,7 @@ __all__ = [
     "capabilities",
     "desktop_download_url",
     "feedback_url",
+    "fit_canvas",
     "is_page_closing",
     "is_page_hidden",
     "is_web",

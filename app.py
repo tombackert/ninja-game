@@ -14,7 +14,7 @@ import time
 
 import pygame
 
-from scripts import perf_hud, web_runtime
+from scripts import gpu_renderer, perf_hud, web_runtime
 from scripts.controller_input import ControllerInput
 from scripts.frame_pacer import VSYNC_LEAD, FramePacer
 from scripts.input_router import InputRouter
@@ -370,7 +370,10 @@ async def run_async(argv: list[str] | None = None) -> None:
         sm.render(screen)
         if caps.async_frame_pacing:
             t_flip = time.perf_counter()
-            pygame.display.flip()
+            if gpu_renderer.active():
+                gpu_renderer.present()
+            else:
+                pygame.display.flip()
             t_done = time.perf_counter()
             perf_hud.record_flip_ms((t_done - t_flip) * 1000.0, is_cpu=True)
             if latency is not None:
@@ -383,7 +386,10 @@ async def run_async(argv: list[str] | None = None) -> None:
         else:
             dt = pacer.tick()  # pace to 60 Hz right before present (VSync-safe on 60 & 120 Hz)
             t_flip = time.perf_counter()
-            pygame.display.flip()
+            if gpu_renderer.active():
+                gpu_renderer.present()
+            else:
+                pygame.display.flip()
             vsync = vsync_enabled()
             perf_hud.record_flip_ms((time.perf_counter() - t_flip) * 1000.0, is_cpu=not vsync)
             if vsync:
@@ -405,6 +411,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     audio = AudioService._instance
     if audio is not None:
         audio.shutdown()
+    gpu_renderer.shutdown()
     pygame.quit()
 
 

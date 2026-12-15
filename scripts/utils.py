@@ -7,7 +7,9 @@ BASE_IMG_PATH = "data/images/"
 
 
 def load_image(path):
-    img = pygame.image.load(BASE_IMG_PATH + path).convert()
+    img = pygame.image.load(BASE_IMG_PATH + path)
+    if pygame.display.get_init() and pygame.display.get_surface() is not None:
+        img = img.convert()
     img.set_colorkey((0, 0, 0))
     return img
 

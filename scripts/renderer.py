@@ -38,7 +38,7 @@ from typing import Any, List, Optional
 
 import pygame
 
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
@@ -145,11 +145,35 @@ class Renderer:
             game.sync_camera_zoom()
         view_w = getattr(game, "view_w", game.BASE_W)
         view_h = getattr(game, "view_h", game.BASE_H)
+        gpu_target = gpu_renderer.is_gpu_surface(target_surface)
+        orig_display = game.display
+        if gpu_target:
+            gpu_ctx = target_surface.ctx  # type: ignore[attr-defined]
+            game.display = gpu_ctx.target_surface("world_display", orig_display.get_size())
+        try:
+            self._render_body(game, target_surface, seq, clean, view_w, view_h, gpu_target)
+        finally:
+            if gpu_target:
+                game.display = orig_display
+
+    def _render_body(
+        self,
+        game,
+        target_surface: pygame.Surface,
+        seq: Optional[List[str]],
+        clean: bool,
+        view_w: int,
+        view_h: int,
+        gpu_target: bool,
+    ) -> None:
         # Start timing via HUD abstraction
         if not clean:
             self.perf_hud.begin_frame()
-        # 1. Clear primary off-screen buffer
-        game.display.fill((0, 0, 0, 0))
+        # 1. Clear primary off-screen buffer (on GPU, defer clear until right
+        # before foreground draws so backdrop layers stay on one FBO with zero
+        # extra framebuffer switches).
+        if not gpu_target:
+            game.display.fill((0, 0, 0, 0))
         if seq is not None:
             seq.append("clear")
 
@@ -159,8 +183,25 @@ class Renderer:
         # hit SDL2's fast RGBA->RGB path (3-5x faster than RGBA->RGBA over
         # filled water) and skip the extra display_2 clear + full-screen copy.
         atmosphere = getattr(game, "atmosphere", None)
-        direct_opaque = atmosphere is not None and atmosphere.owns_background
-        if atmosphere is not None and direct_opaque:
+        direct_opaque = gpu_target or (atmosphere is not None and atmosphere.owns_background)
+        # GPU open worlds draw background, layers and clouds at window pixels
+        # in _present_gpu (as the software path does): drawn into the
+        # sub-pixel-shifted game-sized backdrop they would jitter
+        gpu_sky = gpu_target and atmosphere is not None and atmosphere.light is None
+        if gpu_target:
+            gpu_ctx = target_surface.ctx  # type: ignore[attr-defined]
+            backdrop = gpu_ctx.target_surface("world_backdrop", game.display.get_size())
+            if atmosphere is not None:
+                player = getattr(game, "player", None)
+                home_y = player.rect().centery - view_h / 2 if player is not None else None
+                if gpu_sky:
+                    backdrop.fill((0, 0, 0, 0))
+                else:
+                    atmosphere.render_bg_and_layers(backdrop, game.scroll, home_y)
+            else:
+                backdrop.blit(game.assets["background"], (0, 0))
+                home_y = None
+        elif atmosphere is not None and direct_opaque:
             caps = web_runtime.capabilities()
             backdrop = self._ensure_opaque(
                 game.display_2.get_size(),
@@ -189,14 +230,6 @@ class Renderer:
                 player = getattr(game, "player", None)
                 home_y = player.rect().centery - view_h / 2 if player is not None else None
             atmosphere.render_back(backdrop, game.scroll, home_y)
-        # Render ghost before world to keep player on top (not at the level
-        # end: the spotlight is on the ninja alone)
-        replay_mgr = getattr(game, "replay", None)
-        if replay_mgr and getattr(game, "outro", None) is None:
-            try:
-                replay_mgr.render_ghost(game.display, render_scroll)
-            except Exception:
-                pass
         # Visual-only reactive world updates (foliage sway & water surface waves)
         # pause cleanly during hitstop and pause-menu freezes.
         if not getattr(game, "hitstop", 0) and not getattr(game, "_paused_freeze", False):
@@ -207,7 +240,20 @@ class Renderer:
                 wr = tilemap.water_renderer()
                 if wr is not None:
                     wr.update(game)
-        UI.render_game_elements(game, render_scroll, backdrop=backdrop)
+        # On GPU, draw backdrop layers first (while world_backdrop FBO is still
+        # bound), then bind+clear world_display once for all foreground elements.
+        if gpu_target:
+            UI.render_backdrop_elements(game, render_scroll, backdrop, clouds=not gpu_sky)
+            game.display.fill((0, 0, 0, 0))
+        # Render ghost before world to keep player on top (not at the level
+        # end: the spotlight is on the ninja alone)
+        replay_mgr = getattr(game, "replay", None)
+        if replay_mgr and getattr(game, "outro", None) is None:
+            try:
+                replay_mgr.render_ghost(game.display, render_scroll)
+            except Exception:
+                pass
+        UI.render_game_elements(game, render_scroll, backdrop=backdrop, skip_backdrop=gpu_target)
         if seq is not None:
             seq.append("world")
 
@@ -259,7 +305,16 @@ class Renderer:
 
         if clean:
             self._present(
-                game, target_surface, render_scroll, None, None, None, (0, 0), clean=True, direct_opaque=direct_opaque
+                game,
+                target_surface,
+                render_scroll,
+                None,
+                None,
+                None,
+                (0, 0),
+                clean=True,
+                direct_opaque=direct_opaque,
+                gpu_backdrop=backdrop if gpu_target else None,
             )
             return
 
@@ -330,7 +385,15 @@ class Renderer:
 
         # 8. Scale + blit to target surface with screenshake
         if self._present(
-            game, target_surface, render_scroll, hud, hud_area, perf, screenshake_offset, direct_opaque=direct_opaque
+            game,
+            target_surface,
+            render_scroll,
+            hud,
+            hud_area,
+            perf,
+            screenshake_offset,
+            direct_opaque=direct_opaque,
+            gpu_backdrop=backdrop if gpu_target else None,
         ):
             if seq is not None:
                 seq.append("effects_transition")
@@ -407,7 +470,17 @@ class Renderer:
         return self._opaque
 
     def _present(
-        self, game, target_surface, render_scroll, hud, hud_area, perf, shake, clean=False, direct_opaque=False
+        self,
+        game,
+        target_surface,
+        render_scroll,
+        hud,
+        hud_area,
+        perf,
+        shake,
+        clean=False,
+        direct_opaque=False,
+        gpu_backdrop=None,
     ) -> bool:
         """Compose the frame onto `target_surface`; True if the iris covered part of it."""
         size = target_surface.get_size()
@@ -415,6 +488,25 @@ class Renderer:
         view_h = getattr(game, "view_h", game.BASE_H)
         wsx, wsy = size[0] / view_w, size[1] / view_h
         hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
+        if gpu_backdrop is not None and gpu_renderer.is_gpu_surface(target_surface):
+            return self._present_gpu(
+                game,
+                target_surface,
+                gpu_backdrop,
+                render_scroll,
+                hud,
+                hud_area,
+                perf,
+                shake,
+                size,
+                view_w,
+                view_h,
+                wsx,
+                wsy,
+                hsx,
+                hsy,
+                clean=clean,
+            )
         caps = web_runtime.capabilities()
         # Compose background (static), world (camera-shifted) and HUD (static)
         # in an opaque buffer unless direct_target_present guarantees an opaque
@@ -528,6 +620,121 @@ class Renderer:
             frame.blit(*self._scaled_perf(game, perf, size))
         if not direct_target:
             target_surface.blit(frame, shake)
+        return irised
+
+    def _present_gpu(
+        self,
+        game,
+        target_surface,
+        gpu_backdrop,
+        render_scroll,
+        hud,
+        hud_area,
+        perf,
+        shake,
+        size,
+        view_w,
+        view_h,
+        wsx,
+        wsy,
+        hsx,
+        hsy,
+        *,
+        clean: bool = False,
+    ) -> bool:
+        """GPU-accelerated frame presentation onto a ``GPUSurface``.
+
+        The world is composed in a window-sized render target (`frame`), then
+        drawn onto the window shifted by the screen shake. Open worlds draw
+        background, parallax layers and clouds there at window pixels, under
+        the transparent game-sized backdrop, then glows and vignette over it,
+        as the software path does: inside the backdrop, which is shifted by
+        the camera's sub-pixel remainder, they would jitter.
+        """
+        atmosphere = getattr(game, "atmosphere", None)
+        # An open world's atmosphere (no light of its own): its sky is drawn here
+        sky = atmosphere if atmosphere is not None and atmosphere.light is None else None
+        lights = atmosphere.collect_lights(game) if atmosphere is not None else None
+        if atmosphere is not None and sky is None:
+            atmosphere.apply_lit_post(gpu_backdrop, game.scroll, self._light_at, lights=lights)
+        frame = target_surface.ctx.target_surface("world_frame", size)
+        if sky is not None:
+            frame.blit(self._background(game, size), (0, 0))
+            sky.render_layers(frame, game.scroll)
+            if getattr(game, "show_clouds", True):
+                game.clouds.render_scaled(frame, game.scroll, gpu_backdrop.get_size(), (wsx, wsy))
+        bw, bh = gpu_backdrop.get_size()
+        ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
+        oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
+        if bw > view_w and bh > view_h:
+            src_w, src_h = view_w + 1, view_h + 1
+            dst_rect = (ox, oy, round(src_w * wsx), round(src_h * wsy))
+        else:
+            src_w, src_h = min(view_w, bw), min(view_h, bh)
+            dst_rect = (0, 0, size[0], size[1])
+        frame.draw_scaled(
+            gpu_backdrop,
+            dst_rect,
+            srcrect=(0, 0, src_w, src_h),
+            blend_mode=frame.ctx.blend_premultiplied if sky is not None else gpu_renderer.BLEND_NONE,
+        )
+        if sky is not None:
+            sky.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
+            sky.apply_vignette(frame)
+        sx_off, sy_off = shake
+        if sx_off or sy_off:
+            target_surface.fill((0, 0, 0, 255))
+        target_surface.draw_scaled(frame, (sx_off, sy_off, size[0], size[1]))
+        if clean:
+            return False
+
+        outro = getattr(game, "outro", None)
+        if outro is not None:
+            gray = outro.gray()
+            if gray > 0:
+                # Read back the frame at game size: a window-sized readback and
+                # grey cost several times as much (glReadPixels and WASM loops)
+                view = (view_w, view_h)
+                small = target_surface.ctx.target_surface("outro_gray", view)
+                small.draw_scaled(frame, (0, 0, view_w, view_h))
+                if self._gray is None or self._gray.get_size() != view:
+                    self._gray = pygame.Surface(view)
+                small.to_surface(self._gray)
+                pygame.transform.grayscale(self._gray, self._gray)
+                if outro.TINT is not None:
+                    self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
+                target_surface.draw_streaming_rect(
+                    "outro_gray",
+                    self._gray,
+                    self._gray.get_rect(),
+                    (sx_off, sy_off, size[0], size[1]),
+                    alpha=round(255 * gray),
+                )
+            if outro.HERO:
+                from scripts.transitions import render_hero
+
+                render_hero(target_surface, game, render_scroll, (wsx, wsy), (ox + sx_off, oy + sy_off))
+            alpha = outro.flash_alpha()
+            if alpha:
+                target_surface.fill_blend((*outro.FLASH_COLOR, alpha))
+
+        irised = self._iris.render(target_surface, game, offset=shake)
+        if hud_area:
+            rects = self._hud_dirty_rects or [hud_area]
+            hud_items = []
+            for r in rects:
+                sw, sh = round(r.w * hsx), round(r.h * hsy)
+                if sw > 0 and sh > 0:
+                    hud_items.append((r, (round(r.x * hsx) + sx_off, round(r.y * hsy) + sy_off, sw, sh)))
+            if hud_items:
+                target_surface.draw_streaming_rects("hud", hud, hud_items, blend_mode=gpu_renderer.BLEND_ALPHA)
+        hint = self._hint(game, size, shown=outro is None)
+        if hint is not None:
+            hsurf, (hx, hy) = hint
+            target_surface.blit(hsurf, (hx + sx_off, hy + sy_off))
+        if perf is not None:
+            psurf, (px, py) = self._scaled_perf(game, perf, size)
+            target_surface.blit(psurf, (px + sx_off, py + sy_off))
         return irised
 
     def _hint(self, game, size, shown=True):

@@ -6,6 +6,8 @@ from typing import Sequence
 
 import pygame
 
+from scripts import gpu_renderer
+
 from scripts import web_runtime
 from scripts.states.base import State
 from scripts.ui_widgets import BackButton, ScrollableListWidget
@@ -13,6 +15,7 @@ from scripts.ui_widgets import BackButton, ScrollableListWidget
 
 class OptionsState(State):
     living_backdrop = True
+    gpu_native = True
     name = "OptionsState"
 
     # Visual language aligned with ResultScreen & PauseState
@@ -43,6 +46,7 @@ class OptionsState(State):
         self.request_back = False
         self.enter = False
         self._panel_cache: dict = {}
+        self._pill_cache: dict = {}
         self._bar_y: float | None = None
         self._refresh_options()
 
@@ -218,10 +222,16 @@ class OptionsState(State):
         target_y = start_y + spacing * max(0, sel)
         self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
         bar_w = max(80, inner_right - inner_left + 20)
-        bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
-        bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
-        bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
-        surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
+        if gpu_renderer.is_gpu_surface(surface):
+            bar_rect = pygame.Rect(0, 0, bar_w, spacing - 8)
+            bar_rect.center = (cx, round(self._bar_y))
+            surface.fill_blend((*self.BAR_FILL, self.BAR_ALPHA), bar_rect)  # type: ignore[attr-defined]
+            surface.fill_blend((*self.BAR, 210), (bar_rect.x, bar_rect.y, 4, bar_rect.h))  # type: ignore[attr-defined]
+        else:
+            bar = pygame.Surface((bar_w, spacing - 8), pygame.SRCALPHA)
+            bar.fill((*self.BAR_FILL, self.BAR_ALPHA))
+            bar.fill((*self.BAR, 210), (0, 0, 4, bar.get_height()))
+            surface.blit(bar, bar.get_rect(center=(cx, round(self._bar_y))))
 
         label_font = UI.get_font(24)
         val_font = UI.get_font(20)
@@ -259,11 +269,11 @@ class OptionsState(State):
                 track_w = min(168, max(80, panel_w // 4))
                 track_h = 14
                 track = pygame.Rect(inner_right - pct_box_w - 16 - track_w, ry - track_h // 2, track_w, track_h)
-                pygame.draw.rect(surface, (20, 28, 44), track, border_radius=3)
+                gpu_renderer.draw_rect(surface, (20, 28, 44), track, border_radius=3)
                 fill_w = round(track.w * val)
                 if fill_w > 0:
                     fill_col = self.BAR if is_sel else self.ACCENT
-                    pygame.draw.rect(
+                    gpu_renderer.draw_rect(
                         surface,
                         fill_col,
                         pygame.Rect(track.x, track.y, fill_w, track.h),
@@ -272,18 +282,24 @@ class OptionsState(State):
                 # Subtle 10% step ticks
                 for step in range(1, 10):
                     tx = track.x + round(track.w * step / 10)
-                    pygame.draw.line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
-                pygame.draw.rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
+                    gpu_renderer.draw_line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
+                gpu_renderer.draw_rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
             else:
                 pill_text = row["text"]
                 pill_w = max(164, val_font.size(pill_text)[0] + 34)
                 pill_h = 34
                 pill_rect = pygame.Rect(inner_right - 18 - pill_w, ry - pill_h // 2, pill_w, pill_h)
-                pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
                 bg_col = self.PILL_ON_BG if row["active"] else self.PILL_OFF_BG
-                pygame.draw.rect(pill_surf, bg_col, pill_surf.get_rect(), border_radius=5)
                 edge_col = (*self.BAR, 230) if is_sel else (*self.ACCENT, 160)
-                pygame.draw.rect(pill_surf, edge_col, pill_surf.get_rect(), width=2, border_radius=5)
+                pill_key = (pill_rect.size, bg_col, edge_col)
+                pill_surf = self._pill_cache.get(pill_key)
+                if pill_surf is None:
+                    if len(self._pill_cache) >= 32:
+                        self._pill_cache.clear()
+                    pill_surf = pygame.Surface(pill_rect.size, pygame.SRCALPHA)
+                    pygame.draw.rect(pill_surf, bg_col, pill_surf.get_rect(), border_radius=5)
+                    pygame.draw.rect(pill_surf, edge_col, pill_surf.get_rect(), width=2, border_radius=5)
+                    self._pill_cache[pill_key] = pill_surf
                 surface.blit(pill_surf, pill_rect)
                 UI.draw_text_with_outline(
                     surface=surface,

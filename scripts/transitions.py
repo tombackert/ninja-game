@@ -21,6 +21,7 @@ from typing import Optional
 
 import pygame
 
+from scripts import gpu_renderer
 from scripts.constants import TRANSITION_MAX
 
 IRIS_SPOT = 30  # game px: the spotlight the outro holds on the ninja
@@ -153,7 +154,7 @@ class LevelOutro(Outro):
             color = GOLD if delay == 0 else (255, 255, 255)
             center = (self.flag_center[0] - offset[0], self.flag_center[1] - offset[1])
             if p < 0.75 or a % 2 == 0:  # flickers out
-                pygame.draw.circle(surf, color, center, radius, width)
+                gpu_renderer.draw_circle(surf, color, center, radius, width)
 
 
 class GameOverOutro(Outro):
@@ -250,6 +251,11 @@ class Iris:
         if rim is not None:
             pygame.draw.circle(mask, rim, at, round(radius) + 1, 2)
         out = frame.get_size()
+        if gpu_renderer.is_gpu_surface(frame):
+            frame.draw_ephemeral_scaled(  # type: ignore[attr-defined]
+                mask, (offset[0], offset[1], out[0], out[1]), blend_mode=gpu_renderer.BLEND_ALPHA
+            )
+            return True
         if out != size:
             if self._big is None or self._big.get_size() != out:
                 self._big = pygame.Surface(out)
@@ -356,8 +362,8 @@ def render_card(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
         reach = int(46 * k)
         color = (*GOLD, alpha)
         y = lrect.centery
-        pygame.draw.line(surface, color, (lrect.left - 8 - reach, y), (lrect.left - 8, y))
-        pygame.draw.line(surface, color, (lrect.right + 7, y), (lrect.right + 7 + reach, y))
+        gpu_renderer.draw_line(surface, color, (lrect.left - 8 - reach, y), (lrect.left - 8, y))
+        gpu_renderer.draw_line(surface, color, (lrect.right + 7, y), (lrect.right + 7 + reach, y))
     return area
 
 

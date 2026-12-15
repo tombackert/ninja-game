@@ -736,7 +736,13 @@ function show_infobox() {
     </div>
 
     <script type="application/javascript">
-    globalThis.__canvas_resized = (self, ecw, ech) => {};
+    globalThis.__canvas_resized = (self, ecw, ech) => {
+        window.__ninjaCanvasDirty = true;
+    };
+    window.addEventListener("resize", () => {
+        window.__ninjaCanvasDirty = true;
+        setTimeout(() => { window.__ninjaCanvasDirty = true; }, 150);
+    }, { passive: true });
 
     async function custom_onload(debug_hidden) {
         pyconsole.hidden = debug_hidden;

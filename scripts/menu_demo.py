@@ -49,7 +49,7 @@ from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 import pygame
 
 from game import Game
-from scripts import web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.entity_id import EntityIDGenerator
 from scripts.logger import get_logger
 from scripts.rng_service import RNGService
@@ -481,18 +481,29 @@ class MenuDemo:
             g.scroll[0] = scroll
         alpha = self.fade_alpha()
         if alpha:
-            if self._black is None or self._black.get_size() != picture.get_size():
-                self._black = pygame.Surface(picture.get_size())
-            self._black.set_alpha(alpha)
-            picture.blit(self._black, (0, 0))
+            if gpu_renderer.is_gpu_surface(picture):
+                picture.fill_blend((0, 0, 0, alpha))  # type: ignore[attr-defined]
+            else:
+                if self._black is None or self._black.get_size() != picture.get_size():
+                    self._black = pygame.Surface(picture.get_size())
+                self._black.set_alpha(alpha)
+                picture.blit(self._black, (0, 0))
         if overlay is not None:
             overlay(picture)
         if picture is not surface:
-            pygame.transform.scale(picture, surface.get_size(), surface)
+            if gpu_renderer.is_gpu_surface(surface):
+                sw, sh = surface.get_size()
+                surface.draw_scaled(picture, (0, 0, sw, sh), blend_mode=gpu_renderer.BLEND_NONE)  # type: ignore[attr-defined]
+            else:
+                pygame.transform.scale(picture, surface.get_size(), surface)
 
     def _picture(self, surface: pygame.Surface) -> pygame.Surface:
         """Where render draws: `surface`, or in the browser a buffer of the
         game's view size in `surface`'s format (upscaled onto it after)."""
+        # On GPU, fade and scrim cost <0.01 ms at window size, so drawing straight
+        # onto `surface` avoids an extra off-screen FBO switch and full-screen copy.
+        if gpu_renderer.is_gpu_surface(surface):
+            return surface
         if not web_runtime.capabilities().direct_world_upscale:
             return surface
         g: Any = self.game
@@ -560,6 +571,9 @@ def backdrop(surface: pygame.Surface, shade: int = SHADE_ALPHA) -> bool:
         return False
 
     def dim(picture: pygame.Surface) -> None:
+        if gpu_renderer.is_gpu_surface(picture):
+            picture.fill_blend((*SHADE_COLOR, shade))  # type: ignore[attr-defined]
+            return
         global _SHADE
         if _SHADE is None or _SHADE.get_size() != picture.get_size():
             _SHADE = pygame.Surface(picture.get_size())
