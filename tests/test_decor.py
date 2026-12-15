@@ -104,11 +104,37 @@ def test_lighting_and_foliage_read_the_plan():
     assert any(p.kind == "torch" for cx in range(10) for p in plan.chunk(cx, 0))
 
 
-def _cave() -> _Map:
-    """A labyrinth: long stone corridors stacked four and three rows apart,
-    room for crystals and torches on every floor."""
-    m = _Map().row(-40, 199, 10, "stone").row(-40, 199, 11, "stone")
-    return m.row(-20, 160, 6, "stone").row(20, 120, 3, "stone")
+def _cave(ground: str = "stone") -> _Map:
+    """A labyrinth: long corridors stacked four and three rows apart, room
+    for crystals and torches on every floor."""
+    m = _Map().row(-40, 199, 10, ground).row(-40, 199, 11, ground)
+    return m.row(-20, 160, 6, ground).row(20, 120, 3, ground)
+
+
+@pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
+def test_crystals_keep_apart_across_floors_too(world, ground):
+    crystals = [p for p in _all(decor.DecorPlan(_cave(ground), world), cxs=range(-3, 13)) if p.kind == "crystal"]
+    assert len({c.ty for c in crystals}) > 1
+    for i, c in enumerate(crystals):
+        for o in crystals[i + 1 :]:
+            assert abs(c.tx - o.tx) >= decor.CRYSTAL_GAP or abs(c.ty - o.ty) > decor.CRYSTAL_ROWS, (c, o)
+
+
+def test_a_glowing_reef_sprite_beside_a_crystal_adds_no_light_of_its_own():
+    m = _Map().row(-40, 199, 10, "reef").row(-40, 199, 11, "reef").row(-20, 160, 6, "reef")
+    for x in range(-40, 200):
+        for y in range(-10, 10):
+            if f"{x};{y}" not in m.tilemap:
+                m.water[(x, y)] = 0
+    props = _all(decor.DecorPlan(m, "deep"), cxs=range(-3, 13))
+    crystals = [p for p in props if p.kind == "crystal"]
+    glowing = [p for p in props if p.kind == "top" and p.art[0] == "decor" and p.art[1] in decor.REEF_GLOW]
+
+    def near(p) -> bool:
+        return any(math.hypot(c.tx - p.tx, c.ty - p.ty) <= decor.GLOW_CLEAR for c in crystals)
+
+    assert crystals and any(near(p) for p in glowing) and not all(near(p) for p in glowing)
+    assert all((p.light is None) == near(p) for p in glowing)
 
 
 def test_no_torch_where_a_crystal_already_glows_across_or_up_and_down():

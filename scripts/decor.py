@@ -51,6 +51,7 @@ TREE_GAP = 9  # tiles at least between two trees on about the same height
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
 CRYSTAL_SHARE = 72
 CRYSTAL_GAP = 9
+CRYSTAL_ROWS = 5  # rows up and down a crystal keeps from another: their glows (~3 tiles) would stack
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
 # Cave torches: on stone ledges, where nothing else lights the cave
@@ -73,6 +74,7 @@ REEF_GLOW = {
     11: {"deep": (30, (236, 132, 186), 0.55, 0.20), "lagoon": (30, (236, 132, 186), 0.0, 0.12)},
     9: {"deep": (26, (240, 122, 168), 0.42, 0.15)},
 }
+GLOW_CLEAR = 3  # tiles: a glowing sprite this close to a crystal adds no light of its own
 
 _SALT_TREE = 61
 _SALT_CRYSTAL = 67
@@ -284,15 +286,17 @@ class DecorPlan:
             return False
         if self._tile(x - 1, y) is None and self._tile(x + 1, y) is None:
             return False
-        if dressing.top_pick_at(kind, True, x, y) >= 0:
-            return False
-        r = TORCH_CLEAR
+        return dressing.top_pick_at(kind, True, x, y) < 0 and not self._crystal_near(x, y, TORCH_CLEAR)
+
+    def _crystal_near(self, x: int, y: int, r: int) -> bool:
+        """A crystal stands within `r` tiles of (x, y), across or up and down:
+        its light is there already (light shines through rock)."""
         crystal_at = self.crystal_at
         for dy in range(-r, r + 1):
             for dx in range(-r, r + 1):
                 if dx * dx + dy * dy <= r * r and crystal_at(x + dx, y + dy):
-                    return False
-        return True
+                    return True
+        return False
 
     def _wins(self, prop: str, x: int, y: int, gap: int, rows: int = ROWS) -> bool:
         """(x, y) wants the prop and no spot less than `gap` tiles across and
@@ -334,7 +338,7 @@ class DecorPlan:
         return self._wins("tree", x, y, TREE_GAP)
 
     def crystal_at(self, x: int, y: int) -> bool:
-        return self._wins("crystal", x, y, CRYSTAL_GAP)
+        return self._wins("crystal", x, y, CRYSTAL_GAP, CRYSTAL_ROWS)
 
     def lantern_at(self, x: int, y: int) -> bool:
         return self._wins("lantern", x, y, LANTERN_GAP)
@@ -413,7 +417,7 @@ class DecorPlan:
                     if above:
                         if kind in tree_ground and self._wins("tree", tx, ty, TREE_GAP):
                             out.append(self._tree(tx, ty))
-                        elif kind in crystal_ground and self._wins("crystal", tx, ty, CRYSTAL_GAP):
+                        elif kind in crystal_ground and self.crystal_at(tx, ty):
                             out.append(self._crystal(tx, ty))
                         elif kind in lantern_ground and self._wins("lantern", tx, ty, LANTERN_GAP):
                             out.append(self._lantern(tx, ty))
@@ -497,7 +501,7 @@ class DecorPlan:
         light = None
         if art[0] == "decor":
             glow = REEF_GLOW.get(art[1], {}).get(self.world) if kind == "reef" else None
-            if glow is not None:
+            if glow is not None and not self._crystal_near(tx, ty, GLOW_CLEAR):
                 r, col, mul, add = glow
                 light = (tx * TS + 8.0, (ty - 1) * TS + 10.0, r, col, mul, add, _phase(tx, ty))
         return Prop("top", tx, ty, tx * TS, ty * TS - TS + 1, 16, 16, art, light)
