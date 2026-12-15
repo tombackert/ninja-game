@@ -5,6 +5,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 ## [Unreleased]
 
 - **Better spread lights in caves, on Mars and in the deep sea:** Torches, crystals and glowing anemones no longer stand right beside or above one another, where their light only piled up (most noticeable in cave labyrinths); torches now light the dark stretches between the crystals, never burn under water, and crystals still glow far off in the dark.
+- **Clean edges on thin ledges and pillars:** Platforms, pillars and lone blocks one tile thin in the Shadow Duel arenas now show proper edges instead of a row of corner pieces, and the level editor's auto-tile (T) now fits them too.
 
 ## [v3.6.0](docs/release-notes/v3.6.0.md) — 2026-12-15
 

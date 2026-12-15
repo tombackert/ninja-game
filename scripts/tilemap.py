@@ -16,6 +16,11 @@ from scripts.water import WaterRenderer, water_from_rows, water_to_rows
 
 log = get_logger("tilemap")
 
+# The neighbors an autotile joins up with: right, left, above, below
+AUTOTILE_SIDES = ((1, 0), (-1, 0), (0, -1), (0, 1))
+# Autotile variant for each set of same-type neighbors (sorted offsets), all 16.
+# Variants 0-8 are the corners, edges and inside of a block at least 2 tiles
+# thick; shapes 1 tile thin have no art of their own and take the closest look.
 AUTOTILE_MAP = {
     tuple(sorted([(1, 0), (0, 1)])): 0,
     tuple(sorted([(1, 0), (0, 1), (-1, 0)])): 1,
@@ -26,7 +31,22 @@ AUTOTILE_MAP = {
     tuple(sorted([(1, 0), (0, -1)])): 6,
     tuple(sorted([(1, 0), (0, -1), (0, 1)])): 7,
     tuple(sorted([(1, 0), (-1, 0), (0, 1), (0, -1)])): 8,
+    # 1 tile thin: a lone block or a platform shows its top edge, ...
+    (): 1,
+    tuple(sorted([(1, 0), (-1, 0)])): 1,
+    ((1, 0),): 0,
+    ((-1, 0),): 2,
+    # ... a pillar its top edge, then its left edge down to its bottom
+    ((0, 1),): 1,
+    tuple(sorted([(0, -1), (0, 1)])): 7,
+    ((0, -1),): 5,
 }
+
+
+def autotile_variant(neighbors) -> int:
+    """Autotile variant for a tile whose same-type neighbors are `neighbors` (offsets)."""
+    return AUTOTILE_MAP[tuple(sorted(neighbors))]
+
 
 NEIGHBOR_OFFSET = [
     (-1, 0),
@@ -619,17 +639,18 @@ class Tilemap:
         return rects
 
     def autotile(self):
-        for loc in self.tilemap:
-            tile = self.tilemap[loc]
-            neighbors = set()
-            for shift in [(1, 0), (-1, 0), (0, -1), (0, 1)]:
-                check_loc = str(tile["pos"][0] + shift[0]) + ";" + str(tile["pos"][1] + shift[1])
-                if check_loc in self.tilemap:
-                    if self.tilemap[check_loc]["type"] == tile["type"]:
-                        neighbors.add(shift)
-            neighbor_key = tuple(sorted(neighbors))
-            if tile["type"] in AUTOTILE_TILES and neighbor_key in AUTOTILE_MAP:
-                tile["variant"] = AUTOTILE_MAP[neighbor_key]
+        tilemap = self.tilemap
+        for tile in tilemap.values():
+            ttype = tile["type"]
+            if ttype not in AUTOTILE_TILES:
+                continue
+            x, y = tile["pos"]
+            neighbors = [
+                (dx, dy)
+                for dx, dy in AUTOTILE_SIDES
+                if (n := tilemap.get(f"{x + dx};{y + dy}")) is not None and n["type"] == ttype
+            ]
+            tile["variant"] = autotile_variant(neighbors)
         self._dress = None
         self._render_chunks = OrderedDict()
 
