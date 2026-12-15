@@ -33,56 +33,18 @@ from scripts.hazards import (
     SPRING,
     UP,
 )
+from scripts.tilemap import AUTOTILE_SIDES, autotile_variant
 from scripts.water import water_leaks, water_to_rows
 from tools.worlds import roster
 from tools.worlds.mapfile import route_to_json
 from tools.worlds.physics import Terrain, lethal_from_tiles
 from tools.worlds.planner import Waypoint
 
-AUTOTILE_MAP = {
-    tuple(sorted([(1, 0), (0, 1)])): 0,
-    tuple(sorted([(1, 0), (0, 1), (-1, 0)])): 1,
-    tuple(sorted([(-1, 0), (0, 1)])): 2,
-    tuple(sorted([(-1, 0), (0, -1), (0, 1)])): 3,
-    tuple(sorted([(-1, 0), (0, -1)])): 4,
-    tuple(sorted([(-1, 0), (0, -1), (1, 0)])): 5,
-    tuple(sorted([(1, 0), (0, -1)])): 6,
-    tuple(sorted([(1, 0), (0, -1), (0, 1)])): 7,
-    tuple(sorted([(1, 0), (-1, 0), (0, 1), (0, -1)])): 8,
-}
-
 FACINGS = {"up": UP, "down": DOWN, "left": LEFT, "right": RIGHT}
 CAST = -1  # spawner variant of an enemy whose kind the level's cast picks on save
 
 # Water flows (scripts/water.py)
 STILL, RIGHT, LEFT, UP, DOWN = range(5)
-
-
-def autotile_variant(nb: set) -> int:
-    """Autotile variant for a tile with same-type neighbors `nb` (offsets).
-
-    Uses the game's AUTOTILE_MAP and picks the closest look for shapes it
-    leaves out (1-tile thin platforms and pillars).
-    """
-    key = tuple(sorted(nb))
-    if key in AUTOTILE_MAP:
-        return AUTOTILE_MAP[key]
-    left, right, up, down = (-1, 0) in nb, (1, 0) in nb, (0, -1) in nb, (0, 1) in nb
-    if not up:
-        if left and not right:
-            return 2
-        if right and not left:
-            return 0
-        return 1
-    if not down:
-        if left and not right:
-            return 4
-        if right and not left:
-            return 6
-        return 5
-    if not left:
-        return 7
-    return 3
 
 
 class Level:
@@ -320,7 +282,7 @@ class Level:
             if fixed is not None and t in (CRUMBLE, FLAMEJET):
                 tilemap[f"{x};{y}"] = {"type": t, "pos": [x, y], **fixed}
                 continue
-            nb = {o for o in ((1, 0), (-1, 0), (0, -1), (0, 1)) if self.solid.get((x + o[0], y + o[1])) == t}
+            nb = [o for o in AUTOTILE_SIDES if self.solid.get((x + o[0], y + o[1])) == t]
             tilemap[f"{x};{y}"] = {"type": t, "variant": autotile_variant(nb), "pos": [x, y]}
         in_water = (lambda x, y: (x, y) in self.water_tiles) if self.water_tiles else None
         for (x, y), (kind, variant) in self.objects.items():

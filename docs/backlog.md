@@ -26,7 +26,6 @@
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
-- Improve and refine auto-tile logic: handle single-row/single-column tile runs (currently no rule applies) and other uncovered edge cases
 
 ## Campaign, Enemies & Level Pipeline
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
@@ -44,6 +43,9 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `fix/autotile-thin-runs`
+- [x] **Auto-tile every shape**: `AUTOTILE_MAP` in `scripts/tilemap.py` now covers all 16 sets of same-type neighbours: shapes one tile thin (lone blocks, platforms, pillars) take the closest look the builder already gave them (`autotile_variant`, shared by `Tilemap.autotile` and `tools/worlds/builder.py`), so the editor's auto-tile (T) and the Shadow Duel arenas no longer leave them with a stale variant (90-94 tiles per arena showed a top-left corner). Built maps are byte-identical; the hand-built maps (0, 3-10, `data/menu.json`) had 464 tiles off the rule and now follow it (only those `variant` values changed).
 
 ## Completed on `fix/torch-placement`
 - [x] **Lighting polish: smarter light-source placement**: Torches are picked like trees, crystals and lanterns (the spot that wants one most among its neighbours wins, whichever chunk asks first): `TORCH_GAP` apart across and up or down, never within `TORCH_CLEAR` tiles of a crystal (light shines through rock), never under water; crystals are placed first, so a torch never takes a crystal's place. Crystals keep `CRYSTAL_GAP` tiles apart across and more than `CRYSTAL_ROWS` rows straight up or down, less on a slant (an oval); a glowing reef sprite within `GLOW_CLEAR` tiles of a crystal adds no light of its own. A spot gives way only to a prop that really stands among its neighbours, so no gaps open where spots pushed each other out and all came away empty. Campaign levels: cave torches 82 -> 24, crystals 112 -> 119 (cave), 138 -> 147 (Mars), 69 -> 79 (deep), cave floor lit 57 % -> 54 %; cave lights closer than 4.5 tiles 54 -> 0, deep-sea glows inside a crystal's pool 5 -> 0. `light_fade` can fade lights toward the screen edges (`edge_dim`, off: the distant glow is the caves' magic).
