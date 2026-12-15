@@ -8,9 +8,9 @@ A level's world follows from its background image (map meta_data
 - ambient particles: motes, sand or dust that drift through the picture,
   most behind the level and some in front of it
 - light (caves, the deep sea): darkness with a pool of light around the
-  player; in the caves the local lights (torches, crystals...) fade toward
-  the picture's edges too, so a torch there keeps its glow and its colour
-  but no longer lifts the dark edges the vignette draws (light_fade)
+  player; the local lights (torches, crystals...) can fade toward the
+  picture's edges by the light's "edge_dim" (light_fade), off by default:
+  crystals glowing in the dark far off are the caves' magic
 - a grade: the level (tiles, entities, particles) is tinted toward the
   world's light and mixed a few percent into its haze, so tiles from any
   tileset sit in the world's air instead of on top of it; plus a soft
@@ -173,7 +173,7 @@ WORLDS: Dict[str, dict] = {
         # silhouettes (gunners see ~336 px).
         # Radii in game px of the classic view; compose_lit shrinks them with
         # a closer camera, so the pool fills the same share of the screen
-        "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270, "edge_dim": 0.7},
+        "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270, "edge_dim": 0.0},
     },
 }
 

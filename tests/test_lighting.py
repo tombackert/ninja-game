@@ -73,7 +73,7 @@ def test_light_fade_keeps_the_middle_and_dims_toward_the_edges():
     assert light_fade(0, 0, w, h, 0.0) == 1.0
 
 
-def test_a_cave_torch_at_the_screen_edge_glows_softer_but_still_warm():
+def test_cave_lights_glow_as_brightly_at_the_screen_edge_as_in_the_middle():
     atmo = Atmosphere("background-cave.png")
     world = pygame.Surface((481, 271), pygame.SRCALPHA)
     world.fill((90, 90, 90, 255))
@@ -88,7 +88,7 @@ def test_a_cave_torch_at_the_screen_edge_glows_softer_but_still_warm():
         return sum(px[:3]) - sum(plain.get_at((x, y))[:3])
 
     middle, edge = gain(240, 200), gain(470, 200)
-    assert 25 < edge < 0.6 * middle
+    assert edge >= 0.9 * middle  # a light in the dark far off keeps its glow
 
 
 def test_open_world_render_glows_brightens_local_area_and_respects_scale():
