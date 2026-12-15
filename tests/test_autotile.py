@@ -1,6 +1,8 @@
 """Autotiling: each terrain tile's look from its same-type neighbors (scripts/tilemap.py)."""
 
+import glob
 import itertools
+import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -8,6 +10,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 
 from scripts.tilemap import AUTOTILE_MAP, AUTOTILE_SIDES, Tilemap, autotile_variant  # noqa: E402
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TYPES = {"#": "grass", "o": "stone", "^": "spikes"}
 
 
@@ -57,3 +60,17 @@ def test_thin_shapes_on_blocks():
 def test_only_terrain_of_the_same_type_joins_up():
     assert autotiled("#o#") == ["111"]
     assert autotiled("#^#", "###") == ["191", "614"]
+
+
+def test_shipped_maps_are_autotiled():
+    paths = sorted(glob.glob(os.path.join(ROOT, "data", "maps", "*.json"))) + [os.path.join(ROOT, "data", "menu.json")]
+    assert len(paths) > 40
+    for path in paths:
+        with open(path) as f:
+            data = json.load(f)
+        tm = Tilemap.__new__(Tilemap)
+        tm.tilemap = data["map_data"]["tilemap"] if "map_data" in data else data["tilemap"]
+        shipped = {loc: tile.get("variant") for loc, tile in tm.tilemap.items()}
+        tm.autotile()
+        off = [loc for loc, tile in tm.tilemap.items() if tile.get("variant") != shipped[loc]]
+        assert not off, (os.path.basename(path), off[:5])
