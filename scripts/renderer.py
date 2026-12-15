@@ -685,17 +685,13 @@ class Renderer:
         irised = self._iris.render(target_surface, game, offset=shake)
         if hud_area:
             rects = self._hud_dirty_rects or [hud_area]
+            hud_items = []
             for r in rects:
                 sw, sh = round(r.w * hsx), round(r.h * hsy)
-                if sw <= 0 or sh <= 0:
-                    continue
-                target_surface.draw_streaming_rect(
-                    "hud",
-                    hud,
-                    r,
-                    (round(r.x * hsx) + sx_off, round(r.y * hsy) + sy_off, sw, sh),
-                    blend_mode=web_gpu.BLEND_ALPHA,
-                )
+                if sw > 0 and sh > 0:
+                    hud_items.append((r, (round(r.x * hsx) + sx_off, round(r.y * hsy) + sy_off, sw, sh)))
+            if hud_items:
+                target_surface.draw_streaming_rects("hud", hud, hud_items, blend_mode=web_gpu.BLEND_ALPHA)
         hint = self._hint(game, size, shown=outro is None)
         if hint is not None:
             hsurf, (hx, hy) = hint

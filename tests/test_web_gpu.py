@@ -436,3 +436,35 @@ def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
     sm.update(1 / 60)
     assert lc._leaving == 1
     assert lc._choice == "level_complete.next_level"
+
+
+def test_texture_cache_lru_and_batched_streaming_uploads() -> None:
+    ctx, ren = _make_ctx((320, 180), support_min_blend=False)
+
+    # 1. LRU keeps recently used core textures when cache overflows
+    hot = pygame.Surface((8, 8))
+    ctx.texture_for(hot)
+    ctx.present()  # frame 1
+    cold = [pygame.Surface((4, 4)) for _ in range(web_gpu._MAX_TEX_CACHE - 1)]
+    for s in cold:
+        ctx.texture_for(s)
+    ctx.present()  # frame 2
+    ctx.texture_for(hot)  # touch hot on frame 2 before overflow
+    trigger = pygame.Surface((4, 4))
+    ctx.texture_for(trigger)
+    assert id(hot) in ctx._tex_cache
+
+    # 2. draw_streaming_rects runs ALL tex.update() calls strictly before ANY tex.draw()
+    surf = pygame.Surface((100, 60), pygame.SRCALPHA)
+    ren.ops.clear()
+    ctx.screen.draw_streaming_rects(
+        "hud",
+        surf,
+        [
+            (pygame.Rect(0, 0, 20, 10), (0, 0, 40, 20)),
+            (pygame.Rect(30, 0, 20, 10), (60, 0, 40, 20)),
+            (pygame.Rect(60, 0, 20, 10), (120, 0, 40, 20)),
+        ],
+    )
+    kinds = [op[0] for op in ren.ops]
+    assert kinds == ["update", "update", "update", "draw", "draw", "draw"]

@@ -343,6 +343,22 @@ def test_async_frame_pacer_locks_to_raf_and_skips_120hz(monkeypatch: pytest.Monk
     assert sleeps == [0, 0]
     assert dt_reset == pytest.approx(1.0 / 60.0)
 
+    # 5. 144 Hz display (6.94 ms rAF) and fast 4.3 ms sub-frame timer wakeups both lock
+    #    to exact 60.0 Hz over 1 s instead of drifting to 72-76 FPS.
+    for step in (1.0 / 144.0, 0.0043):
+        now[0] = 100.0
+        t0 = now[0]
+
+        async def _fake_fast(delay: float, dt_step: float = step) -> None:
+            now[0] += dt_step
+
+        monkeypatch.setattr(asyncio, "sleep", _fake_fast)
+        p = web_runtime.AsyncFramePacer(fps=60.0, max_dt=0.05, clock=lambda: now[0])
+        for _ in range(60):
+            asyncio.run(p.tick())
+        elapsed = now[0] - t0
+        assert elapsed == pytest.approx(1.0, abs=step)
+
 
 def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.menu_theme import click_link_pill

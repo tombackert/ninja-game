@@ -705,6 +705,9 @@ class Atmosphere:
 
         direct = []
         gpu_target = web_gpu.is_gpu_surface(target)
+        gpu_min_rects = []
+        gpu_stream_items = []
+        gpu_buf = None
         for x0, y0, x1, y1, items, peak_sum in clusters:
             if peak_sum <= ADD_CAP:
                 direct.extend(items)
@@ -713,35 +716,47 @@ class Atmosphere:
             h = y1 - y0
             if gpu_target and target.ctx._min_blend_mode is not None:  # type: ignore[attr-defined]
                 gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
-                sub = (0, 0, w, h)
-                gbuf.fill((0, 0, 0, 255), sub)
-                gbuf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
-                gbuf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
-                target.blit(gbuf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
+                rect = (x0, y0, w, h)
+                gbuf.fill((0, 0, 0, 255), rect)
+                gbuf.fblits(items, pygame.BLEND_RGB_ADD)
+                gbuf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect, special_flags=pygame.BLEND_RGB_MIN)
+                gpu_min_rects.append(rect)
                 continue
             buf = _ADDMAP
+            req_w = tw if gpu_target else w
+            req_h = th if gpu_target else h
             if (
                 buf is None
-                or buf.get_width() < w
-                or buf.get_height() < h
+                or buf.get_width() < req_w
+                or buf.get_height() < req_h
                 or (
                     not gpu_target
                     and (buf.get_bitsize() != target.get_bitsize() or buf.get_masks() != target.get_masks())
                 )
             ):
-                bw = max(w, buf.get_width() if buf is not None else 0)
-                bh = max(h, buf.get_height() if buf is not None else 0)
+                bw = max(req_w, buf.get_width() if buf is not None else 0)
+                bh = max(req_h, buf.get_height() if buf is not None else 0)
                 buf = _ADDMAP = pygame.Surface((bw, bh)) if gpu_target else pygame.Surface((bw, bh), 0, target)
-            sub = (0, 0, w, h)
-            buf.fill((0, 0, 0), sub)
-            buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
-            buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
             if gpu_target:
-                target.draw_streaming_rect(  # type: ignore[attr-defined]
-                    "addmap", buf, pygame.Rect(sub), (x0, y0, w, h), blend_mode=web_gpu.BLEND_ADD
-                )
+                rect_obj = pygame.Rect(x0, y0, w, h)
+                buf.fill((0, 0, 0), rect_obj)
+                buf.fblits(items, pygame.BLEND_RGB_ADD)
+                buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect_obj, special_flags=pygame.BLEND_RGB_MIN)
+                gpu_buf = buf
+                gpu_stream_items.append((rect_obj, (x0, y0, w, h)))
             else:
+                sub = (0, 0, w, h)
+                buf.fill((0, 0, 0), sub)
+                buf.fblits([(img, (bx - x0, by - y0)) for img, (bx, by) in items], pygame.BLEND_RGB_ADD)
+                buf.fill((ADD_CAP, ADD_CAP, ADD_CAP), sub, special_flags=pygame.BLEND_RGB_MIN)
                 target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
+
+        if gpu_min_rects:
+            gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+            for rect in gpu_min_rects:
+                target.blit(gbuf, (rect[0], rect[1]), rect, special_flags=pygame.BLEND_RGB_ADD)
+        if gpu_stream_items and gpu_buf is not None:
+            target.draw_streaming_rects("addmap", gpu_buf, gpu_stream_items, blend_mode=web_gpu.BLEND_ADD)  # type: ignore[attr-defined]
 
         if direct:
             target.fblits(direct, pygame.BLEND_RGB_ADD)

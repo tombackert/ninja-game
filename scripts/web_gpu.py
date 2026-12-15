@@ -37,14 +37,14 @@ _FACTOR_ONE = 2
 _OP_MINIMUM = 4
 
 # Bounds for cached GPU textures uploaded from immutable pygame.Surfaces
-_MAX_TEX_CACHE = 1024
+_MAX_TEX_CACHE = 2048
 _EVICT_BATCH = 256
 _MAX_CIRCLE_CACHE = 128
 
 _CTX: Optional["WebGPUContext"] = None
 
 # Texture cache entry layout:
-# [weakref, tex, sw, sh, has_trans, cur_blend, cur_alpha, cur_color]
+# [weakref, tex, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
 _TexEntry = List[Any]
 _WHITE = (255, 255, 255)
 
@@ -85,7 +85,8 @@ class WebGPUContext:
         self._sdl2v = sdl2_video
         self.size = (int(size[0]), int(size[1]))
         self._current_target: Any = None
-        # id(Surface) -> [weakref, Texture, sw, sh, has_trans, cur_blend, cur_alpha, cur_color]
+        self._frame_id: int = 0
+        # id(Surface) -> [weakref, Texture, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
         self._tex_cache: Dict[int, _TexEntry] = {}
         # Reusable streaming textures keyed by (tag, width, height)
         self._streaming: Dict[Tuple[str, int, int], Any] = {}
@@ -203,12 +204,13 @@ class WebGPUContext:
         return tex
 
     def _tex_entry(self, surf: pygame.Surface) -> _TexEntry:
-        """Return cached texture metadata list for ``surf`` (weakref-backed)."""
+        """Return cached texture metadata list for ``surf`` (weakref-backed, LRU)."""
         sid = id(surf)
         cache = self._tex_cache
         entry = cache.get(sid)
         if entry is not None:
             if entry[0]() is surf:
+                entry[8] = self._frame_id
                 return entry
             cache.pop(sid, None)
 
@@ -229,9 +231,10 @@ class WebGPUContext:
 
         ref = weakref.ref(surf, _evict)
         if len(cache) >= _MAX_TEX_CACHE:
-            for old_key in list(cache.keys())[:_EVICT_BATCH]:
+            oldest = sorted(cache.items(), key=lambda kv: kv[1][8])[:_EVICT_BATCH]
+            for old_key, _ in oldest:
                 cache.pop(old_key, None)
-        entry = [ref, tex, sw, sh, has_trans, init_blend, init_alpha, _WHITE]
+        entry = [ref, tex, sw, sh, has_trans, init_blend, init_alpha, _WHITE, self._frame_id]
         cache[sid] = entry
         return entry
 
@@ -277,6 +280,7 @@ class WebGPUContext:
         """Present the current WebGL backbuffer to the browser canvas."""
         self.bind_target(None)
         self.renderer.present()
+        self._frame_id += 1
         self.sync_canvas_size()
 
     def clear_caches(self) -> None:
@@ -583,16 +587,37 @@ class GPUSurface:
         alpha: int = 255,
     ) -> None:
         """Upload ``surf.subsurface(srcrect)`` into a cached streaming texture and draw scaled."""
-        if surf.get_width() <= 0 or surf.get_height() <= 0 or srcrect.w <= 0 or srcrect.h <= 0:
+        self.draw_streaming_rects(tag, surf, ((srcrect, dstrect),), blend_mode=blend_mode, alpha=alpha)
+
+    def draw_streaming_rects(
+        self,
+        tag: str,
+        surf: pygame.Surface,
+        items: Sequence[Tuple[pygame.Rect, Tuple[int, int, int, int]]],
+        *,
+        blend_mode: int = BLEND_ALPHA,
+        alpha: int = 255,
+    ) -> None:
+        """Upload all disjoint subrects of ``surf`` first, then draw them all in one pass.
+
+        Separating uploads from draws prevents mid-pass write-after-read stalls
+        in Safari's ANGLE/Metal WebGL backend when multiple dirty rects share
+        one streaming texture.
+        """
+        if not items or surf.get_width() <= 0 or surf.get_height() <= 0:
+            return
+        valid = [(sr, dr) for sr, dr in items if sr.w > 0 and sr.h > 0 and dr[2] > 0 and dr[3] > 0]
+        if not valid:
             return
         ctx = self.ctx
         tex = ctx.streaming_texture(tag, surf.get_size(), blend_mode=blend_mode)
-        sub = surf.subsurface(srcrect)
-        tex.update(sub, area=srcrect)
+        for sr, _ in valid:
+            tex.update(surf.subsurface(sr), area=sr)
         ctx.bind_target(self._target)
         tex.alpha = alpha
-        tex.color = (255, 255, 255)
-        tex.draw(srcrect=(srcrect.x, srcrect.y, srcrect.w, srcrect.h), dstrect=dstrect)
+        tex.color = _WHITE
+        for sr, dr in valid:
+            tex.draw(srcrect=(sr.x, sr.y, sr.w, sr.h), dstrect=dr)
 
     def draw_ephemeral_scaled(
         self,

@@ -122,14 +122,15 @@ def capabilities() -> RuntimeCapabilities:
 
 
 class AsyncFramePacer:
-    """VSync-coupled async 60 Hz frame pacer for browser requestAnimationFrame loops.
+    """Deadline-locked async 60 Hz frame pacer for the browser event loop.
 
-    Always yields via ``asyncio.sleep(0)`` rather than unsynchronized timer
-    sleeps so frames stay locked to the browser's VBlank without phase drift
-    (especially under Safari's 1 ms clock quantization and timer coalescing).
-    On high-refresh displays (e.g. 120 Hz ProMotion rAF), intermediate VBlanks
-    are skipped by yielding additional ``asyncio.sleep(0)`` frames until the
-    target 60 Hz cadence is reached.
+    Always yields via ``asyncio.sleep(0)`` rather than timer-based sleeps so
+    frames stay coupled to the browser loop without phase drift. Advancing a
+    fixed ``1/fps`` deadline (like desktop ``FramePacer``) instead of resetting
+    to ``now`` guarantees the simulation stays locked to exactly 60.0 Hz across
+    60/75/120/144/240 Hz displays and sub-frame pygbag timer wakeups, while a
+    small jitter tolerance keeps 60 Hz Safari 1 ms clock quantization from
+    falsely skipping a VBlank.
     """
 
     def __init__(
@@ -137,31 +138,39 @@ class AsyncFramePacer:
         fps: float = 60.0,
         max_dt: float = 0.05,
         clock: Callable[[], float] = time.perf_counter,
+        jitter_tolerance: float = 0.0025,
     ) -> None:
         self._period = 1.0 / fps
         self._max_dt = max_dt
         self._clock = clock
-        # Leave a 25% margin (~4.17 ms at 60 Hz) so 60 Hz VBlanks with 1 ms
-        # Safari clock jitter (15-17 ms) never falsely skip a VBlank, while
-        # 120 Hz VBlanks (~8.33 ms) reliably skip the intermediate frame.
-        self._min_step = self._period * 0.75
-        self._last_t = clock()
+        self._jitter = max(0.0, min(jitter_tolerance, self._period * 0.25))
+        now = clock()
+        self._deadline = now
+        self._last_t = now
 
     def reset(self) -> None:
         """Re-anchor pacing after a pause or hidden browser tab."""
-        self._last_t = self._clock()
+        now = self._clock()
+        self._deadline = now
+        self._last_t = now
 
     async def tick(self) -> float:
-        """Yield to the next browser VBlank (skipping extra high-Hz VBlanks)."""
+        """Yield until the next 1/fps deadline; return clamped elapsed dt."""
+        target = self._deadline + self._period
         await asyncio.sleep(0)
         now = self._clock()
-        while (now - self._last_t) < self._min_step:
+        while now + self._jitter < target:
             await asyncio.sleep(0)
             after = self._clock()
             if after <= now:
                 now = after
                 break
             now = after
+        if now - target > self._period * 0.5:
+            # Hitch / slow frame / tab switch: re-anchor instead of rushing catch-up frames
+            self._deadline = now
+        else:
+            self._deadline = target
         dt = min(self._max_dt, max(0.0, now - self._last_t))
         self._last_t = now
         return dt
