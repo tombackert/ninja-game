@@ -40,7 +40,7 @@ from scripts import dressing
 CHUNK = 16  # tiles per side of a plan chunk
 TS = 16  # tile size the plan's pixel positions assume
 REACH = 56  # the farthest a prop's picture reaches past its own tile (px)
-ROWS = 3  # rows above and below a spot in which a big prop looks for a neighbour that wants it more
+ROWS = 3  # rows up and down in which a tree or lantern looks for a neighbour that wants it more
 
 # Trees: on grass, in worlds with open sky
 TREE_WORLDS = ("sky", "desert", "mars")
@@ -50,11 +50,14 @@ TREE_GAP = 9  # tiles at least between two trees on about the same height
 # Crystal groups: the ground they grow on, by world
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
 CRYSTAL_SHARE = 72
-CRYSTAL_GAP = 9
-CRYSTAL_ROWS = 5  # rows up and down a crystal keeps from another: their glows (~3 tiles) would stack
+# Crystals keep CRYSTAL_GAP tiles from each other across, more than CRYSTAL_ROWS rows
+# straight up or down and in between on a slant (an oval): their glows (~3 tiles) would pile up
+CRYSTAL_GAP = 8
+CRYSTAL_ROWS = 4
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
-# Cave torches: on stone ledges, where nothing else lights the cave
+# Cave torches: now and then on stone ledges, where no crystal lights the cave. Crystals
+# are placed first and never look at torches, so a torch never takes a crystal's place.
 TORCH_WORLDS = ("cave",)
 TORCH_SHARE = 34
 # A torch's light reaches ~4 tiles every way, through rock too: so torches keep
@@ -87,6 +90,25 @@ _ODDS = {
     "crystal": (_SALT_CRYSTAL, CRYSTAL_SHARE),
     "lantern": (_SALT_LANTERN, LANTERN_SHARE),
     "torch": (_SALT_TORCH, TORCH_SHARE),
+}
+
+
+def _box(gap: int, rows: int) -> Tuple[Tuple[int, int], ...]:
+    """The neighbours less than `gap` tiles across and at most `rows` rows up or down."""
+    return tuple((dx, dy) for dy in range(-rows, rows + 1) for dx in range(1 - gap, gap) if dx or dy)
+
+
+def _oval(gap: int, rows: int) -> Tuple[Tuple[int, int], ...]:
+    """The neighbours of _box(gap, rows) inside the oval through its edges."""
+    return tuple((dx, dy) for dx, dy in _box(gap, rows) if (dx / gap) ** 2 + (dy / (rows + 1)) ** 2 < 1)
+
+
+# Where a spot looks for a neighbour that wants the same prop more (see DecorPlan._wins)
+_NEIGHBOURS = {
+    "tree": _box(TREE_GAP, ROWS),
+    "crystal": _oval(CRYSTAL_GAP, CRYSTAL_ROWS),
+    "lantern": _box(LANTERN_GAP, ROWS),
+    "torch": _box(TORCH_GAP, TORCH_GAP - 1),
 }
 
 # A light: (x, y, radius, color, multiply boost, additive strength, phase)
@@ -298,10 +320,9 @@ class DecorPlan:
                     return True
         return False
 
-    def _wins(self, prop: str, x: int, y: int, gap: int, rows: int = ROWS) -> bool:
-        """(x, y) wants the prop and no spot less than `gap` tiles across and
-        `rows` rows up or down wants it more: the same answer whichever chunk
-        asks first."""
+    def _wins(self, prop: str, x: int, y: int) -> bool:
+        """(x, y) wants the prop and none of its _NEIGHBOURS wants it more: the
+        same answer whichever chunk asks first."""
         ground = self._ground[prop]
         if not ground:
             return False
@@ -314,37 +335,30 @@ class DecorPlan:
             sget = solids.get
             rget = ranks.get
             want = self._want
-            for oy in range(y - rows, y + rows + 1):
-                for ox in range(x - gap + 1, x + gap):
-                    if ox == x and oy == y:
-                        continue
-                    c = (ox, oy)
-                    t = sget(c)
-                    if t is None or t["type"] not in ground:
-                        continue
-                    r = rget(c)
-                    if r is None:
-                        r = ranks[c] = want(prop, ox, oy)
-                    if r > rank:
-                        return False
-            return True
-        for oy in range(y - rows, y + rows + 1):
-            for ox in range(x - gap + 1, x + gap):
-                if (ox, oy) != (x, y) and self._rank(prop, ox, oy) > rank:
+            for dx, dy in _NEIGHBOURS[prop]:
+                c = (x + dx, y + dy)
+                t = sget(c)
+                if t is None or t["type"] not in ground:
+                    continue
+                r = rget(c)
+                if r is None:
+                    r = ranks[c] = want(prop, x + dx, y + dy)
+                if r > rank:
                     return False
-        return True
+            return True
+        return all(self._rank(prop, x + dx, y + dy) <= rank for dx, dy in _NEIGHBOURS[prop])
 
     def tree_at(self, x: int, y: int) -> bool:
-        return self._wins("tree", x, y, TREE_GAP)
+        return self._wins("tree", x, y)
 
     def crystal_at(self, x: int, y: int) -> bool:
-        return self._wins("crystal", x, y, CRYSTAL_GAP, CRYSTAL_ROWS)
+        return self._wins("crystal", x, y)
 
     def lantern_at(self, x: int, y: int) -> bool:
-        return self._wins("lantern", x, y, LANTERN_GAP)
+        return self._wins("lantern", x, y)
 
     def torch_at(self, x: int, y: int) -> bool:
-        return self._wins("torch", x, y, TORCH_GAP, TORCH_GAP - 1)
+        return self._wins("torch", x, y)
 
     # --- the plan -------------------------------------------------------------
 
@@ -415,11 +429,11 @@ class DecorPlan:
                     below = (tx, yp1) not in grid
 
                     if above:
-                        if kind in tree_ground and self._wins("tree", tx, ty, TREE_GAP):
+                        if kind in tree_ground and self._wins("tree", tx, ty):
                             out.append(self._tree(tx, ty))
                         elif kind in crystal_ground and self.crystal_at(tx, ty):
                             out.append(self._crystal(tx, ty))
-                        elif kind in lantern_ground and self._wins("lantern", tx, ty, LANTERN_GAP):
+                        elif kind in lantern_ground and self._wins("lantern", tx, ty):
                             out.append(self._lantern(tx, ty))
                         else:
                             pick = top_pick_at(kind, True, tx, ty)

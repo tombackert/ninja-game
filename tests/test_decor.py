@@ -114,10 +114,14 @@ def _cave(ground: str = "stone") -> _Map:
 @pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
 def test_crystals_keep_apart_across_floors_too(world, ground):
     crystals = [p for p in _all(decor.DecorPlan(_cave(ground), world), cxs=range(-3, 13)) if p.kind == "crystal"]
-    assert len({c.ty for c in crystals}) > 1
+    gap, rows = decor.CRYSTAL_GAP, decor.CRYSTAL_ROWS
+    slanted = 0
     for i, c in enumerate(crystals):
         for o in crystals[i + 1 :]:
-            assert abs(c.tx - o.tx) >= decor.CRYSTAL_GAP or abs(c.ty - o.ty) > decor.CRYSTAL_ROWS, (c, o)
+            dx, dy = abs(c.tx - o.tx), abs(c.ty - o.ty)
+            assert (dx / gap) ** 2 + (dy / (rows + 1)) ** 2 >= 1, (c, o)  # outside each other's oval
+            slanted += 0 < dy <= rows and dx < gap
+    assert slanted  # but on a slant closer than across: on the next floor up, not a whole box away
 
 
 def test_a_glowing_reef_sprite_beside_a_crystal_adds_no_light_of_its_own():
