@@ -1,3 +1,3 @@
 """The game's version, kept in step with pyproject.toml by ``tools/release.py --bump``."""
 
-VERSION = "3.6.0"
+VERSION = "3.6.1"
