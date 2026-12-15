@@ -134,9 +134,20 @@ def test_crystals_keep_apart_across_floors_too(world, ground):
     for i, c in enumerate(crystals):
         for o in crystals[i + 1 :]:
             dx, dy = abs(c.tx - o.tx), abs(c.ty - o.ty)
-            assert (dx / gap) ** 2 + (dy / (rows + 1)) ** 2 >= 1, (c, o)  # outside each other's oval
+            assert (dx / gap) ** 2 + (dy / (rows + 0.5)) ** 2 >= 1, (c, o)  # outside each other's oval
             slanted += 0 < dy <= rows and dx < gap
     assert slanted  # but on a slant closer than across: on the next floor up, not a whole box away
+
+
+@pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
+def test_a_spot_that_wants_a_crystal_gives_way_only_to_a_crystal_that_stands(world, ground):
+    m = _cave(ground)
+    plan = decor.DecorPlan(m, world)
+    crystals = {(p.tx, p.ty) for p in _all(plan, cxs=range(-3, 13)) if p.kind == "crystal"}
+    wanting = [(x, y) for x in range(-40, 200) for y in (3, 6, 10) if plan._want("crystal", x, y) >= 0]
+    assert len(wanting) > len(crystals)
+    for x, y in wanting:  # no gap where the spots that pushed each other out all came away empty
+        assert (x, y) in crystals or any((x + dx, y + dy) in crystals for dx, dy in decor._NEIGHBOURS["crystal"])
 
 
 def test_a_glowing_reef_sprite_beside_a_crystal_adds_no_light_of_its_own():
@@ -157,10 +168,12 @@ def test_a_glowing_reef_sprite_beside_a_crystal_adds_no_light_of_its_own():
 
 
 def test_no_torch_where_a_crystal_already_glows_across_or_up_and_down():
-    props = _all(decor.plan_for(_cave(), "cave"), cxs=range(-3, 13))
+    m = _rubble(_cave(), -40, 199, 15)  # rubble for torches under the crystals' floors
+    props = _all(decor.plan_for(m, "cave"), cxs=range(-3, 13))
     torches = [p for p in props if p.kind == "torch"]
     crystals = [p for p in props if p.kind == "crystal"]
     assert torches and {c.ty for c in crystals} >= {6, 10}  # crystals on stacked floors
+    assert any(abs(c.tx - t.tx) < decor.TORCH_CLEAR for c in crystals for t in torches)  # under a crystal: held off
     for t in torches:
         assert not [
             c for c in crystals if math.hypot(c.tx - t.tx, c.ty - t.ty) <= decor.TORCH_CLEAR

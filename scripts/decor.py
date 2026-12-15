@@ -49,10 +49,11 @@ TREE_GAP = 9  # tiles at least between two trees on about the same height
 
 # Crystal groups: the ground they grow on, by world
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
-CRYSTAL_SHARE = 72
+CRYSTAL_SHARE = 128  # half the spots want one: few ledges go without, yet no even rows
 # Crystals keep CRYSTAL_GAP tiles from each other across (their glows, ~3 tiles each, just
-# don't meet), more than CRYSTAL_ROWS rows straight up or down and in between on a slant (an oval)
-CRYSTAL_GAP = 6
+# don't meet), more than CRYSTAL_ROWS rows straight up or down, and in between on a slant (an
+# oval): on a floor CRYSTAL_ROWS up or down a crystal stands a few tiles aside, never right above
+CRYSTAL_GAP = 7
 CRYSTAL_ROWS = 4
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
@@ -99,8 +100,9 @@ def _box(gap: int, rows: int) -> Tuple[Tuple[int, int], ...]:
 
 
 def _oval(gap: int, rows: int) -> Tuple[Tuple[int, int], ...]:
-    """The neighbours of _box(gap, rows) inside the oval through its edges."""
-    return tuple((dx, dy) for dx, dy in _box(gap, rows) if (dx / gap) ** 2 + (dy / (rows + 1)) ** 2 < 1)
+    """The neighbours of _box(gap, rows) inside the oval `gap` tiles wide and
+    `rows` and a half high: on a floor `rows` up or down only a few tiles aside."""
+    return tuple((dx, dy) for dx, dy in _box(gap, rows) if (dx / gap) ** 2 + (dy / (rows + 0.5)) ** 2 < 1)
 
 
 # Where a spot looks for a neighbour that wants the same prop more (see DecorPlan._wins)
@@ -184,6 +186,7 @@ class DecorPlan:
         self._foliage: Dict[Tuple[int, int], list] = {}
         # big prop -> tile -> how much it wants the prop (-1: it cannot stand there)
         self._ranks: Dict[str, Dict[Tuple[int, int], int]] = {prop: {} for prop in self._ground}
+        self._won: Dict[str, Dict[Tuple[int, int], bool]] = {prop: {} for prop in self._ground}
 
     def stale(self, tilemap, world: str) -> bool:
         return (
@@ -321,32 +324,38 @@ class DecorPlan:
         return False
 
     def _wins(self, prop: str, x: int, y: int) -> bool:
-        """(x, y) wants the prop and none of its _NEIGHBOURS wants it more: the
-        same answer whichever chunk asks first."""
+        """(x, y) wants the prop and none of its _NEIGHBOURS that wants it more
+        gets it. A spot loses only to a prop that really stands there, so no gap
+        is left where the spots that pushed each other out all came away empty.
+        Asking only those that want it more ends, and gives the same answer
+        whichever chunk asks first."""
+        won = self._won[prop]
+        c = (x, y)
+        hit = won.get(c)
+        if hit is None:
+            rank = self._rank(prop, x, y)
+            hit = won[c] = rank >= 0 and not any(self._wins(prop, ox, oy) for ox, oy in self._above(prop, x, y, rank))
+        return hit
+
+    def _above(self, prop: str, x: int, y: int, rank: int) -> List[Tuple[int, int]]:
+        """The _NEIGHBOURS of (x, y) that want the prop more than `rank`, the most eager first."""
         ground = self._ground[prop]
-        if not ground:
-            return False
-        rank = self._rank(prop, x, y)
-        if rank < 0:
-            return False
         solids = self._solid_tiles
         ranks = self._ranks[prop]
-        if solids is not None:
-            sget = solids.get
-            rget = ranks.get
-            want = self._want
-            for dx, dy in _NEIGHBOURS[prop]:
-                c = (x + dx, y + dy)
-                t = sget(c)
+        out = []
+        for dx, dy in _NEIGHBOURS[prop]:
+            c = (x + dx, y + dy)
+            if solids is not None:
+                t = solids.get(c)
                 if t is None or t["type"] not in ground:
                     continue
-                r = rget(c)
-                if r is None:
-                    r = ranks[c] = want(prop, x + dx, y + dy)
-                if r > rank:
-                    return False
-            return True
-        return all(self._rank(prop, x + dx, y + dy) <= rank for dx, dy in _NEIGHBOURS[prop])
+            r = ranks.get(c)
+            if r is None:
+                r = self._rank(prop, *c)
+            if r > rank:
+                out.append((r, c))
+        out.sort(reverse=True)
+        return [c for _, c in out]
 
     def tree_at(self, x: int, y: int) -> bool:
         return self._wins("tree", x, y)
