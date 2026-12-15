@@ -668,14 +668,7 @@ class Atmosphere:
                 y1 = th
             if x0 >= x1 or y0 >= y1:
                 continue
-            if peak_channels is None:
-                peak = float(ADD_CAP + 1)
-            else:
-                raw = peak_channels[idx]
-                if isinstance(raw, bool):
-                    peak = float(ADD_CAP) if raw else float(ADD_CAP + 1)
-                else:
-                    peak = float(raw)
+            peak = float(ADD_CAP + 1) if peak_channels is None else float(peak_channels[idx])
             c = [x0, y0, x1, y1, [item], peak]
             # Merge with any existing cluster whose bbox overlaps (transitive)
             merged = True
