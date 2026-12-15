@@ -1,8 +1,9 @@
 # Backlog
 
 ## Next Up
+- **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible. Build it before the 2x pixel-density upgrade so each step of that upgrade can be compared.
+- **Dash wall-climb exploit**: Jumping off a wall and dashing at the right moment lets the player climb the wall indefinitely; patch it. The level tools model the trick (`dash_climbs` in `tools/worlds/planner.py`, also used by the RL guide and menu clips), so update them with the fix.
 - **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display; if frames still miss 60 FPS there, decide on a fixed-timestep catch-up so the game keeps its speed.
-- **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible.
 - **Web benchmark history & web-vs-desktop comparison in benchmark dashboard**: Add a repeatable browser/WASM benchmark capture feeding into `docs/benchmarks/dashboard.html` (`tools/bench/dashboard_template.html`), with a historical web-performance graph alongside a web-vs-desktop comparison graph across the tracked scenes/levels.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
@@ -20,6 +21,7 @@
 - Polish and beautify the campaign levels and presentation
 - Boss enemies (start scripted, later RL-trained)
 - Expand the campaign to 50+ levels (currently 42)
+- Sky level with a night sky: vary times of day, not only biomes
 - 2D navigable overworld / world map for level selection (Super Mario Bros style; level names and preview thumbnails are done, see `docs/campaign.md`)
 - Swimming polish: head-first dive animation / body rotation, dedicated dive input, and gradual breath recharge instead of instant refill
 - Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
