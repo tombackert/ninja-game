@@ -4,7 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-_Nothing yet._
+- **Smarter cave torches:** Torches no longer stand next to glowing crystals, where they only doubled the light; they now light the dark stretches between them, never burn under water, and keep their distance from each other everywhere.
 
 ## [v3.6.0](docs/release-notes/v3.6.0.md) — 2026-12-15
 

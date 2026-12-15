@@ -103,6 +103,45 @@ def test_lighting_and_foliage_read_the_plan():
     assert any(p.kind == "torch" for cx in range(10) for p in plan.chunk(cx, 0))
 
 
+def _cave() -> _Map:
+    """Long stone ledges at two heights: room for crystals and for torches."""
+    return _Map().row(-40, 199, 10, "stone").row(-40, 199, 11, "stone").row(20, 120, 3, "stone")
+
+
+def test_no_torch_where_a_crystal_already_glows():
+    props = _all(decor.plan_for(_cave(), "cave"), cxs=range(-3, 13))
+    torches = [p for p in props if p.kind == "torch"]
+    crystals = [p for p in props if p.kind == "crystal"]
+    assert torches and crystals
+    for t in torches:
+        assert not [
+            c for c in crystals if abs(c.tx - t.tx) <= decor.TORCH_CLEAR and abs(c.ty - t.ty) <= 3
+        ], f"torch at {(t.tx, t.ty)} next to a crystal"
+
+
+def test_torches_keep_apart_across_chunk_borders_whichever_chunk_comes_first():
+    m = _cave()
+    a, b = decor.DecorPlan(m, "cave"), decor.DecorPlan(m, "cave")
+    chunks = [(cx, cy) for cy in range(-1, 2) for cx in range(-3, 13)]
+    first = [a.chunk(cx, cy) for cx, cy in chunks]
+    second = [b.chunk(cx, cy) for cx, cy in reversed(chunks)]
+    assert first == list(reversed(second))
+    torches = [p for chunk in first for p in chunk if p.kind == "torch"]
+    assert {p.tx // decor.CHUNK for p in torches} != {torches[0].tx // decor.CHUNK}  # in several chunks
+    for i, t in enumerate(torches):
+        for o in torches[i + 1 :]:
+            assert abs(t.tx - o.tx) >= decor.TORCH_GAP or abs(t.ty - o.ty) > 3, (t, o)
+
+
+def test_torches_burn_only_in_the_caves_and_never_under_water():
+    m = _cave()
+    for world in ("sky", "mars", "deep", "lagoon", "desert"):
+        assert not [p for p in _all(decor.DecorPlan(m, world), cxs=range(-3, 13)) if p.kind == "torch"]
+    for x in range(-40, 200):
+        m.water[(x, 9)] = 0  # a flooded cave floor
+    assert not [p for p in _all(decor.DecorPlan(m, "cave"), cxs=range(-3, 13)) if p.kind == "torch" and p.ty == 10]
+
+
 def test_the_plan_follows_an_edit():
     m = _Map().row(0, 79, 10, "grass")
     plan = decor.plan_for(m, "sky")

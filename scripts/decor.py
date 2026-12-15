@@ -8,8 +8,8 @@ one plan instead of deciding again:
   room above; their crowns drop leaves.
 - **Crystal groups** on rock ledges at least three tiles wide: on Mars, in
   the caves and on the deep-sea floor, glowing.
-- **Torches** on cave ledges, **stone lanterns** on the sky islands and in
-  the desert, lit.
+- **Torches** on cave ledges, spaced apart and never where a crystal
+  already glows; **stone lanterns** on the sky islands and in the desert, lit.
 - **Small sprites** standing on top of or hanging under edge tiles (grass
   tufts, flowers, pebbles, cacti, coral...; picked as scripts/dressing.py
   says), the glowing ones lit.
@@ -31,7 +31,7 @@ so a level looks the same on every start and machine. A plan is built per
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
 import pygame
 
@@ -52,8 +52,14 @@ CRYSTAL_SHARE = 72
 CRYSTAL_GAP = 9
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
-# Cave torches and stone lanterns
+# Cave torches: on stone ledges, where nothing else lights the cave
+TORCH_WORLDS = ("cave",)
+TORCH_SHARE = 34
+TORCH_GAP = 5
+TORCH_CLEAR = 5  # tiles a torch keeps from a crystal: its light (~4 tiles) would only repeat the crystal's
 TORCH_LIGHT = (68, (255, 162, 68), 0.92, 0.30)
+
+# Stone lanterns
 LANTERN_WORLDS = ("sky", "desert")
 LANTERN_SHARE = 24
 LANTERN_GAP = 24
@@ -68,6 +74,15 @@ REEF_GLOW = {
 _SALT_TREE = 61
 _SALT_CRYSTAL = 67
 _SALT_LANTERN = 73
+_SALT_TORCH = 31
+
+# How often a spot wants each big prop: (hash salt, share of 256)
+_ODDS = {
+    "tree": (_SALT_TREE, TREE_SHARE),
+    "crystal": (_SALT_CRYSTAL, CRYSTAL_SHARE),
+    "lantern": (_SALT_LANTERN, LANTERN_SHARE),
+    "torch": (_SALT_TORCH, TORCH_SHARE),
+}
 
 # A light: (x, y, radius, color, multiply boost, additive strength, phase)
 Light = Tuple[float, float, int, Tuple[int, int, int], float, float, float]
@@ -131,13 +146,17 @@ class DecorPlan:
             self._grid = None
             self._solid_tiles = None
         self._water = getattr(tilemap, "water", None) or {}
-        self._has_trees = world in TREE_WORLDS
-        self._crystal_ground = CRYSTAL_GROUND.get(world, ())
-        self._has_lanterns = world in LANTERN_WORLDS
+        # big prop -> the ground kinds it stands on in this world (empty: none grow here)
+        self._ground: Dict[str, Collection[str]] = {
+            "tree": ("grass",) if world in TREE_WORLDS else (),
+            "crystal": CRYSTAL_GROUND.get(world, ()),
+            "lantern": _physics_tiles() if world in LANTERN_WORLDS else (),
+            "torch": ("stone",) if world in TORCH_WORLDS else (),
+        }
         self._chunks: Dict[Tuple[int, int], List[Prop]] = {}
         self._foliage: Dict[Tuple[int, int], list] = {}
-        # tile -> how much it wants the prop (-1: it cannot stand there)
-        self._ranks: Dict[str, Dict[Tuple[int, int], int]] = {"tree": {}, "crystal": {}, "lantern": {}}
+        # big prop -> tile -> how much it wants the prop (-1: it cannot stand there)
+        self._ranks: Dict[str, Dict[Tuple[int, int], int]] = {prop: {} for prop in self._ground}
 
     def stale(self, tilemap, world: str) -> bool:
         return (
@@ -239,35 +258,42 @@ class DecorPlan:
     def _want(self, prop: str, x: int, y: int) -> int:
         """How much (x, y) wants the prop: -1 where it cannot stand."""
         kind = self._solid(x, y)
-        if kind is None:
+        if kind is None or kind not in self._ground[prop]:
             return -1
-        if prop == "tree":
-            if not self._has_trees or kind != "grass":
-                return -1
-            salt, share, rows, wet = _SALT_TREE, TREE_SHARE, 3, False
-        elif prop == "crystal":
-            if kind not in self._crystal_ground:
-                return -1
-            salt, share, rows, wet = _SALT_CRYSTAL, CRYSTAL_SHARE, 2, self.world == "deep"
-        else:
-            if not self._has_lanterns:
-                return -1
-            salt, share, rows, wet = _SALT_LANTERN, LANTERN_SHARE, 2, False
+        salt, share = _ODDS[prop]
         h = dressing.dress_hash(x, y, salt)
-        if h & 0xFF >= share or not self._ledge(x, y, rows, wet):
+        if h & 0xFF >= share or not self._fits(prop, kind, x, y):
             return -1
         return (h >> 8) << 16 | (x & 0xFFFF)
+
+    def _fits(self, prop: str, kind: str, x: int, y: int) -> bool:
+        """The prop has room on ground tile (x, y)."""
+        if prop == "tree":
+            return self._ledge(x, y, 3)
+        if prop == "crystal":
+            return self._ledge(x, y, 2, wet=self.world == "deep")
+        if prop == "lantern":
+            return self._ledge(x, y, 2)
+        # A torch: rock beside it, two cells of air above, no small sprite on its
+        # tile, and no crystal near it: that part of the cave is lit already.
+        if not (self._open(x, y - 1) and self._open(x, y - 2)):
+            return False
+        if self._tile(x - 1, y) is None and self._tile(x + 1, y) is None:
+            return False
+        if dressing.top_pick_at(kind, True, x, y) >= 0:
+            return False
+        crystal_at = self.crystal_at
+        for oy in range(y - 3, y + 4):
+            for ox in range(x - TORCH_CLEAR, x + TORCH_CLEAR + 1):
+                if crystal_at(ox, oy):
+                    return False
+        return True
 
     def _wins(self, prop: str, x: int, y: int, gap: int) -> bool:
         """(x, y) wants the prop and no spot near it wants it more: the same
         answer whichever chunk asks first."""
-        if prop == "tree":
-            if not self._has_trees:
-                return False
-        elif prop == "crystal":
-            if not self._crystal_ground:
-                return False
-        elif not self._has_lanterns:
+        ground = self._ground[prop]
+        if not ground:
             return False
         rank = self._rank(prop, x, y)
         if rank < 0:
@@ -278,48 +304,19 @@ class DecorPlan:
             sget = solids.get
             rget = ranks.get
             want = self._want
-            if prop == "tree":
-                for oy in range(y - 3, y + 4):
-                    for ox in range(x - gap + 1, x + gap):
-                        if ox == x and oy == y:
-                            continue
-                        c = (ox, oy)
-                        t = sget(c)
-                        if t is None or t["type"] != "grass":
-                            continue
-                        r = rget(c)
-                        if r is None:
-                            r = ranks[c] = want(prop, ox, oy)
-                        if r > rank:
-                            return False
-            elif prop == "crystal":
-                cg = self._crystal_ground
-                for oy in range(y - 3, y + 4):
-                    for ox in range(x - gap + 1, x + gap):
-                        if ox == x and oy == y:
-                            continue
-                        c = (ox, oy)
-                        t = sget(c)
-                        if t is None or t["type"] not in cg:
-                            continue
-                        r = rget(c)
-                        if r is None:
-                            r = ranks[c] = want(prop, ox, oy)
-                        if r > rank:
-                            return False
-            else:
-                for oy in range(y - 3, y + 4):
-                    for ox in range(x - gap + 1, x + gap):
-                        if ox == x and oy == y:
-                            continue
-                        c = (ox, oy)
-                        if c not in solids:
-                            continue
-                        r = rget(c)
-                        if r is None:
-                            r = ranks[c] = want(prop, ox, oy)
-                        if r > rank:
-                            return False
+            for oy in range(y - 3, y + 4):
+                for ox in range(x - gap + 1, x + gap):
+                    if ox == x and oy == y:
+                        continue
+                    c = (ox, oy)
+                    t = sget(c)
+                    if t is None or t["type"] not in ground:
+                        continue
+                    r = rget(c)
+                    if r is None:
+                        r = ranks[c] = want(prop, ox, oy)
+                    if r > rank:
+                        return False
             return True
         for oy in range(y - 3, y + 4):
             for ox in range(x - gap + 1, x + gap):
@@ -328,13 +325,16 @@ class DecorPlan:
         return True
 
     def tree_at(self, x: int, y: int) -> bool:
-        return self._has_trees and self._wins("tree", x, y, TREE_GAP)
+        return self._wins("tree", x, y, TREE_GAP)
 
     def crystal_at(self, x: int, y: int) -> bool:
-        return bool(self._crystal_ground) and self._wins("crystal", x, y, CRYSTAL_GAP)
+        return self._wins("crystal", x, y, CRYSTAL_GAP)
 
     def lantern_at(self, x: int, y: int) -> bool:
-        return self._has_lanterns and self._wins("lantern", x, y, LANTERN_GAP)
+        return self._wins("lantern", x, y, LANTERN_GAP)
+
+    def torch_at(self, x: int, y: int) -> bool:
+        return self._wins("torch", x, y, TORCH_GAP)
 
     # --- the plan -------------------------------------------------------------
 
@@ -382,13 +382,12 @@ class DecorPlan:
     def _build(self, cx: int, cy: int) -> List[Prop]:
         out: List[Prop] = []
         x0, y0 = cx * CHUNK, cy * CHUNK
-        spaced: List[Tuple[int, int]] = []  # torches keep apart
         solids = self._solid_tiles
         grid = self._grid
-        has_trees = self._has_trees
-        crystal_ground = self._crystal_ground
-        has_lanterns = self._has_lanterns
-        is_cave = self.world == "cave"
+        tree_ground = self._ground["tree"]
+        crystal_ground = self._ground["crystal"]
+        lantern_ground = self._ground["lantern"]
+        torch_ground = self._ground["torch"]
         top_pick_at = dressing.top_pick_at
         under_pick_at = dressing.under_pick_at
 
@@ -406,20 +405,18 @@ class DecorPlan:
                     below = (tx, yp1) not in grid
 
                     if above:
-                        if has_trees and kind == "grass" and self._wins("tree", tx, ty, TREE_GAP):
+                        if kind in tree_ground and self._wins("tree", tx, ty, TREE_GAP):
                             out.append(self._tree(tx, ty))
-                        elif crystal_ground and kind in crystal_ground and self._wins("crystal", tx, ty, CRYSTAL_GAP):
+                        elif kind in crystal_ground and self._wins("crystal", tx, ty, CRYSTAL_GAP):
                             out.append(self._crystal(tx, ty))
-                        elif has_lanterns and self._wins("lantern", tx, ty, LANTERN_GAP):
+                        elif kind in lantern_ground and self._wins("lantern", tx, ty, LANTERN_GAP):
                             out.append(self._lantern(tx, ty))
                         else:
                             pick = top_pick_at(kind, True, tx, ty)
                             if pick >= 0:
                                 out.append(self._top(kind, pick, tx, ty))
-                            elif is_cave and kind == "stone":
-                                torch = self._torch(kind, tx, ty, spaced)
-                                if torch is not None:
-                                    out.append(torch)
+                            elif kind in torch_ground and self._wins("torch", tx, ty, TORCH_GAP):
+                                out.append(self._torch(tx, ty))
                     if below:
                         pick = under_pick_at(kind, True, tx, ty)
                         if pick >= 0:
@@ -446,10 +443,8 @@ class DecorPlan:
                     pick = top_pick_at(kind, above, tx, ty)
                     if pick >= 0:
                         out.append(self._top(kind, pick, tx, ty))
-                    elif above:
-                        torch = self._torch(kind, tx, ty, spaced)
-                        if torch is not None:
-                            out.append(torch)
+                    elif above and self.torch_at(tx, ty):
+                        out.append(self._torch(tx, ty))
                 pick = under_pick_at(kind, below, tx, ty)
                 if pick >= 0:
                     out.append(Prop("under", tx, ty, tx * TS, ty * TS + TS - 1, 16, 16, ("under", kind, pick)))
@@ -501,18 +496,7 @@ class DecorPlan:
                 light = (tx * TS + 8.0, (ty - 1) * TS + 10.0, r, col, mul, add, _phase(tx, ty))
         return Prop("top", tx, ty, tx * TS, ty * TS - TS + 1, 16, 16, art, light)
 
-    def _torch(self, kind: str, tx: int, ty: int, spaced: List[Tuple[int, int]]) -> Optional[Prop]:
-        """A torch on a cave ledge (rock beside it, room above)."""
-        if self.world != "cave" or kind != "stone" or self._tile(tx, ty - 2) is not None:
-            return None
-        if self._tile(tx - 1, ty) is None and self._tile(tx + 1, ty) is None:
-            return None
-        h = dressing.dress_hash(tx, ty, 31)
-        if h & 0xFF >= 34 or (h >> 8) % 3 == 0:
-            return None
-        if any(abs(tx - px) < 5 and abs(ty - py) < 4 for px, py in spaced):
-            return None
-        spaced.append((tx, ty))
+    def _torch(self, tx: int, ty: int) -> Prop:
         sx, sy = tx * TS, (ty - 1) * TS + 1
         r, col, mul, add = TORCH_LIGHT
         return Prop("torch", tx, ty, sx, sy, 16, 16, ("torch",), (sx + 8.0, sy + 5.0, r, col, mul, add, _phase(tx, ty)))
