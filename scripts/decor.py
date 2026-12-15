@@ -49,12 +49,12 @@ TREE_GAP = 9  # tiles at least between two trees on about the same height
 
 # Crystal groups: the ground they grow on, by world
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
-CRYSTAL_SHARE = 128  # half the spots want one: few ledges go without, yet no even rows
+CRYSTAL_SHARE = 56  # share (of 256) of the possible spots that want a crystal: a ledge may stay dark
 # Crystals keep CRYSTAL_GAP tiles from each other across (their glows, ~3 tiles each, just
 # don't meet), more than CRYSTAL_ROWS rows straight up or down, and in between on a slant (an
-# oval): on a floor CRYSTAL_ROWS up or down a crystal stands a few tiles aside, never right above
+# oval): on a floor four rows up or down a crystal stands 6 tiles aside, three rows 7
 CRYSTAL_GAP = 7
-CRYSTAL_ROWS = 4
+CRYSTAL_ROWS = 6
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
 # Cave torches: now and then on stone ledges, where no crystal lights the cave. Crystals
