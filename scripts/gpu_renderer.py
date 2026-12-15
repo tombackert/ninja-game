@@ -145,6 +145,8 @@ class GPUContext:
     def set_fullscreen(self, enabled: bool) -> bool:
         """Toggle desktop fullscreen cleanly while preserving ``logical_size``."""
         want = bool(enabled)
+        if want == self.fullscreen:
+            return self.fullscreen
         try:
             if want:
                 self.window.set_fullscreen(desktop=True)
@@ -210,7 +212,9 @@ class GPUContext:
             return hit
         # Drop stale sizes for the same tag so camera zoom switches don't leak VRAM
         for old_key in [k for k in self._targets if k[0] == tag]:
-            self._targets.pop(old_key, None)
+            old_rt = self._targets.pop(old_key, None)
+            if old_rt is not None and self._current_target is old_rt._target:
+                self.bind_target(None)
         tex = self._sdl2v.Texture(self.renderer, (w, h), target=True)
         tex.blend_mode = BLEND_ALPHA
         surf = GPUSurface(self, (w, h), target=tex)
@@ -304,7 +308,7 @@ class GPUContext:
         tex.draw(dstrect=(0, 0, self.size[0], self.size[1]))
 
     def present(self) -> None:
-        """Present the current WebGL backbuffer to the browser canvas."""
+        """Present the current GPU backbuffer to the window/canvas."""
         self.bind_target(None)
         self.renderer.present()
         self._frame_id += 1
@@ -316,6 +320,20 @@ class GPUContext:
         self._targets.clear()
         self._circles.clear()
         self._fallback_buf = None
+        self._current_target = None
+
+    def close(self) -> None:
+        """Release GPU resources in strict SDL2 order: textures -> renderer -> window."""
+        self.clear_caches()
+        self._white_tex = None
+        self.renderer = None
+        win = self.window
+        self.window = None
+        if win is not None and pygame.display.get_init():
+            try:
+                win.destroy()
+            except Exception:
+                pass
 
 
 class GPUSurface:
@@ -627,26 +645,36 @@ class GPUSurface:
         blend_mode: int = BLEND_ALPHA,
         alpha: int = 255,
     ) -> None:
-        """Upload all disjoint subrects of ``surf`` first, then draw them all in one pass.
+        """Upload the tight union of ``items`` in one streaming update, then draw all rects.
 
-        Separating uploads from draws prevents mid-pass write-after-read stalls
-        in Safari's ANGLE/Metal WebGL backend when multiple dirty rects share
-        one streaming texture.
+        ``pygame._sdl2.video.Texture.update(sub, area=...)`` writes ``sub`` at
+        ``(0, 0)`` rather than ``(area.x, area.y)`` on pygame-ce 2.5.x.
+        Uploading the single tight bounding union to ``(0, 0, union.w, union.h)``
+        in one ``tex.update()`` call and sampling each rect relative to
+        ``union.topleft`` works identically across all pygame-ce / SDL2 versions,
+        avoids mid-pass write-after-read stalls on Safari's ANGLE/Metal WebGL
+        backend, and keeps the streaming texture fixed at ``surf.get_size()``.
         """
         if not items or surf.get_width() <= 0 or surf.get_height() <= 0:
             return
-        valid = [(sr, dr) for sr, dr in items if sr.w > 0 and sr.h > 0 and dr[2] > 0 and dr[3] > 0]
+        bounds = surf.get_rect()
+        valid: List[Tuple[pygame.Rect, Tuple[int, int, int, int]]] = []
+        for sr, dr in items:
+            clipped = sr.clip(bounds)
+            if clipped.w > 0 and clipped.h > 0 and dr[2] > 0 and dr[3] > 0:
+                valid.append((clipped, dr))
         if not valid:
             return
+        union = valid[0][0].unionall([sr for sr, _ in valid[1:]])
         ctx = self.ctx
         tex = ctx.streaming_texture(tag, surf.get_size(), blend_mode=blend_mode)
-        for sr, _ in valid:
-            tex.update(surf.subsurface(sr), area=sr)
+        tex.update(surf.subsurface(union), area=pygame.Rect(0, 0, union.w, union.h))
         ctx.bind_target(self._target)
         tex.alpha = alpha
         tex.color = _WHITE
+        ux, uy = union.x, union.y
         for sr, dr in valid:
-            tex.draw(srcrect=(sr.x, sr.y, sr.w, sr.h), dstrect=dr)
+            tex.draw(srcrect=(sr.x - ux, sr.y - uy, sr.w, sr.h), dstrect=dr)
 
     def draw_ephemeral_scaled(
         self,
@@ -930,11 +958,7 @@ def shutdown() -> None:
     if _CTX is not None:
         ctx = _CTX
         _CTX = None
-        ctx.clear_caches()
-        try:
-            ctx.window.destroy()
-        except Exception:
-            pass
+        ctx.close()
 
 
 __all__ = [

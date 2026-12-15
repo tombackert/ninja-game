@@ -385,6 +385,16 @@ class Atmosphere:
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 
+    def _ensure_bg(self) -> None:
+        if self._bg is not None:
+            return
+        from scripts.asset_manager import AssetManager
+
+        # Without the asset's black colorkey: an opaque blit is a plain copy
+        self._bg = AssetManager.get().get_image(self.background).copy()
+        self._bg.set_colorkey(None)
+        self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
+
     def _ensure(self) -> None:
         if self._layers is not None:
             return
@@ -392,10 +402,7 @@ class Atmosphere:
 
         am = AssetManager.get()
         if self.owns_background:
-            # Without the asset's black colorkey: an opaque blit is a plain copy
-            self._bg = am.get_image(self.background).copy()
-            self._bg.set_colorkey(None)
-            self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
+            self._ensure_bg()
         self._layers = []
         for i, spec in enumerate(self.spec["layers"]):
             try:
@@ -769,6 +776,7 @@ class Atmosphere:
     ) -> None:
         """Draw background and parallax layers onto the opaque `out` buffer."""
         self._ensure()
+        self._ensure_bg()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
         fx, fy = (

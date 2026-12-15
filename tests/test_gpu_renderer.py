@@ -454,20 +454,29 @@ def test_texture_cache_lru_and_batched_streaming_uploads() -> None:
     ctx.texture_for(trigger)
     assert id(hot) in ctx._tex_cache
 
-    # 2. draw_streaming_rects runs ALL tex.update() calls strictly before ANY tex.draw()
-    surf = pygame.Surface((100, 60), pygame.SRCALPHA)
+    # 2. draw_streaming_rects uploads the tight union ONCE to (0, 0, w, h) and
+    #    samples each rect relative to union.topleft (avoids pygame-ce 2.5.x
+    #    Texture.update area-offset bug and Safari ANGLE/Metal write-after-read stalls).
+    surf = pygame.Surface((640, 360), pygame.SRCALPHA)
     ren.ops.clear()
     ctx.screen.draw_streaming_rects(
         "hud",
         surf,
         [
-            (pygame.Rect(0, 0, 20, 10), (0, 0, 40, 20)),
-            (pygame.Rect(30, 0, 20, 10), (60, 0, 40, 20)),
-            (pygame.Rect(60, 0, 20, 10), (120, 0, 40, 20)),
+            (pygame.Rect(6, 5, 79, 49), (12, 10, 158, 98)),
+            (pygame.Rect(232, 5, 175, 16), (464, 10, 350, 32)),
+            (pygame.Rect(486, 5, 148, 27), (972, 10, 296, 54)),
         ],
     )
     kinds = [op[0] for op in ren.ops]
-    assert kinds == ["update", "update", "update", "draw", "draw", "draw"]
+    assert kinds == ["update", "draw", "draw", "draw"]
+    # Union of the 3 HUD rects is Rect(6, 5, 628, 49), uploaded to (0, 0, 628, 49)
+    upd_op = ren.ops[0]
+    assert upd_op[2] == pygame.Rect(0, 0, 628, 49)
+    # Each draw samples relative to union.topleft=(6, 5)
+    assert ren.ops[1][3] == (0, 0, 79, 49)
+    assert ren.ops[2][3] == (226, 0, 175, 16)
+    assert ren.ops[3][3] == (480, 0, 148, 27)
 
 
 def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -592,3 +601,13 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
         sm.set(st)
         sm.render(ctx.screen)
     assert ("fallback_screen", 1280, 720) in ctx._streaming
+
+    # 3. Desktop open-world Atmosphere loads its background lazily in render_bg_and_layers
+    #    even though owns_background is False on desktop (regression for black sky bug).
+    atmo = Atmosphere("background-big.png")
+    assert atmo.owns_background is False
+    assert atmo._bg is None
+    bd = ctx.target_surface("bg_check", (481, 271))
+    atmo.render_bg_and_layers(bd, (0.0, 0.0))
+    assert atmo._bg is not None
+    assert atmo._bg_fill != (0, 0, 0)
