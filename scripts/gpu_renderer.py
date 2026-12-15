@@ -196,34 +196,15 @@ class GPUContext:
         """
         from scripts import web_runtime
 
-        if not web_runtime.is_web():
-            return False
-        win = web_runtime._browser_window()
-        if win is None:
-            return False
-        if not force and not getattr(win, "__ninjaCanvasDirty", False):
+        css = web_runtime.fit_canvas(self.size, force=force)
+        if css is None or tuple(self.window.size) == css:
             return False
         try:
-            vw = int(getattr(win, "innerWidth", 0) or 0)
-            vh = int(getattr(win, "innerHeight", 0) or 0)
-            if vw < 64 or vh < 64:
-                return False
-            lw, lh = self.size
-            scale = min(vw / lw, vh / lh)
-            cw = max(64, int(round(lw * scale)))
-            ch = max(64, int(round(lh * scale)))
-            setattr(win, "__ninjaCanvasDirty", False)
-            canvas = win.document.getElementById("canvas")
-            if canvas is not None:
-                canvas.style.width = f"{cw}px"
-                canvas.style.height = f"{ch}px"
-            if tuple(self.window.size) != (cw, ch):
-                self.window.size = (cw, ch)
-                self._apply_logical_size()
-                return True
+            self.window.size = css
+            self._apply_logical_size()
         except Exception:
-            pass
-        return False
+            return False
+        return True
 
     def bind_target(self, target: Any) -> None:
         if self._current_target is not target:

@@ -189,6 +189,37 @@ def _browser_window():
         return None
 
 
+def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[int, int]]:
+    """Size the page's canvas to the largest box of `size`'s aspect that fits
+    the browser viewport, once the page flagged a resize (or when `force`).
+
+    Returns that CSS size in pixels, or None when there was nothing to do
+    (not in a browser, no resize pending, or a viewport too small to read).
+    """
+    win = _browser_window()
+    if win is None:
+        return None
+    if not force and not getattr(win, "__ninjaCanvasDirty", False):
+        return None
+    try:
+        vw = int(getattr(win, "innerWidth", 0) or 0)
+        vh = int(getattr(win, "innerHeight", 0) or 0)
+        if vw < 64 or vh < 64:
+            return None
+        lw, lh = size
+        scale = min(vw / lw, vh / lh)
+        cw = max(64, int(round(lw * scale)))
+        ch = max(64, int(round(lh * scale)))
+        win.__ninjaCanvasDirty = False
+        canvas = win.document.getElementById("canvas")
+        if canvas is not None:
+            canvas.style.width = f"{cw}px"
+            canvas.style.height = f"{ch}px"
+        return cw, ch
+    except Exception:
+        return None
+
+
 def is_page_hidden() -> bool:
     """Return True when the browser tab is hidden/backgrounded (web only)."""
     win = _browser_window()
@@ -429,6 +460,7 @@ __all__ = [
     "capabilities",
     "desktop_download_url",
     "feedback_url",
+    "fit_canvas",
     "is_page_closing",
     "is_page_hidden",
     "is_web",
