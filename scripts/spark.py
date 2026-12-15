@@ -1,6 +1,6 @@
 import math
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 
 
 class Spark:
@@ -36,4 +36,4 @@ class Spark:
             ),
         ]
 
-        web_gpu.draw_polygon(surf, (255, 255, 255), render_points)
+        gpu_renderer.draw_polygon(surf, (255, 255, 255), render_points)

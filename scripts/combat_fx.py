@@ -13,7 +13,7 @@ from typing import Any
 
 import pygame
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 
 FLASH_FRAMES = 3
 SHARD_WHITE_FRAMES = 2
@@ -282,11 +282,11 @@ class EnemyDisintegration:
             cy = y + h // 2
             if self.flash_age == 0:
                 # Crisp 1px diagonal glint behind the silhouette on impact frame
-                web_gpu.draw_line(surf, (255, 255, 255), (cx - 6, cy - 5), (cx + 6, cy + 5), 1)
-                web_gpu.draw_line(surf, (255, 255, 255), (cx - 5, cy + 4), (cx + 5, cy - 4), 1)
+                gpu_renderer.draw_line(surf, (255, 255, 255), (cx - 6, cy - 5), (cx + 6, cy + 5), 1)
+                gpu_renderer.draw_line(surf, (255, 255, 255), (cx - 5, cy + 4), (cx + 5, cy - 4), 1)
             elif self.flash_age == 1:
                 # Brief 1px expanding white shock ring
-                web_gpu.draw_circle(surf, (255, 255, 255), (cx, cy), max(w, h) // 2 + 2, 1)
+                gpu_renderer.draw_circle(surf, (255, 255, 255), (cx, cy), max(w, h) // 2 + 2, 1)
             surf.blit(sil, (x, y))
             if self.weapon is not None:
                 w_img, (wx, wy), w_flip = self.weapon

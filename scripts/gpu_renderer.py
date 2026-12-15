@@ -1,22 +1,22 @@
-"""WebGL (SDL2 opengles2) hardware rendering backend for the browser build.
+"""Unified SDL2 hardware GPU rendering backend for Desktop and Web.
 
-In WebAssembly (pygbag), SDL2's software ``Surface`` blitters run scalar loops
-without SIMD (~9 ns/pixel for per-pixel alpha blends), so software composition
-spends 6-14 ms/frame on the CPU. SDL2's ``opengles2`` renderer maps directly to
-WebGL on ``#canvas`` and executes all blits, alpha blends, silhouette outlines,
-world grading, additive glows, multiply lighting, vignettes and upscaling on
-the GPU in under 1 ms with near-zero present cost.
+Uses ``pygame._sdl2.video`` (Metal on macOS, Direct3D/OpenGL on Windows/Linux,
+and WebGL/OpenGL ES 2 in pygbag WASM) to run blits, alpha blends, 4-direction
+silhouette outlines, world color grading, additive glows, multiply lighting,
+vignettes, and hardware upscaling on the GPU.
 
-This module exposes a lightweight ``GPUSurface`` facade over SDL2 render
-targets (``Texture(..., target=True)``) and the window backbuffer (``target=None``)
+Exposes a lightweight ``GPUSurface`` facade over SDL2 render targets
+(``Texture(..., target=True)``) and the window backbuffer (``target=None``)
 so existing rendering code works transparently when handed a ``GPUSurface``,
-while regular ``pygame.Surface`` callers (desktop, headless tests, one-shot
-blur/screenshot captures) stay completely untouched.
+while regular ``pygame.Surface`` callers (headless CI tests, one-shot
+blur/screenshot captures, and software fallback when no GPU driver exists)
+stay completely untouched.
 """
 
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import weakref
 
@@ -24,7 +24,7 @@ import pygame
 
 from scripts.logger import get_logger
 
-log = get_logger("web_gpu")
+log = get_logger("gpu_renderer")
 
 # SDL_BlendMode constants (matching SDL_blendmode.h)
 BLEND_NONE = 0
@@ -41,7 +41,7 @@ _MAX_TEX_CACHE = 2048
 _EVICT_BATCH = 256
 _MAX_CIRCLE_CACHE = 128
 
-_CTX: Optional["WebGPUContext"] = None
+_CTX: Optional["GPUContext"] = None
 
 # Texture cache entry layout:
 # [weakref, tex, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
@@ -76,14 +76,25 @@ def _rect_tuple(rect: Any) -> Tuple[int, int, int, int]:
     return (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]))
 
 
-class WebGPUContext:
-    """Owns the SDL2 WebGL ``Window``, ``Renderer``, texture cache and targets."""
+class GPUContext:
+    """Owns the SDL2 GPU ``Window``, ``Renderer``, texture cache and targets."""
 
-    def __init__(self, window: Any, renderer: Any, sdl2_video: Any, size: Tuple[int, int]) -> None:
+    def __init__(
+        self,
+        window: Any,
+        renderer: Any,
+        sdl2_video: Any,
+        size: Tuple[int, int],
+        *,
+        vsync: bool = False,
+        fullscreen: bool = False,
+    ) -> None:
         self.window = window
         self.renderer = renderer
         self._sdl2v = sdl2_video
         self.size = (int(size[0]), int(size[1]))
+        self.vsync = bool(vsync)
+        self.fullscreen = bool(fullscreen)
         self._current_target: Any = None
         self._frame_id: int = 0
         # id(Surface) -> [weakref, Texture, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
@@ -130,6 +141,22 @@ class WebGPUContext:
             self.renderer.logical_size = self.size
         except Exception:
             pass
+
+    def set_fullscreen(self, enabled: bool) -> bool:
+        """Toggle desktop fullscreen cleanly while preserving ``logical_size``."""
+        want = bool(enabled)
+        try:
+            if want:
+                self.window.set_fullscreen(desktop=True)
+            else:
+                self.window.set_windowed()
+                if tuple(self.window.size) != self.size:
+                    self.window.size = self.size
+            self._apply_logical_size()
+            self.fullscreen = want
+        except Exception as exc:
+            log.warn("SDL2 GPU fullscreen switch failed", exc)
+        return self.fullscreen
 
     def sync_canvas_size(self, *, force: bool = False) -> bool:
         """Fit SDL window and canvas CSS to the browser viewport at native 16:9.
@@ -296,7 +323,7 @@ class GPUSurface:
 
     __slots__ = ("ctx", "_size", "_target")
 
-    def __init__(self, ctx: WebGPUContext, size: Tuple[int, int], target: Any = None) -> None:
+    def __init__(self, ctx: GPUContext, size: Tuple[int, int], target: Any = None) -> None:
         self.ctx = ctx
         self._size = (int(size[0]), int(size[1]))
         self._target = target
@@ -321,7 +348,9 @@ class GPUSurface:
         return (0xFF, 0xFF00, 0xFF0000, 0xFF000000 if self._target is not None else 0)
 
     def get_flags(self) -> int:
-        return pygame.SRCALPHA if self._target is not None else 0
+        if self._target is not None:
+            return pygame.SRCALPHA
+        return pygame.FULLSCREEN if self.ctx.fullscreen else 0
 
     # Drawing primitives -------------------------------------------------
     def fill(self, color: Any, rect: Any = None, special_flags: int = 0) -> pygame.Rect:
@@ -820,21 +849,51 @@ def draw_polygon(surf: Any, color: Any, points: Sequence[Sequence[float]]) -> py
 # ---------------------------------------------------------------------------
 
 
-def init(size: Tuple[int, int] = (1280, 720), title: str = "Ninja Game") -> Optional[GPUSurface]:
-    """Create the SDL2 WebGL ``Window`` and ``Renderer``; return root ``GPUSurface`` or None."""
+def init(
+    size: Tuple[int, int] = (1280, 720),
+    title: str = "Ninja Game",
+    *,
+    fullscreen: bool = False,
+    vsync: bool = True,
+) -> Optional[GPUSurface]:
+    """Create (or update) the SDL2 GPU ``Window`` and ``Renderer``; return root ``GPUSurface`` or None."""
     global _CTX
+    if os.environ.get("NINJA_GPU", "").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    from scripts import web_runtime
+
+    on_web = web_runtime.is_web()
     if _CTX is not None:
+        if not on_web:
+            _CTX.set_fullscreen(fullscreen)
         return _CTX.screen
+    window = None
     try:
         import pygame._sdl2.video as sdl2v
 
         window = sdl2v.Window(title, size=size)
-        renderer = sdl2v.Renderer(window, index=-1, accelerated=1)
-        _CTX = WebGPUContext(window, renderer, sdl2v, size)
+        vsync_active = False
+        renderer = None
+        if vsync and not on_web:
+            try:
+                renderer = sdl2v.Renderer(window, index=-1, accelerated=1, vsync=True)
+                vsync_active = True
+            except Exception as exc:
+                log.warn("Accelerated SDL2 renderer with VSync failed; retrying without VSync", exc)
+        if renderer is None:
+            renderer = sdl2v.Renderer(window, index=-1, accelerated=1, vsync=False)
+        _CTX = GPUContext(window, renderer, sdl2v, size, vsync=vsync_active)
+        if fullscreen and not on_web:
+            _CTX.set_fullscreen(True)
         pygame.register_quit(shutdown)
         return _CTX.screen
     except Exception as exc:
-        log.warn("WebGL SDL2 renderer unavailable; falling back to software display", exc)
+        if window is not None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+        log.warn("SDL2 GPU renderer unavailable; falling back to software display", exc)
         _CTX = None
         return None
 
@@ -843,12 +902,22 @@ def active() -> bool:
     return _CTX is not None
 
 
-def context() -> Optional[WebGPUContext]:
+def context() -> Optional[GPUContext]:
     return _CTX
 
 
 def screen_surface() -> Optional[GPUSurface]:
     return _CTX.screen if _CTX is not None else None
+
+
+def vsync_enabled() -> bool:
+    return bool(_CTX is not None and _CTX.vsync)
+
+
+def set_fullscreen(enabled: bool) -> bool:
+    if _CTX is None:
+        return False
+    return _CTX.set_fullscreen(enabled)
 
 
 def present() -> None:
@@ -859,8 +928,13 @@ def present() -> None:
 def shutdown() -> None:
     global _CTX
     if _CTX is not None:
-        _CTX.clear_caches()
+        ctx = _CTX
         _CTX = None
+        ctx.clear_caches()
+        try:
+            ctx.window.destroy()
+        except Exception:
+            pass
 
 
 __all__ = [
@@ -868,8 +942,8 @@ __all__ = [
     "BLEND_ALPHA",
     "BLEND_MOD",
     "BLEND_NONE",
+    "GPUContext",
     "GPUSurface",
-    "WebGPUContext",
     "active",
     "context",
     "draw_circle",
@@ -880,5 +954,7 @@ __all__ = [
     "is_gpu_surface",
     "present",
     "screen_surface",
+    "set_fullscreen",
     "shutdown",
+    "vsync_enabled",
 ]

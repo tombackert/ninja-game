@@ -49,7 +49,7 @@ from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 import pygame
 
 from game import Game
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.entity_id import EntityIDGenerator
 from scripts.logger import get_logger
 from scripts.rng_service import RNGService
@@ -481,7 +481,7 @@ class MenuDemo:
             g.scroll[0] = scroll
         alpha = self.fade_alpha()
         if alpha:
-            if web_gpu.is_gpu_surface(picture):
+            if gpu_renderer.is_gpu_surface(picture):
                 picture.fill_blend((0, 0, 0, alpha))  # type: ignore[attr-defined]
             else:
                 if self._black is None or self._black.get_size() != picture.get_size():
@@ -491,9 +491,9 @@ class MenuDemo:
         if overlay is not None:
             overlay(picture)
         if picture is not surface:
-            if web_gpu.is_gpu_surface(surface):
+            if gpu_renderer.is_gpu_surface(surface):
                 sw, sh = surface.get_size()
-                surface.draw_scaled(picture, (0, 0, sw, sh), blend_mode=web_gpu.BLEND_NONE)  # type: ignore[attr-defined]
+                surface.draw_scaled(picture, (0, 0, sw, sh), blend_mode=gpu_renderer.BLEND_NONE)  # type: ignore[attr-defined]
             else:
                 pygame.transform.scale(picture, surface.get_size(), surface)
 
@@ -502,7 +502,7 @@ class MenuDemo:
         game's view size in `surface`'s format (upscaled onto it after)."""
         # On GPU, fade and scrim cost <0.01 ms at window size, so drawing straight
         # onto `surface` avoids an extra off-screen FBO switch and full-screen copy.
-        if web_gpu.is_gpu_surface(surface):
+        if gpu_renderer.is_gpu_surface(surface):
             return surface
         if not web_runtime.capabilities().direct_world_upscale:
             return surface
@@ -571,7 +571,7 @@ def backdrop(surface: pygame.Surface, shade: int = SHADE_ALPHA) -> bool:
         return False
 
     def dim(picture: pygame.Surface) -> None:
-        if web_gpu.is_gpu_surface(picture):
+        if gpu_renderer.is_gpu_surface(picture):
             picture.fill_blend((*SHADE_COLOR, shade))  # type: ignore[attr-defined]
             return
         global _SHADE

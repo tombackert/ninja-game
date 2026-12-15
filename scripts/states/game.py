@@ -6,7 +6,7 @@ from typing import Sequence
 
 import pygame
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 from scripts.states.base import State
 from scripts.states.results import GameOverState, LevelCompleteState
 
@@ -688,7 +688,7 @@ class PauseState(State):
             renderer = getattr(self._underlying, "_renderer", None)
             if renderer is not None:
                 renderer.perf_hud.note_frame()
-        if live and isinstance(surface, web_gpu.GPUSurface):
+        if live and isinstance(surface, gpu_renderer.GPUSurface):
             surface.draw_streaming_rect(
                 "pause_live",
                 self._backdrop,
@@ -762,7 +762,7 @@ class PauseState(State):
                 center=True,
                 scale=2,
             )
-            if web_gpu.is_gpu_surface(surface):
+            if gpu_renderer.is_gpu_surface(surface):
                 surface.fill_blend((*self.ACCENT, 110), (inner_left, panel.top + 48, inner_right - inner_left, 2))  # type: ignore[attr-defined]
             else:
                 rule = pygame.Surface((inner_right - inner_left, 2), pygame.SRCALPHA)
@@ -776,7 +776,7 @@ class PauseState(State):
         target_y = options_y + spacing * self.widget.visible_selected_local_index()
         self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
         bar_w = max(80, inner_right - inner_left + 12)
-        if web_gpu.is_gpu_surface(surface):
+        if gpu_renderer.is_gpu_surface(surface):
             bar_rect = pygame.Rect(0, 0, bar_w, spacing - 8)
             bar_rect.center = (cx, round(self._bar_y))
             surface.fill_blend((*self.BAR_FILL, self.BAR_ALPHA), bar_rect)  # type: ignore[attr-defined]

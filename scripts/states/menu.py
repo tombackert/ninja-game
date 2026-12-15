@@ -7,7 +7,7 @@ from typing import Sequence
 
 import pygame
 
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
@@ -186,10 +186,10 @@ class MenuState(State):
             try:
                 # (on GPU draw a 1px-tall scrim strip stretched vertically; on CPU shade before upscale)
                 def _draw_scrim(pic: pygame.Surface) -> None:
-                    if web_gpu.is_gpu_surface(pic):
+                    if gpu_renderer.is_gpu_surface(pic):
                         pw, ph = pic.get_size()
                         strip = self._scrim((pw, 1))
-                        pic.draw_scaled(strip, (0, 0, strip.get_width(), ph), blend_mode=web_gpu.BLEND_ALPHA)  # type: ignore[attr-defined]
+                        pic.draw_scaled(strip, (0, 0, strip.get_width(), ph), blend_mode=gpu_renderer.BLEND_ALPHA)  # type: ignore[attr-defined]
                     else:
                         pic.blit(self._scrim(pic.get_size()), (0, 0))
 
@@ -441,7 +441,7 @@ class WebMultiplayerInfoState(State):
                     surface,
                     overlay=lambda pic: (
                         pic.fill_blend((*self.VEIL_COLOR, self.VEIL_ALPHA))  # type: ignore[attr-defined]
-                        if web_gpu.is_gpu_surface(pic)
+                        if gpu_renderer.is_gpu_surface(pic)
                         else pic.blit(self._veil(pic.get_size()), (0, 0))
                     ),
                 )

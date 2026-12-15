@@ -132,20 +132,20 @@ class Game:
         self.WIN_W = dm.WIN_W
         self.WIN_H = dm.WIN_H
 
-        from scripts import web_gpu
+        from scripts import gpu_renderer
 
-        if not web_gpu.active():
-            pygame.display.set_caption("Ninja Game")
-        if fullscreen:
-            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-        elif web_gpu.active():
-            self.screen = web_gpu.screen_surface()
+        if gpu_renderer.active():
+            self.screen = gpu_renderer.screen_surface()
         else:
-            # Every level start builds a new Game: keep a window that is
-            # already open at this size (recreating it stalls 5-12 ms)
-            self.screen = pygame.display.get_surface()
-            if self.screen is None or self.screen.get_size() != (self.WIN_W, self.WIN_H):
-                self.screen = pygame.display.set_mode((self.WIN_W, self.WIN_H))
+            pygame.display.set_caption("Ninja Game")
+            if fullscreen:
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            else:
+                # Every level start builds a new Game: keep a window that is
+                # already open at this size (recreating it stalls 5-12 ms)
+                self.screen = pygame.display.get_surface()
+                if self.screen is None or self.screen.get_size() != (self.WIN_W, self.WIN_H):
+                    self.screen = pygame.display.set_mode((self.WIN_W, self.WIN_H))
         self.WIN_W, self.WIN_H = self.screen.get_size()
 
         # World viewport size in game pixels (independent of canonical BASE_W/BASE_H HUD size).

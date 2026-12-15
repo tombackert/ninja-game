@@ -81,7 +81,9 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     direct_world_upscale=False,
     demo_realtime_catchup=False,
     mask_outline=False,
-    gpu_renderer=False,
+    # SDL2 hardware GPU renderer (Metal/D3D/OpenGL on desktop; falls back to
+    # software display cleanly on headless/dummy drivers or NINJA_GPU=0).
+    gpu_renderer=True,
     menu_preload_budget_ms=3.5,
     default_music_volume=0.0,
     default_sound_volume=0.0,

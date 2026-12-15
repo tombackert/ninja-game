@@ -1,4 +1,4 @@
-"""Unit tests for the SDL2 WebGL (web_gpu) hardware rendering backend."""
+"""Unit tests for the SDL2 WebGL (gpu_renderer) hardware rendering backend."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame
 import pytest
 
-from scripts import menu_demo, web_gpu, web_runtime
+from scripts import menu_demo, gpu_renderer, web_runtime
 from scripts.asset_manager import AssetManager
 from scripts.atmosphere import ADD_CAP, Atmosphere
 from scripts.lighting import radial_glow
@@ -37,7 +37,7 @@ class _FakeTexture:
         self.size = (int(size[0]), int(size[1]))
         self.target = target
         self.streaming = streaming
-        self._blend_mode = web_gpu.BLEND_NONE
+        self._blend_mode = gpu_renderer.BLEND_NONE
         self._alpha = 255
         self._color = (255, 255, 255)
         self.blend_sets = 0
@@ -98,7 +98,7 @@ class _FakeRenderer:
         self.target: Any = None
         self.logical_size: tuple[int, int] = (0, 0)
         self.draw_color: Any = (0, 0, 0, 255)
-        self._draw_blend_mode: int = web_gpu.BLEND_NONE
+        self._draw_blend_mode: int = gpu_renderer.BLEND_NONE
         self.from_surface_calls = 0
         self.presented = 0
         self.ops: list[tuple[Any, ...]] = []
@@ -150,7 +150,7 @@ def _make_ctx(size: tuple[int, int] = (1280, 720), *, support_min_blend: bool = 
     ren = _FakeRenderer(support_min_blend=support_min_blend)
     sdl2v = SimpleNamespace(Texture=_FakeTexture)
     win = SimpleNamespace(size=size, destroy=lambda: None)
-    ctx = web_gpu.WebGPUContext(win, ren, sdl2v, size)
+    ctx = gpu_renderer.GPUContext(win, ren, sdl2v, size)
     return ctx, ren
 
 
@@ -160,7 +160,7 @@ def test_min_blend_probe_degrades_gracefully_on_gles2() -> None:
 
     ctx_es2, ren_es2 = _make_ctx(support_min_blend=False)
     assert ctx_es2._min_blend_mode is None
-    assert ren_es2.draw_blend_mode == web_gpu.BLEND_NONE
+    assert ren_es2.draw_blend_mode == gpu_renderer.BLEND_NONE
 
 
 def test_texture_cache_dedup_weakref_and_safe_eviction() -> None:
@@ -186,11 +186,11 @@ def test_texture_cache_dedup_weakref_and_safe_eviction() -> None:
     assert sid not in ctx._tex_cache
 
     # Filling past _MAX_TEX_CACHE evicts a batch cleanly without RuntimeError
-    survivors = [pygame.Surface((4, 4)) for _ in range(web_gpu._MAX_TEX_CACHE + 20)]
+    survivors = [pygame.Surface((4, 4)) for _ in range(gpu_renderer._MAX_TEX_CACHE + 20)]
     for surf in survivors:
         ctx.texture_for(surf)
-    assert len(ctx._tex_cache) <= web_gpu._MAX_TEX_CACHE
-    assert len(ctx._tex_cache) >= web_gpu._MAX_TEX_CACHE - web_gpu._EVICT_BATCH
+    assert len(ctx._tex_cache) <= gpu_renderer._MAX_TEX_CACHE
+    assert len(ctx._tex_cache) >= gpu_renderer._MAX_TEX_CACHE - gpu_renderer._EVICT_BATCH
 
 
 def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
@@ -204,25 +204,25 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
     rt_src.fill_blend((10, 20, 30, 128), (2, 3, 20, 10))
     rt_src.set_at((5, 6), (255, 128, 0))
 
-    web_gpu.draw_rect(rt_src, (255, 0, 0), (0, 0, 10, 10))
-    web_gpu.draw_rect(rt_src, (0, 255, 0), (0, 0, 10, 10), width=1)
-    web_gpu.draw_line(rt_src, (0, 0, 255), (0, 0), (10, 10))
-    web_gpu.draw_circle(rt_src, (255, 255, 0), (15, 15), 3)
+    gpu_renderer.draw_rect(rt_src, (255, 0, 0), (0, 0, 10, 10))
+    gpu_renderer.draw_rect(rt_src, (0, 255, 0), (0, 0, 10, 10), width=1)
+    gpu_renderer.draw_line(rt_src, (0, 0, 255), (0, 0), (10, 10))
+    gpu_renderer.draw_circle(rt_src, (255, 255, 0), (15, 15), 3)
     # Zero/negative radius circle must be a no-op matching pygame.draw.circle
     ops_before = len(ren.ops)
-    assert web_gpu.draw_circle(rt_src, (255, 255, 0), (15, 15), 0).size == (0, 0)
+    assert gpu_renderer.draw_circle(rt_src, (255, 255, 0), (15, 15), 0).size == (0, 0)
     assert len(ren.ops) == ops_before
-    web_gpu.draw_polygon(rt_src, (255, 255, 255), [(0, 0), (4, 0), (4, 4), (0, 4)])
+    gpu_renderer.draw_polygon(rt_src, (255, 255, 255), [(0, 0), (4, 0), (4, 4), (0, 4)])
 
     # draw_scaled on a cached Surface must keep texture cache metadata in sync for later blits
     s_alpha = pygame.Surface((8, 8), pygame.SRCALPHA)
     s_alpha.fill((10, 20, 30, 128))
-    rt_src.draw_scaled(s_alpha, (0, 0, 16, 16), blend_mode=web_gpu.BLEND_NONE, alpha=100)
+    rt_src.draw_scaled(s_alpha, (0, 0, 16, 16), blend_mode=gpu_renderer.BLEND_NONE, alpha=100)
     entry = ctx._tex_cache[id(s_alpha)]
-    assert entry[5] == web_gpu.BLEND_NONE
+    assert entry[5] == gpu_renderer.BLEND_NONE
     assert entry[6] == 100
     rt_src.blit(s_alpha, (0, 0))
-    assert entry[1].blend_mode == web_gpu.BLEND_ALPHA
+    assert entry[1].blend_mode == gpu_renderer.BLEND_ALPHA
     assert entry[1].alpha == 255
 
     # 4-dir outline draws src 4 times onto world_outline, then once onto rt_dst
@@ -237,10 +237,10 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
 
     # CPU pygame.Surface falls through cleanly to pygame.draw.*
     cpu = pygame.Surface((32, 32), pygame.SRCALPHA)
-    web_gpu.draw_rect(cpu, (255, 0, 0, 255), (0, 0, 4, 4))
-    web_gpu.draw_line(cpu, (0, 255, 0, 255), (10, 0), (10, 5))
-    web_gpu.draw_circle(cpu, (0, 0, 255, 255), (20, 20), 2)
-    web_gpu.draw_polygon(cpu, (255, 255, 0, 255), [(24, 24), (30, 24), (30, 30)])
+    gpu_renderer.draw_rect(cpu, (255, 0, 0, 255), (0, 0, 4, 4))
+    gpu_renderer.draw_line(cpu, (0, 255, 0, 255), (10, 0), (10, 5))
+    gpu_renderer.draw_circle(cpu, (0, 0, 255, 255), (20, 20), 2)
+    gpu_renderer.draw_polygon(cpu, (255, 255, 0, 255), [(24, 24), (30, 24), (30, 30)])
     assert cpu.get_at((1, 1)) == (255, 0, 0, 255)
     assert cpu.get_at((10, 2)) == (0, 255, 0, 255)
     assert cpu.get_at((20, 20)) == (0, 0, 255, 255)
@@ -316,7 +316,7 @@ def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.Mo
     from scripts.renderer import Renderer
 
     ctx, ren = _make_ctx((1280, 720), support_min_blend=False)
-    monkeypatch.setattr(web_gpu, "_CTX", ctx)
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
     monkeypatch.setattr(web_runtime, "is_web", lambda: True)
 
     # 1. Renderer renders through GPU render targets and restores game.display
@@ -336,13 +336,13 @@ def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.Mo
         gpu_native = True
 
         def render(self, surface: Any) -> None:
-            seen.append(("native", web_gpu.is_gpu_surface(surface)))
+            seen.append(("native", gpu_renderer.is_gpu_surface(surface)))
 
     class _FallbackState(State):
         gpu_native = False
 
         def render(self, surface: Any) -> None:
-            seen.append(("fallback", web_gpu.is_gpu_surface(surface)))
+            seen.append(("fallback", gpu_renderer.is_gpu_surface(surface)))
 
     sm = StateManager()
     sm.set(_NativeState())
@@ -445,7 +445,7 @@ def test_texture_cache_lru_and_batched_streaming_uploads() -> None:
     hot = pygame.Surface((8, 8))
     ctx.texture_for(hot)
     ctx.present()  # frame 1
-    cold = [pygame.Surface((4, 4)) for _ in range(web_gpu._MAX_TEX_CACHE - 1)]
+    cold = [pygame.Surface((4, 4)) for _ in range(gpu_renderer._MAX_TEX_CACHE - 1)]
     for s in cold:
         ctx.texture_for(s)
     ctx.present()  # frame 2
@@ -468,3 +468,127 @@ def test_texture_cache_lru_and_batched_streaming_uploads() -> None:
     )
     kinds = [op[0] for op in ren.ops]
     assert kinds == ["update", "update", "update", "draw", "draw", "draw"]
+
+
+def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Desktop apply_window_mode uses unified SDL2 GPU renderer with VSync, fullscreen, and NINJA_GPU=0 fallback."""
+    import pygame._sdl2.video as real_sdl2v
+
+    from scripts.displayManager import WINDOW_SIZE, apply_window_mode, vsync_enabled
+
+    events: list[tuple[Any, ...]] = []
+    reject_vsync = [False]
+
+    class _FakeWin:
+        def __init__(self, title: str, size: tuple[int, int]) -> None:
+            self.title = title
+            self.size = size
+            events.append(("window", title, size))
+
+        def set_fullscreen(self, desktop: bool = False) -> None:
+            events.append(("set_fullscreen", desktop))
+            self.size = (2560, 1440)
+
+        def set_windowed(self) -> None:
+            events.append(("set_windowed",))
+
+        def destroy(self) -> None:
+            events.append(("destroy",))
+
+    def _fake_renderer_ctor(win: Any, index: int = -1, accelerated: int = 1, vsync: bool = False) -> _FakeRenderer:
+        events.append(("renderer", accelerated, vsync))
+        if vsync and reject_vsync[0]:
+            raise RuntimeError("vsync unsupported")
+        return _FakeRenderer(support_min_blend=True)
+
+    monkeypatch.setattr(real_sdl2v, "Window", _FakeWin)
+    monkeypatch.setattr(real_sdl2v, "Renderer", _fake_renderer_ctor)
+    monkeypatch.setattr(real_sdl2v, "Texture", _FakeTexture)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    monkeypatch.delenv("NINJA_GPU", raising=False)
+    gpu_renderer.shutdown()
+
+    try:
+        # 1. Initial windowed open enables VSync and keeps logical_size
+        scr = apply_window_mode(False)
+        assert gpu_renderer.is_gpu_surface(scr)
+        assert scr.get_size() == WINDOW_SIZE
+        assert vsync_enabled() is True
+        assert not (scr.get_flags() & pygame.FULLSCREEN)
+        ctx = gpu_renderer.context()
+        assert ctx is not None and ctx.renderer.logical_size == WINDOW_SIZE
+
+        # 2. Toggling fullscreen reuses the same GPUContext & window without recreating it
+        probe_surf = pygame.Surface((8, 8))
+        ctx.texture_for(probe_surf)
+        full = apply_window_mode(True)
+        assert full is scr
+        assert full.get_flags() & pygame.FULLSCREEN
+        assert ("set_fullscreen", True) in events
+        assert id(probe_surf) in ctx._tex_cache  # texture cache preserved!
+        assert sum(1 for e in events if e[0] == "window") == 1
+
+        # 3. Returning to windowed restores size and clears FULLSCREEN flag
+        back = apply_window_mode(False)
+        assert back is scr
+        assert not (back.get_flags() & pygame.FULLSCREEN)
+        assert ctx.window.size == WINDOW_SIZE
+        assert ("set_windowed",) in events
+
+        # 4. shutdown() destroys window and resets state
+        gpu_renderer.shutdown()
+        assert gpu_renderer.active() is False
+        assert ("destroy",) in events
+
+        # 5. VSync failure retries cleanly with vsync=False
+        events.clear()
+        reject_vsync[0] = True
+        scr2 = apply_window_mode(False)
+        assert gpu_renderer.is_gpu_surface(scr2)
+        assert vsync_enabled() is False
+        assert ("renderer", 1, True) in events and ("renderer", 1, False) in events
+        gpu_renderer.shutdown()
+
+        # 6. NINJA_GPU=0 cleanly bypasses GPU and falls back to software pygame.Surface
+        monkeypatch.setenv("NINJA_GPU", "0")
+        sw = apply_window_mode(False)
+        assert isinstance(sw, pygame.Surface)
+        assert not gpu_renderer.active()
+    finally:
+        gpu_renderer.shutdown()
+
+
+def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GPU present glides smoothly by sub-pixel scroll remainder, and non-native desktop states render via fallback."""
+    from game import Game
+    from scripts.duel.duel_state import DuelSetupState
+    from scripts.multiplayer_menu import MultiplayerMenuState
+    from scripts.renderer import Renderer
+
+    ctx, ren = _make_ctx((1280, 720), support_min_blend=True)
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+
+    # 1. Sub-pixel glide shifts the +1 spare-pixel world target by (-ox, -oy)
+    g = Game(fullscreen=False, level=0)
+    g.scroll = [10.5, 20.25]
+    r = Renderer(show_perf=False)
+    ren.ops.clear()
+    r.render(g, ctx.screen, clean=True)
+    backbuffer_draws = [op for op in ren.ops if op[0] == "draw" and op[1] is None]
+    assert len(backbuffer_draws) == 1
+    _, _, _, srcrect, dstrect, _ = backbuffer_draws[0]
+    wsx = 1280 / g.view_w
+    wsy = 720 / g.view_h
+    assert srcrect == (0, 0, g.view_w + 1, g.view_h + 1)
+    assert dstrect[0] == -round(0.5 * wsx)
+    assert dstrect[1] == -round(0.25 * wsy)
+
+    # 2. Desktop-only non-native states render cleanly via software fallback upload
+    sm = StateManager()
+    for state_cls in (MultiplayerMenuState, DuelSetupState):
+        st = state_cls()
+        assert st.gpu_native is False
+        sm.set(st)
+        sm.render(ctx.screen)
+    assert ("fallback_screen", 1280, 720) in ctx._streaming

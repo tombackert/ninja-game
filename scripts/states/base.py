@@ -6,7 +6,7 @@ from typing import List, Sequence
 
 import pygame
 
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.logger import get_logger
 from scripts.ui_widgets import BackButton, PointerRouter, ScrollableListWidget
@@ -216,7 +216,7 @@ class StateManager:
 
     def render(self, surface: pygame.Surface) -> None:
         if self.current:
-            if web_gpu.is_gpu_surface(surface):
+            if gpu_renderer.is_gpu_surface(surface):
                 if getattr(self.current, "gpu_native", False):
                     self.current.render(surface)
                 else:

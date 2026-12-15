@@ -2,7 +2,7 @@ from collections import OrderedDict
 
 import pygame
 
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # The world's silhouette outline: its opacity and the colorkey of the mask path
 OUTLINE_ALPHA = 180
@@ -390,7 +390,7 @@ class UI:
         # Display silhouette: pixels with alpha > 127 become (0, 0, 0, 180).
         # On WebGL GPU targets, compose the 4-direction union on a GPU render
         # target and blend once (~0.01 ms vs 1.7 ms CPU mask).
-        if web_gpu.is_gpu_surface(dst) and web_gpu.is_gpu_surface(game.display):
+        if gpu_renderer.is_gpu_surface(dst) and gpu_renderer.is_gpu_surface(game.display):
             dst.draw_outline_from(game.display, OUTLINE_ALPHA)
             return
         # Dilate 1 px in 4 directions with BLEND_RGBA_MAX (pure integer max),
@@ -518,9 +518,9 @@ class UI:
 
         if menu_demo.backdrop(screen):
             return
-        if web_gpu.is_gpu_surface(screen):
+        if gpu_renderer.is_gpu_surface(screen):
             sw, sh = screen.get_size()
-            screen.draw_scaled(bg, (0, 0, sw, sh), blend_mode=web_gpu.BLEND_NONE)
+            screen.draw_scaled(bg, (0, 0, sw, sh), blend_mode=gpu_renderer.BLEND_NONE)
             return
         display.blit(bg, (0, 0))
         scaled_display = pygame.transform.scale(display, screen.get_size())

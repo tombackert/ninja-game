@@ -47,7 +47,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -460,7 +460,7 @@ class Atmosphere:
     def grade_level(self, surf: pygame.Surface) -> None:
         """Tint display_2 (the level, entities and particles) toward the world's
         light and haze. Only RGB changes: transparent pixels stay transparent."""
-        if web_gpu.is_gpu_surface(surf):
+        if gpu_renderer.is_gpu_surface(surf):
             if self._grade_mul != (255, 255, 255):
                 surf.fill(self._grade_mul, special_flags=pygame.BLEND_RGB_MULT)
             if any(self._grade_add):
@@ -704,7 +704,7 @@ class Atmosphere:
             return
 
         direct = []
-        gpu_target = web_gpu.is_gpu_surface(target)
+        gpu_target = gpu_renderer.is_gpu_surface(target)
         gpu_min_rects = []
         gpu_stream_items = []
         gpu_buf = None
@@ -756,7 +756,7 @@ class Atmosphere:
             for rect in gpu_min_rects:
                 target.blit(gbuf, (rect[0], rect[1]), rect, special_flags=pygame.BLEND_RGB_ADD)
         if gpu_stream_items and gpu_buf is not None:
-            target.draw_streaming_rects("addmap", gpu_buf, gpu_stream_items, blend_mode=web_gpu.BLEND_ADD)  # type: ignore[attr-defined]
+            target.draw_streaming_rects("addmap", gpu_buf, gpu_stream_items, blend_mode=gpu_renderer.BLEND_ADD)  # type: ignore[attr-defined]
 
         if direct:
             target.fblits(direct, pygame.BLEND_RGB_ADD)
@@ -771,7 +771,11 @@ class Atmosphere:
         self._ensure()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
-        fx, fy = (_frac(scroll[0]), _frac(scroll[1])) if self._compensate_subpixel else (0.0, 0.0)
+        fx, fy = (
+            (_frac(scroll[0]), _frac(scroll[1]))
+            if (self._compensate_subpixel or gpu_renderer.is_gpu_surface(out))
+            else (0.0, 0.0)
+        )
         sw, sh = out.get_size()
         # Fill only the 1px spare border the sub-pixel shift may leave bare
         bx, by = round(fx), round(fy)
@@ -875,7 +879,7 @@ class Atmosphere:
                         add_peaks.append(min(255.0, max(color) * strength + 4.0))
 
         if mul_blits:
-            if web_gpu.is_gpu_surface(out):
+            if gpu_renderer.is_gpu_surface(out):
                 lmap = out.ctx.target_surface("world_lightmap", (sw, sh))  # type: ignore[attr-defined]
                 lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
                 lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
@@ -925,7 +929,9 @@ class Atmosphere:
         if not motes:
             return
         sx, sy = scroll[0], scroll[1]
-        fx, fy = (_frac(sx), _frac(sy)) if self._compensate_subpixel else (0.0, 0.0)
+        fx, fy = (
+            (_frac(sx), _frac(sy)) if (self._compensate_subpixel or gpu_renderer.is_gpu_surface(surf)) else (0.0, 0.0)
+        )
         t = self.frame * 0.05
         t07 = t * 0.7
         scale_steps = len(_TWINKLE) - 0.01

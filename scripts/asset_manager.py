@@ -229,9 +229,9 @@ class AssetManager:
 
 def _preload_vignette(strength: float) -> None:
     if pygame.display.get_init():
-        from scripts import web_gpu
+        from scripts import gpu_renderer
 
-        surf = pygame.display.get_surface() or web_gpu.screen_surface()
+        surf = pygame.display.get_surface() or gpu_renderer.screen_surface()
         if surf is not None:
             from scripts import atmosphere as atmo
 

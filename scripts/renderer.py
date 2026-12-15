@@ -38,7 +38,7 @@ from typing import Any, List, Optional
 
 import pygame
 
-from scripts import web_gpu, web_runtime
+from scripts import gpu_renderer, web_runtime
 
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
@@ -145,7 +145,7 @@ class Renderer:
             game.sync_camera_zoom()
         view_w = getattr(game, "view_w", game.BASE_W)
         view_h = getattr(game, "view_h", game.BASE_H)
-        gpu_target = web_gpu.is_gpu_surface(target_surface)
+        gpu_target = gpu_renderer.is_gpu_surface(target_surface)
         orig_display = game.display
         if gpu_target:
             gpu_ctx = target_surface.ctx  # type: ignore[attr-defined]
@@ -481,7 +481,7 @@ class Renderer:
         view_h = getattr(game, "view_h", game.BASE_H)
         wsx, wsy = size[0] / view_w, size[1] / view_h
         hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
-        if gpu_backdrop is not None and web_gpu.is_gpu_surface(target_surface):
+        if gpu_backdrop is not None and gpu_renderer.is_gpu_surface(target_surface):
             return self._present_gpu(
                 game,
                 target_surface,
@@ -644,34 +644,38 @@ class Renderer:
         if sx_off or sy_off:
             target_surface.fill((0, 0, 0, 255))
         bw, bh = gpu_backdrop.get_size()
-        crop_w, crop_h = min(view_w, bw), min(view_h, bh)
-        dst_rect = (sx_off, sy_off, size[0], size[1])
+        ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
+        oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
+        if bw > view_w and bh > view_h:
+            src_w, src_h = view_w + 1, view_h + 1
+            dst_rect = (sx_off + ox, sy_off + oy, round(src_w * wsx), round(src_h * wsy))
+        else:
+            src_w, src_h = min(view_w, bw), min(view_h, bh)
+            dst_rect = (sx_off, sy_off, size[0], size[1])
         target_surface.draw_scaled(
             gpu_backdrop,
             dst_rect,
-            srcrect=(0, 0, crop_w, crop_h),
-            blend_mode=web_gpu.BLEND_NONE,
+            srcrect=(0, 0, src_w, src_h),
+            blend_mode=gpu_renderer.BLEND_NONE,
         )
         if clean:
             return False
 
-        ox = -round((game.scroll[0] - render_scroll[0]) * wsx)
-        oy = -round((game.scroll[1] - render_scroll[1]) * wsy)
         outro = getattr(game, "outro", None)
         if outro is not None:
             gray = outro.gray()
             if gray > 0:
                 snap = gpu_backdrop.to_surface()
-                crop_surf = snap.subsurface((0, 0, crop_w, crop_h))
-                if self._gray is None or self._gray.get_size() != (crop_w, crop_h):
-                    self._gray = pygame.Surface((crop_w, crop_h))
+                crop_surf = snap.subsurface((0, 0, src_w, src_h))
+                if self._gray is None or self._gray.get_size() != (src_w, src_h):
+                    self._gray = pygame.Surface((src_w, src_h))
                 pygame.transform.grayscale(crop_surf, self._gray)
                 if outro.TINT is not None:
                     self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
                 target_surface.draw_ephemeral_scaled(
                     self._gray,
                     dst_rect,
-                    blend_mode=web_gpu.BLEND_ALPHA,
+                    blend_mode=gpu_renderer.BLEND_ALPHA,
                     alpha=round(255 * gray),
                 )
             if outro.HERO:
@@ -691,7 +695,7 @@ class Renderer:
                 if sw > 0 and sh > 0:
                     hud_items.append((r, (round(r.x * hsx) + sx_off, round(r.y * hsy) + sy_off, sw, sh)))
             if hud_items:
-                target_surface.draw_streaming_rects("hud", hud, hud_items, blend_mode=web_gpu.BLEND_ALPHA)
+                target_surface.draw_streaming_rects("hud", hud, hud_items, blend_mode=gpu_renderer.BLEND_ALPHA)
         hint = self._hint(game, size, shown=outro is None)
         if hint is not None:
             hsurf, (hx, hy) = hint

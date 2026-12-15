@@ -35,7 +35,7 @@ from typing import Iterable
 
 import pygame
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 
 from scripts.constants import (
     DASH_MIN_ACTIVE_ABS,
@@ -1046,8 +1046,8 @@ class HazardSystem:
 
     def _draw_track(self, surf: pygame.Surface, x0: int, y0: int, x1: int, y1: int) -> None:
         """Draw a crisp recessed guide rail with end-cap anchor bolts."""
-        web_gpu.draw_line(surf, TRACK_LINE, (x0, y0), (x1, y1), 3)
-        web_gpu.draw_line(surf, TRACK_HILITE, (x0, y0), (x1, y1), 1)
+        gpu_renderer.draw_line(surf, TRACK_LINE, (x0, y0), (x1, y1), 3)
+        gpu_renderer.draw_line(surf, TRACK_HILITE, (x0, y0), (x1, y1), 1)
         for bx, by in ((x0, y0), (x1, y1)):
             surf.fill(TRACK_LINE, (bx - 2, by - 2, 5, 5))
             surf.fill(TRACK_BOLT, (bx - 1, by - 1, 3, 3))
@@ -1100,9 +1100,9 @@ class HazardSystem:
             if frame is not None:
                 surf.blit(frame, (sx - fw_half, sy - fh_half))
             else:
-                web_gpu.draw_circle(surf, TRACK_BOLT, (sx, sy), saw.radius + 2)
-                web_gpu.draw_circle(surf, TRACK_LINE, (sx, sy), saw.radius, 1)
-                web_gpu.draw_circle(surf, SAW_HUB, (sx, sy), 2)
+                gpu_renderer.draw_circle(surf, TRACK_BOLT, (sx, sy), saw.radius + 2)
+                gpu_renderer.draw_circle(surf, TRACK_LINE, (sx, sy), saw.radius, 1)
+                gpu_renderer.draw_circle(surf, SAW_HUB, (sx, sy), 2)
 
     def _render_springs(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
         ts = self.ts

@@ -6,7 +6,7 @@ from typing import Sequence
 
 import pygame
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 
 from scripts import web_runtime
 from scripts.states.base import State
@@ -222,7 +222,7 @@ class OptionsState(State):
         target_y = start_y + spacing * max(0, sel)
         self._bar_y = target_y if self._bar_y is None else self._bar_y + (target_y - self._bar_y) * 0.35
         bar_w = max(80, inner_right - inner_left + 20)
-        if web_gpu.is_gpu_surface(surface):
+        if gpu_renderer.is_gpu_surface(surface):
             bar_rect = pygame.Rect(0, 0, bar_w, spacing - 8)
             bar_rect.center = (cx, round(self._bar_y))
             surface.fill_blend((*self.BAR_FILL, self.BAR_ALPHA), bar_rect)  # type: ignore[attr-defined]
@@ -269,11 +269,11 @@ class OptionsState(State):
                 track_w = min(168, max(80, panel_w // 4))
                 track_h = 14
                 track = pygame.Rect(inner_right - pct_box_w - 16 - track_w, ry - track_h // 2, track_w, track_h)
-                web_gpu.draw_rect(surface, (20, 28, 44), track, border_radius=3)
+                gpu_renderer.draw_rect(surface, (20, 28, 44), track, border_radius=3)
                 fill_w = round(track.w * val)
                 if fill_w > 0:
                     fill_col = self.BAR if is_sel else self.ACCENT
-                    web_gpu.draw_rect(
+                    gpu_renderer.draw_rect(
                         surface,
                         fill_col,
                         pygame.Rect(track.x, track.y, fill_w, track.h),
@@ -282,8 +282,8 @@ class OptionsState(State):
                 # Subtle 10% step ticks
                 for step in range(1, 10):
                     tx = track.x + round(track.w * step / 10)
-                    web_gpu.draw_line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
-                web_gpu.draw_rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
+                    gpu_renderer.draw_line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
+                gpu_renderer.draw_rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
             else:
                 pill_text = row["text"]
                 pill_w = max(164, val_font.size(pill_text)[0] + 34)

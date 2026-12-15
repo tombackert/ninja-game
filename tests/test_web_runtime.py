@@ -266,7 +266,7 @@ def test_runtime_capabilities_desktop_vs_web(monkeypatch: pytest.MonkeyPatch) ->
     assert desk.direct_world_upscale is False
     assert desk.demo_realtime_catchup is False
     assert desk.mask_outline is False
-    assert desk.gpu_renderer is False
+    assert desk.gpu_renderer is True
     assert desk.menu_preload_budget_ms == 3.5
     assert desk.default_music_volume == 0.0
     assert desk.default_sound_volume == 0.0

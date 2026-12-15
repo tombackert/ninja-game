@@ -60,11 +60,16 @@ def apply_window_mode(fullscreen: bool) -> Any:
     global _vsync_active
     caps = web_runtime.capabilities()
     if caps.gpu_renderer:
-        from scripts import web_gpu
+        from scripts import gpu_renderer
 
-        gpu_screen = web_gpu.init(WINDOW_SIZE, "Ninja Game")
+        gpu_screen = gpu_renderer.init(
+            WINDOW_SIZE,
+            "Ninja Game",
+            fullscreen=fullscreen and caps.can_toggle_fullscreen,
+            vsync=not caps.async_frame_pacing,
+        )
         if gpu_screen is not None:
-            _vsync_active = False
+            _vsync_active = gpu_renderer.vsync_enabled()
             return gpu_screen
     if not caps.supports_scaled_display:
         _vsync_active = False

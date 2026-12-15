@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import random as _rand
 
-from scripts import web_gpu
+from scripts import gpu_renderer
 
 DUST_COLOR = (232, 226, 212)
 DUST_SHADE = (196, 188, 172)
@@ -43,7 +43,7 @@ class Dust:
         if r < 0.5:
             return
         center = (round(self.pos[0] - offset[0]), round(self.pos[1] - offset[1]))
-        web_gpu.draw_circle(surf, self.color, center, max(1, round(r)))
+        gpu_renderer.draw_circle(surf, self.color, center, max(1, round(r)))
 
 
 class Debris:
