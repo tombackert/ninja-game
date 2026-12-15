@@ -310,6 +310,12 @@ class GPUContext:
         """Present the current GPU backbuffer to the window/canvas."""
         self.bind_target(None)
         self.renderer.present()
+        if self.fullscreen:
+            # Fullscreen letterboxes the logical size on displays that are not
+            # 16:9; the swapchain does not keep those bars, so clear them to
+            # black for the next frame (as pygame.SCALED did).
+            self.renderer.draw_color = (0, 0, 0, 255)
+            self.renderer.clear()
         self._frame_id += 1
         self.sync_canvas_size()
 
