@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Clean black bars in fullscreen on non-16:9 screens:** On displays that are not 16:9, such as a MacBook's built-in screen, the bars above and below the picture in fullscreen are black again instead of flickering with leftover pixels.
+
 ## [v3.6.1](docs/release-notes/v3.6.1.md) — 2026-12-15
 
 - **Better spread lights in caves, on Mars and in the deep sea:** Torches, crystals and glowing anemones no longer stand right beside or above one another, where their light only piled up (most noticeable in cave labyrinths); torches now light the dark stretches between the crystals, never burn under water, and crystals still glow far off in the dark.

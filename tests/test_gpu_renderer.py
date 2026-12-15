@@ -696,3 +696,19 @@ def test_gpu_fill_rejects_blend_flags_it_cannot_do() -> None:
     ctx.screen.fill((1, 2, 3))
     fills = [(op[0], op[-1]) for op in ren.ops if op[0] in ("clear", "fill_rect")]
     assert fills == [("fill_rect", 0x1000), ("fill_rect", ctx._add_by_dst_alpha), ("clear", (1, 2, 3, 255))]
+
+
+def test_fullscreen_present_clears_the_letterbox_bars() -> None:
+    """In fullscreen the backbuffer is cleared to black after each present, so
+    the bars around the 16:9 picture on other aspect ratios hold no stale pixels."""
+    ctx, ren = _make_ctx()
+    ctx.window.set_fullscreen = lambda desktop=False: None
+    ren.present = lambda: ren.ops.append(("present",))  # type: ignore[method-assign]
+
+    ctx.present()
+    assert ren.ops == [("present",)]
+
+    ctx.set_fullscreen(True)
+    ren.ops.clear()
+    ctx.present()
+    assert ren.ops == [("present",), ("clear", None, (0, 0, 0, 255))]
