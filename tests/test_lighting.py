@@ -10,7 +10,7 @@ import pygame
 import pytest
 
 from game import Game
-from scripts.atmosphere import WORLDS, Atmosphere
+from scripts.atmosphere import WORLDS, Atmosphere, light_fade
 from scripts.checkpoints import Checkpoint, FURLED, HOISTED
 from scripts.lighting import (
     WaterGodrays,
@@ -61,6 +61,34 @@ def test_compose_lit_local_light_illuminates_dark_cave_area():
     assert lit_px.r > lit_px.b  # warm orange-amber tint
     # Distant untouched corner stays unchanged
     assert lit.get_at((10, 350)) == plain.get_at((10, 350))
+
+
+def test_light_fade_keeps_the_middle_and_dims_toward_the_edges():
+    w, h, dim = 480, 270, 0.7
+    along = [light_fade(w / 2 + t * w / 2, h / 2, w, h, dim) for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3)]
+    assert along[0] == along[1] == along[2] == 1.0  # the middle keeps all of its light
+    assert all(a >= b for a, b in zip(along, along[1:]))
+    assert along[-2] == along[-1] == pytest.approx(1 - dim)  # at the edge and beyond: dimmed, never gone
+    assert light_fade(0, 0, w, h, dim) == pytest.approx(1 - dim)
+    assert light_fade(0, 0, w, h, 0.0) == 1.0
+
+
+def test_cave_lights_glow_as_brightly_at_the_screen_edge_as_in_the_middle():
+    atmo = Atmosphere("background-cave.png")
+    world = pygame.Surface((481, 271), pygame.SRCALPHA)
+    world.fill((90, 90, 90, 255))
+    plain = pygame.Surface((481, 271))
+    atmo.compose_lit(plain, world, (0.0, 0.0), light_at=(240, 30))
+
+    def gain(x: int, y: int) -> int:
+        lit = pygame.Surface((481, 271))
+        atmo.compose_lit(lit, world, (0.0, 0.0), light_at=(240, 30), lights=[(x, y, 64, (255, 162, 68), 0.9, 0.3)])
+        px = lit.get_at((x, y))
+        assert px.r > px.g > px.b  # the torch's warm colour stays
+        return sum(px[:3]) - sum(plain.get_at((x, y))[:3])
+
+    middle, edge = gain(240, 200), gain(470, 200)
+    assert edge >= 0.9 * middle  # a light in the dark far off keeps its glow
 
 
 def test_open_world_render_glows_brightens_local_area_and_respects_scale():

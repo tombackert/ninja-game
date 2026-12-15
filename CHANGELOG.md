@@ -4,7 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-_Nothing yet._
+- **Better spread lights in caves, on Mars and in the deep sea:** Torches, crystals and glowing anemones no longer stand right beside or above one another, where their light only piled up (most noticeable in cave labyrinths); torches now light the dark stretches between the crystals, never burn under water, and crystals still glow far off in the dark.
 
 ## [v3.6.0](docs/release-notes/v3.6.0.md) — 2026-12-15
 

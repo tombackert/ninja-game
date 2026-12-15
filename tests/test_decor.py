@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from typing import Dict, Optional, Tuple
 
@@ -92,15 +93,115 @@ def test_a_tile_holds_one_thing_and_crystals_glow():
 def test_lighting_and_foliage_read_the_plan():
     from scripts.lighting import WorldFixtures
 
-    m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
+    m = _rubble(_Map().row(0, 79, 10, "stone").row(0, 79, 11, "stone"), 80, 159, 10)  # crystals, then torches
     plan = decor.plan_for(m, "cave")
     fixtures = WorldFixtures(m, "cave")
     for cx in range(10):
         lit = [p for p in plan.chunk(cx, 0) if p.light is not None]
         assert len(fixtures._build_chunk(cx, 0)) == len(lit)
         spots = {(p.tx, p.ty) for p in lit}
-        assert not [i for i in plan.foliage(cx, 0) if (i.tx, i.ty) in spots]  # no moss through a torch
-    assert any(p.kind == "torch" for cx in range(10) for p in plan.chunk(cx, 0))
+        assert not [i for i in plan.foliage(cx, 0) if (i.tx, i.ty) in spots and not i.hang]  # no moss through a torch
+    kinds = {p.kind for cx in range(10) for p in plan.chunk(cx, 0)}
+    assert {"torch", "crystal"} <= kinds
+
+
+def _cave(ground: str = "stone") -> _Map:
+    """A labyrinth: long corridors stacked four and three rows apart, room
+    for crystals and torches on every floor."""
+    m = _Map().row(-40, 199, 10, ground).row(-40, 199, 11, ground)
+    return m.row(-20, 160, 6, ground).row(20, 120, 3, ground)
+
+
+def _rubble(m: _Map, x0: int, x1: int, y: int) -> _Map:
+    """Stones two tiles wide with a gap between: a torch finds rock beside it,
+    a crystal (three tiles of ground) no room, so it leaves these to torches."""
+    for x in range(x0, x1, 3):
+        m.row(x, x + 1, y, "stone")
+    return m
+
+
+def _rubble_cave() -> _Map:
+    """The labyrinth of _cave, its floors all rubble."""
+    m = _rubble(_Map(), -40, 199, 10)
+    return _rubble(_rubble(m, -20, 160, 6), 20, 120, 3)
+
+
+@pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
+def test_crystals_keep_apart_across_floors_too(world, ground):
+    crystals = [p for p in _all(decor.DecorPlan(_cave(ground), world), cxs=range(-3, 13)) if p.kind == "crystal"]
+    gap, rows = decor.CRYSTAL_GAP, decor.CRYSTAL_ROWS
+    slanted = 0
+    for i, c in enumerate(crystals):
+        for o in crystals[i + 1 :]:
+            dx, dy = abs(c.tx - o.tx), abs(c.ty - o.ty)
+            assert (dx / gap) ** 2 + (dy / (rows + 0.5)) ** 2 >= 1, (c, o)  # outside each other's oval
+            slanted += 0 < dy <= rows and dx < gap
+    assert slanted  # but on a slant closer than across: on the next floor up, not a whole box away
+
+
+@pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
+def test_a_spot_that_wants_a_crystal_gives_way_only_to_a_crystal_that_stands(world, ground):
+    m = _cave(ground)
+    plan = decor.DecorPlan(m, world)
+    crystals = {(p.tx, p.ty) for p in _all(plan, cxs=range(-3, 13)) if p.kind == "crystal"}
+    wanting = [(x, y) for x in range(-40, 200) for y in (3, 6, 10) if plan._want("crystal", x, y) >= 0]
+    assert len(wanting) > len(crystals)
+    for x, y in wanting:  # no gap where the spots that pushed each other out all came away empty
+        assert (x, y) in crystals or any((x + dx, y + dy) in crystals for dx, dy in decor._NEIGHBOURS["crystal"])
+
+
+def test_a_glowing_reef_sprite_beside_a_crystal_adds_no_light_of_its_own():
+    m = _Map().row(-40, 199, 10, "reef").row(-40, 199, 11, "reef").row(-20, 160, 6, "reef")
+    for x in range(-40, 200):
+        for y in range(-10, 10):
+            if f"{x};{y}" not in m.tilemap:
+                m.water[(x, y)] = 0
+    props = _all(decor.DecorPlan(m, "deep"), cxs=range(-3, 13))
+    crystals = [p for p in props if p.kind == "crystal"]
+    glowing = [p for p in props if p.kind == "top" and p.art[0] == "decor" and p.art[1] in decor.REEF_GLOW]
+
+    def near(p) -> bool:
+        return any(math.hypot(c.tx - p.tx, c.ty - p.ty) <= decor.GLOW_CLEAR for c in crystals)
+
+    assert crystals and any(near(p) for p in glowing) and not all(near(p) for p in glowing)
+    assert all((p.light is None) == near(p) for p in glowing)
+
+
+def test_no_torch_where_a_crystal_already_glows_across_or_up_and_down():
+    m = _rubble(_cave(), -40, 199, 15)  # rubble for torches under the crystals' floors
+    props = _all(decor.plan_for(m, "cave"), cxs=range(-3, 13))
+    torches = [p for p in props if p.kind == "torch"]
+    crystals = [p for p in props if p.kind == "crystal"]
+    assert torches and {c.ty for c in crystals} >= {6, 10}  # crystals on stacked floors
+    assert any(abs(c.tx - t.tx) < decor.TORCH_CLEAR for c in crystals for t in torches)  # under a crystal: held off
+    for t in torches:
+        assert not [
+            c for c in crystals if math.hypot(c.tx - t.tx, c.ty - t.ty) <= decor.TORCH_CLEAR
+        ], f"torch at {(t.tx, t.ty)} next to a crystal"
+
+
+def test_torches_keep_apart_across_floors_and_chunk_borders_whichever_chunk_comes_first():
+    m = _rubble_cave()
+    a, b = decor.DecorPlan(m, "cave"), decor.DecorPlan(m, "cave")
+    chunks = [(cx, cy) for cy in range(-1, 2) for cx in range(-3, 13)]
+    first = [a.chunk(cx, cy) for cx, cy in chunks]
+    second = [b.chunk(cx, cy) for cx, cy in reversed(chunks)]
+    assert first == list(reversed(second))
+    torches = [p for chunk in first for p in chunk if p.kind == "torch"]
+    assert len({p.tx // decor.CHUNK for p in torches}) > 1 and len({p.ty for p in torches}) > 1
+    for i, t in enumerate(torches):
+        for o in torches[i + 1 :]:
+            assert abs(t.tx - o.tx) >= decor.TORCH_GAP or abs(t.ty - o.ty) >= decor.TORCH_GAP, (t, o)
+
+
+def test_torches_burn_only_in_the_caves_and_never_under_water():
+    m = _rubble_cave()
+    assert [p for p in _all(decor.DecorPlan(m, "cave"), cxs=range(-3, 13)) if p.kind == "torch" and p.ty == 10]
+    for world in ("sky", "mars", "deep", "lagoon", "desert"):
+        assert not [p for p in _all(decor.DecorPlan(m, world), cxs=range(-3, 13)) if p.kind == "torch"]
+    for x in range(-40, 200):
+        m.water[(x, 9)] = 0  # a flooded cave floor
+    assert not [p for p in _all(decor.DecorPlan(m, "cave"), cxs=range(-3, 13)) if p.kind == "torch" and p.ty == 10]
 
 
 def test_the_plan_follows_an_edit():
@@ -205,7 +306,7 @@ def test_crystals_flash_on_a_dash_or_a_shot_and_brighten_their_light():
 def test_a_torch_flares_while_someone_passes():
     from scripts.lighting import WorldFixtures
 
-    m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
+    m = _rubble(_Map(), 0, 159, 10)
     living = ld.LivingDecor(m, "cave")
     torch = next(p for p in _all(living.plan, cxs=range(10)) if p.kind == "torch")
     fixtures = WorldFixtures(m, "cave")
