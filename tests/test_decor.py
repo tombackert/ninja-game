@@ -93,15 +93,16 @@ def test_a_tile_holds_one_thing_and_crystals_glow():
 def test_lighting_and_foliage_read_the_plan():
     from scripts.lighting import WorldFixtures
 
-    m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
+    m = _rubble(_Map().row(0, 79, 10, "stone").row(0, 79, 11, "stone"), 80, 159, 10)  # crystals, then torches
     plan = decor.plan_for(m, "cave")
     fixtures = WorldFixtures(m, "cave")
     for cx in range(10):
         lit = [p for p in plan.chunk(cx, 0) if p.light is not None]
         assert len(fixtures._build_chunk(cx, 0)) == len(lit)
         spots = {(p.tx, p.ty) for p in lit}
-        assert not [i for i in plan.foliage(cx, 0) if (i.tx, i.ty) in spots]  # no moss through a torch
-    assert any(p.kind == "torch" for cx in range(10) for p in plan.chunk(cx, 0))
+        assert not [i for i in plan.foliage(cx, 0) if (i.tx, i.ty) in spots and not i.hang]  # no moss through a torch
+    kinds = {p.kind for cx in range(10) for p in plan.chunk(cx, 0)}
+    assert {"torch", "crystal"} <= kinds
 
 
 def _cave(ground: str = "stone") -> _Map:
@@ -109,6 +110,20 @@ def _cave(ground: str = "stone") -> _Map:
     for crystals and torches on every floor."""
     m = _Map().row(-40, 199, 10, ground).row(-40, 199, 11, ground)
     return m.row(-20, 160, 6, ground).row(20, 120, 3, ground)
+
+
+def _rubble(m: _Map, x0: int, x1: int, y: int) -> _Map:
+    """Stones two tiles wide with a gap between: a torch finds rock beside it,
+    a crystal (three tiles of ground) no room, so it leaves these to torches."""
+    for x in range(x0, x1, 3):
+        m.row(x, x + 1, y, "stone")
+    return m
+
+
+def _rubble_cave() -> _Map:
+    """The labyrinth of _cave, its floors all rubble."""
+    m = _rubble(_Map(), -40, 199, 10)
+    return _rubble(_rubble(m, -20, 160, 6), 20, 120, 3)
 
 
 @pytest.mark.parametrize("world, ground", [("cave", "stone"), ("mars", "mars")])
@@ -153,7 +168,7 @@ def test_no_torch_where_a_crystal_already_glows_across_or_up_and_down():
 
 
 def test_torches_keep_apart_across_floors_and_chunk_borders_whichever_chunk_comes_first():
-    m = _cave()
+    m = _rubble_cave()
     a, b = decor.DecorPlan(m, "cave"), decor.DecorPlan(m, "cave")
     chunks = [(cx, cy) for cy in range(-1, 2) for cx in range(-3, 13)]
     first = [a.chunk(cx, cy) for cx, cy in chunks]
@@ -167,7 +182,8 @@ def test_torches_keep_apart_across_floors_and_chunk_borders_whichever_chunk_come
 
 
 def test_torches_burn_only_in_the_caves_and_never_under_water():
-    m = _cave()
+    m = _rubble_cave()
+    assert [p for p in _all(decor.DecorPlan(m, "cave"), cxs=range(-3, 13)) if p.kind == "torch" and p.ty == 10]
     for world in ("sky", "mars", "deep", "lagoon", "desert"):
         assert not [p for p in _all(decor.DecorPlan(m, world), cxs=range(-3, 13)) if p.kind == "torch"]
     for x in range(-40, 200):
@@ -277,7 +293,7 @@ def test_crystals_flash_on_a_dash_or_a_shot_and_brighten_their_light():
 def test_a_torch_flares_while_someone_passes():
     from scripts.lighting import WorldFixtures
 
-    m = _Map().row(0, 159, 10, "stone").row(0, 159, 11, "stone")
+    m = _rubble(_Map(), 0, 159, 10)
     living = ld.LivingDecor(m, "cave")
     torch = next(p for p in _all(living.plan, cxs=range(10)) if p.kind == "torch")
     fixtures = WorldFixtures(m, "cave")

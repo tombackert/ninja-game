@@ -50,9 +50,9 @@ TREE_GAP = 9  # tiles at least between two trees on about the same height
 # Crystal groups: the ground they grow on, by world
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
 CRYSTAL_SHARE = 72
-# Crystals keep CRYSTAL_GAP tiles from each other across, more than CRYSTAL_ROWS rows
-# straight up or down and in between on a slant (an oval): their glows (~3 tiles) would pile up
-CRYSTAL_GAP = 8
+# Crystals keep CRYSTAL_GAP tiles from each other across (their glows, ~3 tiles each, just
+# don't meet), more than CRYSTAL_ROWS rows straight up or down and in between on a slant (an oval)
+CRYSTAL_GAP = 6
 CRYSTAL_ROWS = 4
 CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (color: the crystal's)
 
@@ -60,10 +60,10 @@ CRYSTAL_LIGHT = (46, 0.72, 0.20)  # radius, multiply boost, additive strength (c
 # are placed first and never look at torches, so a torch never takes a crystal's place.
 TORCH_WORLDS = ("cave",)
 TORCH_SHARE = 34
-# A torch's light reaches ~4 tiles every way, through rock too: so torches keep
-# TORCH_GAP tiles apart across and up or down, and TORCH_CLEAR tiles from any crystal
+# A torch's light reaches ~4 tiles every way, through rock too: so torches keep TORCH_GAP
+# tiles apart across and up or down, and TORCH_CLEAR tiles from any crystal (their glows don't meet)
 TORCH_GAP = 5
-TORCH_CLEAR = 5
+TORCH_CLEAR = 7
 TORCH_LIGHT = (68, (255, 162, 68), 0.92, 0.30)
 
 # Stone lanterns
