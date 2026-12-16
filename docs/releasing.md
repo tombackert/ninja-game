@@ -74,5 +74,5 @@ Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`)
    git push origin vX.Y.Z
    ```
    Pushing the `vX.Y.Z` tag triggers:
-   - `.github/workflows/desktop-build.yml` — builds Windows/macOS zips and publishes/updates the GitHub Release using `docs/release-notes/vX.Y.Z.md`.
+   - `.github/workflows/desktop-build.yml` — builds Windows/macOS zips, publishes/updates the GitHub Release using `docs/release-notes/vX.Y.Z.md`, and pushes each zip to its own itch.io channel (`windows`, `mac-arm64`, `mac-intel` of the project in `ITCH_TARGET`) via `butler` when the same secret and variable as the web build are configured.
    - `.github/workflows/web-build.yml` — builds `NinjaGame-web-itch.zip`, attaches it to the GitHub Release, and pushes it live to itch.io via `butler` if repository secret `BUTLER_API_KEY` and repository variable `ITCH_TARGET` (e.g. `tombackert/ninja-game:html5`) are configured.
