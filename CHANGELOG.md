@@ -4,6 +4,12 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.6.3](docs/release-notes/v3.6.3.md) — 2026-12-16
+
+- **Desktop downloads on itch.io stay up to date:** The Windows, Apple Silicon Mac and Intel Mac versions on itch.io are now replaced with every release, just like the browser version.
+
+[Full release notes](docs/release-notes/v3.6.3.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.6.3)
+
 ## [v3.6.2](docs/release-notes/v3.6.2.md) — 2026-12-15
 
 - **Clean black bars in fullscreen on non-16:9 screens:** On displays that are not 16:9, such as a MacBook's built-in screen, the bars above and below the picture in fullscreen are black again instead of flickering with leftover pixels.
