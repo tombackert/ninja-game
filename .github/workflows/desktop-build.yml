@@ -2,7 +2,8 @@ name: Desktop build
 
 # Builds the desktop app with PyInstaller (packaging/ninja-game.spec) for
 # Windows and both Mac architectures. Every push to main uploads the zips as
-# workflow artifacts; a v* tag also publishes them as a GitHub Release.
+# workflow artifacts; a v* tag also publishes them as a GitHub Release and,
+# when butler is configured, pushes them to itch.io.
 
 on:
   push:
@@ -221,3 +222,25 @@ jobs:
               --title "Ninja Game $tag" \
               --notes-file notes.md
           fi
+
+      - name: Push desktop builds to itch.io via butler (if configured)
+        # Same secret and variable as the web build (web-build.yml); each zip
+        # goes to its own channel of the itch.io project that ITCH_TARGET names
+        # (user/game:html5 → user/game:windows, :mac-arm64, :mac-intel).
+        # itch.io tags a channel's platform by its name (windows, mac).
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_TARGET: ${{ vars.ITCH_TARGET }}
+        run: |
+          if [[ -z "$BUTLER_API_KEY" || -z "$ITCH_TARGET" ]]; then
+            echo "Skipping itch.io auto-push: set secret BUTLER_API_KEY and variable ITCH_TARGET (e.g. user/ninja-game:html5) to enable."
+            exit 0
+          fi
+          project="${ITCH_TARGET%%:*}"
+          curl -fsSL -o butler.zip "https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default"
+          unzip -q butler.zip -d butler-bin
+          chmod +x butler-bin/butler
+          for channel in windows mac-arm64 mac-intel; do
+            ./butler-bin/butler push "zips/NinjaGame-$channel.zip" "$project:$channel" \
+              --userversion "${GITHUB_REF_NAME#v}"
+          done
