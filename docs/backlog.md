@@ -14,11 +14,6 @@
 	- Hand-drawn 2x art file by file via `data/images_hd/`, starting with the player and one world's tiles
 	- Make twins at build time instead of in the menu preload
 	- Cut the remaining per-pixel cost (silhouette outline pass, render chunk builds when the camera reaches a new row)
-- **Performance experiment: Python per-object overhead**: Hypothesis: on slower machines the game is CPU-bound by Python overhead, not GPU-bound. Every sprite, tile and particle goes through its own Python call before it reaches SDL (324 `.blit(` call sites), and particles, foliage, water, lighting, AI and hazards each run Python code for every object, every frame. Steps:
-	- Profile gameplay frames with `py-spy` and `tools.bench --profile` on the GPU renderer as well as the headless software fallback (see "GPU benchmark mode"), and rank the systems by ms per frame
-	- Check if the hypothesis holds on a weaker machine (CPU time vs GPU present time)
-	- Try the cheapest wins in the top systems: fewer draw calls per frame (cache static layers in large textures, batch sprites), numpy-vectorized particle updates, skip work for off-screen objects
-	- Write results to `docs/experiments/` with before/after frame times
 
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
@@ -51,6 +46,9 @@
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
 
+## Completed on `perf/python-overhead`
+- [x] **Performance experiment: Python per-object overhead**: Profiled the sky, cave and deep-water slices on the software fallback and the SDL2 GPU renderer, on the M1's fast cores and on its efficiency cores as a weaker CPU (`taskpolicy -b`), with `experiments/python_overhead/probe.py` (`docs/experiments/python-overhead.md`). The game is CPU-bound, not GPU-bound: the GPU finishes a frame about 0.5 ms after the CPU submits it, and on the M1 the desktop frame is capped by presentation (8.33 ms, about 3 ms of it work). Per-object Python (enemy AI and physics, foliage) is 40-45 % of the CPU frame, so removing all of it would make the CPU frame only 1.7-1.8x faster, not 10x. The cheap wins (off-screen culling, batched `fblits`) are already in place; numpy foliage would save 2-4 % and was not done. On efficiency cores the GPU path stays at 7.5-9.2 ms (inside 60 FPS); the software fallback reaches 13-18 ms, half of it spent upscaling pixels in C.
+
 ## Completed on `fix/autotile-thin-runs`
 - [x] **Auto-tile every shape**: `AUTOTILE_MAP` in `scripts/tilemap.py` now covers all 16 sets of same-type neighbours: shapes one tile thin (lone blocks, platforms, pillars) take the closest look the builder already gave them (`autotile_variant`, shared by `Tilemap.autotile` and `tools/worlds/builder.py`), so the editor's auto-tile (T) and the Shadow Duel arenas no longer leave them with a stale variant (90-94 tiles per arena showed a top-left corner). Built maps are byte-identical; the hand-built maps (0, 3-10, `data/menu.json`) had 464 tiles off the rule and now follow it (only those `variant` values changed).
 
@@ -74,4 +72,5 @@
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`
 - `tools.bench --profile` (`cProfile`): best for call counts (adds per-call overhead on hot loops)
 - macOS Instruments Time Profiler for hotspots inside `pygame-ce`/SDL
+- `experiments/python_overhead/probe.py`: frame time, CPU time, GPU wait and exclusive ms/frame per system (`--trace`) on the software or GPU renderer (`--mode gpu`); `taskpolicy -b` in front runs it on the efficiency cores, as a weaker CPU
 - LIKWID on Linux for `scripts/batch_sim.py` scaling (`likwid-topology`/`likwid-pin`, `likwid-perfctr`)
