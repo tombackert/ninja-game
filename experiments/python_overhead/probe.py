@@ -9,6 +9,8 @@ level 9, deep water level 25), frames back to back, on either renderer:
     python experiments/python_overhead/probe.py --mode gpu    # SDL2 GPU renderer, real window, no VSync
     python experiments/python_overhead/probe.py --trace       # + exclusive ms/frame per game system
     taskpolicy -b python experiments/python_overhead/probe.py # efficiency cores only (a weaker CPU)
+    python experiments/python_overhead/probe.py --variant ai_lod4,no_post   # what-if variants (variants.py)
+    python experiments/python_overhead/probe.py --scripts DIR # another scripts/ (e.g. mypyc-compiled modules)
 
 Per frame it records wall time (update, render, present) and the main
 thread's CPU time: wall time the thread did not spend on the CPU is time
@@ -25,6 +27,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import functools
+import gc
 import importlib
 import json
 import os
@@ -37,6 +40,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 
 from tools.bench import session as smod  # noqa: E402
+
+import variants  # noqa: E402  (this script's folder, before sys.path[0] moves to the sandbox)
 from tools.bench.runner import sandbox  # noqa: E402
 
 clock = time.perf_counter
@@ -72,6 +77,11 @@ TRACED = [
     ("scripts.renderer", "Renderer", "_present", "render: present/compose to window"),
     ("scripts.renderer", "Renderer", "_present_gpu", "render: present/compose to window"),
     ("scripts.renderer", "Renderer", "_render_hud", "render: HUD"),
+    ("scripts.atmosphere", "Atmosphere", "collect_lights", "render: lights (collect)"),
+    ("scripts.atmosphere", "Atmosphere", "apply_lit_post", "render: lights (pool + glows, lit worlds)"),
+    ("scripts.atmosphere", "Atmosphere", "render_glows", "render: lights (glows, open worlds)"),
+    ("scripts.atmosphere", "Atmosphere", "_add_capped", "render: lights (glows, open worlds)"),
+    ("scripts.atmosphere", "Atmosphere", "apply_vignette", "render: vignette"),
     ("scripts.atmosphere", "Atmosphere", "render_bg_and_layers", "render: sky + parallax"),
     ("scripts.atmosphere", "Atmosphere", "render_back", "render: atmosphere back"),
     ("scripts.atmosphere", "Atmosphere", "render_front", "render: atmosphere front"),
@@ -208,6 +218,7 @@ class ProbeSession(smod.Session):
 
 
 SWITCHES = {"n": 0, "cost": 0.0}
+GC = variants.GcWatch()
 
 
 def count_target_switches(s: ProbeSession) -> None:
@@ -228,8 +239,15 @@ def count_target_switches(s: ProbeSession) -> None:
 
 def play_slice(s: ProbeSession, name: str, frames: int, tracer: Tracer | None, prof=None) -> dict:
     level, kind, skip = SLICES[name]
+    gc.unfreeze()
     gs, run, rec, tick = s._prepare_slice(level, kind, skip)
     g = gs.game
+    if variants.applied("gc_freeze"):
+        # What a level load would do: collect once, then move everything that
+        # survived into the permanent generation, out of every later collection
+        gc.collect()
+        gc.freeze()
+    GC.reset()
     rows = []
     if tracer:
         tracer.reset()
@@ -259,6 +277,10 @@ def play_slice(s: ProbeSession, name: str, frames: int, tracer: Tracer | None, p
         "frames": n,
         "wall_p50": p("wall"),
         "wall_p90": p("wall", 0.9),
+        "wall_p99": p("wall", 0.99),
+        "wall_max": p("wall", 1.0),
+        "gc": {gen: {"n": len(v), "ms_total": sum(v), "ms_max": max(v, default=0.0)} for gen, v in GC.pauses.items()},
+        "gc_frozen": gc.get_freeze_count(),
         "wall_mean": statistics.fmean(r["wall"] * 1000 for r in rows),
         "cpu_mean": statistics.fmean(r["cpu"] * 1000 for r in rows),
         "update_p50": p("update"),
@@ -295,9 +317,15 @@ def main() -> None:
     ap.add_argument("--cprofile", metavar="FILE", help="cProfile the slices into FILE (pstats)")
     ap.add_argument("--repeat", type=int, default=1, help="play the slices this many times, keep the last")
     ap.add_argument("--json", metavar="FILE")
+    ap.add_argument("--scripts", metavar="DIR", help="run with this scripts/ folder instead of the working tree's")
+    ap.add_argument("--variant", default="", help="comma-separated what-if variants (variants.py)")
     args = ap.parse_args()
 
     box = sandbox()
+    if args.scripts:
+        # Another scripts/ (e.g. a copy with mypyc-compiled modules next to the .py files)
+        os.remove(os.path.join(box, "scripts"))
+        os.symlink(os.path.abspath(args.scripts), os.path.join(box, "scripts"))
     try:
         os.chdir(box)
         sys.path[0] = box
@@ -317,6 +345,8 @@ def main() -> None:
             s.step()
         if args.mode == "gpu":
             count_target_switches(s)
+        variants.apply(args.variant)
+        GC.install()
         tracer = None
         if args.trace:
             tracer = Tracer()
@@ -343,7 +373,10 @@ def main() -> None:
 
 
 def report(args, results: dict) -> None:
-    print(f"\nmode={args.mode} trace={args.trace} gpu_sync={args.gpu_sync} frames={args.frames}")
+    print(
+        f"\nmode={args.mode} trace={args.trace} gpu_sync={args.gpu_sync} frames={args.frames}"
+        f" variant={args.variant or '-'}"
+    )
     print(
         f"{'slice':6} {'wall p50':>9} {'p90':>7} {'mean':>7} {'cpu mean':>9} {'upd p50':>8} {'rnd p50':>8}"
         f" {'gpu wait':>9} {'pres p50':>9}"
@@ -354,6 +387,10 @@ def report(args, results: dict) -> None:
             f" {r['update_p50']:8.2f} {r['render_p50']:8.2f} {r['sync_p50']:9.2f} {r['present_p50']:9.2f}"
             f"   switches/frame {r['target_switches']:.1f} ({r['target_switch_ms']:.2f} ms)"
         )
+    print(f"{'slice':6} {'frames':>6} {'p99':>7} {'max':>7}  gc collections (n, total ms, max ms) per gen 0/1/2")
+    for name, r in results.items():
+        gcs = "  ".join(f"{v['n']:4d} {v['ms_total']:6.2f} {v['ms_max']:5.2f}" for v in r["gc"].values())
+        print(f"{name:6} {r['frames']:6d} {r['wall_p99']:7.2f} {r['wall_max']:7.2f}  {gcs}   frozen {r['gc_frozen']}")
     if not args.trace:
         return
     labels = sorted({k for r in results.values() for k in r["systems"]})
