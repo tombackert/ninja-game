@@ -14,6 +14,11 @@
 	- Hand-drawn 2x art file by file via `data/images_hd/`, starting with the player and one world's tiles
 	- Make twins at build time instead of in the menu preload
 	- Cut the remaining per-pixel cost (silhouette outline pass, render chunk builds when the camera reaches a new row)
+- **Performance experiment: Python per-object overhead**: Hypothesis: on slower machines the game is CPU-bound by Python overhead, not GPU-bound. Every sprite, tile and particle goes through its own Python call before it reaches SDL (324 `.blit(` call sites), and particles, foliage, water, lighting, AI and hazards each run Python code for every object, every frame. Steps:
+	- Profile gameplay frames with `py-spy` and `tools.bench --profile` on the GPU renderer as well as the headless software fallback (see "GPU benchmark mode"), and rank the systems by ms per frame
+	- Check if the hypothesis holds on a weaker machine (CPU time vs GPU present time)
+	- Try the cheapest wins in the top systems: fewer draw calls per frame (cache static layers in large textures, batch sprites), numpy-vectorized particle updates, skip work for off-screen objects
+	- Write results to `docs/experiments/` with before/after frame times
 
 ## Features & Polish
 - Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
