@@ -226,4 +226,4 @@ class TestClient:
 
 
 def test_struct_header_is_unchanged():
-    assert codec._HEADER_STRUCT.format == "!BBIIId" and struct.calcsize("!BBIIId") == 22 and PROTOCOL_VERSION == 11
+    assert codec._HEADER_STRUCT.format == "!BBIIId" and struct.calcsize("!BBIIId") == 22 and PROTOCOL_VERSION == 12

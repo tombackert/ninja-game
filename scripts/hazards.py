@@ -10,7 +10,11 @@ and headless RL stay bit-for-bit deterministic without extra snapshot state:
   not solid; touching their points costs a life.
 - **Crumbling blocks** (`crumble`, variant 0): solid, but CRUMBLE_DELAY
   frames after a player first stands on one it falls away, and comes back
-  CRUMBLE_RETURN frames later (once nobody is inside it).
+  CRUMBLE_RETURN frames later (once nobody is inside it). Which blocks crack
+  depends on where players stand, so their state is no function of the clock:
+  each block stepped on is a `Crack` (the tick it cracked), which snapshots
+  carry (`crumble_state`), and the tilemap follows the cracks
+  (`settle_crumbles`).
 - **Flame jets** (`flamejet`, variant = facing as for spikes): a solid
   nozzle block that fires a flame FLAME_REACH tiles long on a beat
   (`period`, `on`, `phase`).
@@ -31,7 +35,7 @@ and headless RL stay bit-for-bit deterministic without extra snapshot state:
 from __future__ import annotations
 
 import math
-from typing import Iterable
+from typing import Iterable, Sequence
 
 import pygame
 
@@ -520,6 +524,31 @@ def _assemble_platform_surface(width_tiles: int, parts: list | None, ts: int = 1
     return surf
 
 
+class Crack:
+    """A crumbling block stepped on at tick `start` (the tick the step is seen).
+
+    The tick it was seen in counts as the first of each countdown: the block
+    falls at `fall` and is due back at `back`, and comes back then once nobody
+    is inside it. `held` (multiplayer client only): the server was already past
+    `back` and still kept the block away, so it comes back when the server's
+    snapshots say so, not on its own.
+    """
+
+    __slots__ = ("start", "held")
+
+    def __init__(self, start: int, held: bool = False):
+        self.start = start
+        self.held = held
+
+    @property
+    def fall(self) -> int:
+        return self.start + CRUMBLE_DELAY - 1
+
+    @property
+    def back(self) -> int:
+        return self.start + CRUMBLE_DELAY + CRUMBLE_RETURN - 2
+
+
 class HazardSystem:
     """The hazards and moving elements of the loaded level.
 
@@ -538,9 +567,10 @@ class HazardSystem:
         self._spring_near: set[tuple[int, int]] = set()
         # tile -> [(rect, cause, jet or None)]: static/flame deadly zones overlapping that tile
         self.zones: dict[tuple, list] = {}
-        self.crumbling: dict[str, int] = {}  # tile key -> frames until it falls
-        self.fallen: dict[str, list] = {}  # tile key -> [tile, frames until it is back]
-        self.crumble_count = 0
+        self.cracks: dict[str, Crack] = {}  # tile key -> crack of a block stepped on (cracked or fallen)
+        self.fallen: dict[str, dict] = {}  # tile key -> tile taken out of the tilemap (fallen)
+        self._cracked: set[str] = set()  # tile keys shown cracked (variant 1)
+        self._crumble_tiles: dict[str, dict] = {}  # tile key -> tile of every crumbling block
         self.clock = 0  # ticks since the level was loaded (update() counts them)
         # Cached asset frames for zero LazyAssetMap lookup per render frame
         self._cached_assets_id: int = -1
@@ -567,7 +597,7 @@ class HazardSystem:
                 for cell in jet.cells:
                     self._zone(cell, pygame.Rect(flame_box(cell, jet.facing, ts)), "flame", jet)
             elif kind == CRUMBLE:
-                self.crumble_count += 1
+                self._crumble_tiles[f"{int(tx)};{int(ty)}"] = tile
             elif kind == MOVING_PLATFORM:
                 self.platforms.append(MovingPlatform(tile, ts))
             elif kind == SAWBLADE:
@@ -598,6 +628,13 @@ class HazardSystem:
             self._s_max_y = max(s.max_y for s in self.saws)
         else:
             self._s_min_x = self._s_max_x = self._s_min_y = self._s_max_y = 0.0
+
+        # Every crumbling block in a fixed order: snapshots name a block by its index
+        self.crumble_keys: list[str] = sorted(
+            self._crumble_tiles, key=lambda k: (self._crumble_tiles[k]["pos"][0], self._crumble_tiles[k]["pos"][1])
+        )
+        self._crumble_index: dict[str, int] = {key: i for i, key in enumerate(self.crumble_keys)}
+        self.crumble_count = len(self.crumble_keys)
 
         self.has_renderables: bool = bool(self.jets or self.platforms or self.saws or self.springs)
         self._has_update_work: bool = bool(self.platforms or self.crumble_count)
@@ -912,9 +949,12 @@ class HazardSystem:
         return len(dead_enemies)
 
     # --- tick update ----------------------------------------------------------------
-    def update(self, players: Iterable, game=None, enemies: Iterable = ()) -> None:
+    def update(
+        self, players: Iterable, game=None, enemies: Iterable = (), occupants: Iterable | None = None
+    ) -> Sequence[str]:
         """Advance one tick: the clock, moving platforms (carrying riders), saw caches,
-        and crumbling blocks."""
+        and crumbling blocks (`step_crumbles`). Returns the keys of the blocks
+        `players` cracked in this tick."""
         prev_clock = self.clock
         self.clock += 1
         curr_clock = self.clock
@@ -928,71 +968,138 @@ class HazardSystem:
                 self.step_platforms(players, prev_clock, curr_clock)
 
         if not self.crumble_count:
-            return
+            return ()
         if player_list is None:
             player_list = list(players)
+        return self.step_crumbles(player_list, game, occupants)
+
+    # --- crumbling blocks -------------------------------------------------------------
+    def step_crumbles(self, players: Sequence, game=None, occupants: Iterable | None = None) -> Sequence[str]:
+        """One tick of the crumbling blocks at `clock`: crack the blocks `players`
+        stand on, let the due ones come back once none of `occupants` (default:
+        `players`) is inside, and show the result in the tilemap. Returns the
+        keys cracked in this tick."""
+        cracked = self._crack_under(players)
+        self.settle_crumbles(game, players if occupants is None else occupants)
+        return cracked
+
+    def _crack_under(self, players: Sequence) -> Sequence[str]:
         tm = self.tilemap.tilemap
         ts = self.ts
-        for p in player_list:
+        crumble_tiles = self._crumble_tiles
+        cracked: list[str] | None = None
+        for p in players:
             if not p.collisions.get("down"):
                 continue
             r = p.rect()
             for x in (r.left, r.right - 1):
                 key = f"{x // ts};{r.bottom // ts}"
-                tile = tm.get(key)
-                if tile is not None and tile["type"] == CRUMBLE and key not in self.crumbling:
-                    self.crumbling[key] = CRUMBLE_DELAY
-                    tile["variant"] = 1  # cracked
-        broke = False
-        for key in list(self.crumbling):
-            self.crumbling[key] -= 1
-            if self.crumbling[key] <= 0:
-                del self.crumbling[key]
-                tile = tm.pop(key, None)
-                if tile is not None:
-                    if hasattr(self.tilemap, "_cache_remove_tile"):
-                        self.tilemap._cache_remove_tile(tile)
-                    tile["variant"] = 0
-                    self.fallen[key] = [tile, CRUMBLE_RETURN]
-                    broke = True
-                    if game is not None and hasattr(game, "sparks"):
-                        from scripts import dust
-                        from scripts.effects_util import spawn_hit_sparks
+                if key in crumble_tiles and key not in self.cracks and key in tm:
+                    self.cracks[key] = Crack(self.clock)
+                    if cracked is None:
+                        cracked = []
+                    cracked.append(key)
+        return cracked or ()
 
-                        spawn_hit_sparks(game, ((tile["pos"][0] + 0.5) * ts, (tile["pos"][1] + 0.5) * ts), count=6)
-                        frames = getattr(game, "assets", {}).get(CRUMBLE)
-                        rect = pygame.Rect(tile["pos"][0] * ts, tile["pos"][1] * ts, ts, ts)
-                        dust.rubble(game, rect, frames[0] if frames else None)
+    def _return_due(self, occupants: Sequence) -> None:
+        clock = self.clock
+        ts = self.ts
+        due = [key for key, crack in self.cracks.items() if not crack.held and clock >= crack.back]
+        for key in due:
+            pos = self._crumble_tiles[key]["pos"]
+            rect = pygame.Rect(pos[0] * ts, pos[1] * ts, ts, ts)
+            if any(rect.colliderect(p.rect()) for p in occupants):
+                continue  # wait until nobody stands inside it
+            del self.cracks[key]
+
+    def settle_crumbles(self, game=None, occupants: Iterable | None = None) -> None:
+        """Show every crumbling block as `cracks` say at `clock`: cracked, fallen
+        (out of the tilemap) or whole. With `occupants`, the blocks due back come
+        back first, unless one of them is inside. With `game`, a block that falls
+        throws its rubble and sparks and plays the crumble sound."""
+        if not self.cracks and not self.fallen and not self._cracked:
+            return
+        if occupants is not None and self.cracks:
+            self._return_due(list(occupants))
+        clock = self.clock
+        broke = False
+        for key, crack in self.cracks.items():
+            if clock >= crack.fall:
+                if key not in self.fallen:
+                    # Rubble and sound only while it falls, not for a late correction
+                    falling = clock < crack.back
+                    self._take_out(key, game if falling else None)
+                    broke = broke or falling
+            else:
+                if key in self.fallen:
+                    self._put_back(key)  # clock went back (client replay)
+                if key not in self._cracked:
+                    self._crumble_tiles[key]["variant"] = 1
+                    self._cracked.add(key)
+        # Every block shown cracked or fallen without a crack left is whole again
+        if len(self.fallen) + len(self._cracked) > len(self.cracks):
+            for key in [k for k in self.fallen if k not in self.cracks]:
+                self._put_back(key)
+            for key in [k for k in self._cracked if k not in self.cracks]:
+                self._crumble_tiles[key]["variant"] = 0
+                self._cracked.discard(key)
         audio = getattr(game, "audio", None)
         if broke and audio is not None:
             audio.play("crumble")  # once, however many blocks give way together
-        for key in list(self.fallen):
-            entry = self.fallen[key]
-            entry[1] -= 1
-            if entry[1] > 0:
-                continue
-            tile = entry[0]
+
+    def _take_out(self, key: str, game=None) -> None:
+        tile = self._crumble_tiles[key]
+        if self.tilemap.tilemap.pop(key, None) is not None and hasattr(self.tilemap, "_cache_remove_tile"):
+            self.tilemap._cache_remove_tile(tile)
+        tile["variant"] = 0
+        self._cracked.discard(key)
+        self.fallen[key] = tile
+        if game is not None and hasattr(game, "sparks"):
+            from scripts import dust
+            from scripts.effects_util import spawn_hit_sparks
+
+            ts = self.ts
+            spawn_hit_sparks(game, ((tile["pos"][0] + 0.5) * ts, (tile["pos"][1] + 0.5) * ts), count=6)
+            frames = getattr(game, "assets", {}).get(CRUMBLE)
             rect = pygame.Rect(tile["pos"][0] * ts, tile["pos"][1] * ts, ts, ts)
-            if any(rect.colliderect(p.rect()) for p in player_list):
-                continue  # wait until nobody stands inside it
-            tm[key] = tile
-            if hasattr(self.tilemap, "_cache_add_tile"):
-                self.tilemap._cache_add_tile(tile)
-            del self.fallen[key]
+            dust.rubble(game, rect, frames[0] if frames else None)
+
+    def _put_back(self, key: str) -> None:
+        tile = self.fallen.pop(key)
+        tile["variant"] = 0
+        self.tilemap.tilemap[key] = tile
+        if hasattr(self.tilemap, "_cache_add_tile"):
+            self.tilemap._cache_add_tile(tile)
+
+    def crumble_state(self) -> list[list[int]]:
+        """`[[index, start], ...]` of every block stepped on (cracked or fallen),
+        by index into `crumble_keys`: what a snapshot carries."""
+        index = self._crumble_index
+        return sorted([index[key], crack.start] for key, crack in self.cracks.items())
+
+    def load_crumble_state(self, entries: Iterable, server_clock: int | None = None) -> None:
+        """Take the cracks of a snapshot (`crumble_state`) in place of the own ones;
+        `settle_crumbles()` shows them. A multiplayer client passes the snapshot's
+        clock as `server_clock`: a block the server kept away past its `back` (a
+        player was inside) then waits for the server instead of coming back on its own."""
+        keys = self.crumble_keys
+        self.cracks = {}
+        for index, start in entries:
+            if 0 <= index < len(keys):
+                crack = Crack(int(start))
+                crack.held = server_clock is not None and crack.back <= server_clock
+                self.cracks[keys[index]] = crack
+
+    def predict_crack(self, key: str, start: int) -> None:
+        """Multiplayer client: the local player cracked `key` at `start` in an
+        input the server has not run yet (the snapshot's cracks win)."""
+        if key in self._crumble_tiles and key not in self.cracks:
+            self.cracks[key] = Crack(start)
 
     def restore(self) -> None:
         """Put every fallen or cracking block back whole and reset cosmetic spring timers (respawn)."""
-        tm = self.tilemap.tilemap
-        for key, (tile, _left) in self.fallen.items():
-            tile["variant"] = 0
-            tm[key] = tile
-            if hasattr(self.tilemap, "_cache_add_tile"):
-                self.tilemap._cache_add_tile(tile)
-        for key in self.crumbling:
-            if key in tm:
-                tm[key]["variant"] = 0
-        self.fallen.clear()
-        self.crumbling.clear()
+        self.cracks.clear()
+        self.settle_crumbles()
         for pad in self.springs:
             pad.triggered_at = -1000
 

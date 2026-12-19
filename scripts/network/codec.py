@@ -289,6 +289,8 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     # ... and a projectile's range
     "max_range",
     "traveled",
+    # Protocol 12: crumbling blocks in snapshots
+    "crumbles",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

@@ -12,7 +12,9 @@ import pytest
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["NINJA_GAME_TESTING"] = "1"
 
+from scripts import bubble  # noqa: E402
 from scripts.entities import Enemy  # noqa: E402
+from scripts.hazards import CRUMBLE_DELAY, CRUMBLE_RETURN  # noqa: E402
 from scripts.multiplayer_state import MultiplayerGameState  # noqa: E402
 from scripts.network.delta import apply_delta, compute_delta  # noqa: E402
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame  # noqa: E402
@@ -704,3 +706,112 @@ def test_multiplayer_state_shows_the_opened_item_blocks_and_tells_what_was_found
     assert local.run_weapon == "Default" and local.lives == me.lives
     texts = [p.text for p in st._game.popups.items]
     assert any("LOST" in t for t in texts), texts
+
+
+# --- Crumbling blocks: the same on the server and every client --------------
+
+CRUMBLE_KEY = "7;-31"  # a crumbling block in level 5 with room to stand on it
+
+
+def _crumble_shown(hazards: Any, tilemap: Any) -> str:
+    if CRUMBLE_KEY in hazards.fallen:
+        return "fallen"
+    return "cracked" if tilemap.tilemap[CRUMBLE_KEY]["variant"] == 1 else "whole"
+
+
+def test_snapshot_delta_and_codec_carry_the_crumbling_blocks():
+    from scripts.network.codec import decode_packet, encode_packet
+
+    hg = HeadlessGame(level=5, mode=MODE_COOP, countdown_ticks=0)
+    hg.enemies = []
+    friend = hg.add_player(2, name="Max")
+    s0 = SnapshotService.capture(hg, include_rng=False, network=True)
+    assert s0.crumbles == []
+
+    friend.pos = [7 * 16 + 4.0, -31 * 16 - 15.0]
+    friend.velocity = [0, 0]
+    for _ in range(3):
+        hg.simulate_tick()
+    s1 = SnapshotService.capture(hg, include_rng=False, network=True)
+    index = hg.hazards.crumble_keys.index(CRUMBLE_KEY)
+    assert s1.crumbles == [[index, hg.hazards.cracks[CRUMBLE_KEY].start]]
+
+    delta = compute_delta(s0, s1)
+    assert apply_delta(s0, delta).crumbles == s1.crumbles
+    assert "crumbles" not in compute_delta(s1, s1)  # unchanged cracks cost nothing
+
+    for payload in (SnapshotService.serialize(s1), delta):
+        decoded = decode_packet(encode_packet(1, 0, 0, 0.0, Message("snapshot", {"data": payload})))
+        assert decoded is not None
+        assert decoded[-1].payload["data"]["crumbles"] == s1.crumbles
+    assert SnapshotService.deserialize(SnapshotService.serialize(s1)).crumbles == s1.crumbles
+
+
+@pytest.mark.parametrize(
+    "stander, floating",
+    [(1, False), (2, False), (2, True)],
+    ids=["local player", "other player", "other player, local one in a bubble"],
+)
+def test_crumbling_blocks_fall_and_come_back_on_the_same_tick_on_server_and_client(stander, floating):
+    """Whoever stands on a crumbling block, the client takes it away and puts it
+    back on the very hazard tick the server does (before, a client cracked only
+    the blocks its own player stood on)."""
+    from game import Game
+
+    hg = HeadlessGame(level=5, mode=MODE_COOP, countdown_ticks=0)
+    hg.enemies = []
+    hg.collectables = {}
+    players = {1: hg.add_player(1, name="Tom"), 2: hg.add_player(2, name="Max")}
+    st = MultiplayerGameState(player_name="Tom")
+    st._game = Game(fullscreen=False, level=5)
+    st._game.predicting = True
+    st._client = _FakeClient(level=5, mode=MODE_COOP, player_id=1)
+    st._my_player_id = 1
+    st._connected = True
+    st._setup_level(5)
+
+    players[stander].pos = [7 * 16 + 4.0, -31 * 16 - 15.0]
+    players[stander].velocity = [0, 0]
+    if floating:
+        bubble.enter(players[1])
+    server: dict = {}
+    client: dict = {}
+    for _ in range(CRUMBLE_DELAY + CRUMBLE_RETURN + 20):
+        hg.simulate_tick()
+        server[hg.hazards.clock] = _crumble_shown(hg.hazards, hg.tilemap)
+        st._client.push_snapshot(SnapshotService.capture(hg, include_rng=False, network=True))
+        st.update(1 / 60)
+        hz = st._game.hazards
+        client[hz.clock] = _crumble_shown(hz, st._game.tilemap)
+        if floating:  # inside the block's place all along: a bubble holds nothing up
+            players[1].bubble = True
+            players[1].pos = [7 * 16 + 4.0, -31 * 16.0]
+
+    def changes(shown: dict) -> list:
+        return [(t, s) for t, s in sorted(shown.items()) if s != shown.get(t - 1, s)]
+
+    assert [s for _t, s in changes(server)] == ["cracked", "fallen", "whole"]
+    # Gone and back on the same ticks; the client only sees the other
+    # player's step a snapshot late, so its crack may show a tick later
+    assert [c for c in changes(client) if c[1] != "cracked"] == [c for c in changes(server) if c[1] != "cracked"]
+    if stander == 1:
+        assert changes(client) == changes(server)
+
+
+def test_predicted_cracks_stay_until_the_server_ran_their_input():
+    from game import Game
+
+    st = MultiplayerGameState(player_name="Tom")
+    st._game = Game(fullscreen=False, level=5)
+    st._client = _FakeClient(level=5, mode=MODE_COOP, player_id=1)
+    st._setup_level(5)
+    hz = st._game.hazards
+
+    st._record_predicted_cracks(10, [CRUMBLE_KEY], 40)
+    hz.load_crumble_state([], server_clock=38)  # a snapshot before input 10 ran
+    st._repredict_cracks(9)
+    assert hz.cracks[CRUMBLE_KEY].start == 40
+
+    hz.load_crumble_state([], server_clock=41)  # input 10 ran: the server saw no step there
+    st._repredict_cracks(10)
+    assert CRUMBLE_KEY not in hz.cracks and st._predicted_cracks == {}
