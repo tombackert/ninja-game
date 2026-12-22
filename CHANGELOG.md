@@ -6,6 +6,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 - **Loading screen in the browser:** Instead of a plain "Loading..." box, the browser version now shows the game's logo and a progress bar with a running ninja, so you can see how far the first download is.
 - **Correct desktop systems in the browser's multiplayer screen:** It no longer promises a Linux download; the ready-made desktop versions are for Windows and macOS.
+- **The ninja opens the game:** When the game starts, the ninja dashes in, cuts the logo free and somersaults into the world behind the menu. It takes just over a second, and any key or click skips it.
 
 ## [v3.6.3](docs/release-notes/v3.6.3.md) — 2026-12-16
 

@@ -497,6 +497,14 @@ class MenuDemo:
             else:
                 pygame.transform.scale(picture, surface.get_size(), surface)
 
+    def ninja_on_screen(self, size: Tuple[int, int]) -> Tuple[Tuple[float, float], float]:
+        """The ninja's center in a window of `size`, and the window pixels per game pixel there."""
+        g: Any = self.game
+        scale = size[0] / getattr(g, "view_w", g.BASE_W)
+        body = g.player.rect()
+        left = g.scroll[0] - CAMERA_LEAD * g.BASE_W
+        return ((body.centerx - left) * scale, (body.centery - g.scroll[1]) * scale), scale
+
     def _picture(self, surface: pygame.Surface) -> pygame.Surface:
         """Where render draws: `surface`, or in the browser a buffer of the
         game's view size in `surface`'s format (upscaled onto it after)."""
