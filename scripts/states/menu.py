@@ -484,7 +484,7 @@ class WebMultiplayerInfoState(State):
         lines = [
             ("Race, Co-op & 1v1 Duel online with friend codes.", TEXT_PRIMARY),
             ("Direct UDP netcode is not available in web browsers.", TEXT_MUTED),
-            ("Free Windows / macOS / Linux build — RL Duel works here!", READY_CYAN),
+            ("Free for Windows / macOS — RL Duel works here!", READY_CYAN),
         ]
         ly = card.top + 128
         for txt, col in lines:

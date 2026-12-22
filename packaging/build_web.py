@@ -47,6 +47,13 @@ EXCLUDED_MAPS = {"scratch.json", "calibration.json"}
 WEB_MODELS = {"shadow_duel_apprentice.npz", "shadow_duel_v3.npz"}
 # Legacy ambient WAV replaced by per-world OGG ambiences.
 EXCLUDED_SFX = {"ambience.wav"}
+# Loading screen files web.tmpl asks for, shipped next to index.html.
+LOADING_ASSETS = {
+    "loading_font.ttf": ROOT / "data" / "font.ttf",
+    "loading_logo.png": ROOT / "data" / "images" / "logo.png",
+    # The default skin's run animation as one strip, which CSS steps through
+    "loading_ninja.png": ROOT / "packaging" / "loading_ninja.png",
+}
 
 MAIN_PY_TEMPLATE = '''\
 # /// script
@@ -350,6 +357,8 @@ def package_itch_zip(web_dir: Path, stage_dir: Path, out_zip: Path, out_dir: Pat
     custom_icon = stage_dir / "favicon.png"
     if custom_icon.is_file():
         shutil.copy2(custom_icon, out_dir / "favicon.png")
+    for name, src in LOADING_ASSETS.items():
+        shutil.copy2(src, out_dir / name)
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     if out_zip.exists():
