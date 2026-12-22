@@ -265,7 +265,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     elif args.map:
         sm.set(GameState(level=args.map))
     else:
-        sm.set(MenuState())
+        sm.set(MenuState(intro=True))
 
     def _start_hosting(level: int | None = None, mode: str = "race") -> None:
         """Spawn the dedicated server and enter the game as host."""

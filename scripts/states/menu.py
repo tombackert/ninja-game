@@ -11,6 +11,7 @@ from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
+from scripts.title_intro import TitleIntro
 from scripts.ui_widgets import BackButton, ScrollableListWidget
 from scripts.version import VERSION
 
@@ -22,7 +23,8 @@ class MenuState(State):
     gpu_native = True
     name = "MenuState"
 
-    def __init__(self) -> None:
+    def __init__(self, intro: bool = False) -> None:
+        """`intro`: play the title's entrance first (when the game starts)."""
         from scripts.collectableManager import CollectableManager
         from scripts.displayManager import DisplayManager
         from scripts.localization import LocalizationService
@@ -64,6 +66,11 @@ class MenuState(State):
         self._best_times: dict = LevelsState._load_best_times()
         self._link_hits: list[tuple[pygame.Rect, str]] = []
         self._hover_pos: tuple[int, int] | None = None
+        self.intro: TitleIntro | None = None
+        if intro:
+            skin = settings.selected_skin
+            paths = CollectableManager.SKIN_PATHS
+            self.intro = TitleIntro(paths[skin] if 0 <= skin < len(paths) else "default")
 
     def pointer_widgets(self):
         return (self.list_widget,)
@@ -72,6 +79,9 @@ class MenuState(State):
         from scripts.menu_theme import click_link_pill
         from scripts.settings import settings
 
+        if self.intro is not None and any(e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) for e in events):
+            self.intro = None  # a press ends the entrance and does nothing else
+            return
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
@@ -82,7 +92,13 @@ class MenuState(State):
                     ui_sound("menu_select")
                     return
 
+    @property
+    def accepts_input(self) -> bool:
+        return self.intro is None
+
     def handle_actions(self, actions: Sequence[str]) -> None:
+        if not self.accepts_input:
+            return
         for act in actions:
             if act == "menu_up":
                 self.list_widget.move_up()
@@ -94,6 +110,10 @@ class MenuState(State):
                 self.quit_requested = True
 
     def update(self, dt: float) -> None:
+        if self.intro is not None:
+            self.intro.update(dt)
+            if self.intro.done:
+                self.intro = None
         if self.enter:
             idx = self.list_widget.selected_index
             key = self.options_keys[idx]
@@ -202,6 +222,9 @@ class MenuState(State):
         if not drawn:
             UI.render_menu_bg(surface, self.display, self.bg)
             surface.blit(self._scrim((w, h)), (0, 0))
+        intro = self.intro
+        if intro is not None:
+            intro.draw_dark(surface)
 
         column_x = round(w * self.COLUMN_X)
         px = max(1, round(w / self.BASE_W))  # window pixels per game pixel
@@ -209,7 +232,11 @@ class MenuState(State):
         if logo is not None:
             bob = round(math.sin(pygame.time.get_ticks() / 700)) * px * self.LOGO_SCALE
             logo_y = round(h * 0.06) + bob
-            surface.blit(logo, (column_x - logo.get_width() // 2, logo_y))
+            logo_pos = (column_x - logo.get_width() // 2, logo_y)
+            if intro is not None:
+                intro.draw_logo(surface, logo, logo_pos, px)
+            else:
+                surface.blit(logo, logo_pos)
             card_top = round(h * 0.06) + logo.get_height() + round(h * 0.04)
         else:
             UI.render_menu_title(surface, self.loc.translate("menu.title"), column_x, round(h * 0.14))
@@ -224,6 +251,10 @@ class MenuState(State):
         card_top = min(card_top, max(20, h - card_h - 52))
         card = pygame.Rect(0, card_top, card_w, card_h)
         card.centerx = max(card_w // 2 + 16, min(column_x, w // 2 - card_w // 2 - 12))
+        edge = 0  # how far outside their places the strips at the top and bottom are
+        if intro is not None:
+            card.x -= intro.menu_shift(card.right + 16)
+            edge = intro.edge_shift(64)
         draw_card(surface, card)
 
         # Active level header inside top of card
@@ -272,7 +303,7 @@ class MenuState(State):
 
         # Top-right compact HUD-style player profile strip (Coins + Campaign progress)
         if w >= 640:
-            coin_rect = draw_coin_pill(surface, self.cm.coins, w - 20, 18, align="right")
+            coin_rect = draw_coin_pill(surface, self.cm.coins, w - 20, 18 - edge, align="right")
             all_levels = self.progress.levels or []
             total_lvls = max(1, len(all_levels))
             cleared_lvls = sum(1 for lid in all_levels if str(lid) in self._best_times)
@@ -280,7 +311,7 @@ class MenuState(State):
             gold_count = sum(1 for lid in all_levels if medal_for_time(lid, self._best_times.get(str(lid))) == "gold")
             prog_w = 228
             prog_h = 34
-            prog_rect = pygame.Rect(coin_rect.left - 10 - prog_w, 18, prog_w, prog_h)
+            prog_rect = pygame.Rect(coin_rect.left - 10 - prog_w, 18 - edge, prog_w, prog_h)
             draw_pill(surface, prog_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4)
             p_font = UI.get_font(12)
             UI.draw_text_with_outline(
@@ -321,7 +352,7 @@ class MenuState(State):
             font=hint_font,
             text=hint,
             x=card.centerx,
-            y=h - 26,
+            y=h - 26 + edge,
             text_color=TEXT_MUTED,
             center=True,
             scale=2,
@@ -333,12 +364,15 @@ class MenuState(State):
                 surface,
                 [whats_new, *community_links()],
                 right=w - 56 if web_runtime.is_web() else w - 20,
-                bottom=h - 14,
+                bottom=h - 14 + edge,
                 hover_pos=self._hover_pos,
                 dot_urls=(WHATS_NEW_URL,) if settings.whats_new_unseen else (),
             )
         else:
             self._link_hits = []
+        if intro is not None and logo is not None:
+            landing, size = demo.ninja_on_screen((w, h)) if demo is not None else ((w * 0.67, h * 0.5), float(px))
+            intro.draw_ninja(surface, logo.get_rect(topleft=logo_pos), px, landing, size)
 
 
 class WebMultiplayerInfoState(State):

@@ -105,12 +105,18 @@ class SkinPreview:
         """Frame of one move of the current skin at `ticks` (timing as in game.py)."""
         if self.path is None:
             return None
+        frames = self.anim_frames(anim)
+        dur = next((d for a, d, _ in SEQUENCE if a == anim), 6)
+        return frames[int(ticks // dur) % len(frames)]
+
+    def anim_frames(self, anim: str) -> list[pygame.Surface]:
+        """All frames of one move of the current skin."""
+        assert self.path is not None
         key = (self.path, anim)
         frames = SkinPreview._anims.get(key)
         if frames is None:
             frames = SkinPreview._anims[key] = _load_frames(self.path, anim)
-        dur = next((d for a, d, _ in SEQUENCE if a == anim), 6)
-        return frames[int(ticks // dur) % len(frames)]
+        return frames
 
     @classmethod
     def backdrop(cls) -> pygame.Surface:
