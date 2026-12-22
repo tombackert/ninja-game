@@ -40,6 +40,7 @@
 - Map hot reload during development
 
 ## Architecture, Code Quality & Tooling
+- Software renderer (`NINJA_GPU=0`): open worlds composed at game resolution, as the web build's switches `compose_world_at_game_res` + `direct_world_upscale` do, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1). Visible: clouds and parallax layers move in whole game pixels, and the camera loses its sub-pixel glide (`docs/experiments/python-overhead.md`, "Software renderer")
 - Quality step for slow machines (no foliage, motes, glows: 13-32 % of the GPU frame, gameplay untouched), if the web build misses 60 FPS on slower hardware (`docs/experiments/python-overhead.md`, round 2 #9)
 - Ensure settings load deterministically from memory (decouple remaining singleton/file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py`, and `scripts/hud.py`
