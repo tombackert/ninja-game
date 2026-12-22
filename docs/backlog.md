@@ -40,7 +40,6 @@
 - Map hot reload during development
 
 ## Architecture, Code Quality & Tooling
-- Freeze the heap after a level load: `gc.unfreeze()`, `gc.collect()`, `gc.freeze()` at the end of `Game.load_level` takes the 7-13 ms gen-2 collections out of gameplay for ~1 ms at level start (`docs/experiments/python-overhead.md`, round 2 #8)
 - Quality step for slow machines (no foliage, motes, glows: 13-32 % of the GPU frame, gameplay untouched), if the web build misses 60 FPS on slower hardware (`docs/experiments/python-overhead.md`, round 2 #9)
 - Ensure settings load deterministically from memory (decouple remaining singleton/file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py`, and `scripts/hud.py`
