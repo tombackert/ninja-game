@@ -592,3 +592,39 @@ def test_poll_web_gamepads_bridge_and_fallback(monkeypatch: pytest.MonkeyPatch) 
     blocked_win = SimpleNamespace(navigator=SimpleNamespace(getGamepads=_blocked))
     monkeypatch.setattr(web_runtime, "_browser_window", lambda: blocked_win)
     assert web_runtime.poll_web_gamepads() == []
+
+
+def test_web_loading_screen_assets_match_the_template() -> None:
+    import importlib.util
+    import re
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("ninja_build_web", root / "packaging" / "build_web.py")
+    assert spec is not None and spec.loader is not None
+    build_web = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_web)
+
+    # The build ships exactly the files the page asks for
+    tmpl = (root / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    assert set(re.findall(r"loading_\w+\.\w+", tmpl)) == set(build_web.LOADING_ASSETS)
+    assert all(src.is_file() for src in build_web.LOADING_ASSETS.values())
+
+    # The strip shows the game's run frames, with their black color key transparent
+    strip = pygame.image.load(build_web.LOADING_ASSETS["loading_ninja.png"])
+    run_dir = root / "data" / "images" / "entities" / "player" / "default" / "run"
+    frames = [pygame.image.load(run_dir / f"{i}.png") for i in range(len(list(run_dir.glob("*.png"))))]
+    w, h = frames[0].get_size()
+    assert strip.get_size() == (w * len(frames), h)
+    assert f"steps({len(frames)})" in tmpl
+    for i, frame in enumerate(frames):
+        for x in range(w):
+            for y in range(h):
+                color, got = frame.get_at((x, y)), strip.get_at((i * w + x, y))
+                if color[:3] == (0, 0, 0) or color.a == 0:
+                    assert got.a == 0
+                else:
+                    assert got == color
+
+    # Python tells the page when the game runs, so the screen can fade out
+    assert "platform.window.__ninjaLoaded()" in tmpl
+    assert "window.__ninjaLoaded = function" in tmpl

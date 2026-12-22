@@ -42,19 +42,16 @@ async def custom_site():
     if not platform.window.MM.UME:
         __import__(__name__).__file__ = main
         msg = "Click or tap to start Ninja Game"
-        platform.window.infobox.innerText = msg
+        platform.window.loadlabel.innerText = msg
         while not platform.window.MM.UME:
             await asyncio.sleep(.1)
 
     await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
     __import__(__name__).__file__ = main
 
-    def ui_callback(pkg):
-        platform.window.infobox.innerText = f"Loading {pkg}..."
+    await shell.source(main)
 
-    await shell.source(main, callback=ui_callback)
-
-    platform.window.infobox.style.display = "none"
+    platform.window.__ninjaLoaded()
     platform.window.config.gui_divider = 1
     platform.window.window_resize()
     if hasattr(platform.window, "__ninjaFocusCanvas"):
@@ -89,15 +86,124 @@ config = {
     fb_ar   : 1.77,
     fb_width : "{{cookiecutter.width}}",
     fb_height : "{{cookiecutter.height}}"
-}
+};
 
-function show_infobox() {
-    infobox.style.display = "block";
-    const w = infobox.offsetWidth;
-    const h = infobox.offsetHeight;
-    infobox.style.left = ((window.innerWidth - w) / 2) + "px";
-    infobox.style.top = ((window.innerHeight - h) / 2) + "px";
-}
+// Fill the loading bar from the bytes that arrive. Installed before pythons.js,
+// which starts the downloads: the runtime files, then the game, then the wheels.
+(function initLoadingProgress() {
+    // weight: MB over the wire. size: unpacked bytes, which is what the browser
+    // reports for gzipped files (their Content-Length is the packed size). Both
+    // are for pygbag 0.9.3; a stale value only makes the bar move less evenly.
+    const parts = [
+        { match: /\/main\.data$/, weight: 4.5, size: 6668609 },
+        { match: /\/main\.wasm$/, weight: 4.6 },
+        { match: /\.apk$/, weight: 8.0 },
+        { match: /\/numpy-[^/]*\.whl$/, weight: 3.1, size: 12461368 },
+        { match: /\/pygame_ce-[^/]*\.whl$/, weight: 1.5 },
+    ];
+    const [data, wasm] = parts;
+    const totalWeight = parts.reduce((sum, p) => sum + p.weight, 0);
+    const DOWNLOAD_SHARE = 0.92; // the rest is Python starting the game
+    let shown = 0;
+
+    for (const p of parts) p.done = 0;
+
+    function partFor(url) {
+        const path = String(url).split(/[?#]/)[0];
+        return parts.find((p) => p.match.test(path));
+    }
+
+    function move(fraction) {
+        document.getElementById("loadfill").style.transform = `scaleX(${fraction})`;
+        document.getElementById("loadrunner").style.transform = `translateX(${fraction * 100}%)`;
+    }
+
+    function render() {
+        const screen = document.getElementById("loading");
+        if (!screen) return;
+        const loaded = parts.reduce((sum, p) => sum + p.weight * p.done, 0) / totalWeight;
+        if (loaded >= 0.999) {
+            // Python blocks the page from here on; the CSS transition keeps moving
+            screen.classList.add("starting");
+            document.getElementById("loadlabel").textContent = "STARTING";
+            document.getElementById("loadpercent").textContent = "";
+            move(1);
+            return;
+        }
+        shown = Math.max(shown, loaded * DOWNLOAD_SHARE);
+        move(shown);
+        document.getElementById("loadpercent").textContent = `${Math.floor(shown * 100)}%`;
+    }
+
+    // Called by the page's Python code once the game runs
+    window.__ninjaLoaded = function () {
+        const screen = document.getElementById("loading");
+        screen.classList.add("done");
+        setTimeout(() => { screen.hidden = true; }, 500);
+    };
+
+    function progress(part, loaded, total) {
+        const size = part.size || total;
+        if (!size) return;
+        part.done = Math.max(part.done, Math.min(1, loaded / size));
+        // Reading main.wasm here would cost the browser's compiled-code cache, so
+        // it follows main.data: same server, same start, nearly the same size.
+        if (part === data) wasm.done = Math.max(wasm.done, part.done * 0.95);
+        render();
+    }
+
+    function finish(part) {
+        if (part.done === 1) return;
+        part.done = 1;
+        render();
+    }
+
+    // Also covers cached files and any download the hooks below do not see
+    try {
+        new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+                const part = partFor(entry.name);
+                if (part) finish(part);
+            }
+        }).observe({ type: "resource", buffered: true });
+    } catch (_) {}
+
+    const nativeOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url) {
+        const part = partFor(url);
+        if (part) {
+            this.addEventListener("progress", (ev) => progress(part, ev.loaded, ev.total));
+            this.addEventListener("load", () => finish(part));
+        }
+        return nativeOpen.apply(this, arguments);
+    };
+
+    const nativeFetch = window.fetch;
+    window.fetch = async function (input) {
+        const response = await nativeFetch.apply(this, arguments);
+        const part = partFor((input && input.url) || input);
+        if (!part || part === wasm || !response.ok || !response.body || !window.TransformStream) {
+            return response;
+        }
+        const total = Number(response.headers.get("Content-Length"));
+        let loaded = 0;
+        const counter = new TransformStream({
+            transform(chunk, controller) {
+                loaded += chunk.byteLength;
+                progress(part, loaded, total);
+                controller.enqueue(chunk);
+            },
+            flush() {
+                finish(part);
+            },
+        });
+        return new Response(response.body.pipeThrough(counter), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        });
+    };
+})();
 
 // Track Web Audio contexts and media elements before pythons.js / SDL2 start so
 // Safari autoplay rejections never trigger pygbag's alert() popup and
@@ -591,6 +697,7 @@ function show_infobox() {
     <meta name="apple-mobile-web-app-capable" content="yes"/>
 
     <link rel="icon" type="image/png" href="favicon.png" sizes="64x64">
+    <link rel="preload" href="loading_font.ttf" as="font" type="font/ttf" crossorigin>
 
     <style>
         html, body {
@@ -608,43 +715,116 @@ function show_infobox() {
             display: none !important;
         }
 
-        #transfer {
+        /* Loading screen in the look of the title menu (scripts/menu_theme.py) */
+        @font-face {
+            font-family: "Press Start 2P";
+            src: url("loading_font.ttf") format("truetype");
+            font-display: block;
+        }
+
+        #loading {
             position: fixed;
             inset: 0;
+            z-index: 999999;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 12px;
             background: #0a0f1c;
-            z-index: 100;
-        }
-
-        #status {
-            font-weight: 600;
-            font-size: 14px;
-            letter-spacing: 0.04em;
-            color: #96afc8;
-        }
-
-        #progress {
-            height: 10px;
-            width: 280px;
-            accent-color: #449dd1;
-        }
-
-        #infobox {
-            position: fixed;
-            background: rgba(16, 23, 40, 0.94);
             color: #f4f6fc;
-            border: 2px solid #449dd1;
-            border-radius: 6px;
-            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
-            font-weight: 600;
-            font-size: 15px;
-            letter-spacing: 0.03em;
-            padding: 14px 26px;
-            z-index: 999999;
+            font: 16px/1 "Press Start 2P", monospace;
+            cursor: default;
+            user-select: none;
+            transition: opacity 0.4s ease-out;
+        }
+
+        #loading.done {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #loading img {
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        #loadlogo {
+            width: 336px;
+            height: 124px;
+            margin-bottom: 36px;
+        }
+
+        #loadtrack {
+            width: 336px;
+        }
+
+        #loadrunner {
+            height: 54px;
+            transition: transform 0.25s linear;
+        }
+
+        #loadninja {
+            width: 42px;
+            height: 54px;
+            margin-left: -21px;
+            overflow: hidden;
+            /* Pixel outline: the dark suit would vanish on the dark background */
+            filter: drop-shadow(3px 0 #35507a) drop-shadow(-3px 0 #35507a) drop-shadow(0 -3px #35507a);
+        }
+
+        #loadninja img {
+            width: 336px;
+            height: 54px;
+            animation: ninja-run 0.6s steps(8) infinite;
+        }
+
+        @keyframes ninja-run {
+            to { transform: translateX(-100%); }
+        }
+
+        #loadbar {
+            height: 12px;
+            margin: 4px 0;
+            background: #141c2e;
+            box-shadow: 0 -4px #449dd1, 0 4px #449dd1, -4px 0 #449dd1, 4px 0 #449dd1;
+        }
+
+        #loadfill {
+            height: 100%;
+            background: linear-gradient(#d6f6ff 4px, #76e2ff 4px);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.25s linear;
+        }
+
+        .starting #loadfill,
+        .starting #loadrunner {
+            transition: transform 1.5s ease-out;
+        }
+
+        #loadstatus {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+            line-height: 1.5;
+        }
+
+        #loadpercent {
+            color: #76e2ff;
+        }
+
+        #loadhint {
+            margin-top: 28px;
+            color: #96afc8;
+            font-size: 10px;
+            line-height: 2;
+            text-align: center;
+        }
+
+        @media (max-width: 400px), (max-height: 340px) {
+            #loadlogo { width: 252px; height: 93px; margin-bottom: 16px; }
+            #loadtrack { width: 252px; }
+            #loadhint { margin-top: 12px; font-size: 8px; }
         }
 
         div.emscripten { text-align: center; }
@@ -679,12 +859,7 @@ function show_infobox() {
 </head>
 
 <body>
-    <div id="transfer" align=center>
-        <div class="emscripten" id="status">Loading Ninja Game...</div>
-        <div class="emscripten">
-            <progress value="0" max="100" id="progress"></progress>
-        </div>
-    </div>
+    <div id="transfer" hidden></div>
 
     <canvas class="emscripten" id="canvas" width="1px" height="1px"
             oncontextmenu="event.preventDefault()" tabindex=0></canvas>
@@ -692,7 +867,15 @@ function show_infobox() {
     <canvas class="emscripten" id="canvas3d" width="{{cookiecutter.width}}px" height="{{cookiecutter.height}}px"
             oncontextmenu="event.preventDefault()" tabindex=1 hidden></canvas>
 
-    <div id="infobox">Loading Ninja Game...</div>
+    <div id="loading">
+        <img id="loadlogo" src="loading_logo.png" alt="Ninja Game">
+        <div id="loadtrack">
+            <div id="loadrunner"><div id="loadninja"><img src="loading_ninja.png" alt=""></div></div>
+            <div id="loadbar"><div id="loadfill"></div></div>
+            <div id="loadstatus"><span id="loadlabel">LOADING</span><span id="loadpercent">0%</span></div>
+        </div>
+        <div id="loadhint">First load takes about 20 seconds.<br>After that it starts much faster.</div>
+    </div>
     <div id=html></div>
 
     <div id=crt class=bottomright>
@@ -747,10 +930,9 @@ function show_infobox() {
     async function custom_onload(debug_hidden) {
         pyconsole.hidden = debug_hidden;
         system.hidden = debug_hidden;
-        transfer.hidden = debug_hidden;
         info.hidden = debug_hidden;
         box.hidden = debug_hidden;
-        show_infobox();
+        loading.hidden = !debug_hidden;
     }
 
     function custom_prerun() {}
