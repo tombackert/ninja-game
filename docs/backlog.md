@@ -1,6 +1,14 @@
 # Backlog
 
 ## Next Up
+- **Remappable controls & controller detection**: A clean Controls screen under Options, for keyboard and controller. The README and the itch.io page already promise it, but no such screen exists: bindings can only be changed by hand in `data/settings.json` (`key_bindings`, `scripts/settings.py`).
+	- Rebind by pressing: select an action, press the new key or button. Warn about double bindings, offer a reset to the defaults, and never let the player lock themselves out of the menus
+	- Detect the connected controller (Switch Pro, Joy-Con, PlayStation, Xbox, generic), show its name on the screen, and update when one is plugged in or removed. `scripts/controller_input.py` already tells the families apart, but only internally
+	- Remap controller buttons too, saved per controller family. Today their layout is fixed in code and each button presses the first key bound to its action
+	- Show the buttons of the device used last (keyboard keys, or Cross / A / B ...) in the tutorial hints and menu hints, which only name keyboard keys today
+	- Cover Shadow Duel's block and shuriken, which are hard-coded (`BLOCK_KEYS`, `STAR_KEYS` in `scripts/duel/duel_state.py`), and test the browser build as well as the desktop
+- **Continue from the checkpoint after Game Over**: Losing the last life restarts the level from its beginning, even when a checkpoint banner was reached. Offer "Continue" from the last banner with full lives next to a full restart. Decide what a continued run counts for (best time, ghost, no-death bonus).
+- **Checkpoint banners in the first 26 levels without one**: Levels 41 and 1-25 (2nd to 27th in the campaign) have none; the tutorial and levels 26-40 do. Start with the long ones (7-10). Goes together with "Continue" above: most deaths in level 9 come from running out of lives, which a banner alone does not help.
 - **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible. Build it before the 2x pixel-density upgrade so each step of that upgrade can be compared.
 - **Dash wall-climb exploit**: Jumping off a wall and dashing at the right moment lets the player climb the wall indefinitely; patch it. The level tools model the trick (`dash_climbs` in `tools/worlds/planner.py`, also used by the RL guide and menu clips), so update them with the fix.
 - **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display. (Below 60 FPS single-player levels keep their speed: `CatchUp` in `scripts/frame_pacer.py`. Multiplayer and the local Shadow Duel still run one tick per frame.)
@@ -27,9 +35,12 @@
 - Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
 - Group main menu modes cleanly (Solo / Online / Shadow Duel)
 - Display equipped accessories/gear in the menu HUD
+- Touch controls for phones and tablets in the browser build (on-screen stick and buttons); today it needs a keyboard or gamepad
+- Online multiplayer in the browser build; today it is desktop only, because browsers cannot open the UDP connections it uses
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
 
 ## Campaign, Enemies & Level Pipeline
+- Ease the difficulty jump at Root Caves (level 9: 48 enemies, against 31 in the level before) and Deep Labyrinth (level 10: 34): the local death log has 33 deaths, 43 quits and 6 clears for level 9, across several versions of the map. Later levels only unlock by clearing them. Look again once "Continue" and the banners are in
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
 - Re-cast hand-placed finale enemies intentionally by kind (`Level.enemy(x, y, "turret")`, etc.)
 - Record human replays for hand levels 8–10 (currently untested by human replay)
