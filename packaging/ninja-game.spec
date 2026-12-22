@@ -36,7 +36,8 @@ def _collect_data_entries(data_root: Path) -> list[tuple[str, str]]:
     collected: list[tuple[str, str]] = []
     for entry in sorted(data_root.iterdir()):
         name = entry.name
-        if name in EXCLUDED_DATA or name.startswith("."):
+        # ".json." marks the copies kept of player files (scripts/save_file.py)
+        if name in EXCLUDED_DATA or name.startswith(".") or ".json." in name:
             continue
         if name == "maps":
             for f in sorted(entry.glob("*.json")):

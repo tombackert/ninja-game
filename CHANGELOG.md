@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Your progress is safe from crashes:** Coins, settings and best times are saved in one step with a backup copy, so a crash or power cut while saving can no longer wipe them, and a damaged file is restored or set aside instead of stopping the game at start.
 - **Multiplayer games survive broken packets:** A single malformed or hostile network packet can no longer crash a hosted game or fill its memory; it is ignored and everybody plays on.
 - **No gray flash before the title intro in the browser:** The loading screen now stays until the game has drawn its first picture.
 

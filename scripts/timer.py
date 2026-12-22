@@ -1,14 +1,25 @@
 # timer.py
-import json
-import os
+import math
 from datetime import datetime
+from typing import Any, Dict
 
 import pygame
 
-from scripts import web_runtime
+from scripts import save_file
 
 BEST_TIMES_FILE = "data/best_times.json"
 TICK_HZ = 60
+
+
+def read_best_times() -> Dict[str, Any]:
+    """Saved best times by level key (``{"time": ms, ...}``, or just ms in old
+    saves); entries without a usable time are left out."""
+    times = {}
+    for level, entry in (save_file.read(BEST_TIMES_FILE) or {}).items():
+        time = entry.get("time") if isinstance(entry, dict) else entry
+        if isinstance(time, (int, float)) and math.isfinite(time) and time >= 0:
+            times[level] = entry
+    return times
 
 
 class Timer:
@@ -90,14 +101,7 @@ class Timer:
         self.text = self.format_time(self.elapsed_time)
 
     def load_best_times(self):
-        if os.path.exists(BEST_TIMES_FILE):
-            try:
-                with open(BEST_TIMES_FILE, "r") as file:
-                    return json.load(file)
-            except json.JSONDecodeError:
-                print("Error reading best times file. Creating new one.")
-                return {}
-        return {}
+        return read_best_times()
 
     def get_best_time_value(self, level):
         val = self.best_times.get(level, float("inf"))
@@ -121,10 +125,4 @@ class Timer:
         return None
 
     def save_best_times(self):
-        payload = json.dumps(self.best_times, indent=4, sort_keys=True)
-        parent = os.path.dirname(BEST_TIMES_FILE)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(BEST_TIMES_FILE, "w") as file:
-            file.write(payload)
-        web_runtime.sync_web_file(BEST_TIMES_FILE, payload)
+        save_file.write(BEST_TIMES_FILE, self.best_times, sort_keys=True)

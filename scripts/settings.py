@@ -1,8 +1,11 @@
-import json
+import math
 import os
+from typing import Any, Dict
+
 import pygame
 
-from scripts import web_runtime
+from scripts import save_file, web_runtime
+from scripts.level_cache import list_levels
 from scripts.logger import get_logger
 from scripts.version import VERSION
 
@@ -26,6 +29,17 @@ OLD_DEFAULT_BINDINGS = {
         "shoot": [pygame.K_c],
     },
 }
+
+
+def _dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _volume(value: Any, default: float) -> float:
+    """A saved volume from 0 to 1, or ``default`` for anything that is not a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return default
+    return max(0.0, min(1.0, value))
 
 
 class Settings:
@@ -275,68 +289,64 @@ class Settings:
         return self.playable_levels.get(level, False)
 
     def load_settings(self):
-        """Load settings from the JSON file."""
-        if os.path.exists(self.SETTINGS_FILE):
-            try:
-                with open(self.SETTINGS_FILE, "r") as f:
-                    data = json.load(f)
-                    self._music_volume = data.get("music_volume", self._music_volume)
-                    self._sound_volume = data.get("sound_volume", self._sound_volume)
-                    self._selected_level = data.get("selected_level", self._selected_level)
-                    if data.get("mp_mode") in ("race", "coop", "duel"):
-                        self._mp_mode = data["mp_mode"]
-                    self.selected_editor_level = data.get("selected_editor_level", self.selected_editor_level)
-                    self.selected_weapon = data.get("selected_weapon", self.selected_weapon)
-                    self.selected_gear = data.get("selected_gear", self.selected_gear)
-                    self.selected_skin = data.get("selected_skin", self.selected_skin)
-                    # Migration safety: clamp equip indices to current lists
-                    # (WEAPONS was re-cut when the gear category was added).
-                    try:
-                        from scripts.collectableManager import CollectableManager as _CM
-
-                        if not (0 <= self.selected_weapon < len(_CM.WEAPONS)):
-                            self.selected_weapon = 0
-                        if not (0 <= self.selected_gear < len(_CM.GEAR)):
-                            self.selected_gear = 0
-                        if not (0 <= self.selected_skin < len(_CM.SKINS)):
-                            self.selected_skin = 0
-                    except Exception:  # pragma: no cover - defensive
-                        pass
-                    self.show_perf_overlay = data.get("show_perf_overlay", self.show_perf_overlay)
-                    self._ghost_enabled = bool(data.get("ghost_enabled", self._ghost_enabled))
-                    self._ghost_mode = str(data.get("ghost_mode", self._ghost_mode))
-                    camera_style = data.get("camera_style", self._camera_style)
-                    if camera_style in CAMERA_STYLES:
-                        self._camera_style = camera_style
-                    camera_zoom = data.get("camera_zoom", self._camera_zoom)
-                    if camera_zoom in CAMERA_ZOOMS:
-                        self._camera_zoom = camera_zoom
-                    self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
-                    # Saves from before "What's new" existed count as an update
-                    self._whats_new_seen = str(data.get("whats_new_seen", ""))
-                    playable_levels = data.get("playable_levels", {})
-                    # Every saved level, not only the defaults (levels 11+ were dropped on restart)
-                    for level, playable in playable_levels.items():
-                        if str(level).isdigit():
-                            self.playable_levels[int(level)] = playable
-
-                    # Merge loaded bindings with defaults (deep merge to preserve defaults for missing keys)
-                    loaded_bindings = data.get("key_bindings", {})
-                    for state, binds in loaded_bindings.items():
-                        if state in self.key_bindings:
-                            for action, keys in binds.items():
-                                if keys == OLD_DEFAULT_BINDINGS.get(state, {}).get(action):
-                                    self._dirty = True  # an old default: the new one replaces it
-                                    continue
-                                self.key_bindings[state][action] = keys
-
-            except (json.JSONDecodeError, IOError) as e:
-                log.warn("Error loading settings; regenerating", e)
-                self._dirty = True
-                self.flush()
-        else:
+        """Load settings from the JSON file; a field that makes no sense keeps its default."""
+        data = save_file.read(self.SETTINGS_FILE)
+        if data is None:
             self._dirty = True
             self.flush()
+            return
+        self._music_volume = _volume(data.get("music_volume"), self._music_volume)
+        self._sound_volume = _volume(data.get("sound_volume"), self._sound_volume)
+        self._selected_level = save_file.number(data.get("selected_level"), self._selected_level)
+        levels = list_levels()
+        if levels and self._selected_level not in levels:
+            self._selected_level = 0
+        if data.get("mp_mode") in ("race", "coop", "duel"):
+            self._mp_mode = data["mp_mode"]
+        self.selected_editor_level = save_file.number(data.get("selected_editor_level"), self.selected_editor_level)
+        self.selected_weapon = save_file.number(data.get("selected_weapon"), self.selected_weapon)
+        self.selected_gear = save_file.number(data.get("selected_gear"), self.selected_gear)
+        self.selected_skin = save_file.number(data.get("selected_skin"), self.selected_skin)
+        # Migration safety: clamp equip indices to current lists
+        # (WEAPONS was re-cut when the gear category was added).
+        try:
+            from scripts.collectableManager import CollectableManager as _CM
+
+            if not (0 <= self.selected_weapon < len(_CM.WEAPONS)):
+                self.selected_weapon = 0
+            if not (0 <= self.selected_gear < len(_CM.GEAR)):
+                self.selected_gear = 0
+            if not (0 <= self.selected_skin < len(_CM.SKINS)):
+                self.selected_skin = 0
+        except Exception:  # pragma: no cover - defensive
+            pass
+        self.show_perf_overlay = bool(data.get("show_perf_overlay", self.show_perf_overlay))
+        self._ghost_enabled = bool(data.get("ghost_enabled", self._ghost_enabled))
+        if data.get("ghost_mode") in ("best", "last"):
+            self._ghost_mode = data["ghost_mode"]
+        if data.get("camera_style") in CAMERA_STYLES:
+            self._camera_style = data["camera_style"]
+        if data.get("camera_zoom") in CAMERA_ZOOMS:
+            self._camera_zoom = data["camera_zoom"]
+        self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
+        # Saves from before "What's new" existed count as an update
+        self._whats_new_seen = str(data.get("whats_new_seen", ""))
+        # Every saved level, not only the defaults (levels 11+ were dropped on restart)
+        for level, playable in _dict(data.get("playable_levels")).items():
+            if level.isdecimal() and len(level) <= 9:
+                self.playable_levels[int(level)] = bool(playable)
+
+        # Merge loaded bindings with defaults (deep merge to preserve defaults for missing keys)
+        for state, binds in _dict(data.get("key_bindings")).items():
+            if state not in self.key_bindings:
+                continue
+            for action, keys in _dict(binds).items():
+                if not isinstance(keys, list) or not all(type(key) is int for key in keys):
+                    continue
+                if keys == OLD_DEFAULT_BINDINGS.get(state, {}).get(action):
+                    self._dirty = True  # an old default: the new one replaces it
+                    continue
+                self.key_bindings[state][action] = keys
 
     def save_settings(self):  # backward compatibility; now conditional
         if self._dirty:
@@ -365,16 +375,9 @@ class Settings:
             "whats_new_seen": self._whats_new_seen,
             "key_bindings": self.key_bindings,
         }
-        try:
-            payload = json.dumps(data, indent=4)
-            os.makedirs(os.path.dirname(self.SETTINGS_FILE), exist_ok=True)
-            with open(self.SETTINGS_FILE, "w") as f:
-                f.write(payload)
-            web_runtime.sync_web_file(self.SETTINGS_FILE, payload)
+        if save_file.write(self.SETTINGS_FILE, data):
             self._dirty = False
             log.debug("Settings flushed")
-        except IOError as e:
-            log.error("Error saving settings", e)
 
 
 settings = Settings()

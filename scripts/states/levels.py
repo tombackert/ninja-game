@@ -129,21 +129,9 @@ class LevelsState(State):
 
     @staticmethod
     def _load_best_times() -> dict:
-        import json
+        from scripts.timer import read_best_times
 
-        from scripts.timer import BEST_TIMES_FILE
-
-        try:
-            with open(BEST_TIMES_FILE) as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            return {}
-        times = {}
-        for key, val in data.items():
-            t = val.get("time") if isinstance(val, dict) else val
-            if isinstance(t, (int, float)):
-                times[key] = t
-        return times
+        return {key: val["time"] if isinstance(val, dict) else val for key, val in read_best_times().items()}
 
     def _best_time_ms(self, level) -> int | None:
         t = self.best_times.get(str(level))

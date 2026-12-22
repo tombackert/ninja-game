@@ -1,9 +1,7 @@
-import json
-import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from scripts import death_log, item_fx, web_runtime
+from scripts import death_log, item_fx, save_file
 from scripts.collectables import HEART_IMAGE, Collectables, Heart
 
 COIN_IMAGE_PATH = "collectables/coin.png"
@@ -375,76 +373,50 @@ class CollectableManager:
         for heart in getattr(self, "hearts", []):
             heart.render(surf, offset=offset)
 
+    # Counters saved under their own name
+    _COUNTERS = (
+        "gun",
+        "ammo",
+        "rifle",
+        "shield",
+        "moon_boots",
+        "coin_magnet",
+        "lucky_charm",
+        "super_star",
+        "start_token",
+        "ninja_stars",
+        "sword",
+        "grapple_hook",
+        "red_ninja",
+        "gold_ninja",
+        "platinum_ninja",
+        "diamond_ninja",
+        "assassin",
+        "berserker",
+        "kitsune",
+    )
+
     def load_collectables(self):
-        if os.path.exists(DATA_FILE):
-            try:
-                with open(DATA_FILE, "r") as f:
-                    data = json.load(f)
-                # Backward compatibility: coin_count -> coins
-                self.coins = data.get("coins", data.get("coin_count", 0))
-                self.gun = data.get("gun", 0)
-                self.ammo = data.get("ammo", 0)
-                self.rifle = data.get("rifle", 0)
-                self.shield = data.get("shield", 0)
-                self.moon_boots = data.get("moon_boots", 0)
-                self.coin_magnet = data.get("coin_magnet", 0)
-                self.lucky_charm = data.get("lucky_charm", 0)
-                self.super_star = data.get("super_star", 0)
-                self.start_token = data.get("start_token", 0)
-                self.ninja_stars = data.get("ninja_stars", 0)
-                self.sword = data.get("sword", 0)
-                self.grapple_hook = data.get("grapple_hook", 0)
-                self.red_ninja = data.get("red_ninja", 0)
-                self.gold_ninja = data.get("gold_ninja", 0)
-                self.platinum_ninja = data.get("platinum_ninja", 0)
-                self.diamond_ninja = data.get("diamond_ninja", 0)
-                self.assassin = data.get("assassin", 0)
-                # Accept both spellings for migration
-                self.berserker = data.get("berserker", data.get("berzerker", 0))
-                self.kitsune = data.get("kitsune", 0)
-                raw_up = data.get("upgrades", {})
-                if isinstance(raw_up, dict):
-                    self.upgrades = {
-                        str(k): max(1, min(MAX_UPGRADE_LEVEL, int(v)))
-                        for k, v in raw_up.items()
-                        if k in UPGRADE_PERKS and isinstance(v, (int, float))
-                    }
-            except (json.JSONDecodeError, IOError):
-                # Ignore load errors; start with defaults
-                pass
+        data = save_file.read(DATA_FILE)
+        if data is None:
+            return  # keep the defaults
+        # Backward compatibility: coin_count -> coins, and the old spelling of berserker
+        self.coins = save_file.number(data.get("coins", data.get("coin_count")))
+        for name in self._COUNTERS:
+            setattr(self, name, save_file.number(data.get(name)))
+        if "berserker" not in data:
+            self.berserker = save_file.number(data.get("berzerker"))
+        raw_up = data.get("upgrades")
+        if isinstance(raw_up, dict):
+            self.upgrades = {
+                k: max(1, min(MAX_UPGRADE_LEVEL, save_file.number(v, 1)))
+                for k, v in raw_up.items()
+                if k in UPGRADE_PERKS and isinstance(v, (int, float))
+            }
 
     def save_collectables(self):
-        data = {
-            "coins": self.coins,
-            "gun": self.gun,
-            "ammo": self.ammo,
-            "rifle": self.rifle,
-            "shield": self.shield,
-            "moon_boots": self.moon_boots,
-            "coin_magnet": self.coin_magnet,
-            "lucky_charm": self.lucky_charm,
-            "super_star": self.super_star,
-            "start_token": self.start_token,
-            "ninja_stars": self.ninja_stars,
-            "sword": self.sword,
-            "grapple_hook": self.grapple_hook,
-            "red_ninja": self.red_ninja,
-            "gold_ninja": self.gold_ninja,
-            "platinum_ninja": self.platinum_ninja,
-            "diamond_ninja": self.diamond_ninja,
-            "assassin": self.assassin,
-            "berserker": self.berserker,
-            "kitsune": self.kitsune,
-            "upgrades": dict(self.upgrades),
-        }
-        try:
-            payload = json.dumps(data, indent=4)
-            os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
-            with open(DATA_FILE, "w") as f:
-                f.write(payload)
-            web_runtime.sync_web_file(DATA_FILE, payload)
-        except IOError:
-            pass
+        counters = {name: getattr(self, name) for name in self._COUNTERS}
+        save_file.write(DATA_FILE, {"coins": self.coins, **counters, "upgrades": dict(self.upgrades)})
 
     def is_purchaseable(self, item: str) -> bool:
         idef = self._ITEM_DEFS.get(item)
