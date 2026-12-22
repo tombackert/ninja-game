@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Correct desktop systems in the browser's multiplayer screen:** It no longer promises a Linux download; the ready-made desktop versions are for Windows and macOS.
+
 ## [v3.6.3](docs/release-notes/v3.6.3.md) — 2026-12-16
 
 - **Desktop downloads on itch.io stay up to date:** The Windows, Apple Silicon Mac and Intel Mac versions on itch.io are now replaced with every release, just like the browser version.

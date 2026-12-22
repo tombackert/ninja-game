@@ -258,7 +258,7 @@ def feedback_url() -> str:
 
 
 def desktop_download_url() -> str:
-    """URL for the free Desktop Edition (Windows/macOS/Linux with UDP multiplayer)."""
+    """URL for the free Desktop Edition (Windows/macOS with UDP multiplayer)."""
     return RELEASES_URL
 
 
