@@ -1,20 +1,23 @@
 # Release Policy & Process
 
-Releases of **Ninja Game** follow **Semantic Versioning** (`vMAJOR.MINOR.PATCH`) and are driven by **player-facing value**, not by individual commits or internal refactors.
+Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by **player-facing value**, not by individual commits or internal refactors. The number says how much is new for a player: a new `MINOR` means there is something new to play.
 
 ## When to Cut a Release
 
 | Change Type | Release? | Version Bump | Examples |
 | --- | --- | --- | --- |
-| **Crash, blocker, or broken package** affecting players | **Immediately** | `PATCH` (`vX.Y.Z+1`) | Windows Explorer startup crash (`v3.1.1`), macOS online TLS fix (`v3.1.2`), browser audio freeze |
-| **Player-facing feature wave**, new content, or major visual/audio/perf upgrade | **Yes** | `MINOR` (`vX.Y+1.0`) | New worlds/modes (Shadow Duel, Web build), mystery items, controller support, major performance wins |
-| **Generational milestone** or **breaking change** (save format, replay format, or multiplayer wire protocol) | **Yes** | `MAJOR` (`vX+1.0.0`) | First desktop release (`v3.0.0`), incompatible save/protocol overhaul |
+| **Crash, broken download, or lost saves** | **Immediately** | `PATCH` (`vX.Y.Z+1`) | Windows Explorer startup crash (`v3.1.1`), macOS online TLS fix (`v3.1.2`) |
+| **Everything else players notice**: fixes, visuals, sound, menus, controls, performance | **Collected**, at most about one release a week | `PATCH` (`vX.Y.Z+1`) | Loading screen, title intro, clean black bars (`v3.6.2`), smoother frame rate |
+| **Something new to play** | **Yes**, when it is complete | `MINOR` (`vX.Y+1.0`) | New world, mode, weapon, enemy kind or set of levels |
+| **New generation of the game**, or old saves or replays stop working | **Yes** | `MAJOR` (`vX+1.0.0`) | First desktop release (`v3.0.0`), a completely new campaign |
 | **Internal refactoring, CI, lint/mypy, docs, backlog, or tooling only** | **No** | Stay on `main` | Module splits (`scripts/states/`), Mypy/Ruff tightening, docs cleanup — rides along with the next release |
 
 ### Guiding Principles
 
 - **`main` stays releasable:** `main` is protected; every change, release prep included, lands through a pull request that passes CI (`lint` + `test`, as `./tools/ci.sh` runs them). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
-- **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready.
+- **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready. A small improvement waits there for the next release instead of getting one of its own.
+- **In doubt, `PATCH`:** However large or polished a change is, without something new to play it is a `PATCH`.
+- **Multiplayer protocol changes are no `MAJOR`:** They follow the table like any other change, but the release notes must say that everyone in a game needs the new version.
 - **One source of truth per release:** Detailed player-facing notes live in `docs/release-notes/vX.Y.Z.md` and automatically populate GitHub Releases (`.github/workflows/desktop-build.yml`) and the [changelog website](https://tombackert.github.io/ninja-game/) (`.github/workflows/pages.yml`, built by `tools/changelog_page.py`).
 
 ## Release Checklist
