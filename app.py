@@ -16,7 +16,7 @@ import pygame
 
 from scripts import gpu_renderer, perf_hud, web_runtime
 from scripts.controller_input import ControllerInput
-from scripts.frame_pacer import VSYNC_LEAD, FramePacer
+from scripts.frame_pacer import VSYNC_LEAD, CatchUp, FramePacer
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
     ArmoryState,
@@ -212,6 +212,30 @@ def _dispatch_state_transitions(
     return False
 
 
+def _update(sm: StateManager, catch_up: CatchUp, dt: float) -> int:
+    """One frame's simulation: one tick, more when frames take too long.
+
+    An extra tick is a frame without new input: the frame's events went to the
+    first one, so a key press acts once and the replay records every tick.
+    Returns the number of ticks.
+    """
+
+    def key():
+        return sm.current.catch_up_key if sm.current else None
+
+    running = key()
+    due = catch_up.begin(running)
+    sm.update(dt)
+    ticks = 1
+    while ticks < due and catch_up.time_left() and key() == running:
+        sm.handle_actions([])
+        sm.handle([])
+        sm.update(dt)
+        ticks += 1
+    catch_up.end(ticks)
+    return ticks
+
+
 async def run_async(argv: list[str] | None = None) -> None:
     caps = web_runtime.capabilities()
     web_runtime.restore_web_storage()
@@ -244,6 +268,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     screen = apply_window_mode(window_fullscreen)  # 1280x720 window, or fullscreen (F11, Options)
     pacer = FramePacer(60, vsync_lead=VSYNC_LEAD if vsync_enabled() else 0.0)
     async_pacer = web_runtime.AsyncFramePacer(60)
+    catch_up = CatchUp(60)
     latency = web_runtime.latency_probe()  # None unless the page asks for it
 
     sm = StateManager()
@@ -323,6 +348,7 @@ async def run_async(argv: list[str] | None = None) -> None:
                     audio.set_paused(True)
             await asyncio.sleep(0.25)
             async_pacer.reset()
+            catch_up.reset()
             continue
         if page_hidden:
             page_hidden = False
@@ -351,6 +377,7 @@ async def run_async(argv: list[str] | None = None) -> None:
             settings.fullscreen = window_fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
             pacer.set_vsync_lead(VSYNC_LEAD if vsync_enabled() else 0.0)
             pacer.reset()
+            catch_up.reset()
 
         # Input routing -> actions -> state handling
         current_name = sm.current.name if sm.current else ""
@@ -364,7 +391,9 @@ async def run_async(argv: list[str] | None = None) -> None:
 
         # --- Update & Render cycle ---
         t_update = time.perf_counter()
-        sm.update(dt)
+        ticks = _update(sm, catch_up, dt)
+        if ticks > 1:
+            pacer.skip(ticks - 1)
         t_render = time.perf_counter()
         perf_hud.record_update_ms((t_render - t_update) * 1000.0)
         # Mark end of work segment just after state update & render prep but before present

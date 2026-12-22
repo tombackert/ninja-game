@@ -77,6 +77,13 @@ class GameState(State):
     def game(self):  # convenience
         return self._game
 
+    @property
+    def catch_up_key(self) -> object | None:
+        """The world keeps real time below 60 FPS, but not through a level load."""
+        if getattr(self._game, "_paused_freeze", False):
+            return None
+        return (self, getattr(self._game, "loads", 0))
+
     # ------------------------------------------------------------------
     # Lifecycle
     def on_enter(self, previous: "State | None") -> None:  # pragma: no cover - simple side-effect
@@ -224,9 +231,6 @@ class GameState(State):
         Visual layering & HUD composition live in `Renderer`.
         """
         g = self._game
-        # Update internal clock to track FPS
-        g.clock.tick()
-
         # Update Audio Service (Ducking)
         g.audio.update()
 
@@ -400,6 +404,8 @@ class GameState(State):
             was_wall_slide = bool(g.player.wall_slide)
 
         g.step()
+        if replay_mgr:
+            replay_mgr.step_ghost()
 
         if g.dead or g.endpoint:
             self._input_buffer.reset()
@@ -521,6 +527,8 @@ class GameState(State):
     def render(self, surface: pygame.Surface) -> None:
         # Delegate full frame composition to Renderer.
         from scripts.renderer import Renderer
+
+        self._game.clock.tick()  # drawn frames, for the FPS display
 
         if not hasattr(self, "_renderer"):
             # Lazy construct; avoids cost during test discovery when GameState unused.

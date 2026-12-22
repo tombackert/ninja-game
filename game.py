@@ -221,6 +221,7 @@ class Game:
         self.audio.apply_volumes()
 
     def load_level(self, map_id, lives=3, respawn=False):
+        self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
         self.timer.reset(map_id)
         if hasattr(self, "popups"):
             self.popups.clear()

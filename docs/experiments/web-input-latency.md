@@ -65,4 +65,4 @@ The runs below fed random-phase keys from a script: run, jump and turn for 15 s 
 
 ## Not covered
 - Slower hardware, Firefox and Safari, and 120 Hz displays were not measured. The probe works there too (`localStorage` flag on itch.io).
-- When a machine still renders slower than 60 FPS, the simulation slows down with it (one step per frame). A fixed-timestep catch-up on the web would keep game speed. It is cheap there (update is under 1 ms), but it is a gameplay-feel decision.
+- When a machine still renders slower than 60 FPS, the simulation slows down with it (one step per frame). **Since December 2026** single-player levels make up the missed ticks (`CatchUp` in `scripts/frame_pacer.py`), in the browser and on the desktop.

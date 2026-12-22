@@ -29,6 +29,8 @@ GameApp (app.py)
  │   ├─ MenuState / LevelsState / StoreState ...
  │   ├─ GameState (The primary simulation container)
  │   └─ PauseState
+ │   (each frame: one 60 Hz tick; a single-player level runs up to 4 when frames
+ │    take too long, so the world keeps real time: CatchUp in scripts/frame_pacer.py)
  ├─ Core Systems
  │   ├─ InputRouter (Events -> Actions)
  │   ├─ AssetManager (Lazy loading, caching)
