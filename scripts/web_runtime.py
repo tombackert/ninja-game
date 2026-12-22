@@ -242,6 +242,21 @@ def is_page_closing() -> bool:
         return False
 
 
+def hide_loading_screen() -> None:
+    """Fade out the page's loading screen (web only).
+
+    Call it right after the first frame is presented: any earlier and the page
+    shows the empty canvas while the game is still setting up.
+    """
+    win = _browser_window()
+    if win is None:
+        return
+    try:
+        win.__ninjaLoaded()
+    except Exception:
+        pass
+
+
 def feedback_url() -> str:
     """Best available URL for player reviews & feedback."""
     if ITCH_URL:

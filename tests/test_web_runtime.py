@@ -625,6 +625,37 @@ def test_web_loading_screen_assets_match_the_template() -> None:
                 else:
                     assert got == color
 
-    # Python tells the page when the game runs, so the screen can fade out
-    assert "platform.window.__ninjaLoaded()" in tmpl
+    # The page leaves it to the game to say when the screen can fade out
     assert "window.__ninjaLoaded = function" in tmpl
+    assert "platform.window.__ninjaLoaded()" not in tmpl
+
+
+def test_web_loading_screen_stays_until_the_first_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import app
+
+    calls: list[str] = []
+    page = SimpleNamespace(
+        __ninjaLoaded=lambda: calls.append("loaded"),
+        __ninjaPageClosing=False,
+        document=SimpleNamespace(hidden=False),
+    )
+    frames = 0
+
+    def flip() -> None:
+        nonlocal frames
+        frames += 1
+        calls.append("frame")
+        page.__ninjaPageClosing = frames == 3
+
+    web_runtime.hide_loading_screen()  # nothing to hide on desktop
+    monkeypatch.setenv("NINJA_GPU", "0")
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
+    monkeypatch.setattr(web_runtime, "restore_web_storage", lambda: None)
+    monkeypatch.setattr(pygame.display, "flip", flip)
+    monkeypatch.setattr(pygame, "quit", lambda: None)
+    asyncio.run(app.run_async([]))
+
+    assert calls == ["frame", "loaded", "frame", "frame"]

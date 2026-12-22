@@ -308,6 +308,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     dt = 0.0
     running = True
     page_hidden = False
+    loading_screen = caps.async_frame_pacing  # the browser page covers the canvas until the first frame
     while running:
         if web_runtime.is_page_closing():
             running = False
@@ -375,6 +376,9 @@ async def run_async(argv: list[str] | None = None) -> None:
             else:
                 pygame.display.flip()
             t_done = time.perf_counter()
+            if loading_screen:
+                loading_screen = False
+                web_runtime.hide_loading_screen()
             perf_hud.record_flip_ms((t_done - t_flip) * 1000.0, is_cpu=True)
             if latency is not None:
                 latency.flip(
