@@ -34,6 +34,9 @@ LINK_WINDOW = 32
 _LINK_MASK = (1 << LINK_WINDOW) - 1
 # A forward jump this large means the peer restarted its sequence; start over
 MAX_SEQ_JUMP = 10_000
+# Send times beyond this (year 5138, infinity) are garbage: they would leave
+# the jitter estimate infinite or NaN for the rest of the session
+MAX_SEND_TIME = 1e11
 
 # How long Metric keeps values for recent() queries (HUD graphs)
 HISTORY_S = 10.0
@@ -126,7 +129,7 @@ class LinkStats:
             self._span = max(self._span, pos + 1)
             w["reordered"] += 1
 
-        if sent > 0:
+        if 0 < sent < MAX_SEND_TIME:
             # RFC 3550: J += (|D| - J) / 16, D = difference of transit times.
             # The clock offset between the machines cancels out in D.
             transit = arrival - sent

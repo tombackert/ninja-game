@@ -24,6 +24,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from scripts.logger import get_logger
 from scripts.network.client_state import ConnectionState
 from scripts.network.delta import apply_delta
 from scripts.network.interpolation import SnapshotBuffer
@@ -31,6 +32,8 @@ from scripts.network.messages import PROTOCOL_VERSION, Message
 from scripts.network.netstats import NetStats
 from scripts.network.udp_transport import UDPTransport, resolve_address
 from scripts.snapshot import SimulationSnapshot, SnapshotService
+
+log = get_logger("client")
 
 # Type alias
 Address = Tuple[str, int]
@@ -440,7 +443,12 @@ class GameClient:
             message, addr, header = result
             if addr is not None and addr != self._server_addr:
                 continue
-            self._handle_message(message)
+            try:
+                self._handle_message(message)
+            except Exception as e:
+                # A malformed message must not end the game; the next one goes on
+                self.netstats.count("bad_messages")
+                log.error(f"dropped a {message.type[:32]!r} message: {type(e).__name__}: {e}")
 
     def _handle_message(self, message: Message) -> None:
         """Dispatch a single incoming message by type."""

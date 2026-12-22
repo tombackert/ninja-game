@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Multiplayer games survive broken packets:** A single malformed or hostile network packet can no longer crash a hosted game or fill its memory; it is ignored and everybody plays on.
 - **No gray flash before the title intro in the browser:** The loading screen now stays until the game has drawn its first picture.
 
 ## [v3.6.4](docs/release-notes/v3.6.4.md) — 2026-12-22

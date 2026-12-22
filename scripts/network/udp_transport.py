@@ -293,11 +293,16 @@ class UDPTransport:
             # New highest sequence - shift bitfield
             if prev_seq >= 0:
                 shift = sequence - prev_seq
-                old_bitfield = self._ack_bitfields.get(addr, 0)
-                # Shift and set bit for previous sequence
-                new_bitfield = (old_bitfield << shift) | (1 << (shift - 1))
-                # Keep only 32 bits
-                self._ack_bitfields[addr] = new_bitfield & 0xFFFFFFFF
+                if shift > 32:
+                    # Everything seen so far left the window (and a shift by a
+                    # hostile sequence jump would build a gigabyte integer)
+                    self._ack_bitfields[addr] = 0
+                else:
+                    old_bitfield = self._ack_bitfields.get(addr, 0)
+                    # Shift and set bit for previous sequence
+                    new_bitfield = (old_bitfield << shift) | (1 << (shift - 1))
+                    # Keep only 32 bits
+                    self._ack_bitfields[addr] = new_bitfield & 0xFFFFFFFF
             self._remote_sequences[addr] = sequence
         elif sequence < prev_seq:
             # Out of order packet - set appropriate bit
