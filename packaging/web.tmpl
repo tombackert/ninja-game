@@ -51,7 +51,6 @@ async def custom_site():
 
     await shell.source(main)
 
-    platform.window.__ninjaLoaded()
     platform.window.config.gui_divider = 1
     platform.window.window_resize()
     if hasattr(platform.window, "__ninjaFocusCanvas"):
@@ -135,7 +134,7 @@ config = {
         document.getElementById("loadpercent").textContent = `${Math.floor(shown * 100)}%`;
     }
 
-    // Called by the page's Python code once the game runs
+    // Called by the game (scripts/web_runtime.py) once its first frame is on the canvas
     window.__ninjaLoaded = function () {
         const screen = document.getElementById("loading");
         screen.classList.add("done");

@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **No gray flash before the title intro in the browser:** The loading screen now stays until the game has drawn its first picture.
+
 ## [v3.6.4](docs/release-notes/v3.6.4.md) — 2026-12-22
 
 - **Loading screen in the browser:** Instead of a plain "Loading..." box, the browser version now shows the game's logo and a progress bar with a running ninja, so you can see how far the first download is.
