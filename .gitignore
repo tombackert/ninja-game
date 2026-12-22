@@ -35,6 +35,10 @@ data/online.json
 data/collectables.json
 data/best_times.json
 data/settings.json
+# ... with the copies scripts/save_file.py keeps
+data/*.json.bak
+data/*.json.damaged*
+data/*.json.tmp
 
 # Test specifiv ignores
 performance_data.csv

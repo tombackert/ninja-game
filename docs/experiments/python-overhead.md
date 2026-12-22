@@ -158,8 +158,26 @@ The full collections are the hitches: 13 ms on an M1 is about 80 ms on a 6x slow
 ### 9. Dynamic quality scaling
 One step down that leaves gameplay alone (no foliage or living decor, no ambient motes, no glows) makes the GPU frame 13-32 % faster (most in foliage-heavy sky), the software frame 5-14 %. It is the biggest single lever measured here, and the only one that needs no new backend. On the efficiency cores the GPU path already fits 60 FPS, so it matters for weaker machines than those, or for 120 Hz: drop a step when the frame time stays over budget for a second or two, as a setting first. **Worth it if** the web build on slower hardware (backlog) misses 60 FPS.
 
+## Software renderer (December 2026)
+The window compose of the software fallback was the largest system in every slice. Two changes keep every pixel (3,120 frames of 12 levels compared, with shakes and deaths) and are in the game:
+
+- **Rows copied instead of scaled** (`scripts/upscale.py`): two or three window rows repeat one level row, so the level is stretched sideways only and its rows are copied: 0.39 -> 0.30 ms, and lit worlds go straight into the frame without a second 0.12 ms copy.
+- **Drawn into the window** when it has no alpha channel (`pygame.SCALED`), without a frame buffer in between: 0.13 ms. The screen shake moves the finished picture in place.
+
+P-cores, frame p50, median of 3 interleaved runs (`probe.py --mode sw`):
+
+| | sky | cave | water |
+| :--- | ---: | ---: | ---: |
+| before | 2.98 | 2.08 | 2.25 |
+| after | 2.66 (-11 %) | 1.67 (-20 %) | 1.82 (-19 %) |
+| + open worlds at game resolution (visible) | 1.65 | 1.7 | 1.84 |
+| + one quality step down, #9 (visible) | 2.25 | 1.54 | 1.60 |
+| + both (visible) | 1.41 | 1.58 | 1.64 |
+
+Tried and dropped: skipping the empty parts of the sky's level layer (finding and drawing them costs as much as the one full blend, 0.43 ms), a premultiplied blend (0.38 instead of 0.44 ms, but converting to it costs more).
+
 ## Follow-ups
-- **Freeze the heap after a level load** (round 2, #8): no gen-2 collections in gameplay, the slowest gameplay frame 15.9 -> 13.5 ms.
+- **Freeze the heap after a level load** (round 2, #8): **done** (`scripts/heap.py`, around `Game.load_level`). No gen-2 collections in gameplay (one of 16.9 ms before, in the same campaign). It costs more at a level start than the ~1 ms measured above, which left out `gc.unfreeze()`: 4-13 ms, because the last level's objects are looked at once. Collecting before the new map is read, with the collector off while the level is built, is the cheapest order.
 - **A quality step for slow machines** (round 2, #9): 13-32 % of the GPU frame without touching gameplay; build it if the web build misses 60 FPS on slower hardware.
 - **Measure the web build on weaker hardware** (backlog: "Web build on slower hardware"). WASM Python is the real slow CPU of this game: per-pixel work there was 9 ns a pixel (`docs/experiments/web-input-latency.md`), and the same system ranking applies.
 - **Enemy count is the scaling risk.** Enemy update costs about 7 µs per enemy on a P-core and 54 µs on an E-core. A level with 150 enemies would spend 8 ms on them on a slow CPU. If levels grow that large, put enemies to sleep far off-screen (a gameplay change: replays, routes and RL need to agree).

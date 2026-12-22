@@ -3,7 +3,7 @@
 ## Next Up
 - **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible. Build it before the 2x pixel-density upgrade so each step of that upgrade can be compared.
 - **Dash wall-climb exploit**: Jumping off a wall and dashing at the right moment lets the player climb the wall indefinitely; patch it. The level tools model the trick (`dash_climbs` in `tools/worlds/planner.py`, also used by the RL guide and menu clips), so update them with the fix.
-- **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display; if frames still miss 60 FPS there, decide on a fixed-timestep catch-up so the game keeps its speed.
+- **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display. (Below 60 FPS single-player levels keep their speed: `CatchUp` in `scripts/frame_pacer.py`. Multiplayer and the local Shadow Duel still run one tick per frame.)
 - **Web benchmark history & web-vs-desktop comparison in benchmark dashboard**: Add a repeatable browser/WASM benchmark capture feeding into `docs/benchmarks/dashboard.html` (`tools/bench/dashboard_template.html`), with a historical web-performance graph alongside a web-vs-desktop comparison graph across the tracked scenes/levels.
 - **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
 	- Unify pixel-art style across all remaining legacy sprites and tiles
@@ -40,7 +40,7 @@
 - Map hot reload during development
 
 ## Architecture, Code Quality & Tooling
-- Freeze the heap after a level load: `gc.unfreeze()`, `gc.collect()`, `gc.freeze()` at the end of `Game.load_level` takes the 7-13 ms gen-2 collections out of gameplay for ~1 ms at level start (`docs/experiments/python-overhead.md`, round 2 #8)
+- Software renderer (`NINJA_GPU=0`): open worlds composed at game resolution, as the web build's switches `compose_world_at_game_res` + `direct_world_upscale` do, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1). Visible: clouds and parallax layers move in whole game pixels, and the camera loses its sub-pixel glide (`docs/experiments/python-overhead.md`, "Software renderer")
 - Quality step for slow machines (no foliage, motes, glows: 13-32 % of the GPU frame, gameplay untouched), if the web build misses 60 FPS on slower hardware (`docs/experiments/python-overhead.md`, round 2 #9)
 - Ensure settings load deterministically from memory (decouple remaining singleton/file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py`, and `scripts/hud.py`

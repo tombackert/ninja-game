@@ -40,6 +40,14 @@ class State:
     # without calling raw pygame.draw.* on the target surface set this True.
     gpu_native: bool = False
 
+    @property
+    def catch_up_key(self) -> object | None:
+        """What runs here, if several updates may be made per drawn frame to
+        keep real time on a slow machine (frame_pacer.CatchUp); None: always
+        one update per frame. It changes when the time spent must not be made
+        up, e.g. when a level was loaded."""
+        return None
+
     # Lifecycle -----------------------------------------------------
     def on_enter(self, previous: "State | None") -> None:  # pragma: no cover - default no-op
         pass

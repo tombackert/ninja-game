@@ -19,6 +19,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from scripts.logger import get_logger
 from scripts.network.client_state import ClientManager, ClientState
 from scripts.network.codec import encode_message_body
 from scripts.network.delta import compute_delta
@@ -28,12 +29,39 @@ from scripts.network.udp_transport import UDPTransport
 from scripts.weapons.armory import Armory
 from scripts.snapshot import SimulationSnapshot, SnapshotService
 
+log = get_logger("server")
+
 # Type alias
 Address = Tuple[str, int]
 
 # A gap this long between a client's inputs is an input-side network stall
 # (the client sends one input per frame, ~17 ms apart)
 INPUT_STALL_MS = 100.0
+
+# Longest player name kept from a connect request (it is part of every snapshot)
+MAX_NAME_CHARS = 32
+
+
+def _clean_name(raw: Any) -> str:
+    """A player name from an untrusted connect request."""
+    if not isinstance(raw, str):
+        return "Player"
+    return "".join(ch for ch in raw[:256] if ch.isprintable())[:MAX_NAME_CHARS].strip() or "Player"
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_action(action: Any) -> bool:
+    """A well-formed ``[seq, name]`` or ``[seq, name, tick]``."""
+    return (
+        isinstance(action, (list, tuple))
+        and len(action) in (2, 3)
+        and _is_int(action[0])
+        and isinstance(action[1], str)
+        and (len(action) == 2 or _is_int(action[2]))
+    )
 
 
 class GameServer:
@@ -175,7 +203,12 @@ class GameServer:
                 break
 
             message, addr, header = result
-            self._handle_message(message, addr)
+            try:
+                self._handle_message(message, addr)
+            except Exception as e:
+                # One packet must never end the game for everybody else
+                self.netstats.count("bad_messages")
+                log.error(f"dropped a {message.type[:32]!r} message: {type(e).__name__}: {e}")
 
     def _handle_message(self, message: Message, addr: Address) -> None:
         """Handle a single incoming message.
@@ -204,14 +237,14 @@ class GameServer:
 
     def _handle_connect_request(self, payload: Dict[str, Any], addr: Address) -> None:
         """Handle connection request from new client."""
-        player_name = payload.get("player_name", "Player")
+        player_name = _clean_name(payload.get("player_name", "Player"))
 
         # Another game version would misread our packets (clients from
         # before the version check send none and are let in)
         version = payload.get("version")
         if version is not None and version != PROTOCOL_VERSION:
             self._send_connection_reject(
-                f"Different game version (host {PROTOCOL_VERSION}, you {version}): update both games", addr
+                f"Different game version (host {PROTOCOL_VERSION}, you {str(version)[:16]}): update both games", addr
             )
             return
 
@@ -309,14 +342,7 @@ class GameServer:
         if not isinstance(actions, (list, tuple)) or not isinstance(history, (list, tuple)):
             return
         valid_history = [mv for mv in history if isinstance(mv, (list, tuple)) and len(mv) == 2]
-        valid_actions = [
-            a
-            for a in actions
-            if isinstance(a, (list, tuple))
-            and len(a) in (2, 3)
-            and not isinstance(a[0], bool)
-            and isinstance(a[0], int)
-        ]
+        valid_actions = [a for a in actions if _is_action(a)]
         # The newest snapshot the client has reconstructed: the base of its
         # next delta (inputs can arrive reordered, so only ever move forward)
         snap = payload.get("snap")
@@ -343,6 +369,8 @@ class GameServer:
             return
 
         client_time = payload.get("client_time", 0.0)
+        if not isinstance(client_time, (int, float)):
+            client_time = 0.0
         arrival = self.transport.last_arrival
         server_time = time.time()
         report = payload.get("report")

@@ -26,6 +26,12 @@ MAGIC_JSON_RAW = 0x7B  # '{': legacy raw JSON
 
 COMPRESS_THRESHOLD = 256
 
+# Limits for untrusted packets. The largest snapshot of the campaign is under
+# 3 KB uncompressed and nests 5 levels deep.
+MAX_BODY_BYTES = 256 * 1024  # a decompressed body (a 60 KB packet can hold 60 MB)
+MAX_DEPTH = 32  # nested lists / dicts
+_MAX_U32 = 0xFFFFFFFF
+
 _HEADER_STRUCT = struct.Struct("!BBIIId")
 _HEADER_SIZE = _HEADER_STRUCT.size  # 22 bytes
 
@@ -468,7 +474,7 @@ def _encode_value(
             buf.append(_T_INTERN)
             buf.append(iid)
         else:
-            raw = val.encode("utf-8")
+            raw = val.encode("utf-8", "replace")  # a lone surrogate becomes "?"
             n = len(raw)
             if n < 256:
                 buf.append(_T_STR8)
@@ -553,6 +559,7 @@ def _encode_value(
 def _decode_value(
     data: bytes,
     pos: int,
+    depth: int = 0,
     *,
     _intern=_INTERN_STRINGS,
     _unpack_u16=_UNPACK_U16,
@@ -572,6 +579,9 @@ def _decode_value(
         v = data[pos]
         return (v - 256 if v >= 128 else v), pos + 1
     if tag == _T_DICT:
+        if depth >= MAX_DEPTH:
+            raise ValueError("nested too deep")
+        depth += 1
         n = data[pos]
         pos += 1
         if n == 255:
@@ -588,8 +598,8 @@ def _decode_value(
                 k = kv - 256 if kv >= 128 else kv
                 pos += 2
             else:
-                k, pos = _decode_value(data, pos)
-            v, pos = _decode_value(data, pos)
+                k, pos = _decode_value(data, pos, depth)
+            v, pos = _decode_value(data, pos, depth)
             out_d[k] = v
         return out_d, pos
     if tag == _T_PAIR_DEC16:
@@ -605,6 +615,9 @@ def _decode_value(
         (v,) = _unpack_i16(data, pos)
         return v, pos + 2
     if tag == _T_LIST:
+        if depth >= MAX_DEPTH:
+            raise ValueError("nested too deep")
+        depth += 1
         n = data[pos]
         pos += 1
         if n == 255:
@@ -612,7 +625,7 @@ def _decode_value(
             pos += 2
         out = []
         for _ in range(n):
-            item, pos = _decode_value(data, pos)
+            item, pos = _decode_value(data, pos, depth)
             out.append(item)
         return out, pos
     if tag == _T_FALSE:
@@ -705,6 +718,37 @@ def encode_packet(
     return pack_packet(sequence, ack, ack_bitfield, send_time, magic, type_id, body)
 
 
+def _inflate(data: bytes) -> bytes:
+    """zlib.decompress with an output limit; ValueError beyond it or for a cut-off stream."""
+    stream = zlib.decompressobj()
+    out = stream.decompress(data, MAX_BODY_BYTES)
+    if not stream.eof:
+        raise ValueError("compressed body too large or incomplete")
+    return out
+
+
+def _check_json_value(value: Any, depth: int = 0) -> None:
+    """Refuse what JSON can express but the binary codec cannot: deep nesting, lone surrogates."""
+    if isinstance(value, str):
+        value.encode("utf-8")  # UnicodeEncodeError is a ValueError
+    elif isinstance(value, (dict, list)):
+        if depth >= MAX_DEPTH:
+            raise ValueError("nested too deep")
+        if isinstance(value, dict):
+            for key in value:
+                key.encode("utf-8")
+            value = value.values()
+        for item in value:
+            _check_json_value(item, depth + 1)
+
+
+def _json_u32(value: Any) -> int:
+    number = int(value)
+    if not 0 <= number <= _MAX_U32:
+        raise ValueError("header field out of range")
+    return number
+
+
 def decode_packet(data: bytes) -> Optional[Tuple[int, int, int, float, Message]]:
     """Deserialize binary or legacy JSON packet bytes into
     ``(sequence, ack, ack_bitfield, time, Message)``, or ``None`` if malformed.
@@ -719,7 +763,7 @@ def decode_packet(data: bytes) -> Optional[Tuple[int, int, int, float, Message]]
             _, type_id, seq, ack, ack_bf, send_time = _HEADER_STRUCT.unpack_from(data, 0)
             body = data[_HEADER_SIZE:]
             if magic == MAGIC_BIN_ZLIB:
-                body = zlib.decompress(body)
+                body = _inflate(body)
             pos = 0
             if type_id == _MSG_TYPE_CUSTOM:
                 tlen = body[pos]
@@ -749,18 +793,24 @@ def decode_packet(data: bytes) -> Optional[Tuple[int, int, int, float, Message]]
     # Legacy JSON / compressed-JSON fallback
     if magic == MAGIC_JSON_ZLIB or magic == MAGIC_JSON_RAW:
         try:
-            raw = zlib.decompress(data[1:]) if magic == MAGIC_JSON_ZLIB else data
+            raw = _inflate(data[1:]) if magic == MAGIC_JSON_ZLIB else data
             parsed = json.loads(raw.decode("utf-8"))
             hdr = parsed["header"]
             msg = parsed["message"]
+            msg_type, payload = msg["type"], msg["payload"]
+            if not isinstance(hdr, dict) or not isinstance(msg_type, str) or not isinstance(payload, dict):
+                return None
+            _check_json_value(msg_type)
+            _check_json_value(payload)
             return (
-                int(hdr.get("sequence", 0)),
-                int(hdr.get("ack", 0)),
-                int(hdr.get("ack_bitfield", 0)),
+                _json_u32(hdr.get("sequence", 0)),
+                _json_u32(hdr.get("ack", 0)),
+                _json_u32(hdr.get("ack_bitfield", 0)),
                 float(hdr.get("time", 0.0)),
-                Message(type=msg["type"], payload=msg["payload"]),
+                Message(type=msg_type, payload=payload),
             )
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError, UnicodeDecodeError, zlib.error):
+        # RecursionError: the JSON parser itself, on deeply nested input
+        except (KeyError, TypeError, ValueError, OverflowError, RecursionError, zlib.error):
             return None
 
     return None

@@ -394,14 +394,19 @@ class ReplayManager:
             self._remember(data.level, "best", data)
             self._save(data, "best")
 
-    def render_ghost(self, surface, offset):
+    def step_ghost(self):
+        """Advance the ghost, once per simulation tick: a frame drawn without
+        one (the pause screen) must not run it ahead of the player, and a slow
+        frame with several must not leave it behind."""
         if self.ghost and self._ghosts_enabled():
-            # Advance once per simulation tick: a frame drawn without one (the
-            # pause screen) must not run the ghost ahead of the player
             tick = getattr(self.game, "tick", None)
             if tick is None or tick != self._ghost_tick:
                 self._ghost_tick = tick
                 self.ghost.step()
+
+    def render_ghost(self, surface, offset):
+        if self.ghost and self._ghosts_enabled():
+            self.step_ghost()
             self.ghost.render(surface, offset)
 
     def _save(self, data: ReplayData, kind: str):

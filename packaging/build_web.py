@@ -249,7 +249,8 @@ def stage_project(stage_dir: Path, *, optimize: bool = True, itch_url: str = "")
 
     for entry in sorted(src_data.iterdir()):
         name = entry.name
-        if name in EXCLUDED_DATA or name.startswith("."):
+        # ".json." marks the copies kept of player files (scripts/save_file.py)
+        if name in EXCLUDED_DATA or name.startswith(".") or ".json." in name:
             continue
         dst = dst_data / name
         if name == "maps":

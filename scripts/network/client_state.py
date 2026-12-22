@@ -21,6 +21,7 @@ MAX_STEPS_PER_TICK = 2  # a backlog (a burst after a delay) catches up this fast
 HOLE_WAIT_TICKS = 3  # ticks to wait for a missing input before filling it in
 MAX_INPUT_BACKLOG = 60  # inputs (1 s); a longer backlog is skipped
 MAX_INPUT_AHEAD = 600  # inputs this far beyond the last one that ran are ignored
+MAX_LATE_ACTIONS = 32  # late actions waiting for the next step
 
 
 class ConnectionState(Enum):
@@ -180,11 +181,13 @@ class ClientState:
             seq, name = int(action[0]), str(action[1])
             if seq <= self.last_action_seq:
                 continue
-            self.last_action_seq = seq
             action_tick = int(action[2]) if len(action) > 2 else tick
+            if action_tick > tick:
+                continue  # garbage: an action is never newer than its packet, and would wait for ever
+            self.last_action_seq = seq
             if action_tick > self.last_processed_tick:
                 self.queued_actions.setdefault(action_tick, []).append(name)
-            else:
+            elif len(self.late_actions) < MAX_LATE_ACTIONS:
                 self.late_actions.append(name)
                 self.tick_counts["late_actions"] += 1
 

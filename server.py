@@ -19,8 +19,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import signal
+import sys
 import time
 
 import pygame
@@ -68,6 +70,10 @@ def main() -> None:
         help="Skip host-led lobby/results pauses (for automated E2E harnesses)",
     )
     args = parser.parse_args()
+    # Player names are printed: a console that cannot show one must not end the server
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
 
     # Initialize pygame minimally (needed for Rect in physics). Without a
     # window system the server never becomes a (windowless, hence napping)

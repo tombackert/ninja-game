@@ -65,4 +65,11 @@ The runs below fed random-phase keys from a script: run, jump and turn for 15 s 
 
 ## Not covered
 - Slower hardware, Firefox and Safari, and 120 Hz displays were not measured. The probe works there too (`localStorage` flag on itch.io).
-- When a machine still renders slower than 60 FPS, the simulation slows down with it (one step per frame). A fixed-timestep catch-up on the web would keep game speed. It is cheap there (update is under 1 ms), but it is a gameplay-feel decision.
+- When a machine still renders slower than 60 FPS, the simulation slows down with it (one step per frame). **Since December 2026** single-player levels make up the missed ticks (`CatchUp` in `scripts/frame_pacer.py`), in the browser and on the desktop.
+
+## The title menu again (December 2026)
+The menu is still the heaviest screen, so its parts were measured once more (M1, GPU renderer with the web build's switches, not in a browser). There was nothing left to save without changing the picture:
+
+- The backdrop is a real level, and it plays the heavier ones (8-48 enemies): 0.37 ms update + 1.21 ms render a frame on average, against 0.15 + 0.90 ms in level 0. The same levels cost about as much when they are played.
+- The menu's own text and buttons take 0.16-0.20 ms, about 12 % of the frame. The largest part of that which could be cached, counting the progress over all levels, is about 2 % of the frame.
+- What would help is visible: lighter levels in the backdrop, or fewer enemies in it.

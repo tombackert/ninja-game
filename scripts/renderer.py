@@ -39,6 +39,7 @@ from typing import Any, List, Optional
 import pygame
 
 from scripts import gpu_renderer, web_runtime
+from scripts.upscale import row_scaler
 
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
@@ -81,6 +82,19 @@ def _scaled_world_buffer(size, src: pygame.Surface) -> pygame.Surface:
     if buf is None:
         buf = _SCALED_WORLDS[key] = pygame.Surface(size, flags, src)
     return buf
+
+
+def _edges(window: pygame.Surface, shake) -> list:
+    """Copies of the window's edges that a picture moved by `shake` leaves
+    open, with their places: the last picture still shows there."""
+    dx, dy = shake
+    w, h = window.get_size()
+    rects = []
+    if dx:
+        rects.append(pygame.Rect(0 if dx > 0 else w + dx, 0, abs(dx), h))
+    if dy:
+        rects.append(pygame.Rect(0, 0 if dy > 0 else h + dy, w, abs(dy)))
+    return [(window.subsurface(r).copy(), r.topleft) for r in rects]
 
 
 class Renderer:
@@ -515,7 +529,16 @@ class Renderer:
         direct_target = (
             caps.direct_target_present and shake == (0, 0) and (clean or getattr(game, "outro", None) is None)
         )
-        if direct_target:
+        # A window without an alpha channel (pygame.SCALED) is opaque as well:
+        # there the shake moves the finished picture in place
+        in_window = (
+            not direct_target
+            and target_surface is pygame.display.get_surface()
+            and target_surface.get_bitsize() == 32
+            and not target_surface.get_masks()[3]
+        )
+        edges = _edges(target_surface, shake) if in_window and shake != (0, 0) else []
+        if direct_target or in_window:
             frame = target_surface
         else:
             if self._frame is None or self._frame.get_size() != size:
@@ -557,16 +580,22 @@ class Renderer:
             if (wsx, wsy) != (1, 1):
                 w, h = world.get_size()
                 scaled_size = (round(w * wsx), round(h * wsy))
-                dst = _scaled_world_buffer(scaled_size, world)
-                world = pygame.transform.scale(world, scaled_size, dst)
-            frame.blit(world, (ox, oy))
+                scaler = row_scaler(world, scaled_size)
+                if world.get_flags() & pygame.SRCALPHA:
+                    dst = _scaled_world_buffer(scaled_size, world)
+                    scaler.draw(world, dst)
+                    frame.blit(dst, (ox, oy))
+                else:
+                    scaler.draw(world, frame, (ox, oy))
+            else:
+                frame.blit(world, (ox, oy))
         # Open worlds: emissive glows and vignette over background, layers and
         # level, under the HUD (lit worlds compose both at game size)
         if atmosphere is not None and not atmosphere.owns_background:
             atmosphere.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
             atmosphere.apply_vignette(frame)
         if clean:
-            if not direct_target:
+            if frame is not target_surface:
                 target_surface.blit(frame, (0, 0))
             return False
         # The end of a run: the world drains to grey (a game over) with the
@@ -618,8 +647,11 @@ class Renderer:
             frame.blit(*hint)
         if perf is not None:
             frame.blit(*self._scaled_perf(game, perf, size))
-        if not direct_target:
+        if frame is not target_surface:
             target_surface.blit(frame, shake)
+        elif in_window and shake != (0, 0):
+            target_surface.scroll(*shake)
+            target_surface.fblits(edges)
         return irised
 
     def _present_gpu(

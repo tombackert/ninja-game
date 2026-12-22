@@ -222,11 +222,24 @@ def glow_light(color, strength: int, inner: int, outer: int) -> pygame.Surface:
         # pass in Python takes seconds
         step = 8
         cw, ch = w // step + 2, h // step + 2
+
+        def shade(dist2: float) -> Tuple[int, ...]:
+            a = strength / 255 * _smoothstep(inner, outer, math.sqrt(dist2))
+            return tuple(round(255 + (c - 255) * a) for c in color)
+
         small = pygame.Surface((cw, ch), depth=32)
+        # Only the pool shades; many of its cells lie equally far from the middle
+        small.fill(shade(outer * outer))
+        shades: Dict[float, Tuple[int, ...]] = {}
         for gy in range(ch):
+            dy2 = (gy * step - cy) ** 2
             for gx in range(cw):
-                a = strength / 255 * _smoothstep(inner, outer, math.hypot(gx * step - cx, gy * step - cy))
-                small.set_at((gx, gy), tuple(round(255 + (c - 255) * a) for c in color))
+                dist2 = (gx * step - cx) ** 2 + dy2
+                if dist2 < outer * outer:
+                    rgb = shades.get(dist2)
+                    if rgb is None:
+                        rgb = shades[dist2] = shade(dist2)
+                    small.set_at((gx, gy), rgb)
         surf = pygame.transform.smoothscale(small, (cw * step, ch * step)).subsurface((0, 0, w, h)).copy()
         _light_cache[key] = surf
     return surf

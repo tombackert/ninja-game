@@ -26,6 +26,7 @@ from scripts.entities import Enemy, Player
 from scripts.enemy_kinds import KINDS, SPAWNER_IDS, kind_for_variant
 from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
+from scripts.heap import frozen_heap
 from scripts.item_blocks import ItemBlockSystem
 from scripts.keyboardManager import KeyboardManager
 from scripts.particle_system import ParticleSystem
@@ -221,6 +222,14 @@ class Game:
         self.audio.apply_volumes()
 
     def load_level(self, map_id, lives=3, respawn=False):
+        if respawn:  # Little new on the heap
+            self._load_level(map_id, lives, respawn)
+        else:
+            with frozen_heap():
+                self._load_level(map_id, lives, respawn)
+
+    def _load_level(self, map_id, lives, respawn):
+        self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
         self.timer.reset(map_id)
         if hasattr(self, "popups"):
             self.popups.clear()
