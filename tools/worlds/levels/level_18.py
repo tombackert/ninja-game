@@ -103,4 +103,5 @@ def build() -> Level:
     lv.rect(205, 10, 207, 11)  # landing pad
     lv.flag(206, 9)
     lv.wp(206, 9, label="flag")
+    lv.checkpoint(134, 27)  # halfway
     return lv

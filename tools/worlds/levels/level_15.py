@@ -142,4 +142,5 @@ def build() -> Level:
     lv.rect(zx + 7, top - 1, zx + 9, top - 1)  # flag pedestal
     lv.flag(zx + 8, top - 2)
     lv.wp(zx + 8, top - 2, label="flag")
+    lv.checkpoint(94, 17)  # halfway
     return lv

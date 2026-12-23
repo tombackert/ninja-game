@@ -123,4 +123,5 @@ def build() -> Level:
     # Flooded cave turret sentries & dry exit guards
     for ex, ey in ((51, 27), (62, 33), (87, 39), (147, 15), (162, 15)):
         lv.enemy(ex, ey)
+    lv.checkpoint(80, 33)  # halfway
     return lv

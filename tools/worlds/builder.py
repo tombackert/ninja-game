@@ -206,7 +206,7 @@ class Level:
         """Checkpoint banner (scripts/checkpoints.py) standing on the ground under
         air tile (x, y): a player who touches it respawns at (x, y). Offgrid, as
         its banner is two tiles tall. One per level, halfway, where every route
-        passes (a world's finale may take a second); the player has P on top."""
+        passes; the player has P on top."""
         for t in ((x, y), (x, y - 1)):
             if t in self.solid:
                 raise ValueError(f"level {self.map_id}: checkpoint at {(x, y)} overlaps solid tile {t}")

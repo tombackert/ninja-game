@@ -1,4 +1,4 @@
-"""Checkpoints: banners a level puts at the start of its sections.
+"""Checkpoints: a banner halfway through every level.
 
 A checkpoint is a tile of type "checkpoint", on the grid or offgrid. Its
 16x32 banner is drawn from the tile's position down, so the banner's lower

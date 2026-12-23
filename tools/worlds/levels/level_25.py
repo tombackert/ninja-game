@@ -95,4 +95,5 @@ def build() -> Level:
     # Sea-stack guards & trench sentry
     for ex, ey in ((42, 11), (60, 55), (124, 12), (154, 12)):
         lv.enemy(ex, ey)
+    lv.checkpoint(102, 55)  # halfway
     return lv

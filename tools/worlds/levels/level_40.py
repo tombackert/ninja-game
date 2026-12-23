@@ -9,11 +9,11 @@ the skull. Off the cliff and down into the trench, in under the reef past
 the tail into the cup of the pelvis, then through the ribcage, rib after
 rib, each broken through high or low: breathe under the spine, ride the
 tide down, through the break, up the next bay. At the heart a great bubble
-lies under the breastbone (the first banner). On through the second half of
+lies under the breastbone (the banner). On through the second half of
 the cage, where a rib fell across the bays, into the skull through the hole
-at its back and up into its air (the second banner), down the throat into
-the mouth, out between the teeth, and up the geyser in front of the jaws to
-the sea stack with the flag.
+at its back and up into its air, down the throat into the mouth, out
+between the teeth, and up the geyser in front of the jaws to the sea stack
+with the flag.
 """
 
 import math
@@ -128,7 +128,6 @@ def build() -> Level:
     lv.water(sx - 1, back[0], sx + 2, back[1])
     lv.wp(sx, back[0], sx + 2, back[1], label="into the skull")
     lv.wp(sx + 9, SPINE + 10, sx + 12, SPINE + 10, ground=True, label="inside the skull")
-    lv.checkpoint(sx + 14, SPINE + 10)
     lv.enemy(sx + 16, SPINE + 10)
 
     # --- The throat, the mouth, the teeth ---------------------------------------------------------------------------

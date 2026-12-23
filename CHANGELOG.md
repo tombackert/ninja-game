@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **A checkpoint halfway through every level:** All 42 levels now have exactly one checkpoint banner around the middle, where every route passes. The finales of the last three worlds had two and now have one as well.
+
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 
 - **Choose your own controls:** Options has a new Controls screen where every move gets the key, mouse button or controller button you want: pick a move, press the new one, done. If it is already in use, the game asks and swaps the two, and one click brings back the defaults. Shadow Duel's block and shuriken can be changed too, and the ninja shows each move while you choose.

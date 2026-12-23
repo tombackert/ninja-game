@@ -130,4 +130,5 @@ def build() -> Level:
     lv.coins(22, 24, 26, 2)
     lv.flag(27, 26)
     lv.wp(27, 26, label="flag")
+    lv.checkpoint(146, 51)  # halfway
     return lv
