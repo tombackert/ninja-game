@@ -74,7 +74,7 @@ class ArmoryState(State):
         self._buy_more_rect: pygame.Rect | None = None
         self._hovered_cta: str | None = None
 
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.back: BackButton = BackButton()
         self.request_back = False
         self.enter = False
         self._buy_more_requested = False

@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts import bindings
 from scripts.constants import (
     AIR_TIME_FATAL,
     DASH_MIN_ACTIVE_ABS,
@@ -640,7 +641,7 @@ class MultiplayerGameState(State):
     # ------------------------------------------------------------------
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        """Handle mouse clicks (UI buttons + SP-parity LMB shoot / RMB dash)
+        """Handle mouse clicks (UI buttons, else what the mouse button is bound to)
         and host lobby/results Enter shortcuts. Keyboard bindings flow through
         InputRouter -> handle_actions() so they match settings.key_bindings."""
         for e in events:
@@ -658,28 +659,41 @@ class MultiplayerGameState(State):
                 hit = self._button_at(e.pos)
                 if hit is not None:
                     self._on_button_click(hit[0], hit[1])
-                elif self._connected and self._phase == "playing" and "shoot" not in self._action_buffer:
-                    self._action_buffer.append("shoot")
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
-                if self._connected and self._phase == "playing" and "dash" not in self._action_buffer:
-                    self._action_buffer.append("dash")
+                else:
+                    self._mouse_action(e)
+            elif e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                self._mouse_action(e)
+
+    def _mouse_action(self, event: pygame.event.Event) -> None:
+        """Do what a mouse button is bound to, like its key."""
+        key = bindings.as_key(event)
+        action = bindings.key_action(key.key) if key is not event else None
+        if action is None:
+            return
+        if key.type == pygame.KEYUP:
+            if action in ("left", "right"):
+                self._act(f"stop_{action}")
+        elif action not in ("jump", "dash", "shoot", "roll"):
+            self._act(action)
+        elif self._connected and self._phase == "playing" and action not in self._action_buffer:
+            self._act(action)
 
     def _poll_mouse_actions(self, local: Any) -> None:
-        """Poll held mouse buttons (LMB = shoot, RMB = dash) to match
+        """Shoot and dash on while the mouse button for it is held, to match
         single-player KeyboardManager.handle_mouse_input()."""
         try:
-            mouse_buttons = pygame.mouse.get_pressed()
+            held = bindings.held_mouse_actions()
             mouse_pos = pygame.mouse.get_pos()
         except Exception:
             return
-        if mouse_buttons[0]:  # Left mouse button: shoot (unless hovering a UI button)
+        if "shoot" in held:  # (unless hovering a UI button)
             if (
                 self._button_at(mouse_pos) is None
                 and getattr(local, "shoot_cooldown", 0) <= 0
                 and "shoot" not in self._action_buffer
             ):
                 self._action_buffer.append("shoot")
-        if mouse_buttons[2]:  # Right mouse button: dash
+        if "dash" in held:
             if "dash" not in self._action_buffer:
                 self._action_buffer.append("dash")
 
@@ -687,23 +701,26 @@ class MultiplayerGameState(State):
         """Capture actions from InputRouter."""
         self.request_pause = False
         for act in actions:
-            if act == "pause_toggle":
-                self.request_pause = True
-            elif act == "debug_toggle":
-                self.perf_enabled = not self.perf_enabled
-                self.debug_overlay = self.perf_enabled
-            elif act == "left":
-                self._movement[0] = True
-            elif act == "stop_left":
-                self._movement[0] = False
-            elif act == "right":
-                self._movement[1] = True
-            elif act == "stop_right":
-                self._movement[1] = False
-            elif act in ("jump", "dash", "shoot", "roll"):
-                self._action_buffer.append(act)
-            elif act == "net_hud_toggle":
-                self._net_hud.toggle()
+            self._act(act)
+
+    def _act(self, act: str) -> None:
+        if act == "pause_toggle":
+            self.request_pause = True
+        elif act == "debug_toggle":
+            self.perf_enabled = not self.perf_enabled
+            self.debug_overlay = self.perf_enabled
+        elif act == "left":
+            self._movement[0] = True
+        elif act == "stop_left":
+            self._movement[0] = False
+        elif act == "right":
+            self._movement[1] = True
+        elif act == "stop_right":
+            self._movement[1] = False
+        elif act in ("jump", "dash", "shoot", "roll"):
+            self._action_buffer.append(act)
+        elif act == "net_hud_toggle":
+            self._net_hud.toggle()
 
     # ------------------------------------------------------------------
     # Level setup (deferred until the server tells us its level)

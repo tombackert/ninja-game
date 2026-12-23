@@ -7,8 +7,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from scripts import hints  # noqa: E402
-from scripts.settings import settings  # noqa: E402
+from scripts import bindings, hints  # noqa: E402
 
 BASE_W = 640
 
@@ -20,8 +19,8 @@ def setup_module():
 
 def test_hints_name_the_bound_keys():
     assert hints.key_groups("jump") == [["UP"], ["W"]]
-    assert hints.key_groups("dash") == [["SPACE"]]
-    assert hints.key_groups("shoot") == [["X"]]
+    assert hints.key_groups("dash") == [["SPACE"], ["mouse:3"]]
+    assert hints.key_groups("shoot") == [["X"], ["mouse:1"]]
     assert hints.key_groups("left+right") == [["LEFT", "RIGHT"], ["A", "D"]]
     assert hints.key_groups("pause_toggle") == [["ESC"]]
     assert hints.key_groups("SPACE") == [["SPACE"]]  # a literal key cap
@@ -35,9 +34,7 @@ def test_every_hint_text_fits_on_screen_and_names_known_actions():
     for key, text in texts.items():
         for token in hints._TOKEN.findall(text):
             for action in token.split("+"):
-                assert action.isupper() or any(
-                    action in settings.key_bindings.get(state, {}) for state in hints.BINDING_STATES
-                ), (key, action)
+                assert action.isupper() or action in bindings.ACTIONS, (key, action)
         panel = hints.render_hint(text)
         assert panel.get_width() <= BASE_W - 32, key
         assert panel.get_height() <= 60, key

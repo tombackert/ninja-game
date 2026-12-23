@@ -89,7 +89,7 @@ class LevelsState(State):
         self._thumbs: dict = {}
         self.message: str | None = None
         self.message_timer: float = 0.0
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.back: BackButton = BackButton()
         self.request_back = False
         self.enter = False
         self._leaving: int | None = None

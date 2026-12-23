@@ -20,6 +20,7 @@ from scripts.frame_pacer import VSYNC_LEAD, CatchUp, FramePacer
 from scripts.input_router import InputRouter
 from scripts.state_manager import (
     ArmoryState,
+    ControlsState,
     GameState,
     LevelsState,
     MenuState,
@@ -203,6 +204,15 @@ def _dispatch_state_transitions(
             sm.set(MenuState())
             cur = sm.current
             cur_name = getattr(cur, "name", None)
+
+    # Controls opens on top of Options, which keeps its place in the list
+    if isinstance(cur, OptionsState) and cur.request_controls:
+        cur.request_controls = False
+        sm.push(ControlsState())
+        cur = sm.current
+    elif isinstance(cur, ControlsState) and cur.request_back:
+        sm.pop()
+        cur = sm.current
 
     # Generic back handling for submenu states
     if isinstance(cur, (LevelsState, ArmoryState, OptionsState, WebMultiplayerInfoState)):

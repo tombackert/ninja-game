@@ -1,8 +1,8 @@
 """Centralized input routing.
 
 Transforms raw pygame events into high-level *actions* depending on the
-active state. This decouples states from direct event parsing and
-enables later rebinding / intent modeling.
+active state. This decouples states from direct event parsing. The rules
+follow settings.key_bindings: a key changed in the Controls screen works at once.
 
 Design (minimal iteration):
 - Stateless mapping: a dict from state name -> list of predicate/action
@@ -11,8 +11,8 @@ Design (minimal iteration):
   adds its action to the output list (multiple actions per frame
   possible). Duplicate actions in one frame are collapsed preserving
   order of first occurrence.
-- Future iterations can evolve this into configurable bindings +
-  continuous axes (e.g., movement) or throttled repeat behavior.
+- Future iterations can evolve this into continuous axes (e.g., movement)
+  or throttled repeat behavior.
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ from __future__ import annotations
 from typing import Callable, Dict, Iterable, List
 
 import pygame
+
+from scripts.bindings import MOUSE, VIRTUAL_KEYS, as_key
 
 Action = str
 Rule = Callable[[pygame.event.Event], Action | None]
@@ -39,10 +41,13 @@ class InputRouter:
 
     def __init__(self) -> None:
         self._rules: Dict[str, List[Rule]] = {}
+        self._revision = 0  # settings.bindings_revision the rules were made from
         self._register_default_rules()
 
     def _register_default_rules(self) -> None:
         from scripts.settings import settings
+
+        self._revision = settings.bindings_revision
 
         # Helper to generate rules for a list of keys
         def bind(keys, action, event_type=pygame.KEYDOWN):
@@ -56,11 +61,15 @@ class InputRouter:
         menu_rules: List[Rule] = []
         for act, keys in menu_binds.items():
             menu_rules.extend(bind(keys, act))
-        # Mouse clicks are not routed here: a click must hit a menu row,
+        # Mouse clicks are not routed to the menus: a click must hit a row,
         # which only the state knows (ui_widgets.PointerRouter)
 
         # GameState (complex)
-        game_binds = settings.key_bindings.get("GameState", {})
+        # An action without a key still has the virtual one its controller button presses
+        game_binds = {
+            act: [*keys, VIRTUAL_KEYS[act]] if act in VIRTUAL_KEYS else keys
+            for act, keys in settings.key_bindings.get("GameState", {}).items()
+        }
         game_rules: List[Rule] = []
 
         # Simple press actions
@@ -94,6 +103,9 @@ class InputRouter:
         pause_rules: List[Rule] = []
         for act, keys in pause_binds.items():
             pause_rules.extend(bind(keys, act))
+        # The key that paused resumes, unless it moves or chooses in the pause menu (as the mouse does)
+        pause_keys = [key for key in game_binds.get("pause_toggle", []) if key not in MOUSE.values()]
+        pause_rules.extend(bind(pause_keys, "pause_close"))
 
         # JoinGameState types free text; only Enter (confirm) and Escape
         # (back) act as menu actions — Backspace etc. edit the text field.
@@ -116,6 +128,7 @@ class InputRouter:
                 "StoreState": menu_rules,
                 "AccessoriesState": menu_rules,
                 "OptionsState": menu_rules,
+                "ControlsState": menu_rules,
                 "LevelCompleteState": menu_rules,
                 "GameOverState": menu_rules,
                 "MultiplayerGameState": mp_game_rules,
@@ -138,8 +151,14 @@ class InputRouter:
             self._rules[state_name] = list(rules)
 
     def process(self, events: Iterable[pygame.event.Event], state_name: str) -> List[Action]:
+        from scripts.settings import settings
+
+        if self._revision != settings.bindings_revision:
+            self._register_default_rules()
         rules = self._rules.get(state_name, [])
         actions: List[Action] = []
+        if state_name == "GameState":  # elsewhere a click may mean a button on the screen: the state's to know
+            events = map(as_key, events)
         for e in events:
             for rule in rules:
                 a = rule(e)

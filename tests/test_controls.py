@@ -8,15 +8,16 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame  # noqa: E402
 
 from scripts import settings as settings_module  # noqa: E402
+from scripts.bindings import MOUSE_LEFT, MOUSE_RIGHT  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
 from scripts.keyboardManager import KeyboardManager, controls  # noqa: E402
 
-# The keys the game has always reacted to in single player
+# The keys and mouse buttons the game has always reacted to in single player
 EXPECTED = {
     "jump": [pygame.K_UP, pygame.K_w],
-    "dash": [pygame.K_SPACE],
+    "dash": [pygame.K_SPACE, MOUSE_RIGHT],
     "roll": [pygame.K_DOWN, pygame.K_s],
-    "shoot": [pygame.K_x],
+    "shoot": [pygame.K_x, MOUSE_LEFT],
 }
 
 
@@ -90,7 +91,7 @@ def test_old_default_bindings_are_replaced_on_load(tmp_path, monkeypatch):
 
 def test_a_players_own_binding_is_kept(tmp_path, monkeypatch):
     s = _load(tmp_path, monkeypatch, {"dash": [pygame.K_LSHIFT], "jump": [pygame.K_z]})
-    assert s.key_bindings["GameState"]["dash"] == [pygame.K_LSHIFT]
+    assert s.key_bindings["GameState"]["dash"] == [pygame.K_LSHIFT, MOUSE_RIGHT]
     assert s.key_bindings["GameState"]["jump"] == [pygame.K_z]
 
 
@@ -99,8 +100,8 @@ def test_migration_keeps_the_actions_a_player_changed(tmp_path, monkeypatch):
     s = _load(tmp_path, monkeypatch, {"jump": [pygame.K_z], "dash": [pygame.K_x], "shoot": [pygame.K_c]})
     binds = s.key_bindings["GameState"]
     assert binds["jump"] == [pygame.K_z]
-    assert binds["dash"] == [pygame.K_SPACE]
-    assert binds["shoot"] == [pygame.K_x]
+    assert binds["dash"] == [pygame.K_SPACE, MOUSE_RIGHT]
+    assert binds["shoot"] == [pygame.K_x, MOUSE_LEFT]
 
 
 def test_default_key_bindings_match_between_desktop_and_web(tmp_path, monkeypatch):

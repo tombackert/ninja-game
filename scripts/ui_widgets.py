@@ -126,17 +126,21 @@ class ScrollableListWidget:
 
 
 class BackButton:
-    """The clickable "back" in a submenu's bottom-left corner (Esc does the same)."""
+    """The clickable "back" in a submenu's bottom-left corner (Esc does the same).
+
+    `label` is a key of data/strings.json: the text names the device in use.
+    """
 
     PAD_X = 12
     PAD_Y = 7
 
-    def __init__(self, label: str) -> None:
+    def __init__(self, label: str = "menu.back") -> None:
         self.label = label
         self.rect: pygame.Rect | None = None  # where the last render drew it
         self.hovered = False  # set by PointerRouter
 
     def render(self, surface: pygame.Surface, x: int = 20, bottom_margin: int = 44) -> None:
+        from scripts.localization import LocalizationService
         from scripts.menu_theme import (
             ACCENT_RIM,
             BAR_ACCENT,
@@ -147,7 +151,8 @@ class BackButton:
         )
 
         font = UI.get_font(15)
-        tw, th = font.size(self.label)
+        label = LocalizationService.get().translate(self.label)
+        tw, th = font.size(label)
         pill_w = tw + self.PAD_X * 2
         pill_h = max(30, th + self.PAD_Y * 2)
         rect = pygame.Rect(x, surface.get_height() - bottom_margin, pill_w, pill_h)
@@ -158,7 +163,7 @@ class BackButton:
         UI.draw_text_with_outline(
             surface=surface,
             font=font,
-            text=self.label,
+            text=label,
             x=rect.centerx,
             y=rect.centery,
             text_color=color,

@@ -1,4 +1,4 @@
-"""Options menu state (audio, camera, fullscreen, key bindings, credits)."""
+"""Options menu state (audio, ghosts, camera, fullscreen; the way to the Controls screen)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ class OptionsState(State):
     PILL_ON_BG = (36, 120, 148, 210)
     PILL_OFF_BG = (28, 36, 56, 210)
     ROW_SPACING = 52
+    CONTROLS_ROW = 7
 
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
@@ -41,10 +42,10 @@ class OptionsState(State):
         self.bg = pygame.image.load("data/images/background-big.png")
         self._ui = UI
         self.settings = settings
-        self.widget = ScrollableListWidget([], visible_rows=7, spacing=self.ROW_SPACING, font_size=26)
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.widget = ScrollableListWidget([], visible_rows=8, spacing=self.ROW_SPACING, font_size=26)
+        self.back: BackButton = BackButton()
         self.request_back = False
-        self.enter = False
+        self.request_controls = False  # app.py opens ControlsState
         self._panel_cache: dict = {}
         self._pill_cache: dict = {}
         self._bar_y: float | None = None
@@ -67,6 +68,9 @@ class OptionsState(State):
                 self.widget.move_down()
             elif a in ("menu_back", "menu_quit"):
                 self.request_back = True
+            elif a == "menu_select":
+                if self.widget.selected_index == self.CONTROLS_ROW:
+                    self.request_controls = True
             elif a == "options_left" or a == "options_right":
                 # Cycle or toggle
                 idx = self.widget.selected_index
@@ -96,6 +100,8 @@ class OptionsState(State):
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_ZOOMS.index(self.settings.camera_zoom)
                     self.settings.camera_zoom = CAMERA_ZOOMS[(i + step) % len(CAMERA_ZOOMS)]
+                elif idx == self.CONTROLS_ROW and a == "options_right":
+                    self.request_controls = True
 
     @staticmethod
     def _apply_audio_volumes() -> None:
@@ -128,6 +134,7 @@ class OptionsState(State):
             self.loc.translate("options.camera", self.settings.camera_style.upper()),
             self.loc.translate("options.fullscreen", fs_label),
             self.loc.translate("options.camera_zoom", self.settings.camera_zoom.upper()),
+            self.loc.translate("options.controls"),
         ]
 
     def update(self, dt: float) -> None:
@@ -179,6 +186,12 @@ class OptionsState(State):
                 "label": "Camera Zoom",
                 "kind": "pill",
                 "text": self.settings.camera_zoom.upper(),
+                "active": True,
+            },
+            {
+                "label": self.loc.translate("options.controls"),
+                "kind": "link",
+                "text": self.loc.translate("options.customize"),
                 "active": True,
             },
         ]
@@ -312,16 +325,17 @@ class OptionsState(State):
                     scale=2,
                 )
                 if is_sel:
-                    UI.draw_text_with_outline(
-                        surface=surface,
-                        font=val_font,
-                        text="<",
-                        x=pill_rect.left - 14,
-                        y=pill_rect.centery,
-                        text_color=UI.SELECTOR_COLOR,
-                        center=True,
-                        scale=2,
-                    )
+                    if row["kind"] != "link":  # nothing to step back to
+                        UI.draw_text_with_outline(
+                            surface=surface,
+                            font=val_font,
+                            text="<",
+                            x=pill_rect.left - 14,
+                            y=pill_rect.centery,
+                            text_color=UI.SELECTOR_COLOR,
+                            center=True,
+                            scale=2,
+                        )
                     UI.draw_text_with_outline(
                         surface=surface,
                         font=val_font,
@@ -337,4 +351,5 @@ class OptionsState(State):
             self.widget.record_row(i, row_hit, pad_x=0)
 
         self.back.render(surface)
-        UI.render_menu_ui_element(surface, "Left/Right or Click to change", w - 20, h - 40, align="right")
+        hint = "options.open_hint" if sel == self.CONTROLS_ROW else "options.hint"
+        UI.render_menu_ui_element(surface, self.loc.translate(hint), w - 20, h - 40, align="right")

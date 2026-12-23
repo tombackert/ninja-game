@@ -305,7 +305,7 @@ class TestMultiplayerSPParityBugs:
         state._action_buffer = []
         local = MagicMock()
         local.shoot_cooldown = 0
-        monkeypatch.setattr(pygame.mouse, "get_pressed", lambda: (True, False, True))
+        monkeypatch.setattr(pygame.mouse, "get_pressed", lambda n=3: (True, False, True))
         monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (300, 200))
         state._poll_mouse_actions(local)
         assert state._action_buffer == ["shoot", "dash"]
