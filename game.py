@@ -221,6 +221,14 @@ class Game:
     def update_sound_volumes(self):  # pragma: no cover - compatibility
         self.audio.apply_volumes()
 
+    @property
+    def midway(self) -> bool:
+        """Whether a death brings the player back further on than the level's
+        start: at a checkpoint banner, or where P saved."""
+        start = getattr(self, "level_start", None)
+        player = getattr(self, "player", None)
+        return start is not None and player is not None and list(player.respawn_pos) != list(start)
+
     def load_level(self, map_id, lives=3, respawn=False):
         if respawn:  # Little new on the heap
             self._load_level(map_id, lives, respawn)
@@ -230,7 +238,11 @@ class Game:
 
     def _load_level(self, map_id, lives, respawn):
         self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
-        self.timer.reset(map_id)
+        # Back at a checkpoint the run goes on, and so do its clock and its ghost;
+        # back at the start it begins again
+        midway = respawn and self.midway
+        if not midway:
+            self.timer.reset(map_id)
         if hasattr(self, "popups"):
             self.popups.clear()
         path = "data/maps/" + str(map_id) + ".json"
@@ -382,7 +394,10 @@ class Game:
         player_ref = getattr(self, "player", None)
         if player_ref is not None:
             try:
-                self.replay.on_level_load(self.level, player_ref)
+                if midway:
+                    self.replay.on_midway_respawn()
+                else:
+                    self.replay.on_level_load(self.level, player_ref)
             except Exception:
                 pass
 

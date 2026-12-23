@@ -593,12 +593,15 @@ class LevelCompleteState(ResultScreen):
 class GameOverState(ResultScreen):
     """The last life is gone: try the level again or go to the menu.
 
+    With a checkpoint reached (`run`, the GameState that ended), "Continue"
+    comes first: it goes on from there with full lives (GameState.continue_run).
+
     Over the world as it stood at the last death, faded and washed in the
     game's cyan. "Game Over" falls in letter by letter, each with a thud; the
     panel shows how long the run lasted and what it collected.
 
     The subtitle cheers the player on, by how far the run got (so close, past
-    halfway, or one of a few kind words). Beside "Try Again" the ninja lies
+    halfway, or one of a few kind words). Beside the first option the ninja lies
     dizzy, then gets back up, ready to go again, and hops off on a retry.
     """
 
@@ -624,15 +627,19 @@ class GameOverState(ResultScreen):
     HALFWAY = 0.5
     CHEERS = ("game_over.subtitle", "game_over.cheer_1", "game_over.cheer_2", "game_over.cheer_3")
     _last_cheer: str | None = None  # never the same kind word twice in a row
-    # The ninja beside "Try Again" (frames since the options start to come in)
+    # The ninja beside the first option (frames since the options start to come in)
     NINJA_SCALE = 3
     NINJA_DOWN = 34  # lies dizzy
     NINJA_TUCK = 8  # pulls its knees in
     NINJA_HOP = 12  # pops up
     NINJA_LAND = 8  # lands with a squash
 
-    def __init__(self, level, time_ms=None, coins=0, best_time_str=None, backdrop=None, progress=None) -> None:
-        super().__init__(level, ["game_over.retry", "level_complete.menu"], backdrop)
+    def __init__(
+        self, level, time_ms=None, coins=0, best_time_str=None, backdrop=None, progress=None, run=None
+    ) -> None:
+        again = ["game_over.continue", "game_over.start_over"] if run is not None else ["game_over.retry"]
+        super().__init__(level, again + ["level_complete.menu"], backdrop)
+        self.run = run
         self.time_ms = time_ms
         self.coins = max(0, int(coins or 0))
         self.best_time_str = best_time_str
@@ -673,7 +680,7 @@ class GameOverState(ResultScreen):
             self._sound("jump", 0.3)
         elif t == self.NINJA_DOWN + self.NINJA_TUCK + self.NINJA_HOP:
             self._sound("land", 0.35)
-        if self._leaving == 1 and self._choice == "game_over.retry":
+        if self._leaving == 1 and self._choice != "level_complete.menu":
             self._sound("jump", 0.4)
 
     def _leave(self, choice) -> None:
@@ -683,7 +690,10 @@ class GameOverState(ResultScreen):
         manager = self.manager
         if manager is None:
             return
-        if choice == "game_over.retry":
+        if choice == "game_over.continue" and self.run is not None:
+            self.run.continue_run()
+            manager.set(self.run)
+        elif choice in ("game_over.retry", "game_over.start_over"):
             manager.set(fresh_game_state(self.level))
         else:
             manager.set(MenuState())
@@ -792,11 +802,11 @@ class GameOverState(ResultScreen):
         t = self._age - self.OPTIONS[0]
         up = self.NINJA_DOWN + self.NINJA_TUCK  # the hop starts
         landed = up + self.NINJA_HOP
-        ground = self._options_y + self.widget.spacing // 2 - 4  # the bottom of "Try Again"'s band
+        ground = self._options_y + self.widget.spacing // 2 - 4  # the bottom of the first option's band
         x = panel.left + 84
         lift, sx, sy = 0.0, 1.0, 1.0
         stars = False
-        if self._leaving is not None and self._choice == "game_over.retry":
+        if self._leaving is not None and self._choice != "level_complete.menu":
             # Off it goes, back into the level
             k = self._leaving / self.FADE_OUT
             pose, lift = (poses["jump"] or poses["idle"])[0], 60 * k * (2 - k)

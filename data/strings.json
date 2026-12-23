@@ -149,6 +149,8 @@
   "hud.level": "Level: {}",
   "hud.lives": "Lives: {}",
   "hud.coins": "Coins: {}",
+  "game_over.continue": "Continue",
+  "game_over.start_over": "Start Over",
   "hud.ammo": "Ammo:  {}",
   "perf.total": "Total:",
   "perf.update": "Update:",

@@ -122,14 +122,15 @@ def counts(lines: list[dict], n_elements: int, labels=None, map_hash: str | None
     """Deaths and passes per element from a death log: element k lies between
     banner k and banner k + 1 (the flag, for the last). A death there is a miss
     of element k; getting beyond banner k + 1 in a run is a pass of k. A run ends
-    with a clear, a quit or a restart (no life left).
+    with a clear, a quit or a restart (no life left); a run continued from a banner
+    after that passes only what comes after it.
 
     With `banner_xs` (px, west to east) the place decides: the element a line
     belongs to is the last banner west of its position. That holds even when a
     player jumped past a banner without touching it. Without it, the furthest
     banner touched decides."""
     out = [Count(k, labels[k] if labels else str(k)) for k in range(n_elements)]
-    run_max = -1
+    run_max, run_from = -1, 0
 
     def where(ln) -> list:
         """Banners (indices) the line's place lies beyond."""
@@ -140,7 +141,7 @@ def counts(lines: list[dict], n_elements: int, labels=None, map_hash: str | None
 
     def close(cleared: bool):
         top = n_elements if cleared else run_max
-        for k in range(min(top, n_elements)):
+        for k in range(run_from, min(top, n_elements)):
             out[k].passes += 1
 
     session = None
@@ -150,7 +151,7 @@ def counts(lines: list[dict], n_elements: int, labels=None, map_hash: str | None
         if ln.get("session") != session:
             if session is not None:
                 close(False)
-            session, run_max = ln.get("session"), -1
+            session, run_max, run_from = ln.get("session"), -1, 0
         reached = where(ln)
         if ln["event"] == "death":
             k = max(reached) if reached else None  # before the first banner: off the spawn ledge
@@ -159,11 +160,13 @@ def counts(lines: list[dict], n_elements: int, labels=None, map_hash: str | None
             run_max = max(run_max, max(reached, default=-1))
             if ln.get("restart"):
                 close(False)
-                run_max = -1
+                run_max, run_from = -1, 0
+        elif ln["event"] == "continue":
+            run_from = max(reached, default=0)
         elif ln["event"] in ("clear", "quit"):
             run_max = max(run_max, max(reached, default=-1))
             close(ln["event"] == "clear")
-            run_max = -1
+            run_max, run_from = -1, 0
     return out
 
 

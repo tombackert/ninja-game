@@ -16,7 +16,8 @@ A hit costs a life without a death (`Player.take_hit`): a bullet or star
 an enemy kind that hurts on touch (scripts/enemy_kinds.py). It is logged as
 a "hit" event of its own, with its cause. The log also notes the manual
 checkpoint ("save", the P key), a heart picked up ("heart": `life` True if
-it gave a life back, False if it paid coins), the level's clear ("clear")
+it gave a life back, False if it paid coins), going on from the last
+banner after a game over ("continue"), the level's clear ("clear")
 and leaving the level unfinished ("quit"), so attempts per element can be
 counted: every attempt ends in a death, a clear or a quit.
 
@@ -43,7 +44,8 @@ Lines go to data/deaths/<level>.jsonl, a few hundred bytes each:
 - `pos`: the player's position (px, top left) where the death began;
   `respawn`: where the player comes back; `checkpoint` (every line): the
   furthest banner reached (index west to east, or null), `checkpoints`: all;
-- `restart`: the level starts over (no life left) instead of a respawn;
+- `restart`: no life left, so a game over instead of a respawn: the level
+  starts over, unless a "continue" line follows (back at the last banner);
 - `map`: the first 12 hex digits of the map file's SHA-1, so lines of an
   older map version can be told apart.
 """
@@ -128,6 +130,13 @@ def record_save(game) -> None:
     log = _of(game)
     if log is not None:
         log.record_event("save", saves=getattr(game, "saves", None))
+
+
+def record_continue(game) -> None:
+    """Going on from the last checkpoint after a game over, with full lives."""
+    log = _of(game)
+    if log is not None:
+        log.record_event("continue", lives=_lives(game.player))
 
 
 def record_clear(game) -> None:

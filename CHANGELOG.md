@@ -5,6 +5,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 ## [Unreleased]
 
 - **A checkpoint halfway through every level:** All 42 levels now have exactly one checkpoint banner around the middle, where every route passes. The finales of the last three worlds had two and now have one as well.
+- **Continue after Game Over:** If you reached the checkpoint, the Game Over screen lets you continue from there with full lives, or start over. Your clock and coins carry on; only the no-death bonus is gone.
+- **Honest best times:** Dying after a checkpoint no longer sets the clock back to zero, so a best time is always the time from the start to the flag.
 
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 

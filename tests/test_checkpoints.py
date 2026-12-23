@@ -185,3 +185,18 @@ def test_the_builder_puts_the_banner_offgrid_standing_on_the_ground():
     assert banners[0]["pos"] == [20 * 16, (GROUND - 2) * 16]
     with pytest.raises(ValueError):
         lv.checkpoint(3, GROUND)  # inside the ground
+
+
+def test_the_clock_runs_on_from_a_banner_but_starts_again_at_the_start(g):
+    for _ in range(30):
+        g.timer.update(MAP_ID)  # (GameState runs the clock)
+    g.load_level(MAP_ID, 2, respawn=True)  # no banner reached: a new try from the start
+    assert g.timer.ticks == 0
+    assert g.replay.recording is not None
+
+    _walk_to(g, 21 * 16)
+    for _ in range(30):
+        g.timer.update(MAP_ID)
+    _die(g)
+    assert g.timer.ticks == 30  # the way to the banner counts
+    assert g.replay.recording is None  # a replay is one run from start to flag
