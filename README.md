@@ -67,7 +67,7 @@ ninja-game
 
 ## Controls
 
-Remappable in **Options → Controls** (carries over to controllers automatically).
+Every action can be remapped in **Options → Controls**, for the keyboard and for each kind of controller. The defaults:
 
 | Action | Keyboard / Mouse | Controller (PS5 / Xbox / Switch) |
 |--------|------------------|----------------------------------|
@@ -76,7 +76,7 @@ Remappable in **Options → Controls** (carries over to controllers automaticall
 | Dash | `Space` / Right Click | `○` / `B`, `L1` / `L2` / `R1` *(Xbox: `LB`/`LT`; Switch: `B`, `L`/`ZL`)* |
 | Shoot / Katana | `X` / Left Click | `□` / `△`, `R2` *(Xbox: `X`/`Y`, `RB`/`RT`; Switch: `R`/`ZR`)* |
 | Block / Shuriken *(Duel)* | `Shift` / `C` | `L1` (Block) / `△` or `R2` (Shuriken) |
-| Checkpoint / Restart | `P` / `R` | `Create` / Touchpad / `-` (Checkpoint) |
+| Checkpoint / Restart | `P` / `R` | `Create` / Touchpad *(Xbox: `View`; Switch: `-`)* (Checkpoint) |
 | Pause / Perf HUD / Net HUD | `Esc` / `F1` / `F2` | `Options` / `+` (Pause) |
 
 ## More

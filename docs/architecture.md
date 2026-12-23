@@ -18,7 +18,7 @@ This document describes the current architecture of the Ninja Game, reflecting t
 - **Game Feel:** Fixed pause state, respawn determinism, smoother level transitions, ghost polish.
 - **AI Extensibility:** Validated with new Chaser and Jumper behaviors.
 - **Audio:** Per-level soundtracks, standardized SFX, audio ducking support.
-- **Input:** Configurable key bindings (backend ready, loads from settings.json).
+- **Input:** Keyboard and controller bindings the player changes under Options → Controls (`scripts/bindings.py`), saved in settings.json.
 - **Localization:** i18n foundation with externalized strings.
 
 ---
@@ -218,8 +218,13 @@ ninja-game/
 ├── scripts/                  # Core game logic
 │   ├── entities.py           # Player, Enemy, PhysicsEntity
 │   ├── state_manager.py      # Backwards-compatible state re-export facade
-│   ├── states/               # Application states (base, menu, game, levels, armory, options, results)
+│   ├── states/               # Application states (base, menu, game, levels, armory, options, controls, results)
 │   ├── input_router.py       # Event → Action mapping
+│   ├── bindings.py           # What keys and controller buttons do: defaults, swaps, rules
+│   ├── input_devices.py      # Connected controllers, the device in use, button names
+│   ├── controller_input.py   # Controller events → key events (SDL, browser Gamepad API)
+│   ├── input_glyphs.py       # Pixel pictures of keys and buttons (hints, Controls screen)
+│   ├── move_showcase.py      # The ninja showing a move on the Controls screen
 │   ├── renderer.py           # Unified rendering pipeline
 │   ├── audio_service.py      # Stereo OGG & reactive soundscapes
 │   ├── asset_manager.py      # Image/animation/sound caching
@@ -347,6 +352,12 @@ Water is a layer of its own beside the tile grid (`Tilemap.water`, `{(tx, ty): f
 
 ### UI Widgets
 - **ScrollableListWidget:** Menu navigation with visible row limits.
+
+### Controls
+- **One table per device** (`scripts/bindings.py`): the keyboard's in `settings.key_bindings["GameState"]`, one per controller family in `settings.pad_bindings` (only the changed ones). Campaign, multiplayer, Shadow Duel, replays and hints all read them.
+- **Controllers press keys** (`scripts/controller_input.py`): a button becomes the key of its action, or a virtual key if the action has none, so no state knows about controllers. The menus' buttons are fixed, and Escape / Start always pause: nobody can lock themselves out.
+- **The device in use** (`DEVICES` in `scripts/input_devices.py`) decides which buttons the hints name. Menu texts write them as `<select>`, `<back>`, ...
+- **Controls screen** (`scripts/states/controls.py`): while it asks for a button, `DEVICES.capturing` makes `ControllerInput` report the button itself instead of its key.
 
 ### Rendering Functions
 - `render_game_elements()` - Tiles, entities, projectiles, particles.

@@ -1,12 +1,6 @@
 # Backlog
 
 ## Next Up
-- **Remappable controls & controller detection**: A clean Controls screen under Options, for keyboard and controller. The README and the itch.io page already promise it, but no such screen exists: bindings can only be changed by hand in `data/settings.json` (`key_bindings`, `scripts/settings.py`).
-	- Rebind by pressing: select an action, press the new key or button. Warn about double bindings, offer a reset to the defaults, and never let the player lock themselves out of the menus
-	- Detect the connected controller (Switch Pro, Joy-Con, PlayStation, Xbox, generic), show its name on the screen, and update when one is plugged in or removed. `scripts/controller_input.py` already tells the families apart, but only internally
-	- Remap controller buttons too, saved per controller family. Today their layout is fixed in code and each button presses the first key bound to its action
-	- Show the buttons of the device used last (keyboard keys, or Cross / A / B ...) in the tutorial hints and menu hints, which only name keyboard keys today
-	- Cover Shadow Duel's block and shuriken, which are hard-coded (`BLOCK_KEYS`, `STAR_KEYS` in `scripts/duel/duel_state.py`), and test the browser build as well as the desktop
 - **Continue from the checkpoint after Game Over**: Losing the last life restarts the level from its beginning, even when a checkpoint banner was reached. Offer "Continue" from the last banner with full lives next to a full restart. Decide what a continued run counts for (best time, ghost, no-death bonus).
 - **Checkpoint banners in the first 26 levels without one**: Levels 41 and 1-25 (2nd to 27th in the campaign) have none; the tutorial and levels 26-40 do. Start with the long ones (7-10). Goes together with "Continue" above: most deaths in level 9 come from running out of lives, which a banner alone does not help.
 - **Desktop updater on real Windows PCs**: The updater (`docs/architecture.md`, section 18) is tested with real builds on macOS and, in CI, on a Windows server. Not yet seen: what SmartScreen, Smart App Control and virus scanners on a player's PC say to a swapped app, and whether the restarted window comes to the front. Try it with the first release that updates from a version with the updater.

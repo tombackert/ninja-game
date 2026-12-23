@@ -4,6 +4,9 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Choose your own controls:** Options has a new Controls screen where every move gets the key or controller button you want: pick a move, press the new one, done. If it is already in use, the game asks and swaps the two, and one click brings back the defaults. Shadow Duel's block and shuriken can be changed too, and the ninja shows each move while you choose.
+- **The game knows your controller:** PlayStation, Xbox, Nintendo Switch and Joy-Con controllers are recognized by name as soon as you plug them in, and each kind keeps its own buttons. Hints in the tutorial, the menus and Shadow Duel show the buttons of whatever you used last, keyboard or controller.
+
 ## [v3.6.5](docs/release-notes/v3.6.5.md) — 2026-12-23
 
 - **Update from inside the game:** When a newer version is out, the title menu of the Windows and Mac version offers "Update to vX.Y.Z". One click downloads it, checks it and restarts the game in the new version; if the new version does not start on your computer, the old one comes back by itself. Your saves are not touched. This works from this version on, so it is the last one to download by hand.
