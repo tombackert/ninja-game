@@ -365,7 +365,7 @@ class Run:
             "flip",
             "breath",
             "swim_cooldown",
-            "wall_x",
+            "kick_side",
             "kick_y",
         ):
             if name in s:
@@ -1998,7 +1998,7 @@ TIMELINE: list[Item] = [
         callouts=("turret", "gunner"),
     ),
     kill(
-        30, "plan", 2572, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
+        26, "plan", 784, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
     ),
     kill(
         27,
@@ -2117,15 +2117,15 @@ TIMELINE: list[Item] = [
         title="SKY PAGODA",
     ),
     # Bars 51-55 (20b): Finale montage — 10 verified 2-beat kills across diverse biomes & skins
-    kill(31, "plan", 1892, 2, before=22, view=CLOSE, follow=True, skin=1),
+    kill(31, "plan", 1957, 2, before=22, view=CLOSE, follow=True, skin=1),
     kill(4, "plan", 1416, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(9, "dev", 2089, 2, before=22, view=CLOSE, follow=True, skin=5),
-    kill(16, "plan", 1263, 2, before=22, view=CLOSE, follow=True, skin=3),
-    kill(36, "plan", 5328, 2, before=22, view=CLOSE, follow=True, skin=4),
-    kill(26, "plan", 4758, 2, before=22, view=CLOSE, follow=True, skin=6),
+    kill(16, "plan", 1271, 2, before=22, view=CLOSE, follow=True, skin=3),
+    kill(36, "plan", 5425, 2, before=22, view=CLOSE, follow=True, skin=4),
+    kill(26, "plan", 4722, 2, before=22, view=CLOSE, follow=True, skin=6),
     kill(13, "plan", 2249, 2, before=22, view=CLOSE, follow=True, skin=7),
-    kill(21, "plan", 2572, 2, before=22, view=CLOSE, follow=True, skin=0),
-    kill(30, "plan", 1886, 2, before=22, view=CLOSE, follow=True, skin=2),
+    kill(21, "plan", 2594, 2, before=22, view=CLOSE, follow=True, skin=0),
+    kill(30, "plan", 1750, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(6, "dev", 915, 2, before=22, view=CLOSE, follow=True, skin=5),
     # Bars 56-60 (18b): Clean Endcard
     Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE)),

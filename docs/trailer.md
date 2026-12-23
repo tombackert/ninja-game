@@ -94,7 +94,7 @@ python tools/trailer.py --itch
 | 12 | 6 | `L19` (`dev`, kill @ 2386) | `CLOSE`, `follow` | `COMBAT / DASH STRIKE` | `CHASER` |
 | 13 | 5 | `L6` (`dev`, kill @ 2343) | `CLOSE`, `follow` | `COMBAT / AMBUSH` | `PATROL` |
 | 14 | 7 | `L9` (`dev`, kill @ 2596) | `CLOSE`, `follow` | `COMBAT / DODGE FIRE` | `TURRET` · `GUNNER` *(Root Caves labyrinth!)* |
-| 15 | 5 | `L30` (`plan`, kill @ 2572) | `CLOSE`, `follow` | `COMBAT / AIR STRIKE` | `JUMPER` *(The Colossus)* |
+| 15 | 5 | `L26` (`plan`, kill @ 784) | `CLOSE`, `follow` | `COMBAT / AIR STRIKE` | `JUMPER` *(Buried City)* |
 | 16 | 5 | `L27` (`plan`, kill @ 294) | `CLOSE`, `follow` | `COMBAT / CLOSE THE GAP` | `THROWER` *(Hoodoo Valley)* |
 
 ### Act 4: 8 Skins One-Take & Armory Weapons (Bars 23–31 · 36 Beats)
@@ -130,15 +130,15 @@ python tools/trailer.py --itch
 ### Act 7: Finale Kill Montage & Clean Endcard (Bars 51–60 · 38 Beats)
 
 - **Items 32–41 (20 beats = 10 × 2-beat verified kills, `CLOSE` + `follow`, varied skins, no text):**
-  1. `L31` (`plan`, @ 1892, Ancient Mars, `skin=1`)
+  1. `L31` (`plan`, @ 1957, Ancient Mars, `skin=1`)
   2. `L4` (`plan`, @ 1416, Sky Islands, `skin=2`)
   3. `L9` (`dev`, @ 2089, Root Caves, `skin=5`)
-  4. `L16` (`plan`, @ 1263, Sandstone Canyons, `skin=3`)
-  5. `L36` (`plan`, @ 5328, Tide Pools, `skin=4`)
-  6. `L26` (`plan`, @ 4758, Buried City, `skin=6`)
+  4. `L16` (`plan`, @ 1271, Sandstone Canyons, `skin=3`)
+  5. `L36` (`plan`, @ 5425, Tide Pools, `skin=4`)
+  6. `L26` (`plan`, @ 4722, Buried City, `skin=6`)
   7. `L13` (`plan`, @ 2249, Crate Tower, `skin=7`)
-  8. `L21` (`plan`, @ 2572, Coral Lagoon, `skin=0`)
-  9. `L30` (`plan`, @ 1886, The Colossus, `skin=2`)
+  8. `L21` (`plan`, @ 2594, Coral Lagoon, `skin=0`)
+  9. `L30` (`plan`, @ 1750, The Colossus, `skin=2`)
   10. `L6` (`dev`, @ 915, Cloud Gardens, `skin=5`)
 - **Item 42 (18 beats):** `Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE))` — Clean `PLAY FREE NOW` endcard.
 
