@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.6.5](docs/release-notes/v3.6.5.md) — 2026-12-23
+
 - **Update from inside the game:** When a newer version is out, the title menu of the Windows and Mac version offers "Update to vX.Y.Z". One click downloads it, checks it and restarts the game in the new version; if the new version does not start on your computer, the old one comes back by itself. Your saves are not touched. This works from this version on, so it is the last one to download by hand.
 - **Full speed on slow computers:** When a machine or browser cannot draw 60 pictures a second, a single-player level now keeps its normal speed with fewer pictures instead of running in slow motion, so best times count the same everywhere.
 - **Quicker level starts, fewer hitches:** Cave and deep-sea levels start faster the first time, and Python's memory clean-up now runs while a level loads instead of in the middle of play.
@@ -11,6 +13,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **Your progress is safe from crashes:** Coins, settings and best times are saved in one step with a backup copy, so a crash or power cut while saving can no longer wipe them, and a damaged file is restored or set aside instead of stopping the game at start.
 - **Multiplayer games survive broken packets:** A single malformed or hostile network packet can no longer crash a hosted game or fill its memory; it is ignored and everybody plays on.
 - **No gray flash before the title intro in the browser:** The loading screen now stays until the game has drawn its first picture.
+
+[Full release notes](docs/release-notes/v3.6.5.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.6.5)
 
 ## [v3.6.4](docs/release-notes/v3.6.4.md) — 2026-12-22
 
