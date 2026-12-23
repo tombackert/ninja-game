@@ -65,6 +65,10 @@ def _dispatch_state_transitions(
                     sm.set(MultiplayerMenuState())
                 else:
                     sm.set(WebMultiplayerInfoState())
+            elif nxt == "Update":
+                from scripts.states.update import UpdateState
+
+                sm.set(UpdateState())
             elif nxt == "Duel":
                 from scripts.duel.duel_state import DuelSetupState
 
@@ -192,6 +196,14 @@ def _dispatch_state_transitions(
             cur = sm.current
             cur_name = getattr(cur, "name", None)
 
+    if cur_name == "UpdateState":
+        if getattr(cur, "quit_requested", False):
+            return True  # the update helper takes over
+        if getattr(cur, "request_back", False):
+            sm.set(MenuState())
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+
     # Generic back handling for submenu states
     if isinstance(cur, (LevelsState, ArmoryState, OptionsState, WebMultiplayerInfoState)):
         if getattr(cur, "request_back", False):
@@ -271,6 +283,12 @@ async def run_async(argv: list[str] | None = None) -> None:
     catch_up = CatchUp(60)
     latency = web_runtime.latency_probe()  # None unless the page asks for it
 
+    update_error = None  # why the last update was undone, if it was
+    if caps.supports_self_update:
+        from scripts import updater
+
+        update_error = updater.begin()
+
     sm = StateManager()
     router = InputRouter()
     pads = ControllerInput.start()  # Switch / Xbox / PlayStation pads act as keys
@@ -289,6 +307,10 @@ async def run_async(argv: list[str] | None = None) -> None:
         sm.set(DuelSetupState())
     elif args.map:
         sm.set(GameState(level=args.map))
+    elif update_error is not None:
+        from scripts.states.update import UpdateState
+
+        sm.set(UpdateState(update_error))
     else:
         sm.set(MenuState(intro=True))
 
@@ -333,6 +355,7 @@ async def run_async(argv: list[str] | None = None) -> None:
     dt = 0.0
     running = True
     page_hidden = False
+    first_frame = True
     loading_screen = caps.async_frame_pacing  # the browser page covers the canvas until the first frame
     while running:
         if web_runtime.is_page_closing():
@@ -427,6 +450,9 @@ async def run_async(argv: list[str] | None = None) -> None:
             perf_hud.record_flip_ms((time.perf_counter() - t_flip) * 1000.0, is_cpu=not vsync)
             if vsync:
                 pacer.after_present()
+            if first_frame and caps.supports_self_update:
+                updater.first_frame_shown()
+            first_frame = False
 
     # Graceful shutdown. Closing the window skips the states' on_exit, but a
     # multiplayer session still has to leave the server, stop the server it

@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Update from inside the game:** When a newer version is out, the title menu of the Windows and Mac version offers "Update to vX.Y.Z". One click downloads it, checks it and restarts the game in the new version; if the new version does not start on your computer, the old one comes back by itself. Your saves are not touched. This works from this version on, so it is the last one to download by hand.
 - **Full speed on slow computers:** When a machine or browser cannot draw 60 pictures a second, a single-player level now keeps its normal speed with fewer pictures instead of running in slow motion, so best times count the same everywhere.
 - **Quicker level starts, fewer hitches:** Cave and deep-sea levels start faster the first time, and Python's memory clean-up now runs while a level loads instead of in the middle of play.
 - **Faster without a graphics card:** On computers where the game has to draw on the processor, a picture now takes 11 to 20 % less time and looks exactly the same.

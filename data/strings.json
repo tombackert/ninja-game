@@ -9,6 +9,7 @@
   "menu.armory": "Armory",
   "menu.options": "Options",
   "menu.quit": "Quit",
+  "menu.update": "Update to v{}",
   "menu.select_level": "Select Level",
   "menu.current": "Current",
   "menu.locked": "Level not unlocked!",
