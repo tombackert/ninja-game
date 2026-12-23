@@ -33,11 +33,12 @@ def _enemies(level):
 def _reachable(level):
     """Every air tile connected to the start (crumbling blocks give way)."""
     xs, ys = [x for x, _ in level.solid], [y for _, y in level.solid]
+    left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
     seen, todo = {level.spawn_tile}, [level.spawn_tile]
     while todo:
         x, y = todo.pop()
         for tile in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            inside = min(xs) <= tile[0] <= max(xs) and min(ys) <= tile[1] <= max(ys)
+            inside = left <= tile[0] <= right and top <= tile[1] <= bottom
             if inside and tile not in seen and level.solid.get(tile) in (None, "crumble"):
                 seen.add(tile)
                 todo.append(tile)
