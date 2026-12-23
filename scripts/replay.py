@@ -364,6 +364,11 @@ class ReplayManager:
                 self.ghost = ReplayGhost(self.game, source)
                 self.ghost.reset()
 
+    def on_midway_respawn(self):
+        """The run goes on from a checkpoint after a death: the ghost runs on with
+        the clock. The recording ends, as a replay is one run from start to flag."""
+        self.recording = None
+
     def update(self, player: Any, inputs: List[str]):
         """Called every frame to capture state."""
         if not self.recording:

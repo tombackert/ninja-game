@@ -102,4 +102,5 @@ def build() -> Level:
     # Dry deck, cabin ledge & stern-tower sentries
     for ex, ey in ((27, 14), (104, 9), (123, -9)):
         lv.enemy(ex, ey)
+    lv.checkpoint(84, 37)  # halfway
     return lv

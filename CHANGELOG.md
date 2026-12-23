@@ -4,6 +4,11 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **A checkpoint halfway through every level:** All 42 levels now have exactly one checkpoint banner around the middle, where every route passes. The finales of the last three worlds had two and now have one as well.
+- **Continue after Game Over:** If you reached the checkpoint, the Game Over screen lets you continue from there with full lives, or start over. Your clock and coins carry on; only the no-death bonus is gone.
+- **Honest best times:** Dying after a checkpoint no longer sets the clock back to zero, so a best time is always the time from the start to the flag.
+- **Co-op bubble:** If you die in co-op while a teammate is still going, you float back to them in a bubble that drifts in slowly from the edge of the screen. Jump to push it closer; they pop it by touching it and you play on right there. Too hard a spot, or already falling? Press B (or the right stick) to get into a bubble on purpose; that costs no life. Only when everybody is down does the team go back to the checkpoint, which now counts for the whole team. Everyone needs the new version to play together.
+
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 
 - **Choose your own controls:** Options has a new Controls screen where every move gets the key, mouse button or controller button you want: pick a move, press the new one, done. If it is already in use, the game asks and swaps the two, and one click brings back the defaults. Shadow Duel's block and shuriken can be changed too, and the ninja shows each move while you choose.

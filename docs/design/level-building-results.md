@@ -34,7 +34,7 @@ This document records what was built, what was measured against section 5.2 of t
 
 - One JSON line per death goes to `data/deaths/<level>.jsonl`. The line is written where every death ends: the death and respawn block of `GameState.update`.
 - The sites only name the cause: `air_time`, `fell_out`, `breath` (`entities.py`), `restart` (the R key), `out_of_lives` (the block itself). The first cause wins.
-- Other events: `hit` (a bullet takes a life), `save` (the manual checkpoint P), `clear`, `quit`. So every attempt ends in a death, a clear or a quit.
+- Other events: `hit` (a bullet takes a life), `save` (the manual checkpoint P), `continue` (on from the banner after a game over), `clear`, `quit`. So every attempt ends in a death, a clear or a quit.
 - Every line carries: level, attempt, tick, ticks since the last reload, session time, position, the banners reached, the map file's hash and the gear.
 - Only a human's single-player play is logged. `app.main()` switches the log on, and `GameState` hands it to its `Game`. The route bot sets `NINJA_DEATH_LOG=0`. The benchmark, the trailer, the training runs and multiplayer never call `app.main()` or never reach the block.
 - `data/deaths/` is in `.gitignore`.

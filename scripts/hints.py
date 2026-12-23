@@ -63,6 +63,8 @@ def key_groups(token: str) -> List[List[Glyph]]:
 
 def active_hint(tilemap, player) -> Optional[str]:
     """The text key of the hint whose box holds the player, or None."""
+    if getattr(player, "bubble", False) is True:  # co-op (scripts/bubble.py)
+        return "hint.bubble"
     hints = getattr(tilemap, "hints", None)
     if not hints or player is None:
         return None

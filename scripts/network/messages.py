@@ -19,7 +19,8 @@ import json
 #    duel every tick as ``duel_state`` (scripts/duel/net_game.py)
 # 9: compact lossless fixed-point 2D vector tags in binary codec (``_T_PAIR_DEC16`` /
 #    ``_T_PAIR_DEC32``) and compact enemy snapshot serialization
-PROTOCOL_VERSION = 9
+# 10: player snapshots carry the co-op ``bubble``
+PROTOCOL_VERSION = 10
 
 
 @dataclass

@@ -6,10 +6,10 @@ leads over him. Across his forecourt and the cleft before his feet, over
 his toes on to the foot, and in under the scepter's foot into the gap
 between the scepter and his shin: wall to wall up to the knee, which hangs
 out over the gap, so the climb has to cross to the scepter's side to
-squeeze up past it. On the knee the first banner. Along the thigh, over his
+squeeze up past it. On the knee the banner. Along the thigh, over his
 fingers on to the fist, under the scepter where he holds it loosely, and up
-the long gap between the scepter and his upper arm to the shoulder, with
-the second banner. Then in under the lappet of his headdress, up between
+the long gap between the scepter and his upper arm to the
+shoulder. Then in under the lappet of his headdress, up between
 it and his cheek to where the crown's band has broken away, through the
 break and up the crown's spikes to the flag on the highest of them.
 """
@@ -64,7 +64,7 @@ def build() -> Level:
     lv.rect(25, 98, 35, 105)  # the knee, out over the gap
     rests(lv, 22, 24, [(-1, 104)], "knee")
     lv.wp(26, 97, 29, 97, ground=True, label="the knee")
-    lv.checkpoint(30, 97)
+    lv.checkpoint(27, 97)  # halfway
 
     # --- The thigh, the fingers, the fist --------------------------------------------------------------------
     lv.rect(34, 98, 92, BOTTOM - 10)  # thigh, seat and throne
@@ -90,7 +90,6 @@ def build() -> Level:
     lv.crumble(54, 75)
     lv.rect(55, 62, 92, 97)  # shoulder and chest
     lv.wp(55, 61, 58, 61, ground=True, label="the shoulder")
-    lv.checkpoint(57, 61)
     lv.enemy(61, 61)
     lv.coins(56, 59, 62, 2)
 

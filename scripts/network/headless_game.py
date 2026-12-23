@@ -23,6 +23,9 @@ Multiplayer rules implemented here (server-authoritative), as in the campaign:
   respawns the player at their last checkpoint with their powerups gone and
   their blocks closed again (as a campaign respawn); at 0 lives the player
   respawns with full lives (arena style).
+- In Co-op a player who dies while a teammate is still on the way floats back
+  to them in a bubble instead (scripts/bubble.py); when nobody is left to pop
+  it, the whole team respawns at the checkpoint, which they share.
 - Collectables (coins/ammo pickups) are tracked by stable IDs derived from
   tilemap extraction order — identical on client and server because both
   load the same level JSON. Picked-up IDs accumulate in ``collected_ids``.
@@ -44,7 +47,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pygame
 
+from scripts import bubble
 from scripts.checkpoints import find_checkpoints
+from scripts.checkpoints import share as share_checkpoint
 from scripts.checkpoints import touch as touch_checkpoint
 from scripts.constants import (
     AIR_TIME_FATAL,
@@ -346,6 +351,7 @@ class HeadlessGame:
             player.grapple_frames = 0
             player.rolling = False
             player.roll_angle = 0.0
+            player.bubble = False
             self._fresh_run(player)
         self.item_blocks.reset()
 
@@ -527,6 +533,8 @@ class HeadlessGame:
             player.roll()
         elif action == "shoot":
             self.player_shoot(player)
+        elif action == "bubble" and self._has_rescuer(player):
+            bubble.enter(player)  # by choice: no life, no powerup lost
 
     def award_coin(self, player_id: Optional[int], amount: int = 1) -> None:
         """Credit coins to a specific player (kill rewards)."""
@@ -537,17 +545,57 @@ class HeadlessGame:
                 p.mp_coins += amount
                 return
 
+    def _rescuers(self) -> List[Player]:
+        """Who can pop a bubble: the players in co-op still on their way to the flag."""
+        if self.mode != MODE_COOP:
+            return []
+        return [p for p in self.players if not p.bubble and p.id not in self.finished_players]
+
+    def _has_rescuer(self, player: Player) -> bool:
+        """Whether a bubble would help `player`: a teammate is there to pop it."""
+        return player.id not in self.finished_players and any(p is not player for p in self._rescuers())
+
+    def _update_bubbles(self, player_steps: Dict[int, list]) -> None:
+        """Co-op: float the fallen players to their teammates and pop the bubbles
+        teammates touch. Without anybody left to do so (all fell, finished or
+        left) the ones in bubbles start again from the checkpoint."""
+        floating = [p for p in self.players if p.bubble]
+        if not floating:
+            return
+        team = self._rescuers()
+        for player in floating:
+            mate = bubble.nearest(player, team)
+            if mate is None:
+                bubble.leave(player, player.respawn_pos)
+                continue
+            steps = player_steps.get(player.id) or []
+            steer = steps[-1][0][0] if steps else 0
+            bubble.drift(player, mate, self.tilemap, steer, push=any("jump" in actions for _, actions in steps))
+            helper = bubble.popped_by(player, team)
+            if helper is not None:
+                bubble.leave(player, bubble.landing(player, helper, self.tilemap))
+                player.invulnerable = bubble.GRACE
+
     def _respawn(self, player: Player, lose_life: bool) -> None:
         """Reset a player to their spawn point (or the last checkpoint they
         reached) with their powerups gone. Opened blocks stay opened: each
-        opens once per round for everybody."""
+        opens once per round for everybody. In co-op, with a teammate still on
+        the way, the player stays where they fell, in a bubble."""
         if lose_life:
             player.lives -= 1
             player.mp_lost_life = True
         if player.lives < 1:
             player.lives = self.start_lives_for(player)  # arena style: always back in
         player.clear_run_powerups()
-        player.pos = list(player.respawn_pos)
+        if self._has_rescuer(player):
+            bubble.enter(player)
+        else:
+            player.pos = list(player.respawn_pos)
+            # The last one fell: the whole team is back at the checkpoint
+            if not any(p is not player for p in self._rescuers()):
+                for mate in self.players:
+                    if mate.bubble:
+                        bubble.leave(mate, mate.respawn_pos)
         player.velocity = [0, 0]
         player.air_time = 0
         player.dashing = 0
@@ -575,7 +623,7 @@ class HeadlessGame:
         if not self.flags or not self.players:
             return
         for p in self.players:
-            if p.id in self.finished_players:
+            if p.id in self.finished_players or p.bubble:
                 continue
             prect = p.rect()
             if any(prect.colliderect(flag) for flag in self.flags):
@@ -672,22 +720,30 @@ class HeadlessGame:
             if steps is None:
                 steps = [(self._pending_inputs.get(player.id, (0, 0)), [])]
             player_steps[player.id] = steps
-            if steps:
+            if steps and not player.bubble:
                 for action in steps[0][1]:
                     self._apply_action(player, action)
+                if player.bubble:
+                    self._input_buffers[player.id].reset()
 
         # Hazards' clock (locked to round_elapsed), moving platforms, and crumbling blocks
         self.hazards.clock = self.round_elapsed - 1
-        self.hazards.update(self.players, enemies=self.enemies)
+        self.hazards.update([p for p in self.players if not p.bubble], enemies=self.enemies)
 
         # --- Players: one physics step per input + fatal fall / drowning ---
         for player in self.players:
+            if player.bubble:
+                continue
             steps = player_steps[player.id]
             ib = self._input_buffers.get(player.id)
             for idx, (movement, actions) in enumerate(steps):
                 if idx > 0:
                     for action in actions:
                         self._apply_action(player, action)
+                    if player.bubble:
+                        if ib is not None:
+                            ib.reset()
+                        break
                 was_wall_slide = player.wall_slide
                 player.update(self.tilemap, movement)
                 if ib is not None:
@@ -699,10 +755,17 @@ class HeadlessGame:
                     self._respawn(player, lose_life=True)
                     if ib is not None:
                         ib.reset()
+                    if player.bubble:
+                        break
                 else:
-                    touch_checkpoint(self.checkpoints, player)
+                    reached = touch_checkpoint(self.checkpoints, player)
+                    if reached is not None and self.mode == MODE_COOP:
+                        share_checkpoint(self.checkpoints, reached, self.players)
                     # head-bonk / dash into this player's own Item Blocks
                     self.item_blocks.check(player, self)
+        self._update_bubbles(player_steps)
+        # Whoever floats in a bubble is out of the world for everything below
+        players = [p for p in self.players if not p.bubble]
         self._pending_steps.clear()
         self._pending_inputs.clear()
         # The global death counter is meaningless with per-player respawn.
@@ -711,11 +774,11 @@ class HeadlessGame:
         # --- Enemies: AI targets nearest player; dash kills for everyone ---
         # (idle until at least one player is connected — Enemy.update and its
         # policy dereference game.player)
-        if self.players and self.enemies:
-            n_players = len(self.players)
-            player_xy = [(p, p.pos[0], p.pos[1]) for p in self.players] if n_players > 1 else None
-            only_player = self.players[0]
-            dashing_players = [(p, p.rect()) for p in self.players if abs(p.dashing) >= DASH_MIN_ACTIVE_ABS]
+        if players and self.enemies:
+            n_players = len(players)
+            player_xy = [(p, p.pos[0], p.pos[1]) for p in players] if n_players > 1 else None
+            only_player = players[0]
+            dashing_players = [(p, p.rect()) for p in players if abs(p.dashing) >= DASH_MIN_ACTIVE_ABS]
             survivors: List[Enemy] = []
             for enemy in self.enemies:
                 if player_xy is None:
@@ -749,23 +812,25 @@ class HeadlessGame:
         self.hazards.burn_enemies(self.enemies)
 
         # --- Projectiles (handles enemy hits, PvP hits in Race mode, tile impacts) ---
-        self.projectiles.update(self.tilemap, self.players, self.enemies)
+        self.projectiles.update(self.tilemap, players, self.enemies)
 
         # --- Respawn players whose last life a hit took ---
-        for player in self.players:
+        for player in players:
             if player.lives < self.start_lives_for(player):
                 player.mp_lost_life = True
             if player.lives < 1:
                 self._respawn(player, lose_life=False)
 
         # --- Item Block pickups (each player grabs only their own) ---
-        self.item_blocks.update(self.players, self)
+        self.item_blocks.update([p for p in players if not p.bubble], self)
 
         # --- Collectable pickups (Coin Magnet pull + first player to touch wins) ---
-        if self.collectables and self.players:
+        if self.collectables and players:
             player_bounds = []
             magnet_players = []
-            for p in self.players:
+            for p in players:
+                if p.bubble:  # fell this very tick
+                    continue
                 pr = p.rect()
                 player_bounds.append((p, pr.left, pr.right, pr.top, pr.bottom))
                 if p.gear_name() == "Coin Magnet":

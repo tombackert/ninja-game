@@ -1,8 +1,6 @@
 # Backlog
 
 ## Next Up
-- **Continue from the checkpoint after Game Over**: Losing the last life restarts the level from its beginning, even when a checkpoint banner was reached. Offer "Continue" from the last banner with full lives next to a full restart. Decide what a continued run counts for (best time, ghost, no-death bonus).
-- **Checkpoint banners in the first 26 levels without one**: Levels 41 and 1-25 (2nd to 27th in the campaign) have none; the tutorial and levels 26-40 do. Start with the long ones (7-10). Goes together with "Continue" above: most deaths in level 9 come from running out of lives, which a banner alone does not help.
 - **Desktop updater on real Windows PCs**: The updater (`docs/architecture.md`, section 18) is tested with real builds on macOS and, in CI, on a Windows server. Not yet seen: what SmartScreen, Smart App Control and virus scanners on a player's PC say to a swapped app, and whether the restarted window comes to the front. Try it with the first release that updates from a version with the updater.
 - **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible. Build it before the 2x pixel-density upgrade so each step of that upgrade can be compared.
 - **Dash wall-climb exploit**: Jumping off a wall and dashing at the right moment lets the player climb the wall indefinitely; patch it. The level tools model the trick (`dash_climbs` in `tools/worlds/planner.py`, also used by the RL guide and menu clips), so update them with the fix.
@@ -35,7 +33,7 @@
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
 
 ## Campaign, Enemies & Level Pipeline
-- Ease the difficulty jump at Root Caves (level 9: 48 enemies, against 31 in the level before) and Deep Labyrinth (level 10: 34): the local death log has 33 deaths, 43 quits and 6 clears for level 9, across several versions of the map. Later levels only unlock by clearing them. Look again once "Continue" and the banners are in
+- Ease the difficulty jump at Root Caves (level 9: 48 enemies, against 31 in the level before) and Deep Labyrinth (level 10: 34): the local death log has 33 deaths, 43 quits and 6 clears for level 9, across several versions of the map. Later levels only unlock by clearing them. "Continue" after a game over and a banner halfway are in now: look at the log again after some play
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
 - Re-cast hand-placed finale enemies intentionally by kind (`Level.enemy(x, y, "turret")`, etc.)
 - Record human replays for hand levels 8–10 (currently untested by human replay)
@@ -53,6 +51,11 @@
 - Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
 - In-game/dev profiling tool panel
+
+## Completed on `add/checkpoints-coop-bubble`
+- [x] **Continue from the checkpoint after Game Over**: With a banner reached, the Game Over screen offers "Continue" (from the banner, full lives) before "Start Over". It is the same run going on: the clock and the coins carry on and the total time counts as a best time, but there is no no-death bonus and no replay or ghost is saved from it. A death after a banner now also keeps the clock running; before, the time restarted at the banner, so a best time could be measured from halfway.
+- [x] **One checkpoint banner halfway in every level**: Added to levels 1-25 and 41 where the planned route passes between 39 and 59 % of it; the finales 30, 35 and 40 went from two to one. `tests/test_mid_checkpoints.py` checks every level.
+- [x] **Co-op bubble**: A player who dies floats back to the team in a bubble that a teammate pops (`scripts/bubble.py`, `docs/multiplayer.md`), and a banner counts for the whole team. The bubble key (B, right stick press; `bindings.COOP_ONLY`) gets a player into one on purpose, at no cost.
 
 ## Completed on `perf/python-overhead`
 - [x] **Performance experiment: Python per-object overhead**: Profiled the sky, cave and deep-water slices on the software fallback and the SDL2 GPU renderer, on the M1's fast cores and on its efficiency cores as a weaker CPU (`taskpolicy -b`), with `experiments/python_overhead/probe.py` (`docs/experiments/python-overhead.md`). The game is CPU-bound, not GPU-bound: the GPU finishes a frame about 0.5 ms after the CPU submits it, and on the M1 the desktop frame is capped by presentation (8.33 ms, about 3 ms of it work). Per-object Python (enemy AI and physics, foliage) is 40-45 % of the CPU frame, so removing all of it would make the CPU frame only 1.7-1.8x faster, not 10x. The cheap wins (off-screen culling, batched `fblits`) are already in place; numpy foliage would save 2-4 % and was not done. On efficiency cores the GPU path stays at 7.5-9.2 ms (inside 60 FPS); the software fallback reaches 13-18 ms, half of it spent upscaling pixels in C. Round 2 measured ideas from console engines (AI time slicing, mypyc, one post-processing shader, GPU-animated foliage, low-res and baked light, cached HUD, GC control, quality scaling): all together at their ceilings 1.5-1.8x; worth doing are freezing the heap after level loads (no gen-2 collections in gameplay, the slowest frame 15.9 -> 13.5 ms) and a quality step for slow machines (13-32 %).

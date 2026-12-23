@@ -221,6 +221,14 @@ class Game:
     def update_sound_volumes(self):  # pragma: no cover - compatibility
         self.audio.apply_volumes()
 
+    @property
+    def midway(self) -> bool:
+        """Whether a death brings the player back further on than the level's
+        start: at a checkpoint banner, or where P saved."""
+        start = getattr(self, "level_start", None)
+        player = getattr(self, "player", None)
+        return start is not None and player is not None and list(player.respawn_pos) != list(start)
+
     def load_level(self, map_id, lives=3, respawn=False):
         if respawn:  # Little new on the heap
             self._load_level(map_id, lives, respawn)
@@ -230,7 +238,11 @@ class Game:
 
     def _load_level(self, map_id, lives, respawn):
         self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
-        self.timer.reset(map_id)
+        # Back at a checkpoint the run goes on, and so do its clock and its ghost;
+        # back at the start it begins again
+        midway = respawn and self.midway
+        if not midway:
+            self.timer.reset(map_id)
         if hasattr(self, "popups"):
             self.popups.clear()
         path = "data/maps/" + str(map_id) + ".json"
@@ -382,7 +394,10 @@ class Game:
         player_ref = getattr(self, "player", None)
         if player_ref is not None:
             try:
-                self.replay.on_level_load(self.level, player_ref)
+                if midway:
+                    self.replay.on_midway_respawn()
+                else:
+                    self.replay.on_level_load(self.level, player_ref)
             except Exception:
                 pass
 
@@ -519,13 +534,14 @@ class Game:
         self.display_2 = pygame.Surface(buf_size, pygame.SRCALPHA)
         return True
 
+    # Whom the camera follows instead of the player (co-op bubble: the teammate)
+    camera_target = None
+
     def snap_camera(self):
         """Center the camera on the player at once."""
         self.sync_camera_zoom()
-        self.scroll = [
-            self.player.rect().centerx - self.view_w / 2,
-            self.player.rect().centery - self.view_h / 2,
-        ]
+        center = (self.camera_target or self.player).rect().center
+        self.scroll = [center[0] - self.view_w / 2, center[1] - self.view_h / 2]
 
     def update_camera(self):
         """Ease the camera toward the player (once per tick).
@@ -536,19 +552,20 @@ class Game:
         and stops once it arrives, so the picture stands still more often.
         """
         self.sync_camera_zoom()
-        cx = self.player.rect().centerx - self.view_w / 2
-        cy = self.player.rect().centery - self.view_h / 2
+        target = self.camera_target or self.player
+        cx = target.rect().centerx - self.view_w / 2
+        cy = target.rect().centery - self.view_h / 2
         if settings.camera_style != "calm":
             self.scroll[0] += (cx - self.scroll[0]) / CAMERA_EASE_FRAMES
             self.scroll[1] += (cy - self.scroll[1]) / CAMERA_EASE_FRAMES
             return
         tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X), cx + CALM_CAMERA_DEADZONE_X)
         ty = cy
-        if not self.player.collisions["down"]:
+        if not target.collisions["down"]:
             ty = min(max(self.scroll[1], cy - CALM_CAMERA_BAND_Y), cy + CALM_CAMERA_BAND_Y)
-        for axis, target in ((0, tx), (1, ty)):
-            gap = target - self.scroll[axis]
+        for axis, goal in ((0, tx), (1, ty)):
+            gap = goal - self.scroll[axis]
             if abs(gap) < CALM_CAMERA_SNAP:
-                self.scroll[axis] = target
+                self.scroll[axis] = goal
             else:
                 self.scroll[axis] += gap / CALM_CAMERA_EASE_FRAMES

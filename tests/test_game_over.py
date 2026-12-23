@@ -246,3 +246,62 @@ def test_the_ninja_gets_back_up_beside_try_again():
     for _ in range(GameOverState.FADE_OUT - 1):
         sm.update(1 / 60)
         over.render(screen)
+
+
+def _game_over_past_a_banner(sm) -> GameState:
+    """A run that reached a banner and then lost its last life."""
+    gs = _running(sm)
+    g = gs.game
+    g.tilemap.loaded_path = f"data/maps/{MAP_ID}.json"  # (the scratch map lies elsewhere): respawns keep the tiles
+    g.player.pos = list(g.checkpoints[0].respawn)
+    gs.update(1 / 60)
+    assert g.player.checkpoints_reached == {0}
+    g.cm.coins += 7
+    _lose_last_life(sm, gs)
+    return gs
+
+
+def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
+    sm = StateManager()
+    router = InputRouter()
+    gs = _game_over_past_a_banner(sm)
+    g = gs.game
+    over = sm.current
+    assert over.options_keys == ["game_over.continue", "game_over.start_over", "level_complete.menu"]
+    coins, ticks, died = g.cm.coins, g.timer.ticks, gs._deaths_in_run
+    over.render(pygame.Surface((1280, 720)))
+    over._age = GameOverState.INTRO
+    _press(sm, router, pygame.K_RETURN)
+    _fade_out(sm)
+    assert sm.current is gs and not gs.game_over
+    assert g.player.lives == g.start_lives
+    assert g.player.pos == list(g.player.respawn_pos) != list(g.level_start)
+    assert g.cm.coins == coins and 0 < ticks <= g.timer.ticks <= ticks + 1
+    assert gs._deaths_in_run > died  # no no-death bonus
+    assert g.checkpoints[0].hoisted
+    events = [line["event"] for line in death_log.read(MAP_ID, str(deaths))]
+    assert events == ["death", "continue"]  # and no "quit"
+    for _ in range(90):  # plays on: clock, steering, a second game over
+        sm.update(1 / 60)
+    assert sm.current is gs and g.timer.ticks > ticks and g.dead == 0
+    _lose_last_life(sm, gs)
+    assert isinstance(sm.current, GameOverState) and sm.current.run is gs
+
+
+def test_start_over_after_a_banner_is_a_new_run(maps, deaths):
+    sm = StateManager()
+    router = InputRouter()
+    gs = _game_over_past_a_banner(sm)
+    sm.current._age = GameOverState.INTRO
+    _press(sm, router, pygame.K_DOWN)
+    _press(sm, router, pygame.K_RETURN)
+    _fade_out(sm)
+    fresh = sm.current
+    assert isinstance(fresh, GameState) and fresh is not gs
+    assert fresh.game.timer.ticks <= 1 and not fresh.game.player.checkpoints_reached
+
+
+def test_without_a_banner_there_is_nothing_to_continue(maps, deaths):
+    sm = StateManager()
+    _lose_last_life(sm, _running(sm))
+    assert sm.current.options_keys == ["game_over.retry", "level_complete.menu"]

@@ -87,4 +87,5 @@ def build() -> Level:
     # Dry island & lighthouse guards along the lagoon route
     for ex, ey in ((47, 37), (79, 38), (130, 37), (190, 24)):
         lv.enemy(ex, ey)
+    lv.checkpoint(103, 38)  # halfway
     return lv

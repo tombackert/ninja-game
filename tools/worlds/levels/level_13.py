@@ -142,4 +142,5 @@ def build() -> Level:
     lv.spikes(41, 7, 42)
     lv.flag(58, 7)
     lv.wp(58, 7, label="flag")
+    lv.checkpoint(48, 67)  # halfway
     return lv

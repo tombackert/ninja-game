@@ -151,6 +151,27 @@ class GameState(State):
         except Exception:  # pragma: no cover
             pass
 
+    def continue_run(self) -> None:
+        """Go on from the last checkpoint after a game over, with full lives.
+
+        It counts as one more death of the same run: the clock and the coins
+        go on, the opened banner and the hearts taken stay as they are, and
+        there is no no-death bonus. GameOverState sets this state again."""
+        from scripts import death_log
+
+        g = self._game
+        self._deaths_in_run += 1
+        g.load_level(g.level, g.start_lives, respawn=True)
+        death_log.record_continue(g)
+        g.movement = [False, False]  # (keys let go on the game over screen were not seen here)
+        self.game_over = False
+        self.level_complete_capture = None
+        self._hold_ticks = None
+        self._held_actions, self._held_events = [], []
+        self._input_buffer.reset()
+        self._death_heard = False
+        self._initialized_audio = False  # the music comes back (on_enter)
+
     def _holding(self) -> bool:
         return getattr(self._game, "hitstop", 0) > 0
 
@@ -370,6 +391,7 @@ class GameState(State):
                             best_time_str=g.timer.best_time_text,
                             backdrop=self.level_complete_capture,
                             progress=self._run_progress(g),
+                            run=self if getattr(g.player, "checkpoints_reached", None) else None,
                         )
                     )
                     return

@@ -178,3 +178,18 @@ def test_a_damaged_file_cannot_take_the_way_out(file):
 )
 def test_controllers_are_recognized_by_name(raw, shown, family):
     assert (display_name(raw), family_of(raw)) == (shown, family)
+
+
+def test_a_new_action_does_not_take_a_key_the_player_already_uses(file):
+    settings = Settings()
+    table = bindings.assign(DEFAULT_KEYS, "jump", 2, pygame.K_b)
+    assert pygame.K_b in table["jump"] and table["bubble"] == []
+    del table["bubble"]  # as saved before there was one
+    settings.key_bindings["GameState"].pop("bubble")
+    settings.bind_keys(table)
+    again = Settings()
+    assert pygame.K_b in again.key_bindings["GameState"]["jump"]
+    assert again.key_bindings["GameState"]["bubble"] == []
+    saved = {a: b for a, b in DEFAULT_PADS["xbox"].items() if a != "bubble"}
+    assert bindings.read_pad_table("xbox", saved)["bubble"] == ["r3"]
+    assert bindings.read_pad_table("xbox", {**saved, "jump": ["south", "r3"]})["bubble"] == []

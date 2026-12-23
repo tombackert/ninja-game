@@ -333,6 +333,7 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         star_timer=e.star_timer,
         blocks=[list(b) for b in e.blocks],
         pickups=[list(b) for b in e.pickups],
+        bubble=e.bubble,
     )
 
 
@@ -420,6 +421,8 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["blocks"] = [list(x) for x in b.blocks]
     if a.pickups != b.pickups:
         d["pickups"] = [list(x) for x in b.pickups]
+    if a.bubble != b.bubble:
+        d["bubble"] = b.bubble
     return d
 
 

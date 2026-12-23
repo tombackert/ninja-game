@@ -88,7 +88,7 @@ class InputRouter:
 
         # MultiplayerGameState: the same keys as single player, plus the net HUD
         mp_game_rules: List[Rule] = []
-        for act in ["pause_toggle", "debug_toggle", "net_hud_toggle", "shoot", "roll", "jump", "dash"]:
+        for act in ["pause_toggle", "debug_toggle", "net_hud_toggle", "shoot", "roll", "jump", "dash", "bubble"]:
             if act in game_binds:
                 mp_game_rules.extend(bind(game_binds[act], act))
         if "left" in game_binds:

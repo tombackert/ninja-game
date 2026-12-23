@@ -5,13 +5,12 @@ built by someone who was here before us: a lighthouse for ships nobody has
 seen. Its lamp still holds a crystal as big as a house. Over the dry canal
 and in through its gate; up the hall, through the hatch by a crack-riddled
 wall; west through the machine room over the holes in its floor; east under
-the hanging cables and out of a window on to the balcony (the first
+the hanging cables and out of a window on to the balcony (the
 banner). The storey above is sealed, so the climb goes outside, wall to
 wall between the tower and its antenna mast, and back in through a window
-into the gallery of lenses. Up into the storey whose floor fell in (the
-second banner), from floe to floe, under the great crystal of the lamp
-and out through the roof hatch on to the top of the tower, up the cupola
-to the flag.
+into the gallery of lenses. Up into the storey whose floor fell in,
+from floe to floe, under the great crystal of the lamp and out through
+the roof hatch on to the top of the tower, up the cupola to the flag.
 """
 
 from tools.worlds.builder import Level, holed_chimney
@@ -120,7 +119,7 @@ def build() -> Level:
     lv.carve(X1 - 1, f - 3, X1, f)  # the window
     lv.rect(X1 + 1, top(2), X1 + 4, top(2) + 1, TOWER)  # the balcony
     lv.wp(X1 + 1, f, X1 + 4, f, ground=True, label="the balcony")
-    lv.checkpoint(X1 + 2, f)
+    lv.checkpoint(X1 + 2, f)  # halfway
 
     # --- Outside: between the tower and the antenna mast ------------------------------------------------------------
     mast = X1 + 5
@@ -143,7 +142,6 @@ def build() -> Level:
 
     # --- Storey 6: the floor fell in; from floe to floe -------------------------------------------------------------
     f = top(5) - 1
-    lv.checkpoint(X0 + 8, f)
     lv.carve(X0 + 10, top(5), X1 - 7, top(5) + 1)
     for i, (x, row, w) in enumerate(((52, f + 1, 2), (57, f, 1))):
         lv.rect(x, row, x + w - 1, row, TOWER)

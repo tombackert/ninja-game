@@ -22,6 +22,8 @@ sends inputs, receives snapshots, and renders the full game world:
   are open and what waits for the own player. The grapple
   hook is predicted (it moves the own ninja), the other weapons only give
   local feedback — the server fires them.
+- Co-op bubble (scripts/bubble.py): the server alone moves a fallen player's
+  bubble, so the own one is not predicted but interpolated like a remote player.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import bindings
+from scripts import bindings, bubble
 from scripts.constants import (
     AIR_TIME_FATAL,
     DASH_MIN_ACTIVE_ABS,
@@ -218,6 +220,8 @@ class MPPlayer(Player):
         self.armory = Armory()
         self._seen_cooldown = 0  # shoot cooldown in the last snapshot (remote fire animation)
         self.visual_offset: List[float] = [0.0, 0.0]  # visual-only reconciliation smoothing
+        self.bubble_seen = False  # in a bubble in the last snapshot
+        self.pop_fx = 0  # frames left of the bubble's popping
 
     def set_powerups(self, p_snap: EntitySnapshot) -> None:
         """The run powerups the server reports (weapon, ammo, gear, shield, star)."""
@@ -270,6 +274,7 @@ class MPPlayer(Player):
             "spin",
             "invulnerable",
             "star_timer",
+            "pop_fx",
         ):
             val = getattr(self, timer, 0)
             if isinstance(val, int) and val > 0:
@@ -278,7 +283,17 @@ class MPPlayer(Player):
     def render(self, surf, offset=(0, 0)):
         vo = self.visual_offset
         eff_offset = (offset[0] - vo[0], offset[1] - vo[1]) if (vo[0] or vo[1]) else offset
-        super().render(surf, offset=eff_offset)
+        if not self.bubble and not self.pop_fx:
+            super().render(surf, offset=eff_offset)
+            return
+        bob = math.sin(self.fx_tick * 0.06) * 2 if self.bubble else 0.0
+        super().render(surf, offset=(eff_offset[0], eff_offset[1] - bob))
+        x, y = self.rect().center
+        center = (x - eff_offset[0], y - eff_offset[1] + bob)
+        if self.bubble:
+            bubble.render(surf, center, self.fx_tick)
+        else:
+            bubble.render_pop(surf, center, bubble.POP_FRAMES - self.pop_fx)
 
 
 class _StompGhost:
@@ -356,6 +371,7 @@ class MultiplayerGameState(State):
         # and exact wall-jump grace restoration on replay: tick -> state tuple
         self._predicted_states: Dict[int, Tuple[Any, ...]] = {}
         self._visual_offset: List[float] = [0.0, 0.0]
+        self._camera_cut = False  # a death: the camera is with the teammate at once (_aim_camera)
         self._spawn_x: float = 0.0
         self._flag_x: Optional[float] = None
         self._connected = False
@@ -673,7 +689,7 @@ class MultiplayerGameState(State):
         if key.type == pygame.KEYUP:
             if action in ("left", "right"):
                 self._act(f"stop_{action}")
-        elif action not in ("jump", "dash", "shoot", "roll"):
+        elif action not in ("jump", "dash", "shoot", "roll", "bubble"):
             self._act(action)
         elif self._connected and self._phase == "playing" and action not in self._action_buffer:
             self._act(action)
@@ -719,6 +735,9 @@ class MultiplayerGameState(State):
             self._movement[1] = False
         elif act in ("jump", "dash", "shoot", "roll"):
             self._action_buffer.append(act)
+        elif act == "bubble":
+            if self._mode == "coop" and act not in self._action_buffer:
+                self._action_buffer.append(act)
         elif act == "net_hud_toggle":
             self._net_hud.toggle()
 
@@ -743,6 +762,7 @@ class MultiplayerGameState(State):
         g.cm.hearts = []  # hearts are single-player only: the server knows none
         g.transition = 0
         g.players = []
+        g.camera_target = None
         g.enemies = []
         g.friendly_fire = self._mode == "race"
         self._enemy_entities = {}
@@ -860,11 +880,21 @@ class MultiplayerGameState(State):
             actions = self._action_buffer
             self._action_buffer = []
             move = (self._movement[0], self._movement[1])
-            if local is not None and not self._autopilot:
+            floating = local is not None and getattr(local, "bubble", False) is True
+            if local is not None and not self._autopilot and not floating:
                 actions = self._resolve_buffered_actions(local, actions)
             self._client.send_input_state(move, actions)
-            # 4. Predict local player for this frame
-            self._predict_local(move, actions)
+            # 4. Predict local player for this frame (a bubble moves on the server only)
+            if floating:
+                if "jump" in actions and hasattr(g, "audio"):
+                    g.audio.play("swim")
+                hazards = getattr(g, "hazards", None)
+                if hazards is not None:
+                    hazards.update([], g)
+            else:
+                self._predict_local(move, actions)
+                if isinstance(local, MPPlayer) and local.pop_fx > 0:
+                    local.pop_fx -= 1
         else:
             self._action_buffer = []
             self._input_buffer.reset()
@@ -890,6 +920,7 @@ class MultiplayerGameState(State):
         self._sync_interp_clock()
         self._net_hud.note_frame(self._client.server_tick - self._interp_tick, self._interp_delay)
         self._update_remote_entities()
+        self._hoist_team_checkpoints()
         self._measure_view_age()
 
         # 6. Extrapolate projectiles between snapshots
@@ -952,7 +983,7 @@ class MultiplayerGameState(State):
 
         # Remote entity animations (local player animates in player.update)
         for player in g.players:
-            if self._my_player_id is not None and player.id == self._my_player_id:
+            if player.id == self._my_player_id and getattr(player, "bubble", False) is not True:
                 continue
             if getattr(player, "animation", None):
                 player.animation.update()
@@ -960,8 +991,9 @@ class MultiplayerGameState(State):
             if getattr(enemy, "animation", None):
                 enemy.animation.update()
 
-        # 8. Camera follows local player
+        # 8. Camera follows local player (in a bubble: the teammate it floats to)
         if getattr(g, "player", None) and g.players:
+            self._aim_camera()
             g.update_camera()
 
         g.clock.tick()
@@ -1286,6 +1318,7 @@ class MultiplayerGameState(State):
                     reached = touch_checkpoint(checkpoints, player)
                     if reached is not None:
                         self._celebrate_checkpoint(reached)
+                        self._share_checkpoint(reached)
                 # Instant stomp audio/shake feedback for predicted enemy stomps
                 for enemy in getattr(g, "enemies", ()):
                     eid = getattr(enemy, "id", None)
@@ -1308,6 +1341,28 @@ class MultiplayerGameState(State):
                             from scripts.effects_util import spawn_hit_sparks
 
                             spawn_hit_sparks(g, enemy.rect().center)
+
+    def _share_checkpoint(self, cp: Any) -> None:
+        """Co-op: a banner counts for the whole team, so nobody hoists it again."""
+        if self._mode == "coop":
+            from scripts.checkpoints import share
+
+            share(self._game.checkpoints, cp, self._game.players)
+
+    def _hoist_team_checkpoints(self) -> None:
+        """Co-op: hoist the banners the teammates touch, as the server does."""
+        checkpoints = getattr(self._game, "checkpoints", None)
+        if self._mode != "coop" or self._phase != "playing" or not checkpoints:
+            return
+        from scripts.checkpoints import touch
+
+        for player in self._game.players:
+            if player.id == self._my_player_id or getattr(player, "bubble", False) is True:
+                continue
+            reached = touch(checkpoints, player)
+            if reached is not None:
+                self._celebrate_checkpoint(reached)
+                self._share_checkpoint(reached)
 
     def _celebrate_checkpoint(self, cp: Any) -> None:
         """Sparks, chime, and popup when the local player reaches a checkpoint."""
@@ -1674,7 +1729,10 @@ class MultiplayerGameState(State):
                 player.set_skin(getattr(p_snap, "skin", 0))
             prev_coins = getattr(player, "mp_coins", 0)
             if p_snap.id == self._my_player_id:
-                self._reconcile_local_player(player, p_snap, hazard_clock=snapshot.hazard_clock)
+                if p_snap.bubble or getattr(player, "bubble", False) is True:
+                    self._sync_own_bubble(player, p_snap, server_tick, snapshot.hazard_clock)
+                else:
+                    self._reconcile_local_player(player, p_snap, hazard_clock=snapshot.hazard_clock)
                 self._sync_own_blocks(p_snap, fresh=fresh)
                 now = _powerups_of(player)
                 if had_snapshot and not level_changed:
@@ -1723,7 +1781,13 @@ class MultiplayerGameState(State):
                     if before is not None and _knocked_out(before, _powerups_of(player)):
                         player.powerup_lost_fx = POWERUP_LOST_FX_FRAMES
                     fired = player.note_cooldown(p_snap.shoot_cooldown)
-                if not fresh and self._phase == "playing" and prev_remote is not None:
+                bubble_before = getattr(player, "bubble_seen", False)
+                player.bubble_seen = p_snap.bubble
+                if fresh:
+                    player.bubble = p_snap.bubble
+                elif p_snap.bubble or bubble_before:
+                    pass  # shown when the interpolation gets there (_sync_interpolated_visuals)
+                elif self._phase == "playing" and prev_remote is not None:
                     self._remote_player_feedback(player, p_snap, prev_remote, shield_broke=shield_broke, fired=fired)
                 self._remote_prev_state[p_snap.id] = (
                     int(p_snap.invulnerable),
@@ -2133,6 +2197,66 @@ class MultiplayerGameState(State):
             if err > CORRECTION_EVENT_PX:
                 self._netstats.event("correction", tick=self._last_applied_tick, px=round(err, 1))
 
+    def _aim_camera(self) -> None:
+        """In a bubble the camera stays with the teammate, so the player sees
+        themselves come in from the edge of the picture."""
+        g = self._game
+        cut, self._camera_cut = self._camera_cut, False
+        me = self._find_local_player()
+        target = None
+        if me is not None and getattr(me, "bubble", False) is True:
+            team = [p for p in g.players if p is not me and not p.bubble and p.id not in self._finished_players]
+            target = bubble.nearest(me, team) or g.camera_target
+        if target is g.camera_target:
+            return
+        g.camera_target = target
+        x, y = (target or g.player).rect().center
+        if cut or math.hypot(x - g.scroll[0] - g.view_w / 2, y - g.scroll[1] - g.view_h / 2) > RESPAWN_CAMERA_SNAP_PX:
+            g.snap_camera()
+
+    def _sync_own_bubble(self, player: Any, p_snap: EntitySnapshot, server_tick: int, hazard_clock: int) -> None:
+        """The own player goes into a bubble, floats in it or comes out of it."""
+        g = self._game
+        entering = p_snap.bubble and player.bubble is not True
+        leaving = not p_snap.bubble
+        fell = p_snap.lives != player.lives  # or in it by choice (the bubble key)
+        if entering or leaving:
+            self._visual_offset = [0.0, 0.0]
+            self._input_buffer.reset()
+            self._predicted_states.clear()
+            self._predicted_stomps.clear()
+            self._predicted_projectiles.clear()
+            self._remote_player_buffers.pop(p_snap.id, None)
+        player.bubble = p_snap.bubble
+        player.rolling = False
+        player.roll_angle = 0.0
+        if not leaving:
+            drawn = list(player.pos)
+            self._snap_player_to_state(player, p_snap)
+            self._buffer_remote_player(p_snap, server_tick)
+            if not entering:
+                player.pos = drawn  # the interpolation moves it
+            elif fell:
+                self._camera_cut = True
+                g.screenshake = max(16, g.screenshake)
+                g.audio.play("death")
+                g.audio.reset_combo("kill")
+                self._netstats.count("respawns")
+                self._netstats.event("bubble", tick=server_tick)
+            else:
+                g.audio.play("swim")
+            return
+        # Out of it: on from the server's state, as after any correction
+        self._snap_player_to_state(player, p_snap)
+        self._reconcile_local_player(player, p_snap, hazard_clock=hazard_clock)
+        if p_snap.invulnerable > 0:
+            player.pop_fx = bubble.POP_FRAMES
+            g.audio.play("splash")
+        elif getattr(g, "popups", None) is not None:  # nobody was left: back at the checkpoint
+            from scripts.world_feedback import HEART_RED
+
+            g.popups.spawn("RESPAWN", (player.rect().centerx, player.rect().top - 6), HEART_RED)
+
     def _snap_player_to_state(self, player: Any, p_snap: EntitySnapshot) -> None:
         was_shield_ready = getattr(player, "shield_ready", False) is True
         player.pos = list(p_snap.pos)
@@ -2241,7 +2365,7 @@ class MultiplayerGameState(State):
     def _update_remote_entities(self) -> None:
         g = self._game
         for player in g.players:
-            if self._my_player_id is not None and player.id == self._my_player_id:
+            if player.id == self._my_player_id and getattr(player, "bubble", False) is not True:
                 continue
             if isinstance(player, MPPlayer):
                 player.advance_fx()
@@ -2288,7 +2412,15 @@ class MultiplayerGameState(State):
         """Align discrete visual states to the interpolation clock (`src`)."""
         if isinstance(entity, Player):
             dt_i = max(0, int(elapsed_ticks))
+            fell = entity.lives != src.lives
             entity.lives = src.lives
+            if entity.bubble != src.bubble and entity.id != self._my_player_id:
+                if src.bubble:
+                    self._play_at("death" if fell else "swim", entity.pos)
+                elif src.invulnerable > 0:  # popped, not back at the checkpoint
+                    entity.pop_fx = bubble.POP_FRAMES
+                    self._play_at("splash", entity.pos)
+            entity.bubble = src.bubble
             entity.breath = src.breath
             entity.air_time = src.air_time
             entity.wall_slide = src.wall_slide

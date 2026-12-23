@@ -101,4 +101,5 @@ def build() -> Level:
     # Dry island, plateau & flag-rock guards
     for ex, ey in ((58, 28), (95, 23), (162, 13), (192, 15)):
         lv.enemy(ex, ey)
+    lv.checkpoint(126, 23)  # halfway
     return lv

@@ -43,12 +43,15 @@ ACTIONS = (
     "star",
     "checkpoint",
     "restart",
+    "bubble",
     "pause_toggle",
 )
 DUEL_ONLY = ("block", "star")
 CAMPAIGN = tuple(a for a in ACTIONS if a not in DUEL_ONLY)
-# A campaign action the duel does without (its controller button restarts the duel)
-NOT_IN_DUEL = ("checkpoint",)
+# Only multiplayer co-op has it (scripts/bubble.py)
+COOP_ONLY = ("bubble",)
+# Campaign actions the duel does without (the save point's controller button restarts it)
+NOT_IN_DUEL = ("checkpoint", *COOP_ONLY)
 
 KEY_SLOTS = 3
 PAD_SLOTS = 4
@@ -75,6 +78,7 @@ DEFAULT_KEYS: Table = {
     "star": [pygame.K_c, pygame.K_k],
     "checkpoint": [pygame.K_p],
     "restart": [pygame.K_r],
+    "bubble": [pygame.K_b],
     "pause_toggle": [pygame.K_ESCAPE],
 }
 
@@ -128,7 +132,9 @@ PAD_BUTTONS = (
 )
 
 
-def _pad(jump: str, dash: List[str], shoot: List[str], checkpoint: Sequence[str] = ("back",)) -> Table:
+def _pad(
+    jump: str, dash: List[str], shoot: List[str], checkpoint: Sequence[str] = ("back",), bubble: str = "r3"
+) -> Table:
     return {
         "jump": [jump, "dpad_up"],
         "roll": ["dpad_down"],
@@ -138,6 +144,7 @@ def _pad(jump: str, dash: List[str], shoot: List[str], checkpoint: Sequence[str]
         "star": ["north", "r2"],
         "checkpoint": list(checkpoint),
         "restart": [],
+        "bubble": [bubble],
         "pause_toggle": ["start"],
     }
 
@@ -151,7 +158,7 @@ DEFAULT_PADS: Dict[str, Table] = {
     # Switch: the right button (A) jumps, the bottom one (B) dashes
     "switch": _pad("east", ["south", "l1", "l2"], ["west", "north", "r1", "r2"]),
     # A single right Joy-Con held sideways: bottom (A) jumps, right (X) dashes
-    "joycon": _pad("south", ["west", "l1", "l2"], ["east", "north", "r1", "r2"]),
+    "joycon": _pad("south", ["west", "l1", "l2"], ["east", "north", "r1", "r2"], bubble="l3"),
 }
 
 VIRTUAL_KEYS = {action: 0x7E000000 + i for i, action in enumerate(ACTIONS)}
@@ -315,6 +322,15 @@ def lock_pause(table: Table, inp: Input) -> None:
     table["pause_toggle"] = [inp, *table.get("pause_toggle", ())]
 
 
+def drop_taken(table: Table, saved: Mapping[str, Any]) -> None:
+    """An action newer than the `saved` table came with its default: the player's
+    own bindings keep what they have, so it gives up an input they already use."""
+    for action in COOP_ONLY:
+        if action not in saved:
+            used = {i for other in CAMPAIGN if other != action for i in table.get(other, ())}
+            table[action] = [i for i in table.get(action, ()) if i not in used]
+
+
 def add_mouse(table: Table) -> None:
     """Give a table from before the mouse was in it the buttons that were fixed then."""
     for action in HOLD_REPEATS:
@@ -330,5 +346,6 @@ def read_pad_table(family: str, saved: Any) -> Table:
             if action in table and isinstance(buttons, list):
                 known = [b for b in buttons if b in PAD_BUTTONS]
                 table[action] = list(dict.fromkeys(known))
+        drop_taken(table, saved)
     lock_pause(table, "start")
     return table

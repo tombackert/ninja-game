@@ -91,7 +91,18 @@ last. The server log records the mode (`session` line, `host_cmd` events).
   Charm; no new-best bonus) go into the same coins as in single player.
   The HUD shows your wallet; it is saved on every level change and when
   you leave. Everybody earns into their own save.
-- Falling off the map costs a life and respawns you at your last
+- **Co-op bubble** (as in New Super Mario Bros.): if you die while a teammate
+  is still on the way, you float back to them in a bubble, through walls: it
+  comes in from the edge of their screen and drifts over slowly, and your
+  camera is with them meanwhile. Left and right steer it, jump pushes it
+  toward the teammate. They pop it by touching it, and you go on from there,
+  safe for one second. If nobody is left to pop it (everyone fell, finished or
+  left), the whole team starts again from the checkpoint. A checkpoint one
+  player reaches counts for the whole team. **B** (right stick press on a
+  controller) gets you into a bubble at any time, to be carried past a hard
+  spot or out of a fall: it costs no life and no powerup, but the last one on
+  their feet cannot use it.
+- Falling off the map costs a life and, in a race, respawns you at your last
   checkpoint with your powerups gone (opened blocks stay opened, and a
   drop still waiting for you stays there); at 0 lives you
   respawn with full lives (arena style). Coins persist across deaths,
@@ -103,6 +114,12 @@ client sends its unlocks, upgrade levels and focus once with the connect
 request; the server keeps it on the player and rolls their drops from it
 (`PlayerItemBlocks` in `scripts/item_blocks.py`). Snapshots carry each
 player's run powerups, the opened blocks and the pickups waiting for them.
+
+The bubble (`scripts/bubble.py`) is moved and popped by the server alone, once
+per tick; snapshots carry it as the player's `bubble` (protocol 10). While in
+one, a client does not predict its own player but interpolates it like a
+teammate, and the server leaves the player out of enemies, hazards, coins,
+blocks, flags and checkpoints.
 
 ## Shadow Duel (1 vs 1)
 
@@ -204,7 +221,7 @@ Protocol decisions:
 - **Inputs survive loss.** Each packet carries the movement of the 15
   previous ticks (`history`, 16 ticks total in 4 bytes, covering ~267 ms of
   consecutive packet loss); a hole that stays anyway is filled with the
-  last movement after 3 ticks. Actions (jump/dash/shoot/roll) carry a sequence
+  last movement after 3 ticks. Actions (jump/dash/shoot/roll/bubble) carry a sequence
   number and their tick, are re-sent until the server has run that tick,
   and are deduplicated server-side. Client ticks advance by exactly one
   per input, so they are never resynced to the server's tick.

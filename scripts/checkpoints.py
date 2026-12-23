@@ -1,4 +1,4 @@
-"""Checkpoints: banners a level puts at the start of its sections.
+"""Checkpoints: a banner halfway through every level.
 
 A checkpoint is a tile of type "checkpoint", on the grid or offgrid. Its
 16x32 banner is drawn from the tile's position down, so the banner's lower
@@ -10,9 +10,10 @@ hoists the banner.
 
 The banner's state lives in the tilemap's own tile, so it stays hoisted
 through respawns (Game.load_level keeps the tiles) and is furled again
-when the level is loaded anew (game over, next start). Each player keeps
-the checkpoints they reached (`player.checkpoints_reached`), so in
-multiplayer everyone respawns at their own.
+when the level is loaded anew (start over, next start; "Continue" after a
+game over is a respawn). Each player keeps the checkpoints they reached
+(`player.checkpoints_reached`), so in a multiplayer race everyone respawns at
+their own; in co-op a banner counts for the whole team (`share`).
 """
 
 from __future__ import annotations
@@ -72,6 +73,18 @@ def touch(checkpoints: list, player):
     return None
 
 
+def share(checkpoints: list, cp: Checkpoint, team) -> None:
+    """Co-op: a checkpoint one player reached counts for the whole team."""
+    i = next(i for i, c in enumerate(checkpoints) if c is cp)
+    for player in team:
+        reached = getattr(player, "checkpoints_reached", None)
+        if reached is None:
+            reached = player.checkpoints_reached = set()
+        if i not in reached:
+            reached.add(i)
+            player.respawn_pos = list(cp.respawn)
+
+
 def celebrate(game, cp) -> None:
     """Sparks off the hoisted banner (fixed angles: no gameplay RNG drawn) and a chime."""
     from scripts.spark import Spark
@@ -84,4 +97,4 @@ def celebrate(game, cp) -> None:
     emit_popup(game, "CHECKPOINT!", (cp.rect.centerx, cp.rect.top - 4), AMBER, life=BIG_LIFE, rise=0.42)
 
 
-__all__ = ["CHECKPOINT", "FURLED", "HOISTED", "Checkpoint", "find_checkpoints", "touch", "celebrate"]
+__all__ = ["CHECKPOINT", "FURLED", "HOISTED", "Checkpoint", "find_checkpoints", "touch", "share", "celebrate"]
