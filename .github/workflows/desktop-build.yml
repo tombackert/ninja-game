@@ -129,6 +129,23 @@ jobs:
           if (Test-Path $result) { Get-Content $result } else { Write-Output "(no result file: the app died before Python ran)" }
           if ($p.ExitCode -ne 0 -or -not (Test-Path $result) -or (Get-Content $result -Raw).Trim() -ne "ok") { exit 1 }
 
+      - name: Test the updater (from this build and from the last published one)
+        # Players get the next version through the updater of the one they have,
+        # so a broken updater must never be published (docs/releasing.md).
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ matrix.zip }}
+        run: |
+          # The newest release that already has its zip; v3.6.4 and older cannot update themselves
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '[.[] | select((.draft or .prerelease) | not) | select(any(.assets[]; .name == env.ZIP))][0].tag_name')
+          published=()
+          if [[ "$(printf '%s\n' v3.6.4 "$tag" | sort -V | tail -1)" != v3.6.4 ]]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$ZIP" --dir published
+            published=(--published "published/$ZIP")
+          fi
+          python tools/updater_e2e.py ${published[@]+"${published[@]}"}
+
       - name: Zip (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent "dist/Ninja Game.app" "${{ matrix.zip }}"
