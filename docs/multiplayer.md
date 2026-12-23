@@ -326,7 +326,7 @@ The netbench fails if any player data file changes during the runs, or (with
 | `wlan` | friend on Wi-Fi at home | 15 ms, 0-10 ms, 1 %, MTU 1200, 40 ms doze every 500 ms |
 | `bad_wlan` | weak Wi-Fi with power-save bursts | 15 ms, 0-25 ms, 2 %, MTU 1200, 80 ms doze every 300 ms |
 | `burst_wlan` | bursty Wi-Fi with queue waves & dups | 20 ms, 0-25 ms (corr 0.65), 3 % loss (0.45 burst), 0.5 % dup, MTU 1200, 80 ms doze / 350 ms |
-| `heavy_combat` | Level 9 (27 enemies) + Rifle combat on congested internet | 30 ms, 0-20 ms (corr 0.60), 2.5 % loss (0.40 burst), 0.5 % dup, MTU 1200, 85 ms spikes / 2.5 s |
+| `heavy_combat` | Level 9 (32 enemies) + Rifle combat on congested internet | 30 ms, 0-20 ms (corr 0.60), 2.5 % loss (0.40 burst), 0.5 % dup, MTU 1200, 85 ms spikes / 2.5 s |
 
 The profiles are starting values until a real session calibrates them.
 `mp_netem` adds jitter independently per packet, so it reorders more than a

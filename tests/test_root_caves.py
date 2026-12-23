@@ -1,5 +1,6 @@
 """Level 9 "Root Caves" keeps its enemies fair: nothing sealed away, no attack
-on the checkpoint or on the landing below the long shaft."""
+on the checkpoint or on the landing below the long shaft, no shooter in a
+passage where its shots cannot be dodged."""
 
 import os
 
@@ -75,3 +76,13 @@ def test_nothing_attacks_the_banner_or_the_shaft_landing(level):
     (banner,) = level.checkpoint_tiles
     for spot in (banner, LANDING):
         assert [(xy, kind.name) for xy, kind in _enemies(level) if _threatens(level, xy, kind, spot)] == []
+
+
+def test_shooters_leave_room_to_answer(level):
+    """In a passage two tiles high a shot is hard to dodge: a shooter stands
+    under more air than that, or on a ledge so short that one dash gets there."""
+    for (x, y), kind in _enemies(level):
+        if kind.armed:
+            left, right = _walk(level, x, y)
+            high = not level.is_solid(x, y - 1) and not level.is_solid(x, y - 2)
+            assert high or right - left < 4, (kind.name, x, y)
