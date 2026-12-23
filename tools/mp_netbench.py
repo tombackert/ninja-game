@@ -111,7 +111,7 @@ PROFILES: Dict[str, tuple[str, Optional[List[str]]]] = {
         ],
     ),
     "heavy_combat": (
-        "Level 9 (48 enemies) + Rifle combat over bursty congested internet",
+        "Level 9 (32 enemies) + Rifle combat over bursty congested internet",
         [
             "--delay-ms",
             "30",
