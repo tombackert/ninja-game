@@ -65,6 +65,7 @@ class Settings:
         self._fullscreen = False  # GPU-scaled fullscreen (scripts/displayManager.apply_window_mode)
         # The version whose "What's new" the player has seen; a new player starts up to date
         self._whats_new_seen = VERSION
+        self._update_dismissed = ""  # the newer version whose card the player closed (scripts/update_card.py)
         self._dirty = False
         self.playable_levels = {
             0: True,
@@ -242,6 +243,17 @@ class Settings:
             self.flush()
 
     @property
+    def update_dismissed(self) -> str:
+        return self._update_dismissed
+
+    @update_dismissed.setter
+    def update_dismissed(self, version: str) -> None:
+        if version != self._update_dismissed:
+            self._update_dismissed = version
+            self._dirty = True
+            self.flush()
+
+    @property
     def fullscreen(self) -> bool:
         return self._fullscreen
 
@@ -350,6 +362,7 @@ class Settings:
         self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
         # Saves from before "What's new" existed count as an update
         self._whats_new_seen = str(data.get("whats_new_seen", ""))
+        self._update_dismissed = str(data.get("update_dismissed", ""))
         # Every saved level, not only the defaults (levels 11+ were dropped on restart)
         for level, playable in _dict(data.get("playable_levels")).items():
             if level.isdecimal() and len(level) <= 9:
@@ -398,6 +411,7 @@ class Settings:
             "camera_zoom": self._camera_zoom,
             "fullscreen": self._fullscreen,
             "whats_new_seen": self._whats_new_seen,
+            "update_dismissed": self._update_dismissed,
             "key_bindings": self.key_bindings,
             "pad_bindings": self.pad_bindings,
         }

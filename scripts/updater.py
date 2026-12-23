@@ -1,4 +1,4 @@
-"""Updates the desktop app from inside the game (title menu: "Update to vX.Y.Z").
+"""Updates the desktop app from inside the game (title menu: scripts/update_card.py).
 
 Once per start a background thread asks GitHub for the latest release. If that
 is newer, the menu offers it; ``scripts/states/update.py`` then runs an
@@ -114,6 +114,15 @@ class Release:
     url: str
     size: int
     sha256: str
+    headline: str = ""  # the first point of its notes
+
+
+def _headline(notes: Any) -> str:
+    """The title of the first point in a release's notes ("- **Title:** text"), or ""."""
+    point = re.search(r"^[-*] \*\*(.{1,200}?)\*\*", notes, re.MULTILINE) if isinstance(notes, str) else None
+    if point is None:
+        return ""
+    return "".join(c for c in point[1] if c.isprintable() and c != "`").strip().rstrip(":")
 
 
 def _version_key(version: str) -> Tuple[int, ...]:
@@ -165,7 +174,8 @@ def parse_release(data: Any, zip_name: str) -> Optional[Release]:
         digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset["digest"]) if asset else None
         if asset is None or digest is None or not 0 < int(asset["size"]) <= MAX_ZIP:
             return None
-        return Release(tag[1], f"{_source()[1]}/v{tag[1]}/{zip_name}", int(asset["size"]), digest[1])
+        url = f"{_source()[1]}/v{tag[1]}/{zip_name}"
+        return Release(tag[1], url, int(asset["size"]), digest[1], _headline(data.get("body")))
     except (KeyError, TypeError, ValueError):
         return None
 
