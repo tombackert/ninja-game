@@ -16,7 +16,7 @@ This document records what was built, what was measured against section 5.2 of t
 | 3 Rate as players play | `windows.DASH_CLIMB = False`, trick elements flagged | done |
 | 4 Calibration course | `library.py`, `course.py`, `playtests.py`, map `calibration` (start with `python app.py --map calibration`) | built and played once; the lapse is refitted, the window question is still open |
 | 5 Check command | `python -m tools.worlds.check N`, exact caches in `cache.py` | done, tested |
-| 6 Shortcut checker | `shortcuts.py`: climb scan, skip probes, obstacle probes; climb scan and obstacles run over 11-38 | done; the skip probes proved too slow to run over all levels |
+| 6 Shortcut checker | `shortcuts.py`: climb scan, skip probes, obstacle probes; climb scan and obstacles run over 11-38 | done; the skip probes proved too slow to run over all levels. The climb scan went with the dash wall climb ([process](level-building-process.md), 4.6) |
 | 7 Composer | `compose.py`: prediction, parts, balance of length and difficulty | done; its library numbers do not carry over exactly yet (5.1) |
 
 **Open:**

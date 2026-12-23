@@ -84,7 +84,9 @@ What made that loop expensive:
 
 ## 4. A Physics Finding: Dash Wall Climb
 
-The game lets a player climb any single sheer wall, without limit.
+**Fixed on 2026-12-24** ([level-building-process.md](level-building-process.md), 4.6). What follows describes the game before that.
+
+The game let a player climb any single sheer wall, without limit.
 
 **How it works:**
 - Hold toward the wall and dash into it.

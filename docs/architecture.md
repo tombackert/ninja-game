@@ -321,6 +321,7 @@ class ServiceContainer:
 ### Player Abilities
 - **Jump:** Double-jump support (configurable via `jumps` counter).
 - **Wall-slide:** Reduced fall speed when sliding on walls.
+- **Wall jump:** One full kick per wall (`scripts/wall_kick.py`): a second kick off the same wall from higher up has only the lift the first one had left, so no single wall can be climbed without limit. Landing, water, another wall, an air jump, a grapple, a stomp or a spring make it fresh again. The server, the client's prediction, Shadow Duel and the physics replica use the same function.
 - **Dash:** Burst movement with deceleration and invulnerability frames.
 - **Shoot:** Projectile spawning with cooldown.
 - **Swim (water world):** Under water a jump is a swim stroke (with a cooldown), at the surface a leap out. No fall death in water, but `breath` runs down while the eyes are under water and drowning costs the same respawn as a fall.
