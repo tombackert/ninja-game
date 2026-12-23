@@ -63,6 +63,10 @@ def route_states(map_id, solids) -> list:
 
 def check_map(game, map_id, frames: int, seed: int, route: bool = False) -> int:
     game.load_level(map_id)
+    # The replica knows movement only: no stomps and hits that throw the player,
+    # no crumbling blocks that fall (they are solid tiles to it), no springs
+    game.enemies.clear()
+    game.hazards = None
     solids = ph.Terrain(ph.solids_from_map(game.tilemap.tilemap), game.tilemap.water)
     p = game.player
     s = real_state(p)
