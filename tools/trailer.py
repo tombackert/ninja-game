@@ -203,11 +203,11 @@ def still(level: int, tick: int, run: str = "best", seed: int = 0) -> Shot:
 # mixed so that no world sits next to itself and it looks like many levels.
 LEVEL_GRID: list[list[Shot]] = [
     [still(41, 150, "plan"), still(14, 300, seed=1), still(12, 450, "plan"), still(20, 300), still(25, 1232, "plan")],
-    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2850, "plan"), still(3, 2850)],
+    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2640, "plan"), still(3, 2850)],
     [
-        still(12, 1500, "plan"),
+        still(12, 1370, "plan"),
         still(23, 1050, "plan"),
-        still(16, 1650, "plan"),
+        still(16, 1440, "plan"),
         still(7, 150, "dev"),
         still(15, 300, "plan"),
     ],
@@ -357,7 +357,17 @@ class Run:
             return 0.0
         player.pos = list(s["pos"])
         player.velocity = list(s["velocity"])
-        for name in ("air_time", "jumps", "wall_slide", "dashing", "flip", "breath", "swim_cooldown"):
+        for name in (
+            "air_time",
+            "jumps",
+            "wall_slide",
+            "dashing",
+            "flip",
+            "breath",
+            "swim_cooldown",
+            "wall_x",
+            "kick_y",
+        ):
             if name in s:
                 setattr(player, name, s[name])
         return off
@@ -1833,7 +1843,7 @@ ITCH_SCREENSHOTS: list[tuple[str, Shot | DuelShot]] = [
     ("01_sky_islands.png", Shot(41, 118, 1, "plan", view=TIGHT, follow=True, skin=0)),
     ("02_cave_crystals.png", Shot(10, 980, 1, "dev", view=TIGHT, follow=True, skin=4)),
     ("03_cave_labyrinth.png", Shot(9, 1920, 1, "dev", view=TIGHT, follow=True, skin=5)),
-    ("04_underwater_kelp.png", Shot(22, 820, 1, "plan", view=TIGHT, follow=True, skin=0)),
+    ("04_underwater_kelp.png", Shot(22, 786, 1, "plan", view=TIGHT, follow=True, skin=0)),
     (
         "05_desert_grapple.png",
         Shot(26, 2245, 2, "plan", view=TIGHT, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
@@ -1954,7 +1964,7 @@ TIMELINE: list[Item] = [
         title="ROLL & FLIP",
     ),
     Shot(12, 1595, 6, "dev", view=CLOSE, follow=True, kicker=MOVES, title="WALL-JUMP"),
-    Shot(13, 1100, 5, "plan", view=CLOSE, kicker=MOVES, title="AIR DASH"),
+    Shot(13, 900, 5, "plan", view=CLOSE, kicker=MOVES, title="AIR DASH"),
     Shot(
         26,
         2245,
@@ -1969,7 +1979,7 @@ TIMELINE: list[Item] = [
         title="GRAPPLE HOOK",
     ),
     Shot(11, 2540, 6, "dev", view=CLOSE, kicker=HAZARDS, title="FLAME JETS"),
-    Shot(22, 600, 6, "plan", view=CLOSE, follow=True, kicker=DEEP_SEA, title="SWIM & DIVE"),
+    Shot(22, 552, 6, "plan", view=CLOSE, follow=True, kicker=DEEP_SEA, title="SWIM & DIVE"),
     # Bars 16-22 (28b): Combat & 6 enemy kinds (action bottom-left bar, enemy badge bottom-right bar)
     kill(
         19, "dev", 2386, 6, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="DASH STRIKE", callouts=("chaser",)
@@ -1988,7 +1998,7 @@ TIMELINE: list[Item] = [
         callouts=("turret", "gunner"),
     ),
     kill(
-        30, "plan", 2723, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
+        30, "plan", 2572, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
     ),
     kill(
         27,
@@ -2035,7 +2045,7 @@ TIMELINE: list[Item] = [
     Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=3, weapon="Rifle", fire=(35,), kicker=ARMORY, title="RIFLE"),
     Shot(
         13,
-        777,
+        754,
         4,
         "plan",
         view=CLOSE,
@@ -2049,7 +2059,7 @@ TIMELINE: list[Item] = [
     ),
     # Bars 32-41 (38b): Campaign biomes (incl. Root Caves labyrinth!) + Ghost Race + Online Multiplayer
     Shot(9, 1800, 4, "dev", view=CLOSE, follow=True, kicker=WORLDS, title="ROOT CAVES"),
-    Shot(16, 1600, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
+    Shot(16, 1390, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
     Shot(34, 30, 4, "plan", view=MID, kicker=WORLDS, title="ANCIENT MARS"),
     Shot(4, 1290, 10, "evening", ghost="dev", race=True, caption="RACE YOUR BEST RUN"),
     Shot(5, 945, 8, "best", view=MID, skin=7, rivals=(("evening", 6, 585, "FRIEND"),), tag="YOU", caption=ONLINE),
@@ -2107,15 +2117,15 @@ TIMELINE: list[Item] = [
         title="SKY PAGODA",
     ),
     # Bars 51-55 (20b): Finale montage — 10 verified 2-beat kills across diverse biomes & skins
-    kill(31, "plan", 1947, 2, before=22, view=CLOSE, follow=True, skin=1),
-    kill(4, "plan", 1470, 2, before=22, view=CLOSE, follow=True, skin=2),
+    kill(31, "plan", 1892, 2, before=22, view=CLOSE, follow=True, skin=1),
+    kill(4, "plan", 1416, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(9, "dev", 2089, 2, before=22, view=CLOSE, follow=True, skin=5),
-    kill(16, "plan", 1444, 2, before=22, view=CLOSE, follow=True, skin=3),
-    kill(36, "plan", 5523, 2, before=22, view=CLOSE, follow=True, skin=4),
-    kill(26, "plan", 4666, 2, before=22, view=CLOSE, follow=True, skin=6),
-    kill(13, "plan", 1111, 2, before=22, view=CLOSE, follow=True, skin=7),
-    kill(21, "plan", 2709, 2, before=22, view=CLOSE, follow=True, skin=0),
-    kill(30, "plan", 1986, 2, before=22, view=CLOSE, follow=True, skin=2),
+    kill(16, "plan", 1263, 2, before=22, view=CLOSE, follow=True, skin=3),
+    kill(36, "plan", 5328, 2, before=22, view=CLOSE, follow=True, skin=4),
+    kill(26, "plan", 4758, 2, before=22, view=CLOSE, follow=True, skin=6),
+    kill(13, "plan", 2249, 2, before=22, view=CLOSE, follow=True, skin=7),
+    kill(21, "plan", 2572, 2, before=22, view=CLOSE, follow=True, skin=0),
+    kill(30, "plan", 1886, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(6, "dev", 915, 2, before=22, view=CLOSE, follow=True, skin=5),
     # Bars 56-60 (18b): Clean Endcard
     Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE)),
@@ -2147,7 +2157,7 @@ TEASER_TIMELINE: list[Item] = [
     Shot(10, 333, 4, "dev", view=CLOSE, follow=True, skin=4, weapon="Ninja Stars", fire=(35,)),
     Shot(26, 2245, 4, "plan", view=CLOSE, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
     Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=6, weapon="Rifle", fire=(35,)),
-    Shot(22, 600, 4, "plan", view=CLOSE, follow=True, skin=7),
+    Shot(22, 552, 4, "plan", view=CLOSE, follow=True, skin=7),
     # Bars 11.5-13.5 (8b): Explosive Shadow Duel clash (full 16:9 close framing)
     DuelShot(
         2,

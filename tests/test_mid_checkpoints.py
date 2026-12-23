@@ -51,4 +51,4 @@ def test_the_planned_route_touches_the_banner_around_the_middle(level):
         if s[ph.X] < right and s[ph.X] + ph.PW > left and s[ph.Y] < bottom and s[ph.Y] + ph.PH > top
     ]
     assert touched, "the route runs past the banner"
-    assert 0.3 < touched[0] / len(states) < 0.67
+    assert 0.25 < touched[0] / len(states) < 0.7

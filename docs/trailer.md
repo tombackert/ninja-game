@@ -82,10 +82,10 @@ python tools/trailer.py --itch
 |---|---|---|---|---|---|
 | 6 | 8 | `L14` (`dev @ 4668`) | `TIGHT`, `follow`, `press=roll`, `slow=(74,116)` | `MOVEMENT / ROLL & FLIP` | Signature slow-mo aerial salto (only `L14` shot in main acts) |
 | 7 | 6 | `L12` (`dev @ 1595`) | `CLOSE`, `follow` | `MOVEMENT / WALL-JUMP` | 7× wall-jump chain in cave light |
-| 8 | 5 | `L13` (`plan @ 1100`) | `CLOSE` | `MOVEMENT / AIR DASH` | Crisp mid-air chasm dash |
+| 8 | 5 | `L13` (`plan @ 900`) | `CLOSE` | `MOVEMENT / AIR DASH` | Crisp mid-air chasm dash |
 | 9 | 5 | `L26` (`plan @ 2245`) | `CLOSE`, `follow`, `Grapple Hook`, `fire=(30,)`, `sync_until=30` | `MOVEMENT / GRAPPLE HOOK` | 164px horizontal grapple zip across Buried City canyon |
 | 10 | 6 | `L11` (`dev @ 2540`) | `CLOSE` | `HAZARDS / FLAME JETS` | Dodging active flame traps |
-| 11 | 6 | `L22` (`plan @ 600`) | `CLOSE`, `follow` | `UNDERWATER / SWIM & DIVE` | Kelp Currents dive with huge diagonal sunlit god rays |
+| 11 | 6 | `L22` (`plan @ 552`) | `CLOSE`, `follow` | `UNDERWATER / SWIM & DIVE` | Kelp Currents dive with huge diagonal sunlit god rays |
 
 ### Act 3: Combat & 6 Enemy Kinds (Bars 16–22 · 28 Beats)
 
@@ -94,7 +94,7 @@ python tools/trailer.py --itch
 | 12 | 6 | `L19` (`dev`, kill @ 2386) | `CLOSE`, `follow` | `COMBAT / DASH STRIKE` | `CHASER` |
 | 13 | 5 | `L6` (`dev`, kill @ 2343) | `CLOSE`, `follow` | `COMBAT / AMBUSH` | `PATROL` |
 | 14 | 7 | `L9` (`dev`, kill @ 2596) | `CLOSE`, `follow` | `COMBAT / DODGE FIRE` | `TURRET` · `GUNNER` *(Root Caves labyrinth!)* |
-| 15 | 5 | `L30` (`plan`, kill @ 2723) | `CLOSE`, `follow` | `COMBAT / AIR STRIKE` | `JUMPER` *(The Colossus)* |
+| 15 | 5 | `L30` (`plan`, kill @ 2572) | `CLOSE`, `follow` | `COMBAT / AIR STRIKE` | `JUMPER` *(The Colossus)* |
 | 16 | 5 | `L27` (`plan`, kill @ 294) | `CLOSE`, `follow` | `COMBAT / CLOSE THE GAP` | `THROWER` *(Hoodoo Valley)* |
 
 ### Act 4: 8 Skins One-Take & Armory Weapons (Bars 23–31 · 36 Beats)
@@ -106,14 +106,14 @@ python tools/trailer.py --itch
 | 19 | 5 | `L5` (`evening @ 2672`) | `CLOSE`, `follow`, `skin=2`, `Sword`, `fire=(50,)` | `ARMORY / KATANA` | Verified katana slash kill |
 | 20 | 5 | `L10` (`dev @ 333`) | `CLOSE`, `follow`, `skin=4`, `Ninja Stars`, `fire=(35,)` | `ARMORY / NINJA STARS` | Verified shuriken kill in Deep Labyrinth cave light |
 | 21 | 4 | `L7` (`dev @ 865`) | `CLOSE`, `follow`, `skin=3`, `Rifle`, `fire=(35,)` | `ARMORY / RIFLE` | Verified rifle burst kill |
-| 22 | 4 | `L13` (`plan @ 777`) | `CLOSE`, `follow`, `skin=6`, `Gun`, `Shield`, `fire=(45,)` | `ARMORY / GUN` | Verified gun kill |
+| 22 | 4 | `L13` (`plan @ 754`) | `CLOSE`, `follow`, `skin=6`, `Gun`, `Shield`, `fire=(45,)` | `ARMORY / GUN` | Verified gun kill |
 
 ### Act 5: Campaign Biomes, Ghost Race & Online Multiplayer (Bars 32–41 · 38 Beats)
 
 | # | Beats | Shot | Camera & Config | Overlay (Bottom Bar) |
 |---|---|---|---|---|
 | 23 | 4 | `L9` (`dev @ 1800`) | `CLOSE`, `follow` | `CAMPAIGN / ROOT CAVES` *(red-earth & green-vine labyrinth)* |
-| 24 | 4 | `L16` (`plan @ 1600`) | `CLOSE`, `follow` | `CAMPAIGN / SANDSTONE CANYONS` |
+| 24 | 4 | `L16` (`plan @ 1390`) | `CLOSE`, `follow` | `CAMPAIGN / SANDSTONE CANYONS` |
 | 25 | 4 | `L34` (`plan @ 30`) | `MID` | `CAMPAIGN / ANCIENT MARS` |
 | 26 | 10 | `L4` (`evening @ 1290`) | `MID`, `ghost="dev"`, `race=True` | `RACE YOUR BEST RUN` *(timer in top bar)* |
 | 27 | 8 | `L5` (`best @ 945`) | `MID`, `skin=7`, `tag="YOU"`, rival `"FRIEND"` | `PLAY ONLINE WITH FRIENDS` |
@@ -130,15 +130,15 @@ python tools/trailer.py --itch
 ### Act 7: Finale Kill Montage & Clean Endcard (Bars 51–60 · 38 Beats)
 
 - **Items 32–41 (20 beats = 10 × 2-beat verified kills, `CLOSE` + `follow`, varied skins, no text):**
-  1. `L31` (`plan`, @ 1947, Ancient Mars, `skin=1`)
-  2. `L4` (`plan`, @ 1470, Sky Islands, `skin=2`)
+  1. `L31` (`plan`, @ 1892, Ancient Mars, `skin=1`)
+  2. `L4` (`plan`, @ 1416, Sky Islands, `skin=2`)
   3. `L9` (`dev`, @ 2089, Root Caves, `skin=5`)
-  4. `L16` (`plan`, @ 1444, Sandstone Canyons, `skin=3`)
-  5. `L36` (`plan`, @ 5523, Tide Pools, `skin=4`)
-  6. `L26` (`plan`, @ 4666, Buried City, `skin=6`)
-  7. `L13` (`plan`, @ 1111, Crate Tower, `skin=7`)
-  8. `L21` (`plan`, @ 2709, Coral Lagoon, `skin=0`)
-  9. `L30` (`plan`, @ 1986, The Colossus, `skin=2`)
+  4. `L16` (`plan`, @ 1263, Sandstone Canyons, `skin=3`)
+  5. `L36` (`plan`, @ 5328, Tide Pools, `skin=4`)
+  6. `L26` (`plan`, @ 4758, Buried City, `skin=6`)
+  7. `L13` (`plan`, @ 2249, Crate Tower, `skin=7`)
+  8. `L21` (`plan`, @ 2572, Coral Lagoon, `skin=0`)
+  9. `L30` (`plan`, @ 1886, The Colossus, `skin=2`)
   10. `L6` (`dev`, @ 915, Cloud Gardens, `skin=5`)
 - **Item 42 (18 beats):** `Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE))` — Clean `PLAY FREE NOW` endcard.
 
@@ -160,7 +160,7 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 | 7 | 4 | `L10` (`dev @ 333`) | `CLOSE`, `follow`, `skin=4`, `Ninja Stars` | Deep Labyrinth shuriken kill |
 | 8 | 4 | `L26` (`plan @ 2245`) | `CLOSE`, `follow`, `skin=3`, `Grapple Hook` | Buried City 164px grapple zip |
 | 9 | 4 | `L7` (`dev @ 865`) | `CLOSE`, `follow`, `skin=6`, `Rifle` | Sky Arch rifle kill |
-| 10 | 4 | `L22` (`plan @ 600`) | `CLOSE`, `follow`, `skin=7` | Kelp Currents sunlit god-rays swim |
+| 10 | 4 | `L22` (`plan @ 552`) | `CLOSE`, `follow`, `skin=7` | Kelp Currents sunlit god-rays swim |
 | 11 | 8 | `DuelShot` Arena 2 (`start=205`) | `v3` (`skin=1`) vs `apprentice` (`skin=5`), `seed=106`, `zoom=1.18`, `full_frame=True`, `flash=True` | `SHADOW DUEL / NEURAL AI 1V1` clash |
 | 12 | 10 | `Card("end_teaser")` | `bg=L0 WIDE` | Clean `PLAY FREE NOW` endcard |
 
