@@ -395,7 +395,7 @@ The decision changes what blocks a player. So it comes before the element librar
 
 ### 4.6 What the Game Does Now: One Full Kick per Wall
 
-Since 2026-12-24 no single wall can be climbed without limit. A wall remembers the height of the first kick off it. A wall jump from there or lower has its full lift; from higher up it has only what is left of the first kick's energy. It never slows a player who is still rising, and it always pushes off at full speed. The wall is fresh again after landing, water, a slide on another wall, an air jump, a grapple, a stomp, a spring or leaving the co-op bubble. The rule is one function, `scripts/wall_kick.py`, shared by the game, the multiplayer server and prediction, Shadow Duel and the replica.
+Since 2026-12-24 no single wall can be climbed without limit. The first kick is remembered by the side the wall is on and its height. A wall jump on that side from there or lower has its full lift; from higher up it has only what is left of the first kick's energy. It never slows a player who is still rising, and it always pushes off at full speed. The walls are fresh again after landing, water, a slide on the other side, an air jump, a grapple, a stomp, a spring or leaving the co-op bubble. The rule is one function, `scripts/wall_kick.py`, shared by the game, the multiplayer server and prediction, Shadow Duel and the replica.
 
 How far a player gets up a lone 40-row wall (best of a 60,000-node search, or a fixed rhythm of presses for 30 s):
 
@@ -404,13 +404,14 @@ How far a player gets up a lone 40-row wall (best of a 60,000-node search, or a 
 | Before | 17.2 rows, still rising | 15-33 rows |
 | B1: a wall jump ends the dash | 8.0 rows, still rising | up to 25 rows, by dashing back to the wall right after the push-off |
 | No dash back to the same wall | not measured | not measured (it swallows dash presses) |
-| **One full kick per wall** | **4.9 rows, the end** | the same |
+| One full kick per x of the wall's face | 4.9 rows, the end; 12-14 rows and rising on a face with notches | the same |
+| **One full kick per side** | **4.9 rows, the end, with and without notches** | the same |
 
-Why this one: B1 does not stop the climb, because the dash back to the wall is as good as the dash into it. Forbidding that dash would stop it, but 39 runs by people hold 145 dashes back to the wall just kicked, and each would be a dead key. The chosen rule ignores no press: it lowers the lift of 33 of the 820 wall jumps in the same runs, 18 of them in the one run that climbed with the trick (level 8).
+Why this one: B1 does not stop the climb, because the dash back to the wall is as good as the dash into it. Forbidding that dash would stop it, but 39 runs by people hold 145 dashes back to the wall just kicked, and each would be a dead key. Telling walls apart by x lets a wall with notches hand out a full kick at each of them. The chosen rule ignores no press: it lowers the lift of 37 of the 819 wall jumps in the same runs, 18 of them in the one run that climbed with the trick (level 8). By x it would be 33.
 
 What it changed:
 - **Routes:** all 42 were planned anew and reach the flag in the real game. Levels 6, 7, 8 and 10 got new waypoints where the old ones went up an outer wall; they now go the way the testers go. No rock was moved. The planner got a search for shafts climbed wall to wall, and waits for flames and saws.
-- **Ghosts of older runs:** 43 recorded runs (133,835 frames) play as before; 2 frames differ, by 0.1 px.
+- **Ghosts of older runs:** 43 recorded runs (133,835 frames) play as before; 9 frames differ, by at most 2 px.
 - **Rating:** it still leaves out wall jumps during a dash, because people hardly press them. They no longer climb a wall. An element that needs one is still flagged as a trick element.
 
 ---

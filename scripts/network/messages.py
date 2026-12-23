@@ -21,7 +21,7 @@ import json
 #    ``_T_PAIR_DEC32``) and compact enemy snapshot serialization
 # 10: player snapshots carry the co-op ``bubble``
 # 11: a wall lifts for one full kick only (scripts/wall_kick.py): both sides must
-#     simulate it, player snapshots carry ``wall_x`` and ``kick_y``
+#     simulate it, player snapshots carry ``kick_side`` and ``kick_y``
 PROTOCOL_VERSION = 11
 
 

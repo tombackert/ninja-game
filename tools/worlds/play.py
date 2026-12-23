@@ -344,7 +344,7 @@ class Bot:
             p.last_movement[0],
             p.breath,
             p.swim_cooldown,
-            p.wall_x,
+            p.kick_side,
             p.kick_y,
         )
         down = p.collisions["down"]

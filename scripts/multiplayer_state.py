@@ -1453,8 +1453,8 @@ class MultiplayerGameState(State):
             int(h_clock) if isinstance(h_clock, int) else 0,
             ib.wall_grace,
             ib.wall_grace_dir,
-            int(getattr(player, "wall_x", 0)),
-            getattr(player, "kick_y", None),
+            int(getattr(player, "kick_side", 0)),
+            int(getattr(player, "kick_y", 0)),
         )
 
     def _record_predicted_state(self, tick: int, player: Any, ib: InputBuffer) -> None:
@@ -1493,7 +1493,7 @@ class MultiplayerGameState(State):
             and saved[10] == p_snap.breath
             and saved[11] == p_snap.swim_cooldown
             and saved[12] == p_snap.invulnerable
-            and saved[25] == p_snap.wall_x
+            and saved[25] == p_snap.kick_side
             and saved[26] == p_snap.kick_y
             and saved[14] == p_snap.grapple_frames
             and saved[15] == p_snap.lives
@@ -2274,7 +2274,7 @@ class MultiplayerGameState(State):
         player.shoot_cooldown = p_snap.shoot_cooldown
         player.breath = p_snap.breath
         player.swim_cooldown = p_snap.swim_cooldown
-        player.wall_x, player.kick_y = p_snap.wall_x, p_snap.kick_y
+        player.kick_side, player.kick_y = p_snap.kick_side, p_snap.kick_y
         player.invulnerable = p_snap.invulnerable
         player.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
         player.grapple_frames = p_snap.grapple_frames

@@ -241,7 +241,7 @@ class ReplayGhost:
                 self.entity.dashing = p_snap.dashing
                 self.entity.breath = p_snap.breath
                 self.entity.swim_cooldown = p_snap.swim_cooldown
-                self.entity.wall_x, self.entity.kick_y = p_snap.wall_x, p_snap.kick_y
+                self.entity.kick_side, self.entity.kick_y = p_snap.kick_side, p_snap.kick_y
 
         # 2. Apply Inputs (Persistent State)
         inputs = self.input_map.get(self.tick, [])

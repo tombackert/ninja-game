@@ -46,11 +46,6 @@ def _grapple_of(player: Any) -> List[float] | None:
     return [float(point[0]), float(point[1])] if isinstance(point, (list, tuple)) else None
 
 
-def _kick_of(player: Any) -> int | None:
-    y = getattr(player, "kick_y", None)
-    return y if isinstance(y, int) else None
-
-
 @dataclass
 class EntitySnapshot:
     type: str
@@ -72,8 +67,8 @@ class EntitySnapshot:
     ammo: int = 0  # Player specific: shots / stars left of the held run weapon
     breath: int = BREATH_FRAMES  # Player specific (water world)
     swim_cooldown: int = 0  # Player specific (water world)
-    wall_x: int = 0  # Player specific: the wall slid on last ...
-    kick_y: int | None = None  # ... and the height of the first kick off it (scripts/wall_kick.py)
+    kick_side: int = 0  # Player specific: the first wall kick's side and height (scripts/wall_kick.py)
+    kick_y: int = 0
     invulnerable: int = 0  # Player specific: frames left blinking after a hit
     weapon: str = ""  # Player specific: the run weapon they hold ("" = none)
     grapple_point: List[float] | None = None  # Player specific: active grapple anchor
@@ -177,8 +172,8 @@ class SnapshotService:
                 ammo=_int_attr(p, "run_ammo"),
                 breath=_int_attr(p, "breath", BREATH_FRAMES),
                 swim_cooldown=_int_attr(p, "swim_cooldown"),
-                wall_x=_int_attr(p, "wall_x"),
-                kick_y=_kick_of(p),
+                kick_side=_int_attr(p, "kick_side"),
+                kick_y=_int_attr(p, "kick_y"),
                 invulnerable=_int_attr(p, "invulnerable"),
                 weapon=_weapon_of(p),
                 grapple_point=_grapple_of(p),
@@ -357,7 +352,7 @@ class SnapshotService:
                 p.shoot_cooldown = p_snap.shoot_cooldown
                 p.breath = p_snap.breath
                 p.swim_cooldown = p_snap.swim_cooldown
-                p.wall_x, p.kick_y = p_snap.wall_x, p_snap.kick_y
+                p.kick_side, p.kick_y = p_snap.kick_side, p_snap.kick_y
                 p.invulnerable = p_snap.invulnerable
                 p.grapple_point = list(p_snap.grapple_point) if p_snap.grapple_point else None
                 p.grapple_frames = p_snap.grapple_frames
@@ -421,7 +416,7 @@ class SnapshotService:
                     "ammo": e.ammo,
                     "breath": e.breath,
                     "swim_cooldown": e.swim_cooldown,
-                    "wall_x": e.wall_x,
+                    "kick_side": e.kick_side,
                     "kick_y": e.kick_y,
                     "invulnerable": e.invulnerable,
                     "weapon": e.weapon,

@@ -213,8 +213,8 @@ class StartState:
     wall_slide: bool
     breath: int
     swim_cooldown: int
-    wall_x: int
-    kick_y: int | None
+    kick_side: int
+    kick_y: int
 
 
 def _inputs(m: int, jump: bool, dash: bool) -> list:
@@ -264,7 +264,7 @@ def phys_state(p) -> tuple:
         p.last_movement[0],
         p.breath,
         p.swim_cooldown,
-        p.wall_x,
+        p.kick_side,
         p.kick_y,
     )
 
@@ -280,7 +280,7 @@ def set_phys_state(p, s: tuple) -> None:
     p.last_movement = (s[ph.LASTM], 0)
     p.breath = s[ph.BREATH]
     p.swim_cooldown = s[ph.SWIM]
-    p.wall_x = s[ph.WALL_X]
+    p.kick_side = s[ph.KICK_SIDE]
     p.kick_y = s[ph.KICK_Y]
 
 
@@ -512,7 +512,7 @@ def _capture(p, frame: int) -> StartState:
         bool(p.wall_slide),
         getattr(p, "breath", 0),
         getattr(p, "swim_cooldown", 0),
-        p.wall_x,
+        p.kick_side,
         p.kick_y,
     )
 
@@ -1718,7 +1718,7 @@ class SegmentEnv:
                             if owner is target:
                                 moves = moves[: k + 1]  # then the guide's way
                             if not dashing:  # Player.stomp
-                                s = s[: ph.VY] + (STOMP_BOUNCE_VELOCITY, 5) + s[ph.AIR + 1 : ph.KICK_Y] + (None,)
+                                s = ph.lift(s, STOMP_BOUNCE_VELOCITY)
                             continue
                 if dashing or not getattr(path, "hurts", True):
                     continue

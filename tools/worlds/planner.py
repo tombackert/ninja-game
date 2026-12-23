@@ -81,7 +81,6 @@ def _key(s: tuple, down: bool) -> tuple:
         ad = d if d > 0 else -d
         dash_bucket = ad if ad > 48 else 100 + (ad >> 4)
     air = s[4]
-    kick = s[13]  # the lift a wall still has depends on it (scripts/wall_kick.py)
     return (
         round(s[0]),
         round(s[1]),
@@ -89,12 +88,14 @@ def _key(s: tuple, down: bool) -> tuple:
         round(s[3] * 4),
         air if air < 6 else 6,
         s[5],
-        s[6] if kick is None else 1000 + 2 * (kick >> 4) + s[6],
+        s[6],
         dash_bucket,
         s[8],
         s[9],
         s[10] // 60,
         s[11],
+        s[12],
+        s[13] >> 4 if s[12] else 0,  # the lift a wall still has depends on it (scripts/wall_kick.py)
         down,
     )
 
@@ -107,15 +108,15 @@ def key_water(s: tuple, down: bool) -> tuple:
     k = _key(s, down)
     if s[ph.BREATH] == ph.BREATH_FRAMES and s[ph.SWIM] == 0:
         return k
-    return k[:10] + (s[ph.BREATH] // 180, s[ph.SWIM] // 4, down)
+    return k[:10] + (s[ph.BREATH] // 180, s[ph.SWIM] // 4) + k[12:]
 
 
 def key_coarse(s: tuple, down: bool) -> tuple:
     """F6: a key coarse enough to get out of a dead end. At the foot of a shaft
     the heuristic likes the wall under the goal best, and `_key` tells so many
     states apart there that the search never gets round to the other wall."""
-    d, kick = abs(s[ph.DASH]), s[ph.KICK_Y]
-    lost = 0 if kick is None else max(0, int(kick - s[ph.Y]) >> 3)  # what the wall's lift is short of
+    d = abs(s[ph.DASH])
+    lost = max(0, int(s[ph.KICK_Y] - s[ph.Y]) >> 3) if s[ph.KICK_SIDE] else 0  # what the wall's lift is short of
     return (
         int(s[ph.X] // 8),
         int(s[ph.Y] // 8),
@@ -301,7 +302,7 @@ def dash_climb_press(s: tuple, dash: bool, solids) -> bool:
     if abs(s[ph.DASH]) <= ph.DASH_MIN_ACTIVE_ABS and not (dash and s[ph.DASH] == 0):
         return False
     t = ph.press_jump(s, solids)
-    return t is not s and t[ph.VY] == ph.WALL_JUMP_VERTICAL_VEL and t[ph.SWIM] == s[ph.SWIM]
+    return t is not s and t[ph.SWIM] == s[ph.SWIM]  # not a swim stroke
 
 
 def dash_climbs(start: tuple, frames: list, solids) -> int:

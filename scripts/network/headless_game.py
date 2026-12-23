@@ -343,7 +343,7 @@ class HeadlessGame:
             player.air_time = 0
             player.dashing = 0
             player.jumps = 1
-            player.kick_y = None
+            player.kick_side = 0
             player.breath = BREATH_FRAMES
             player.swim_cooldown = 0
             player.invulnerable = 0
@@ -601,7 +601,7 @@ class HeadlessGame:
         player.air_time = 0
         player.dashing = 0
         player.jumps = 1
-        player.kick_y = None
+        player.kick_side = 0
         player.air_jumps = 0
         player.rolling = False
         player.roll_angle = 0.0

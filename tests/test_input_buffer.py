@@ -460,7 +460,7 @@ def test_planned_routes_replay_identically_through_gamestate(map_id):
             p.last_movement[0],
             p.breath,
             p.swim_cooldown,
-            p.wall_x,
+            p.kick_side,
             p.kick_y,
         )
         near = pygame.Rect(int(p.pos[0]), int(p.pos[1]), 8, 15).inflate(4, 8)

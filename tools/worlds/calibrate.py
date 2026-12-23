@@ -54,8 +54,8 @@ def _snap_state(p: dict, lastm: int) -> tuple:
         lastm,
         p.get("breath", ph.spawn_state(0, 0)[ph.BREATH]),
         p.get("swim_cooldown", 0),
-        p.get("wall_x", 0),
-        p.get("kick_y"),
+        p.get("kick_side", 0),
+        p.get("kick_y", 0),
     )
 
 
@@ -69,7 +69,7 @@ def moon_frame(s: tuple, air_jumps: int, m: int, jump: bool, dash: bool, solids)
         if s2 is s and air_jumps > 0 and not s[ph.WALL]:
             flow, _wet = ph.water_at(s[ph.X], s[ph.Y], solids.water)
             if flow is None:
-                s2 = s[: ph.VY] + (AIR_JUMP_VELOCITY, 5) + s[ph.AIR + 1 : ph.KICK_Y] + (None,)
+                s2 = ph.lift(s, AIR_JUMP_VELOCITY)
                 air_jumps -= 1
                 used = True
         s = s2

@@ -222,7 +222,7 @@ PLAYER_STATE = (
     "wall_slide",
     "breath",
     "swim_cooldown",
-    "wall_x",
+    "kick_side",
     "kick_y",
 )
 

@@ -319,7 +319,7 @@ def copy_entity(e: EntitySnapshot) -> EntitySnapshot:
         ammo=e.ammo,
         breath=e.breath,
         swim_cooldown=e.swim_cooldown,
-        wall_x=e.wall_x,
+        kick_side=e.kick_side,
         kick_y=e.kick_y,
         invulnerable=e.invulnerable,
         weapon=e.weapon,
@@ -395,8 +395,8 @@ def diff_entity(a: EntitySnapshot, b: EntitySnapshot) -> Dict[str, Any]:
         d["breath"] = b.breath
     if a.swim_cooldown != b.swim_cooldown:
         d["swim_cooldown"] = b.swim_cooldown
-    if a.wall_x != b.wall_x:
-        d["wall_x"] = b.wall_x
+    if a.kick_side != b.kick_side:
+        d["kick_side"] = b.kick_side
     if a.kick_y != b.kick_y:
         d["kick_y"] = b.kick_y
     if a.invulnerable != b.invulnerable:
