@@ -218,7 +218,7 @@ ninja-game/
 ├── scripts/                  # Core game logic
 │   ├── entities.py           # Player, Enemy, PhysicsEntity
 │   ├── state_manager.py      # Backwards-compatible state re-export facade
-│   ├── states/               # Application states (base, menu, game, levels, armory, options, controls, results)
+│   ├── states/               # Application states (base, menu, game, levels, armory, options, controls, results, level_complete)
 │   ├── input_router.py       # Event → Action mapping
 │   ├── bindings.py           # What keys and controller buttons do: defaults, swaps, rules
 │   ├── input_devices.py      # Connected controllers, the device in use, button names
@@ -226,6 +226,9 @@ ninja-game/
 │   ├── input_glyphs.py       # Pixel pictures of keys and buttons (hints, Controls screen)
 │   ├── move_showcase.py      # The ninja showing a move on the Controls screen
 │   ├── renderer.py           # Unified rendering pipeline
+│   ├── banners.py            # The checkpoint and the flag at the end, drawn alive
+│   ├── transitions.py        # Level start, level end (camera, bars, rings), game over
+│   ├── confetti.py           # Confetti from the level end into the level-complete screen
 │   ├── audio_service.py      # Stereo OGG & reactive soundscapes
 │   ├── asset_manager.py      # Image/animation/sound caching
 │   ├── settings.py           # Persistent settings & key bindings

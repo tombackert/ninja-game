@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pygame
 
+from scripts.banners import checkpoint_banners, finish_flags
 from scripts.constants import DASH_TRAIL_TICKS, PROJECTILE_SPEED
 from scripts.hazards import FACING, FLAME_REACH, UP
 
@@ -629,21 +630,22 @@ def collect_lights(
                 lights.append((r.centerx, r.centery, 32, color, 0.55, 0.16))
 
     # 4. Checkpoints & goal flags
-    for cp in getattr(game, "checkpoints", None) or ():
-        cx, cy = cp.rect.centerx, cp.rect.top + 8
+    for banner in checkpoint_banners(game):
+        cx, cy, shine = banner.light(game)
         if not (x0 <= cx <= x1 and y0 <= cy <= y1):
             continue
-        if cp.hoisted:
-            pulse = 0.90 + 0.10 * math.sin(frame * 0.08 + cx * 0.1)
+        if shine > 0:
+            pulse = shine * (0.90 + 0.10 * math.sin(frame * 0.08 + cx * 0.1))
             lights.append((cx, cy, 56, (255, 198, 86), 0.86 * pulse, 0.32 * pulse))
         else:
             lights.append((cx, cy, 30, (170, 206, 238), 0.42, 0.15))
 
-    for flag in getattr(game, "flags", None) or ():
-        cx, cy = flag.centerx, flag.centery - 2
+    for flag in finish_flags(game):
+        cx, cy, radius, raised = flag.light(game)
         if x0 <= cx <= x1 and y0 <= cy <= y1:
             pulse = 0.90 + 0.10 * math.sin(frame * 0.07 + cx * 0.1)
-            lights.append((cx, cy, 48, (255, 232, 148), 0.72 * pulse, 0.24 * pulse))
+            strength = (0.72 + 0.2 * raised) * pulse
+            lights.append((cx, cy, round(radius), (255, 232, 148), strength, (0.24 + 0.16 * raised) * pulse))
 
     # 5. Coins & hearts
     cm = getattr(game, "cm", None)

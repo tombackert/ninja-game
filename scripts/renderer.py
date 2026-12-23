@@ -39,6 +39,7 @@ from typing import Any, List, Optional
 import pygame
 
 from scripts import gpu_renderer, web_runtime
+from scripts.transitions import zoom_crop
 from scripts.upscale import row_scaler
 
 # Largest screen shake offset in game pixels (scaled to the window)
@@ -140,6 +141,7 @@ class Renderer:
         self._iris = Iris()
         self._flash: Optional[pygame.Surface] = None
         self._gray: Optional[pygame.Surface] = None
+        self._zoomed: Optional[pygame.Surface] = None
 
     @property
     def last_frame_ms(self) -> float:
@@ -596,6 +598,13 @@ class Renderer:
         if atmosphere is not None and not atmosphere.owns_background:
             atmosphere.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
             atmosphere.apply_vignette(frame)
+        # The level end's camera moves in on the flag (scripts/transitions.py)
+        crop = zoom_crop(game, size)
+        if crop is not None:
+            if self._zoomed is None or self._zoomed.get_size() != size or self._zoomed.get_masks() != frame.get_masks():
+                self._zoomed = pygame.Surface(size, 0, frame)
+            pygame.transform.scale(frame.subsurface(crop), size, self._zoomed)
+            frame.blit(self._zoomed, (0, 0))
         if clean:
             if frame is not target_surface:
                 target_surface.blit(frame, (0, 0))
@@ -625,6 +634,7 @@ class Renderer:
                 self._flash.fill(outro.FLASH_COLOR)
                 self._flash.set_alpha(alpha)
                 frame.blit(self._flash, (0, 0))
+            outro.render_screen(frame)
         irised = self._iris.render(frame, game)
         if hud_area:
             # Scale & blit each individual HUD widget rect (skips ~70% empty space
@@ -718,7 +728,7 @@ class Renderer:
         sx_off, sy_off = shake
         if sx_off or sy_off:
             target_surface.fill((0, 0, 0, 255))
-        target_surface.draw_scaled(frame, (sx_off, sy_off, size[0], size[1]))
+        target_surface.draw_scaled(frame, (sx_off, sy_off, size[0], size[1]), srcrect=zoom_crop(game, size))
         if clean:
             return False
 
@@ -751,6 +761,7 @@ class Renderer:
             alpha = outro.flash_alpha()
             if alpha:
                 target_surface.fill_blend((*outro.FLASH_COLOR, alpha))
+            outro.render_screen(target_surface)
 
         irised = self._iris.render(target_surface, game, offset=shake)
         if hud_area:

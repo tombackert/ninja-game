@@ -524,7 +524,7 @@ def test_render_and_lighting_do_not_crash_or_mutate_rng(game):
     assert len(lights) >= 2  # platform glow + saw hub glow
     assert rng.get_state() == before
     # Ensure dynamic tiles are skipped in static tilemap chunk builds
-    assert DYNAMIC_TILES == {MOVING_PLATFORM, SAWBLADE, SPRING}
+    assert DYNAMIC_TILES == {MOVING_PLATFORM, SAWBLADE, SPRING, "flag", "checkpoint"}
 
 
 def test_builder_exports_moving_elements_and_hazard_check_catches_saw():

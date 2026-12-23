@@ -11,6 +11,7 @@ import pytest
 
 from game import Game
 from scripts.atmosphere import WORLDS, Atmosphere, light_fade
+from scripts.banners import checkpoint_banners
 from scripts.checkpoints import Checkpoint, FURLED, HOISTED
 from scripts.lighting import (
     WaterGodrays,
@@ -175,14 +176,15 @@ def test_collect_lights_covers_flame_jets_projectiles_dash_checkpoints_and_coins
     assert has_near(ox + 190, oy + 120, tol=4)  # ninja star
     assert has_near(ox + 210, oy + 120, tol=4)  # enemy bullet
     assert has_near(ox + 104, oy + 127, tol=6)  # dash afterimage
-    assert has_near(ox + 248, oy + 108, tol=4)  # furled checkpoint
-    assert has_near(ox + 308, oy + 108, tol=4)  # hoisted checkpoint
+    (fx, fy, _), (hx, hy, _) = (banner.light(g) for banner in checkpoint_banners(g))
+    assert abs(fx - (ox + 244)) <= 1 and oy + 86 <= fy <= oy + 120  # at the lantern
+    assert has_near(fx, fy, tol=1) and has_near(hx, hy, tol=1)  # furled and hoisted checkpoint
     if g.cm.coin_list:
         assert has_near(ox + 366, oy + 128, tol=4)  # coin
 
     # Hoisted checkpoint glows stronger and wider than furled checkpoint
-    hoisted_l = next(lt for lt in lights if abs(lt[0] - (ox + 308)) <= 4 and abs(lt[1] - (oy + 108)) <= 4)
-    furled_l = next(lt for lt in lights if abs(lt[0] - (ox + 248)) <= 4 and abs(lt[1] - (oy + 108)) <= 4)
+    hoisted_l = next(lt for lt in lights if (lt[0], lt[1]) == (hx, hy))
+    furled_l = next(lt for lt in lights if (lt[0], lt[1]) == (fx, fy))
     assert hoisted_l[2] > furled_l[2] and hoisted_l[5] > furled_l[5]
 
 

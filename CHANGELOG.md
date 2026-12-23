@@ -8,6 +8,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **Continue after Game Over:** If you reached the checkpoint, the Game Over screen lets you continue from there with full lives, or start over. Your clock and coins carry on; only the no-death bonus is gone.
 - **Honest best times:** Dying after a checkpoint no longer sets the clock back to zero, so a best time is always the time from the start to the flag.
 - **Co-op bubble:** If you die in co-op while a teammate is still going, you float back to them in a bubble that drifts in slowly from the edge of the screen. Jump to push it closer; they pop it by touching it and you play on right there. Too hard a spot, or already falling? Press B (or the right stick) to get into a bubble on purpose; that costs no life. Only when everybody is down does the team go back to the checkpoint, which now counts for the whole team. Everyone needs the new version to play together.
+- **A finish worth reaching:** The flag at the end now waves in the wind on a tall pole. Touch it and it shoots up, turns to gold and snaps tight in a burst of light and confetti while the camera moves in on your cheering ninja. The checkpoint got the same care: its banner is tied up beside a dark lantern until you cut it loose.
+- **New Level Complete screen:** Your time counts up along a bar with the bronze, silver and gold times, a big medal is stamped down, and you see how far off your best you were, what each coin was for, how fast the next medal is and a picture of the level that comes next. You can go straight to the level selection from there, too.
 
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 

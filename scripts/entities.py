@@ -49,6 +49,7 @@ from scripts.constants import (
     ROLL_AIR_FRAMES,
     ROLL_END_SQUASH,
     ROLL_TURN_PX,
+    CHEER_VELOCITY,
     SPIN_FRAMES,
     HIT_INVULNERABLE_FRAMES,
     HIT_KNOCKBACK_X,
@@ -760,6 +761,17 @@ class Player(PhysicsEntity):
             return False  # standing: a roll on the spot would be a spin
         self._start_roll(direction)
         return True
+
+    def cheer(self) -> None:
+        """The flag is reached: a somersault on the spot (GameState, after the run is over)."""
+        self.velocity = [0, CHEER_VELOCITY]
+        self.air_time = 5
+        self.collisions["down"] = False
+        self._squash(-JUMP_STRETCH)
+        self._start_spin()
+        self._sfx("double_jump")
+        if self.feedback():
+            dust.takeoff(self.game, self.rect().midbottom)
 
     def _start_roll(self, direction: float, in_air: bool = False) -> None:
         self.rolling = True

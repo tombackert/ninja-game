@@ -62,8 +62,10 @@ NEIGHBOR_OFFSET = [
 # Solid tiles (crumble/flamejet: hazards.py, item_block: item_blocks.py)
 PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "crumble", "flamejet", "item_block"}
 AUTOTILE_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck"}
-# Drawn dynamically by HazardSystem.render rather than baked into static chunks
-DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"}
+# The flag and the checkpoint: drawn alive by scripts/banners.py, on the grid or offgrid
+BANNER_TILES = {"flag", "checkpoint"}
+# Drawn dynamically (HazardSystem.render, banners.py) rather than baked into static chunks
+DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"} | BANNER_TILES
 
 # Share (of 256) of the autotiles' flat insides that get a detail overlay
 DETAIL_SHARE = 110
@@ -778,7 +780,7 @@ class Tilemap:
                 if not base_vis:
                     continue
                 d = dress_get(x, y)
-                if ttype in ("crumble", "checkpoint"):
+                if ttype == "crumble":
                     watch.append((tile, variant))
                 if isinstance(asset, Animation):
                     has_anim = True
@@ -849,6 +851,8 @@ class Tilemap:
         if offgrid:
             if len(offgrid) <= 32:
                 for tile in offgrid:
+                    if tile["type"] in BANNER_TILES:
+                        continue
                     image = self.get_image(tile)
                     if image:
                         surf.blit(image, (tile["pos"][0] - ox, tile["pos"][1] - oy))
@@ -879,6 +883,8 @@ class Tilemap:
                     get_image = self.get_image
                     blit = surf.blit
                     for _idx, tile in visible:
+                        if tile["type"] in BANNER_TILES:
+                            continue
                         image = get_image(tile)
                         if image:
                             iw, ih = image.get_size()

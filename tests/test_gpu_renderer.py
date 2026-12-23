@@ -406,7 +406,7 @@ def test_native_sdl_logical_size_syncs_window_to_canvas_css(monkeypatch: pytest.
 
 def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
     """Zero-width/height surfaces (e.g. badge pop-in at scale=0.01) must be silent no-ops on GPU."""
-    from scripts.states.results import LevelCompleteState
+    from scripts.states.level_complete import LevelCompleteState
 
     ctx, ren = _make_ctx((1280, 720))
     ops_before = len(ren.ops)
@@ -417,7 +417,7 @@ def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
         ctx.screen.draw_ephemeral_scaled(zsurf, (0, 0, 10, 10))
     assert len(ren.ops) == ops_before
 
-    # Full LevelCompleteState intro including frame 50 (VERDICT: NEW BEST! badge scale=0.01 -> bh=0)
+    # Full LevelCompleteState intro including VERDICT (NEW BEST! badge scale=0.01 -> bh=0)
     sm = StateManager()
     lc = LevelCompleteState(
         current_level=0,
@@ -429,11 +429,11 @@ def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
         time_ms=12340,
         old_best_ms=None,
         coins=5,
-        clear_bonus=10,
+        bonus={"base": 5, "total": 5},
         backdrop=pygame.Surface((1280, 720)),
     )
     sm.set(lc)
-    for _ in range(70):
+    for _ in range(LevelCompleteState.INTRO + 2):
         sm.update(1 / 60)
         sm.render(ctx.screen)
     assert lc.intro_done is True
@@ -442,6 +442,10 @@ def test_zero_dimension_surfaces_and_level_complete_new_best_on_gpu() -> None:
     sm.update(1 / 60)
     assert lc._leaving == 1
     assert lc._choice == "level_complete.next_level"
+    for _ in range(LevelCompleteState.FADE_OUT - 2):  # the wipe
+        sm.update(1 / 60)
+        sm.render(ctx.screen)
+    assert sm.current is lc
 
 
 def test_texture_cache_lru_and_batched_streaming_uploads() -> None:

@@ -1642,6 +1642,7 @@ class MultiplayerGameState(State):
         self._host_id = snapshot.host_id
         self._session_wins = dict(snapshot.session_wins)
         g.friendly_fire = self._mode == "race"
+        g.flag_raised = bool(self._finished_players)  # it goes up for the first one there
         newly_finished = [pid for pid in self._finished_players if pid not in prev_finished]
         if newly_finished and had_snapshot and not level_changed and self._phase == "playing":
             g.audio.play("checkpoint")
