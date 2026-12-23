@@ -136,6 +136,7 @@ AIR_FALL_THIN = 0.12
 # An air jump (moon boots, letting go of the grapple) flips the ninja once,
 # slow enough to follow; wall jumps do not (chimneys would chain flips)
 SPIN_FRAMES = 26
+CHEER_VELOCITY = -2.3  # the somersault at the flag: ~26 px up, 46 frames
 # Roll (down key, looks only): the tucked ninja turns over once. On the
 # ground one full turn per this many pixels rolled, about the girth of the
 # tuck (pi x 11 px), so it rolls, not slides; in the air a tucked flip

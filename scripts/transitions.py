@@ -1,4 +1,4 @@
-"""How a level opens and ends on screen: the iris, the clear outro and the level card.
+"""How a level opens and ends on screen: the iris, the level end and the level card.
 
 All of it is looks only. `Game.step()` never reads it, so replays, training
 and the netcode simulate the same with it.
@@ -7,9 +7,11 @@ and the netcode simulate the same with it.
   level starts or the ninja respawns (`Game.transition` < 0) and closes when
   the ninja dies (`Game.transition` > 0).
 - `LevelOutro` is the level end. The picture holds for a moment at the flag
-  with a flash and a ring of light. Then the iris closes to a spotlight on
-  the ninja, waits there and shuts. `GameState` ticks it every frame and
-  opens the level-complete screen once it is done.
+  with a flash; then the flag flies up in gold (scripts/banners.py), the
+  camera moves in between two dark bars, the ninja somersaults and confetti
+  bursts from the pole. `GameState` ticks it every frame and hands its last
+  picture to the level-complete screen, which goes on from it without a cut.
+- `GameOverOutro` closes the iris on the ninja in a world gone grey.
 - The level card names the chapter and the level for the first seconds of
   a level (`Game.level_card` counts its frames).
 """
@@ -26,6 +28,7 @@ from scripts.constants import TRANSITION_MAX
 
 IRIS_SPOT = 30  # game px: the spotlight the outro holds on the ninja
 GOLD = (255, 214, 102)
+WHITE = (255, 255, 255)
 
 
 # Easing (t from 0 to 1) ----------------------------------------------------
@@ -84,6 +87,7 @@ class Outro:
     FLASH_COLOR = (255, 250, 230)
     RIM: Optional[tuple] = None  # a coloured edge on the iris
     HERO = False  # the ninja is drawn in colour over a grey world (GameOverOutro)
+    zoom = 1.0  # how far the camera has moved in
 
     def __init__(self) -> None:
         self.age = 0
@@ -132,29 +136,117 @@ class Outro:
     def render_world(self, surf: pygame.Surface, offset) -> None:
         """Effects in the world, under the HUD (game px)."""
 
+    def render_screen(self, surf) -> None:
+        """Effects over the finished picture (window px)."""
+
 
 class LevelOutro(Outro):
-    """The level end, from the touch of the flag."""
+    """The level end, from the touch of the flag to the level-complete screen."""
 
-    RING = 34
+    TOTAL = 112
+    FLASH = 12
+    FLASH_PEAK = 120
+    RING = 30
+    ZOOM = 1.5  # whole pixels again at the end: the 2x picture becomes a 3x one
+    ZOOM_FROM, ZOOM_FRAMES = 6, 74
+    BARS_FROM, BARS_FRAMES = 6, 30
+    CHEER = 24  # from here on the ninja somersaults, once it stands
+    HURRY_FROM = 44  # a key pressed from here on plays the rest faster
 
     def __init__(self, flag_center: tuple[float, float]) -> None:
+        from scripts.confetti import Confetti
+
         super().__init__()
         self.flag_center = flag_center
+        self.confetti = Confetti()
+        self.focus = flag_center  # what the camera moves in on (world px)
+        self.cheered = False
+        self.burst = False
+        self.rate = 1
+
+    @property
+    def total(self) -> int:
+        return self.TOTAL
+
+    def tick(self) -> None:
+        self.age = min(self.total, self.age + self.rate)
+        self.confetti.update()
+
+    def hurry(self) -> None:
+        if self.age >= self.HURRY_FROM:
+            self.rate = 4
+
+    def iris_radius(self, far: float) -> Optional[float]:
+        return None  # no black: the level-complete screen goes on from the picture
+
+    @property
+    def zoom(self) -> float:  # type: ignore[override]
+        k = ease_in_out_cubic(clamp01((self.age - self.ZOOM_FROM) / self.ZOOM_FRAMES))
+        return 1 + (self.ZOOM - 1) * k
+
+    def bars(self) -> float:
+        """How far the dark bars are in (0..1)."""
+        return ease_out_cubic(clamp01((self.age - self.BARS_FROM) / self.BARS_FRAMES))
 
     def render_world(self, surf: pygame.Surface, offset) -> None:
-        """Two rings of light running out from the flag."""
-        for delay, reach in ((0, 46), (7, 30)):
-            a = self.age - delay
+        """A ring of light from the touch, two more from the flag's snap."""
+        from scripts.banners import SNAP
+
+        x, y = self.flag_center[0] - offset[0], self.flag_center[1] - offset[1]
+        for start, reach, up, color in ((1, 34, 0, (255, 255, 255)), (SNAP, 64, 34, GOLD), (SNAP + 5, 44, 34, WHITE)):
+            a = self.age - start
             if not 0 <= a < self.RING:
                 continue
             p = a / self.RING
-            radius = 3 + reach * ease_out_cubic(p)
-            width = max(1, round(3 * (1 - p)))
-            color = GOLD if delay == 0 else (255, 255, 255)
-            center = (self.flag_center[0] - offset[0], self.flag_center[1] - offset[1])
-            if p < 0.75 or a % 2 == 0:  # flickers out
-                gpu_renderer.draw_circle(surf, color, center, radius, width)
+            if p < 0.7 or a % 2 == 0:  # flickers out
+                width = max(1, round(3 * (1 - p)))
+                gpu_renderer.draw_circle(surf, color, (x, y - up), 3 + reach * ease_out_cubic(p), width)
+
+    def render_screen(self, surf) -> None:
+        self.confetti.render(surf)
+        render_bars(surf, self.bars())
+
+
+BAR_SHARE = 0.085  # of the picture's height, each
+
+
+def render_bars(surf, k: float) -> None:
+    """The dark bars above and below the picture, in as far as `k` (0..1)."""
+    w, h = surf.get_size()
+    bar = round(h * BAR_SHARE * k)
+    if bar > 0:
+        surf.fill((0, 0, 0), (0, 0, w, bar))
+        surf.fill((0, 0, 0), (0, h - bar, w, bar))
+
+
+def zoom_crop(game, size) -> Optional[tuple[int, int, int, int]]:
+    """The part of a `size` picture of the world that fills the screen while
+    the level end's camera moves in, or None for all of it."""
+    outro = getattr(game, "outro", None)
+    if outro is None or outro.zoom <= 1.0:
+        return None
+    zoom = outro.zoom
+    w, h = size
+    view_w = getattr(game, "view_w", game.BASE_W)
+    view_h = getattr(game, "view_h", game.BASE_H)
+    fx = (outro.focus[0] - game.scroll[0]) * w / view_w
+    fy = (outro.focus[1] - game.scroll[1]) * h / view_h
+    cw, ch = round(w / zoom), round(h / zoom)
+    # From the picture's middle to the focus as it moves in
+    k = clamp01((zoom - 1) / (outro.ZOOM - 1))
+    x = w / 2 + (fx - w / 2) * k - cw / 2
+    y = h / 2 + (fy - h / 2) * k - ch / 2
+    return (round(min(max(x, 0), w - cw)), round(min(max(y, 0), h - ch)), cw, ch)
+
+
+def on_picture(game, pos) -> tuple[float, float]:
+    """Where a point of the world is in the picture, from (0, 0) to (1, 1)."""
+    view = (getattr(game, "view_w", game.BASE_W), getattr(game, "view_h", game.BASE_H))
+    scale = 1000  # fine enough to place an effect
+    x, y, w, h = zoom_crop(game, (scale, scale)) or (0, 0, scale, scale)
+    px = (pos[0] - game.scroll[0]) / view[0] * scale
+    py = (pos[1] - game.scroll[1]) / view[1] * scale
+    return (px - x) / w, (py - y) / h
 
 
 class GameOverOutro(Outro):
@@ -393,6 +485,9 @@ __all__ = [
     "card_lines",
     "render_hero",
     "render_card",
+    "render_bars",
+    "zoom_crop",
+    "on_picture",
     "iris_radius",
     "iris_center",
     "far_radius",

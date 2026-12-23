@@ -8,7 +8,8 @@ Concrete state implementations live in cohesive modules under ``scripts/states/`
 - ``scripts.states.armory``: ``ArmoryState`` (``StoreState``, ``AccessoriesState``)
 - ``scripts.states.options``: ``OptionsState``
 - ``scripts.states.controls``: ``ControlsState``
-- ``scripts.states.results``: ``ResultScreen``, ``LevelCompleteState``, ``GameOverState``
+- ``scripts.states.results``: ``ResultScreen``, ``GameOverState``
+- ``scripts.states.level_complete``: ``LevelCompleteState``
 """
 
 from __future__ import annotations

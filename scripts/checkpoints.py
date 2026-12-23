@@ -1,12 +1,12 @@
 """Checkpoints: a banner halfway through every level.
 
 A checkpoint is a tile of type "checkpoint", on the grid or offgrid. Its
-16x32 banner is drawn from the tile's position down, so the banner's lower
-half stands in the air tile right above the ground; variant 0 is furled,
-1 hoisted. A player who touches it respawns there, in its lower tile, after
-a death: it moves the player's respawn point the first time this player
-touches it (touching an earlier one again later does not move it back) and
-hoists the banner.
+16x32 area reaches from the tile's position down, so its lower half stands
+in the air tile right above the ground; variant 0 is furled, 1 hoisted
+(scripts/banners.py draws the banner, taller than that and moving). A player
+who touches it respawns there, in its lower tile, after a death: it moves the
+player's respawn point the first time this player touches it (touching an
+earlier one again later does not move it back) and hoists the banner.
 
 The banner's state lives in the tilemap's own tile, so it stays hoisted
 through respawns (Game.load_level keeps the tiles) and is furled again
@@ -87,14 +87,15 @@ def share(checkpoints: list, cp: Checkpoint, team) -> None:
 
 def celebrate(game, cp) -> None:
     """Sparks off the hoisted banner (fixed angles: no gameplay RNG drawn) and a chime."""
+    from scripts.banners import POST_H
     from scripts.spark import Spark
     from scripts.world_feedback import AMBER, BIG_LIFE, emit_popup
 
-    center = (cp.rect.x + 10, cp.rect.y + 7)
+    center = (cp.rect.x + 15, cp.rect.bottom - POST_H + 15)
     for k in range(12):
         game.sparks.append(Spark(center, k * math.pi / 6, 1.5 + (k % 3) * 0.5))
     game.audio.play("checkpoint")
-    emit_popup(game, "CHECKPOINT!", (cp.rect.centerx, cp.rect.top - 4), AMBER, life=BIG_LIFE, rise=0.42)
+    emit_popup(game, "CHECKPOINT!", (cp.rect.centerx + 4, cp.rect.bottom - POST_H - 8), AMBER, life=BIG_LIFE, rise=0.42)
 
 
 __all__ = ["CHECKPOINT", "FURLED", "HOISTED", "Checkpoint", "find_checkpoints", "touch", "share", "celebrate"]

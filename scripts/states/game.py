@@ -9,7 +9,8 @@ import pygame
 from scripts import gpu_renderer
 from scripts.input_devices import DEVICES, prompt
 from scripts.states.base import State
-from scripts.states.results import GameOverState, LevelCompleteState
+from scripts.states.level_complete import LevelCompleteState
+from scripts.states.results import GameOverState
 
 
 def fresh_game_state(level) -> "GameState":
@@ -200,7 +201,9 @@ class GameState(State):
         # Pass actions to replay system
         replay = getattr(self._game, "replay", None)
         player = getattr(self._game, "player", None)
-        if replay and player:
+        # (the recorded run ends with the ninja at the flag, not with its somersault)
+        cheered = getattr(getattr(self._game, "outro", None), "cheered", False)
+        if replay and player and not cheered:
             replay.update(player, list(actions))
 
     def _on_jump_press(self) -> None:
@@ -232,6 +235,10 @@ class GameState(State):
         # Delegate to legacy KeyboardManager in batch-processing mode to update movement flags
         if self._game.endpoint:  # the run is over: no jumps or dashes from the keys
             self._input_buffer.reset()
+            outro = getattr(self._game, "outro", None)
+            pressed = any(e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) for e in events)
+            if pressed and outro is not None and hasattr(outro, "hurry"):
+                outro.hurry()
             return
         if self._holding():
             self._held_events.extend(events)
@@ -266,8 +273,8 @@ class GameState(State):
             g.level_card += 1
         if getattr(g, "outro", None) is not None:
             g.outro.tick()
-            if g.outro.age == g.outro.HOLD and hasattr(g.outro, "flag_center"):
-                self._burst_sparks(g)
+            if g.endpoint:
+                self._celebrate(g)
 
         # Hit-stop: hold the picture (no camera move, no tick) and take the
         # held frames out of the run's time
@@ -295,8 +302,10 @@ class GameState(State):
                 self._begin_clear(g)
             g.movement = [False, False]  # the ninja comes to a stop
             g.transition = min(TRANSITION_MAX, g.transition + 1)  # (tools wait for it)
-            if g.outro.done:
+            # (its last picture is drawn first: the next screen goes on from it)
+            if g.outro.done and (self.level_complete_capture is not None or not hasattr(self, "_renderer")):
                 # Level advance logic
+                best_before = g.timer.best_time
                 old_best_val = g.timer.update_best_time()
                 is_new_best = old_best_val is not None
 
@@ -342,10 +351,11 @@ class GameState(State):
                             new_best=is_new_best,
                             old_best_str=old_best_str,
                             time_ms=g.timer.elapsed_time,
-                            old_best_ms=old_best_val,
+                            old_best_ms=best_before,
                             coins=g.cm.coins - self._coins_at_start,
-                            clear_bonus=clear_info["total"],
+                            bonus=clear_info,
                             backdrop=self.level_complete_capture,
+                            confetti=g.outro.confetti,
                         )
                     )
 
@@ -469,14 +479,15 @@ class GameState(State):
                 set_ws(False, 0.0)
 
     def _begin_clear(self, g) -> None:
-        """The flag is reached: the picture holds with a flash, sparks burst
-        from the flag and the music steps back (scripts/transitions.py)."""
+        """The flag is reached: the picture holds with a flash and the music
+        steps back; `_celebrate` goes on from there (scripts/transitions.py)."""
         from scripts.transitions import LevelOutro
 
         body = g.player.rect()
         flag = next((f for f in g.flags if body.colliderect(f)), None)
         center = flag.center if flag is not None else body.center
         g.outro = LevelOutro(center)
+        g.outro.focus = (center[0], center[1] - 16)  # the flag and the ninja beside it
         g.hitstop = max(getattr(g, "hitstop", 0), LevelOutro.HOLD)
         g.audio.dim_music(0.4, 40)
 
@@ -508,14 +519,38 @@ class GameState(State):
         g.hitstop = max(getattr(g, "hitstop", 0), GameOverOutro.HOLD)
         g.audio.dim_music(0.0, 70)
 
+    def _celebrate(self, g) -> None:
+        """What happens in the level after the flag was touched, by the level
+        end's age: the ninja brakes and somersaults, sparks and confetti fly."""
+        from scripts.banners import SNAP, finish_flags
+        from scripts.transitions import LevelOutro, on_picture
+
+        outro = g.outro
+        if not isinstance(outro, LevelOutro) or getattr(g, "hitstop", 0) > 0:
+            return
+        player = g.player
+        if not outro.cheered:
+            player.dashing = 0  # a dash through the flag ends at it
+            player.velocity[0] *= 0.8
+            if outro.age >= outro.CHEER and player.collisions["down"] and player.water is None:
+                outro.cheered = True
+                player.flip = player.rect().centerx > outro.flag_center[0]  # it looks at its flag
+                player.cheer()
+        if not outro.burst and outro.age >= SNAP:
+            outro.burst = True
+            flag = next((f for f in finish_flags(g) if f.rect.center == tuple(outro.flag_center)), None)
+            top = (outro.flag_center[0], flag.top if flag is not None else outro.flag_center[1] - 40)
+            self._burst_sparks(g, top)
+            at = on_picture(g, top)
+            outro.confetti.burst(at, 90, speed=15, spread=70)
+
     @staticmethod
-    def _burst_sparks(g) -> None:
-        """Sparks fly from the flag as the picture moves on after the hold."""
+    def _burst_sparks(g, center) -> None:
+        """Sparks fly from the pole's tip as the flag snaps tight up there."""
         import math
 
         from scripts.spark import Spark
 
-        center = g.outro.flag_center
         for k in range(14):
             g.sparks.append(Spark(center, k * math.pi / 7 + 0.2, 1.6 + (k % 3) * 0.8))
 
@@ -557,10 +592,18 @@ class GameState(State):
             # Lazy construct; avoids cost during test discovery when GameState unused.
             # Use renderer's own performance HUD (app-level HUD removed to avoid duplication).
             self._renderer = Renderer(show_perf=True)
-        if getattr(self._game, "outro", None) is not None and self.level_complete_capture is None:
-            shot = pygame.Surface(surface.get_size())
-            self._renderer.render(self._game, shot, clean=True)
-            self.level_complete_capture = shot
+        outro = getattr(self._game, "outro", None)
+        if outro is not None and self.level_complete_capture is None:
+            # The next screen's backdrop: the world as the run ended, or for
+            # a cleared level as its celebration did
+            if not self._game.endpoint or outro.done:
+                shot = pygame.Surface(surface.get_size())
+                self._renderer.render(self._game, shot, clean=True)
+                self.level_complete_capture = shot
+                if self._game.endpoint:  # that is this frame's picture, too
+                    surface.blit(shot, (0, 0))
+                    outro.render_screen(surface)
+                    return
         self._renderer.render(self._game, surface)
 
 

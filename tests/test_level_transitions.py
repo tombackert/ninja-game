@@ -9,10 +9,11 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
+from scripts.banners import SNAP  # noqa: E402
 from scripts.constants import TRANSITION_START  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.state_manager import GameState, LevelCompleteState, MenuState, StateManager  # noqa: E402
-from scripts.transitions import IRIS_SPOT, LevelOutro, card_lines, iris_center, iris_radius  # noqa: E402
+from scripts.transitions import LevelOutro, card_lines, iris_center, iris_radius, on_picture, zoom_crop  # noqa: E402
 import test_death_log as _dl  # noqa: E402
 
 MAP_ID = _dl.MAP_ID
@@ -74,26 +75,87 @@ def test_the_flag_holds_the_picture_stops_the_clock_and_takes_no_more_input(maps
     time_at_flag = g.timer.elapsed_time
     g.movement = [False, True]
     gs.handle_actions(["jump"])
-    for _ in range(LevelOutro.HOLD + 10):
+    for _ in range(SNAP + 1):
         sm.update(1 / 60)
         pygame.time.wait(1)
     assert g.timer.elapsed_time == time_at_flag  # the time is the time at the flag
     assert g.movement == [False, False]  # the ninja comes to a stop
-    assert g.sparks  # burst from the flag once the hold ends
+    assert g.sparks  # burst from the flag as it snaps tight at the top
+    assert g.outro.confetti.pieces
 
 
-def test_the_outro_closes_to_a_spotlight_then_shuts():
+def test_the_camera_moves_in_on_the_flag_without_ever_leaving_the_picture(maps):
+    sm, gs = _playing(maps)
+    g = gs.game
+    assert zoom_crop(g, (1280, 720)) is None  # nothing changes while playing
+    _to_flag(sm, gs)
+    outro = g.outro
+    zooms = []
+    while isinstance(sm.current, GameState):
+        zooms.append(outro.zoom)
+        assert outro.iris_radius(400.0) is None  # it never goes black
+        crop = zoom_crop(g, (1280, 720))
+        if crop is not None:
+            assert pygame.Rect(0, 0, 1280, 720).contains(pygame.Rect(crop))
+        sm.update(1 / 60)
+    assert zooms == sorted(zooms) and zooms[0] == 1 and zooms[-1] == LevelOutro.ZOOM
+    x, y = on_picture(g, outro.focus)
+    assert 0 <= x <= 1 and 0 <= y <= 1
+    assert outro.flash_alpha() == 0 and outro.bars() == 1
+
+
+def test_a_key_hurries_the_level_end_but_not_before_the_flag_is_up():
     outro = LevelOutro((0, 0))
-    far = 400.0
-    assert outro.iris_radius(far) is None  # the hold shows the whole picture
-    seen = []
+    outro.hurry()
+    assert outro.rate == 1 and LevelOutro.HURRY_FROM > SNAP
+    while outro.age < LevelOutro.HURRY_FROM:
+        outro.tick()
+    outro.hurry()
+    left = 0
     while not outro.done:
         outro.tick()
-        seen.append(outro.iris_radius(far))
-    radii = [r for r in seen if r is not None]
-    assert radii[0] > 300 and radii[-1] == 0
-    assert any(abs(r - IRIS_SPOT) < 3 for r in radii)  # the spotlight on the ninja
-    assert outro.flash_alpha() == 0
+        left += 1
+    assert left < (LevelOutro.TOTAL - LevelOutro.HURRY_FROM) / 3
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (640, 360), (1512, 945)])
+@pytest.mark.parametrize("time_ms", [1, 60000, 99999999])
+def test_the_level_complete_screen_draws_every_result(size, time_ms):
+    """Gold to no medal, a first clear and a slower run, with and without a next level."""
+    pygame.init()
+    screen = pygame.Surface(size)
+    bonus = {"base": 60, "no_death": 30, "new_best": 20, "charm_bonus": 27, "total": 137}
+    for level, following, best in ((5, 6, None), (5, None, 50000), (MAP_ID, None, 50000)):
+        lcs = LevelCompleteState(
+            level,
+            following,
+            "00:01.00",
+            "00:50.00",
+            new_best=best is None,
+            time_ms=time_ms,
+            old_best_ms=best,
+            coins=170,
+            bonus=bonus,
+        )
+        assert [n for _, n in lcs.parts] == [33, 60, 30, 20, 27] and sum(n for _, n in lcs.parts) == lcs.coins
+        for age in range(LevelCompleteState.INTRO + 2):
+            lcs.update(1 / 60)
+            if age % 6 == 0:
+                lcs.render(screen)
+        assert lcs.intro_done
+        assert 0 <= lcs._progress() <= 1
+
+
+def test_the_time_bar_reaches_a_notch_exactly_with_its_medal():
+    from scripts.level_info import level_info, medal_for_time
+    from scripts.states.level_complete import NOTCHES, TIERS
+
+    info = level_info(5)
+    for tier, notch, ms in zip(TIERS, NOTCHES, (info.bronze_ms, info.silver_ms, info.gold_ms)):
+        assert medal_for_time(5, ms) == tier
+        lcs = LevelCompleteState(5, 6, "", "", time_ms=ms)
+        assert lcs._bar_share(ms) == pytest.approx(notch)
+        assert lcs._bar_share(ms + 1000) < notch < lcs._bar_share(ms - 1000)
 
 
 def test_the_level_complete_screen_comes_after_the_outro_with_the_run_and_a_backdrop(maps):
@@ -135,6 +197,8 @@ def test_the_level_complete_screen_ignores_early_keys_and_fades_out_on_a_choice(
     assert lcs.intro_done and lcs._leaving is None
     lcs.render(screen)
     # Menu is the last option; choosing it fades out first
+    assert lcs.options_keys == ["level_complete.replay", "level_complete.levels", "level_complete.menu"]
+    lcs.handle_actions(["menu_down"])
     lcs.handle_actions(["menu_down"])
     assert lcs.options_keys[lcs.widget.selected_index] == "level_complete.menu"
     lcs.handle_actions(["menu_select"])

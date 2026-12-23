@@ -2,7 +2,7 @@ from collections import OrderedDict
 
 import pygame
 
-from scripts import gpu_renderer, web_runtime
+from scripts import banners, gpu_renderer, web_runtime
 
 # The world's silhouette outline: its opacity and the colorkey of the mask path
 OUTLINE_ALPHA = 180
@@ -339,6 +339,7 @@ class UI:
         if atmosphere is not None:
             atmosphere.render_trees(game.display, game.tilemap, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
+        banners.render(game.display, game, render_scroll)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_rock(game.display, render_scroll)
         if atmosphere is not None:

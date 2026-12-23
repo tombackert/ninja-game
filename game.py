@@ -383,6 +383,7 @@ class Game:
         # The level end (GameState starts it at the flag) and the level card,
         # which a respawn does not show again
         self.outro = None
+        self.flag_raised = False  # multiplayer: somebody of the team is there
         if not respawn:
             self.level_card = 0
             self._card_text = None

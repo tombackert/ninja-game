@@ -1,4 +1,4 @@
-"""Post-run result screens (LevelCompleteState and GameOverState)."""
+"""The screens after a run: what they share, and GameOverState (LevelCompleteState: level_complete.py)."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ class ResultScreen(State):
     VEIL_ALPHA = (95, 75)  # the veil's alpha at the top, and how much it adds to the bottom
     MUTED = (150, 175, 200)  # the rows' labels
     PANEL = (8, 12, 24, 200)  # the panel's fill
+    NINJA_SCALE = 3  # the ninja standing on the screen
 
     def __init__(self, level, options_keys: list[str], backdrop=None) -> None:
         from scripts.localization import LocalizationService
@@ -72,6 +73,7 @@ class ResultScreen(State):
         self._bar_y: float | None = None  # the selection bar glides to the selected option
         self._options_y = 0  # the first option's middle (render)
         self._row_ys: list[int] = []
+        self._ninja: dict | None = None  # the skin's poses, scaled (loaded on first draw)
 
     @property
     def accepts_input(self) -> bool:
@@ -140,7 +142,8 @@ class ResultScreen(State):
                 self._leaving = 0
                 if audio is not None:
                     # into a level the music fades out (it comes back there); to the menu it comes back up
-                    audio.dim_music(1.0 if self._choice == "level_complete.menu" else 0.0, self.FADE_OUT)
+                    to_menu = self._choice in ("level_complete.menu", "level_complete.levels")
+                    audio.dim_music(1.0 if to_menu else 0.0, self.FADE_OUT)
 
         if self._leaving is not None:
             self._leaving += 1
@@ -366,228 +369,47 @@ class ResultScreen(State):
             self._black.set_alpha(round(255 * dark))
             surface.blit(self._black, (0, 0))
 
+    # The ninja -------------------------------------------------------------
+    def _poses(self) -> dict:
+        """The equipped skin's poses, scaled up (black is see-through, as in the game)."""
+        if self._ninja is None:
+            from scripts.collectableManager import CollectableManager as CM
+            from scripts.settings import settings
+
+            idx = getattr(settings, "selected_skin", 0)
+            skin = CM.SKIN_PATHS[idx] if isinstance(idx, int) and 0 <= idx < len(CM.SKIN_PATHS) else "default"
+            poses: dict = {}
+            for name, files in (
+                ("idle", [f"idle/{i:02}" for i in range(22)]),
+                ("tuck", ["tuck/0"]),
+                ("jump", ["jump/0"]),
+            ):
+                frames = []
+                for f in files:
+                    try:
+                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
+                        if pygame.display.get_surface() is not None:
+                            img = img.convert()
+                        elif img.get_flags() & pygame.SRCALPHA:
+                            opaque = pygame.Surface(img.get_size(), 0, 32)
+                            opaque.fill((0, 0, 0))
+                            opaque.blit(img, (0, 0))
+                            img = opaque
+                    except Exception:  # pragma: no cover - asset optional
+                        continue
+                    img.set_colorkey((0, 0, 0))
+                    frames.append(pygame.transform.scale_by(img, self.NINJA_SCALE))
+                poses[name] = frames
+            if poses.get("idle"):
+                # Flat on its back: the standing pose turned over
+                poses["down"] = [pygame.transform.rotate(poses["idle"][0], 90)]
+            self._ninja = poses
+        return self._ninja
+
     @staticmethod
     def _fmt(ms: float) -> str:
         ms = int(ms)
         return f"{(ms // 60000) % 60:02}:{(ms // 1000) % 60:02}.{ms % 1000 // 10:02}"
-
-
-class LevelCompleteState(ResultScreen):
-    """The level is cleared: its time, the best time and the coins, then what next.
-
-    Over the world as it stood at the flag. The time counts up, and a new
-    best time pops in with confetti.
-    """
-
-    name = "LevelCompleteState"
-    COUNT = (18, 46)  # the time counts up between these frames
-    VERDICT = 50  # the new-best badge (or the best line) comes in
-
-    def __init__(
-        self,
-        current_level,
-        next_level,
-        time_str,
-        best_time_str,
-        new_best=False,
-        old_best_str=None,
-        time_ms=None,
-        old_best_ms=None,
-        coins=0,
-        clear_bonus=0,
-        backdrop=None,
-    ):
-        keys = (["level_complete.next_level"] if next_level else []) + ["level_complete.replay", "level_complete.menu"]
-        super().__init__(current_level, keys, backdrop)
-        self.current_level = current_level
-        self.next_level = next_level
-        self.time_str = time_str
-        self.best_time_str = best_time_str
-        self.new_best = new_best
-        self.old_best_str = old_best_str
-        self.time_ms = time_ms
-        self.old_best_ms = old_best_ms
-        self.coins = max(0, int(coins or 0))
-        self.clear_bonus = max(0, int(clear_bonus or 0))
-        self._verdict_shown = False
-        self._burst = False
-        self._confetti: list[list] = []
-        self._rand = __import__("random").Random()  # looks only: never the game's seeded RNG
-        self._link_hits: list[tuple[pygame.Rect, str]] = []
-        self._hover_pos: tuple[int, int] | None = None
-
-    def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        from scripts.menu_theme import click_link_pill
-
-        for e in events:
-            if e.type == pygame.MOUSEMOTION:
-                self._hover_pos = e.pos
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.intro_done:
-                if click_link_pill(self._link_hits, e.pos):
-                    self._sound("menu_select")
-                    return
-
-    def _tick(self) -> None:
-        start, end = self.COUNT
-        if start <= self._age < end and (self._age - start) % 3 == 0:
-            self._sound("menu_move", 0.35)
-        elif self._age == end:
-            self._sound("coin")
-        if self._age >= self.VERDICT and not self._verdict_shown:
-            self._verdict_shown = True
-            if self.new_best:
-                self._sound("checkpoint")
-                self._burst = True
-        for bit in self._confetti:
-            bit[2] *= 0.985
-            bit[3] = bit[3] * 0.985 + 0.12
-            bit[0] += bit[2]
-            bit[1] += bit[3]
-            bit[6] += bit[7]
-            bit[8] -= 1
-        self._confetti = [b for b in self._confetti if b[8] > 0]
-
-    def _leave(self, choice) -> None:
-        from scripts.states.game import GameState, fresh_game_state
-        from scripts.states.menu import MenuState
-
-        manager = self.manager
-        if manager is None:
-            return
-        if choice == "level_complete.next_level":
-            from scripts.settings import settings
-
-            settings.selected_level = self.next_level
-            manager.set(GameState())
-        elif choice == "level_complete.replay":
-            manager.set(fresh_game_state(self.current_level))
-        else:
-            manager.set(MenuState())
-
-    def _render_header(self, surface, cx, cy) -> None:
-        from scripts.transitions import GOLD, clamp01, ease_out_back
-
-        k = self._phase(4, 22)
-        title = self._label(self.loc.translate("level_complete.title"), 50, GOLD)
-        self._put(surface, title, (cx, cy - 222 - 70 * (1 - ease_out_back(k))), alpha=clamp01(k * 3))
-        self._render_chapter_and_name(surface, cx, cy, GOLD, self._ui.PM_COLOR)
-
-    def _rows(self) -> list[dict]:
-        from scripts.transitions import GOLD, ease_out_cubic
-
-        age = self._age
-        start, end = self.COUNT
-        if self.time_ms is not None and age < end:
-            time_text = self._fmt(self.time_ms * ease_out_cubic(self._phase(start, end - start)))
-        else:
-            time_text = self.time_str
-        verdict = age >= self.VERDICT
-        if self.new_best:
-            best = {"value": self.best_time_str if verdict else (self.old_best_str or "--:--:--")}
-        else:
-            best = {"value": self.best_time_str, "alpha": ease_out_cubic(self._phase(self.VERDICT - 6, 10))}
-        rows = [
-            {
-                "label": "level_complete.time_label",
-                "value": time_text,
-                "color": GOLD if self.new_best and verdict else (255, 255, 255),
-                "scale": 1 + 0.18 * (1 - self._phase(end, 10)) if age >= end else 1.0,
-            },
-            {"label": "level_complete.best_label", **best},
-            {
-                "label": "level_complete.coins_label",
-                "value": f"+{self.coins}" if self.coins else "0",
-                "color": GOLD if self.coins else (255, 255, 255),
-                "coin": True,
-            },
-        ]
-        if self.clear_bonus > 0:
-            rows.append(
-                {
-                    "label": "level_complete.bonus_label",
-                    "value": f"+{self.clear_bonus}",
-                    "color": GOLD,
-                    "coin": True,
-                }
-            )
-        return rows
-
-    def _render_extras(self, surface, panel) -> None:
-        import math
-
-        from scripts.transitions import ease_out_back, ease_out_cubic
-
-        w, h = surface.get_size()
-        # The new-best badge pops in beside the time (on the panel's corner
-        # where the window is too narrow)
-        if self.new_best and self._age >= self.VERDICT and self._row_ys:
-            scale = max(0.01, ease_out_back(self._phase(self.VERDICT, 14), 3.0))
-            badge = self._badge(self.loc.translate("level_complete.new_best_badge"))
-            bw, bh = round(badge.get_width() * scale), round(badge.get_height() * scale)
-            pos = (panel.right + 28 + badge.get_width() // 2, self._row_ys[0])
-            if pos[0] + badge.get_width() // 2 > w - 10:
-                pos = (panel.right - badge.get_width() // 2, panel.top - 6)
-            surface.blit(pygame.transform.scale(badge, (bw, bh)), badge.get_rect(size=(bw, bh), center=pos))
-            if self._burst:
-                self._burst = False
-                self._spawn_confetti(pos, h / 720)
-            if self.time_ms is not None and self.old_best_ms not in (None, float("inf")):
-                gain = self._label(f"-{(self.old_best_ms - self.time_ms) / 1000:.2f}s", 15, (120, 230, 140), 2)
-                self._put(surface, gain, (pos[0], pos[1] + 38), alpha=ease_out_cubic(self._phase(self.VERDICT + 6, 10)))
-
-        for x, y, _vx, _vy, color, bit, spin, _spin_v, life in self._confetti:
-            rect = pygame.Rect(0, 0, max(1, round(bit * abs(math.cos(spin)))), round(bit))
-            rect.center = (round(x), round(y))
-            if life > 15 or life % 2:
-                surface.fill(color, rect)
-
-        if self.intro_done and w >= 640:
-            from scripts.menu_theme import community_links, draw_link_pills
-
-            self._link_hits = draw_link_pills(
-                surface,
-                community_links(),
-                right=w - 20,
-                bottom=h - 14,
-                hover_pos=self._hover_pos,
-            )
-        else:
-            self._link_hits = []
-
-    def _spawn_confetti(self, origin, scale: float) -> None:
-        import math
-
-        colors = [(255, 214, 102), (255, 255, 255), (68, 157, 209), (221, 110, 66), (120, 220, 140)]
-        rand = self._rand
-        for _ in range(70):
-            angle = -math.pi / 2 + rand.uniform(-1.2, 1.2)
-            speed = rand.uniform(3, 9)
-            self._confetti.append(
-                [
-                    origin[0],
-                    origin[1],
-                    math.cos(angle) * speed,
-                    math.sin(angle) * speed,
-                    rand.choice(colors),
-                    rand.uniform(5, 9) * scale,
-                    rand.uniform(0, math.tau),
-                    rand.uniform(0.15, 0.35),
-                    rand.randint(60, 110),
-                ]
-            )
-
-    def _badge(self, text: str) -> pygame.Surface:
-        key = ("badge", text)
-        surf = self._cache.get(key)
-        if surf is None:
-            label = self._ui.get_font(30).render(text, True, (40, 24, 0))
-            surf = pygame.Surface((label.get_width() + 32, label.get_height() + 16), pygame.SRCALPHA)
-            surf.fill((0, 0, 0))
-            surf.fill((255, 214, 102), surf.get_rect().inflate(-6, -6))
-            surf.fill((255, 236, 170), (3, 3, surf.get_width() - 6, 3))
-            surf.blit(label, label.get_rect(center=surf.get_rect().center))
-            self._cache[key] = surf
-        return surf
 
 
 class GameOverState(ResultScreen):
@@ -628,7 +450,6 @@ class GameOverState(ResultScreen):
     CHEERS = ("game_over.subtitle", "game_over.cheer_1", "game_over.cheer_2", "game_over.cheer_3")
     _last_cheer: str | None = None  # never the same kind word twice in a row
     # The ninja beside the first option (frames since the options start to come in)
-    NINJA_SCALE = 3
     NINJA_DOWN = 34  # lies dizzy
     NINJA_TUCK = 8  # pulls its knees in
     NINJA_HOP = 12  # pops up
@@ -645,7 +466,6 @@ class GameOverState(ResultScreen):
         self.best_time_str = best_time_str
         self.progress = progress
         self.subtitle = self._cheer(progress)
-        self._ninja: dict | None = None  # the skin's poses, scaled (loaded on first draw)
 
     @classmethod
     def _cheer(cls, progress) -> str:
@@ -752,42 +572,6 @@ class GameOverState(ResultScreen):
         ]
 
     # The ninja -------------------------------------------------------------
-    def _poses(self) -> dict:
-        """The equipped skin's poses, scaled up (black is see-through, as in the game)."""
-        if self._ninja is None:
-            from scripts.collectableManager import CollectableManager as CM
-            from scripts.settings import settings
-
-            idx = getattr(settings, "selected_skin", 0)
-            skin = CM.SKIN_PATHS[idx] if isinstance(idx, int) and 0 <= idx < len(CM.SKIN_PATHS) else "default"
-            poses: dict = {}
-            for name, files in (
-                ("idle", [f"idle/{i:02}" for i in range(22)]),
-                ("tuck", ["tuck/0"]),
-                ("jump", ["jump/0"]),
-            ):
-                frames = []
-                for f in files:
-                    try:
-                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
-                        if pygame.display.get_surface() is not None:
-                            img = img.convert()
-                        elif img.get_flags() & pygame.SRCALPHA:
-                            opaque = pygame.Surface(img.get_size(), 0, 32)
-                            opaque.fill((0, 0, 0))
-                            opaque.blit(img, (0, 0))
-                            img = opaque
-                    except Exception:  # pragma: no cover - asset optional
-                        continue
-                    img.set_colorkey((0, 0, 0))
-                    frames.append(pygame.transform.scale_by(img, self.NINJA_SCALE))
-                poses[name] = frames
-            if poses.get("idle"):
-                # Flat on its back: the standing pose turned over
-                poses["down"] = [pygame.transform.rotate(poses["idle"][0], 90)]
-            self._ninja = poses
-        return self._ninja
-
     def _render_extras(self, surface, panel) -> None:
         import math
 
