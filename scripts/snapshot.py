@@ -81,6 +81,7 @@ class EntitySnapshot:
     star_timer: int = 0  # Player specific: frames of Super Star left
     blocks: List[List[int]] = field(default_factory=list)  # Player specific (multiplayer): own opened Item Blocks
     pickups: List[List[Any]] = field(default_factory=list)  # Player specific (multiplayer): own [tx, ty, kind] waiting
+    bubble: bool = False  # Player specific (co-op): floats back to the team (scripts/bubble.py)
 
 
 @dataclass
@@ -183,6 +184,7 @@ class SnapshotService:
                 star_timer=_int_attr(p, "star_timer"),
                 blocks=opened,
                 pickups=waiting,
+                bubble=_bool_attr(p, "bubble"),
             )
             players.append(player_snap)
 
@@ -423,6 +425,7 @@ class SnapshotService:
                     "star_timer": e.star_timer,
                     "blocks": [list(b) for b in e.blocks],
                     "pickups": [list(b) for b in e.pickups],
+                    "bubble": e.bubble,
                 }
                 for e in snapshot.players
             ],

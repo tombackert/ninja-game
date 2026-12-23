@@ -643,6 +643,10 @@ class Player(PhysicsEntity):
         self.moon_fx = 0  # frames left of the moon boots' burst
         self.moon_fx_pos = (0, 0)
         self._companion: tuple[float, float] | None = None  # floating charm's position (follows smoothly)
+        # Co-op bubble (scripts/bubble.py, multiplayer only)
+        self.bubble = False
+        self.bubble_age = 0  # ticks since it formed
+        self.bubble_push = 0  # ticks left of a push toward the teammate
         # Water world
         self.breath = BREATH_FRAMES  # frames left before drowning, full while the head is dry
         self.invulnerable = 0  # frames left blinking after a hit, nothing hits meanwhile (take_hit)

@@ -534,13 +534,14 @@ class Game:
         self.display_2 = pygame.Surface(buf_size, pygame.SRCALPHA)
         return True
 
+    # Whom the camera follows instead of the player (co-op bubble: the teammate)
+    camera_target = None
+
     def snap_camera(self):
         """Center the camera on the player at once."""
         self.sync_camera_zoom()
-        self.scroll = [
-            self.player.rect().centerx - self.view_w / 2,
-            self.player.rect().centery - self.view_h / 2,
-        ]
+        center = (self.camera_target or self.player).rect().center
+        self.scroll = [center[0] - self.view_w / 2, center[1] - self.view_h / 2]
 
     def update_camera(self):
         """Ease the camera toward the player (once per tick).
@@ -551,19 +552,20 @@ class Game:
         and stops once it arrives, so the picture stands still more often.
         """
         self.sync_camera_zoom()
-        cx = self.player.rect().centerx - self.view_w / 2
-        cy = self.player.rect().centery - self.view_h / 2
+        target = self.camera_target or self.player
+        cx = target.rect().centerx - self.view_w / 2
+        cy = target.rect().centery - self.view_h / 2
         if settings.camera_style != "calm":
             self.scroll[0] += (cx - self.scroll[0]) / CAMERA_EASE_FRAMES
             self.scroll[1] += (cy - self.scroll[1]) / CAMERA_EASE_FRAMES
             return
         tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X), cx + CALM_CAMERA_DEADZONE_X)
         ty = cy
-        if not self.player.collisions["down"]:
+        if not target.collisions["down"]:
             ty = min(max(self.scroll[1], cy - CALM_CAMERA_BAND_Y), cy + CALM_CAMERA_BAND_Y)
-        for axis, target in ((0, tx), (1, ty)):
-            gap = target - self.scroll[axis]
+        for axis, goal in ((0, tx), (1, ty)):
+            gap = goal - self.scroll[axis]
             if abs(gap) < CALM_CAMERA_SNAP:
-                self.scroll[axis] = target
+                self.scroll[axis] = goal
             else:
                 self.scroll[axis] += gap / CALM_CAMERA_EASE_FRAMES

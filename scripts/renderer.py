@@ -44,6 +44,8 @@ from scripts.upscale import row_scaler
 # Largest screen shake offset in game pixels (scaled to the window)
 SHAKE_PX = 3
 HINT_BOTTOM = 12  # base pixels between the control hint panel and the bottom of the screen
+HINT_BOTTOM_MP = 29  # same in multiplayer, above the connection lines
+HINT_TOP_BUBBLE = 46  # the bubble's hint is at the top: who fell comes in from below
 
 try:  # Local logger (not mandatory for tests)
     from scripts.logger import get_logger  # type: ignore
@@ -794,7 +796,11 @@ class Renderer:
             sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
             if (sx, sy) != (1, 1):
                 panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
-            pos = ((size[0] - panel.get_width()) // 2, size[1] - panel.get_height() - round(HINT_BOTTOM * sy))
+            bottom = HINT_BOTTOM_MP if getattr(game, "predicting", False) is True else HINT_BOTTOM
+            y = size[1] - panel.get_height() - round(bottom * sy)
+            if key == "hint.bubble":
+                y = round(HINT_TOP_BUBBLE * sy)
+            pos = ((size[0] - panel.get_width()) // 2, y)
             cached = self._hint_cache = (version, panel, pos)
         cached[1].set_alpha(alpha)
         return cached[1], cached[2]

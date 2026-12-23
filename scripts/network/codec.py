@@ -90,7 +90,7 @@ _MSG_TYPE_TO_ID: Dict[str, int] = {name: i for i, name in enumerate(_MSG_TYPES)}
 _MSG_TYPE_CUSTOM = 255
 
 # Hot-path action names -> 1-byte enum
-_ACTION_NAMES: Tuple[str, ...] = ("jump", "dash", "shoot", "roll", "slash", "star", "block")
+_ACTION_NAMES: Tuple[str, ...] = ("jump", "dash", "shoot", "roll", "slash", "star", "block", "bubble")
 _ACTION_TO_ID: Dict[str, int] = {name: i for i, name in enumerate(_ACTION_NAMES)}
 _ACTION_CUSTOM = 0x7F
 
@@ -281,6 +281,8 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     "stomps",
     "counters",
     "wall_jumps",
+    # Protocol 10: the co-op bubble
+    "bubble",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

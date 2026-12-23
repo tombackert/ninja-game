@@ -6,9 +6,11 @@ The counterpart of scripts/item_showcase.py, on the same stage
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
-from scripts import item_fx
+from scripts import bubble, item_fx
 from scripts.item_showcase import Dash, Scene, Shooting, Throwing, _hitbox
 from scripts.skin_preview import GROUND_Y, STAGE, _load_image
 
@@ -141,6 +143,26 @@ class Pause(Scene):
             stage.blit(shade, (0, 0))
 
 
+class InBubble(Scene):
+    """The ninja floats up in a bubble, which bursts, and is back on its feet."""
+
+    cycle = 190
+    rise, burst = 24, 130
+
+    def draw(self, stage, preview, t):
+        p = t % self.cycle
+        up = min(1.0, max(0.0, (p - self.rise) / 60))
+        height = 16 * up * up * (3 - 2 * up) + (math.sin(p * 0.08) * 1.5 if up == 1 else 0)
+        if p >= self.burst:
+            height = max(0.0, height - 0.06 * (p - self.burst) ** 2)
+        self.ninja(stage, preview, "idle", MIDDLE, GROUND_Y - height, t=t)
+        center = (MIDDLE, GROUND_Y - 8 - height)
+        if self.rise <= p < self.burst:
+            bubble.render(stage, center, int(p))
+        elif 0 <= p - self.burst < bubble.POP_FRAMES:
+            bubble.render_pop(stage, (MIDDLE, GROUND_Y - 24), int(p - self.burst))
+
+
 class AllBack(Scene):
     """Reset: the ninja stands ready."""
 
@@ -162,6 +184,7 @@ _SCENES = {
     "star": Throwing("Ninja Stars"),
     "checkpoint": SavePoint("checkpoint"),
     "restart": Restart("restart"),
+    "bubble": InBubble("bubble"),
     "pause_toggle": Pause("pause_toggle"),
     "reset": AllBack("reset"),
 }

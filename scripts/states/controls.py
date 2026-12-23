@@ -64,7 +64,7 @@ MOVE = "move"  # the controller's stick and D-pad: shown, not changeable
 GROUPS = (
     ("movement", ("left", "right", MOVE, "jump", "roll", "dash")),
     ("combat", ("shoot", "block", "star")),
-    ("game", ("checkpoint", "restart", "pause_toggle")),
+    ("game", ("checkpoint", "restart", "bubble", "pause_toggle")),
 )
 # A cell of the slot grid as one number, for the pointer: row * CELLS + slot
 CELLS = 8
@@ -77,9 +77,9 @@ class ControlsState(State):
     living_backdrop = True
     name = "ControlsState"
 
-    ROW_H = 35
+    ROW_H = 32
     GROUP_H = 26
-    SLOT_H = 30
+    SLOT_H = 28
 
     def __init__(self) -> None:
         from scripts.collectableManager import CollectableManager
@@ -532,7 +532,9 @@ class ControlsState(State):
             color = BAR_ACCENT if i == self.row else TEXT_PRIMARY if action != RESET else TEXT_MUTED
             end = self._write(surface, 16, self.text(action), x + 4, cy, color)
             if action in bindings.DUEL_ONLY:
-                self._render_tag(surface, end + 10, cy)
+                self._render_tag(surface, end + 10, cy, "duel_tag")
+            elif action in bindings.COOP_ONLY:
+                self._render_tag(surface, end + 10, cy, "coop_tag")
             if action not in (RESET, MOVE):
                 self._render_slots(surface, i, action, right, cy, slot_w)
             elif action == MOVE:
@@ -549,8 +551,8 @@ class ControlsState(State):
             row_rect = pygame.Rect(card.x + 12, cy - self.ROW_H // 2, card.w - 24, self.ROW_H)
             self.grid.hit_rects.append((i * CELLS, row_rect))
 
-    def _render_tag(self, surface: pygame.Surface, x: int, cy: int) -> None:
-        text = self.text("duel_tag")
+    def _render_tag(self, surface: pygame.Surface, x: int, cy: int, tag: str) -> None:
+        text = self.text(tag)
         rect = pygame.Rect(x, cy - 9, self._ui.get_font(8).size(text)[0] + 12, 18)
         draw_pill(surface, rect, bg=PILL_BG, border=(*AMBER, 150), radius=3, outer_border=False)
         self._write(surface, 8, text, rect.centerx, rect.centery, AMBER, align="center", scale=1)

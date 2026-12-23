@@ -200,3 +200,22 @@ def test_the_clock_runs_on_from_a_banner_but_starts_again_at_the_start(g):
     _die(g)
     assert g.timer.ticks == 30  # the way to the banner counts
     assert g.replay.recording is None  # a replay is one run from start to flag
+
+
+def test_in_coop_a_banner_counts_for_the_whole_team():
+    from scripts.checkpoints import share
+
+    class P:
+        def __init__(self):
+            self.pos, self.respawn_pos = [100, 0], [0, 0]
+
+        def rect(self):
+            return pygame.Rect(int(self.pos[0]), int(self.pos[1]), 8, 15)
+
+    tm = Tilemap(None)
+    tm.offgrid_tiles = [{"type": "checkpoint", "variant": 0, "pos": [100, 0]}]
+    cps = find_checkpoints(tm)
+    a, b = P(), P()
+    share(cps, touch(cps, a), [a, b])
+    assert a.respawn_pos == b.respawn_pos == [100, 16]
+    assert touch(cps, b) is None  # it is theirs already

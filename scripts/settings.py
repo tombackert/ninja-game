@@ -382,6 +382,7 @@ class Settings:
         if "pad_bindings" not in data:
             bindings.add_mouse(self.key_bindings["GameState"])
         bindings.lock_pause(self.key_bindings["GameState"], pygame.K_ESCAPE)
+        bindings.drop_taken(self.key_bindings["GameState"], _dict(_dict(data.get("key_bindings")).get("GameState")))
         for family, table in _dict(data.get("pad_bindings")).items():
             if family in bindings.DEFAULT_PADS:
                 self.pad_bindings[family] = bindings.read_pad_table(family, table)

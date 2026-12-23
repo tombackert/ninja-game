@@ -35,6 +35,7 @@ B = {
     "north": pygame.CONTROLLER_BUTTON_Y,
     "back": pygame.CONTROLLER_BUTTON_BACK,
     "start": pygame.CONTROLLER_BUTTON_START,
+    "l3": pygame.CONTROLLER_BUTTON_LEFTSTICK,
     "r3": pygame.CONTROLLER_BUTTON_RIGHTSTICK,
     "l1": pygame.CONTROLLER_BUTTON_LEFTSHOULDER,
     "r1": pygame.CONTROLLER_BUTTON_RIGHTSHOULDER,
@@ -329,17 +330,18 @@ def test_multiplayer_and_duel_follow_the_mouse_bindings():
 def test_a_controller_rebinds_itself(game, family):
     game.plug(PADS[family])
     assert game.state.pad.family == family
+    free = "r3" if family == "joycon" else "l3"  # the other one is the co-op bubble
     confirm = "east" if family == "switch" else "south"
     game.press("r1")
     assert game.state.page == "pad"
     game.go_to("jump")
     game.press(confirm)
     assert game.state.dialog == "listen"
-    game.press("r3")
-    assert settings.pad_table(family)["jump"] == ["r3", "dpad_up"]
+    game.press(free)
+    assert settings.pad_table(family)["jump"] == [free, "dpad_up"]
     assert set(settings.pad_bindings) == {family}
     game.sm.set(GameState(level=0))
-    assert game.press("r3") == ["jump"]
+    assert game.press(free) == ["jump"]
     assert game.press(confirm) == []
 
 
