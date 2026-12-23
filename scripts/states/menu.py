@@ -71,6 +71,27 @@ class MenuState(State):
             skin = settings.selected_skin
             paths = CollectableManager.SKIN_PATHS
             self.intro = TitleIntro(paths[skin] if 0 <= skin < len(paths) else "default")
+        self._offer_update()
+
+    def _offer_update(self) -> None:
+        """Add "Update to vX.Y.Z" above "Quit" once a newer release is known (scripts/updater.py)."""
+        if not web_runtime.capabilities().supports_self_update:
+            return
+        from scripts import updater
+
+        release = updater.available()
+        if release is None or "menu.update" in self.options_keys:
+            return
+        at = len(self.options_keys) - 1
+        self.options_keys.insert(at, "menu.update")
+        self.options.insert(at, self.loc.translate("menu.update", release.version))
+        widget = self.list_widget
+        widget.options = self.options
+        widget.visible_rows = len(self.options)
+        if widget.selected_index >= at:
+            widget.selected_index += 1  # the selection stays on "Quit"
+        if updater.taken_at_once():
+            self.next_state = "Update"
 
     def pointer_widgets(self):
         return (self.list_widget,)
@@ -110,6 +131,7 @@ class MenuState(State):
                 self.quit_requested = True
 
     def update(self, dt: float) -> None:
+        self._offer_update()
         if self.intro is not None:
             self.intro.update(dt)
             if self.intro.done:
@@ -132,6 +154,8 @@ class MenuState(State):
                 self.next_state = "Armory"
             elif key == "menu.options":
                 self.next_state = "Options"
+            elif key == "menu.update":
+                self.next_state = "Update"
             self.enter = False
 
     # The title screen: clips of every world playing behind a column
@@ -287,16 +311,17 @@ class MenuState(State):
         for i, option in enumerate(self.options):
             ry = rows_y + i * spacing
             is_sel = i == self.list_widget.selected_index
-            color = UI.SELECTOR_COLOR if is_sel else TEXT_PRIMARY
+            is_update = self.options_keys[i] == "menu.update"  # a longer text, not a part of the game
+            color = UI.SELECTOR_COLOR if is_sel else READY_CYAN if is_update else TEXT_PRIMARY
             UI.draw_text_with_outline(
                 surface=surface,
-                font=font,
+                font=UI.get_font(16) if is_update else font,
                 text=option,
                 x=card.centerx,
                 y=ry,
                 text_color=color,
                 center=True,
-                scale=3,
+                scale=2 if is_update else 3,
             )
             row_hit = pygame.Rect(card.left + 16, ry - spacing // 2, card.w - 32, spacing)
             self.list_widget.record_row(i, row_hit, pad_x=0)

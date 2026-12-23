@@ -230,6 +230,8 @@ ninja-game/
 │   ├── ui_widgets.py         # Menu widgets
 │   ├── timer.py              # Tick-driven level timer & best times
 │   ├── localization.py       # i18n support
+│   ├── updater.py            # Desktop updater: check, download (section 18)
+│   ├── update_apply.py       # Desktop updater: helper that swaps the app
 │   ├── projectile_system.py  # Centralized projectile logic
 │   ├── particle_system.py    # Particle & spark management
 │   ├── replay.py             # Ghost/replay recording
@@ -375,3 +377,20 @@ Water is a layer of its own beside the tile grid (`Tilemap.water`, `{(tx, ty): f
 **Design:** Strategy pattern allows adding new weapon types without modifying entity code.
 
 End of specification.
+
+---
+## 18. Desktop Updater
+
+The packaged app updates itself from the latest GitHub Release (not from source, in the browser, or under the itch.io app).
+
+1. **Check** (`scripts/updater.py`): one request to GitHub in a thread at the start. A newer, complete release puts "Update to vX.Y.Z" into the title menu; any error means no offer.
+2. **Download** (`Update`, shown by `scripts/states/update.py`): write access and disk space first, then the zip over HTTPS, checked against the size and SHA-256 of the release, and unpacked into `<user folder>/updates`.
+3. **Prepare** (`scripts/update_apply.py`): the game starts the *new* version's binary with `--apply-update`. This helper proves that the new version runs here, copies it next to the installed one (checking its signature on macOS) and answers `ready`. Up to here nothing was replaced and the game can still explain what went wrong.
+4. **Swap**: the game writes `go` and quits; the helper renames old and new, starts the new version and waits for its first frame. If that never comes, or a rename fails, it puts the old version back, starts it, and the game says why.
+5. **Tidy**: the helper deletes the old version, the started game the download.
+
+On Windows only `Ninja Game.exe` and `_internal` are replaced, never the folder around them: it may hold the player's own files. Steps are logged to `<user folder>/logs/update.log`.
+
+**Trust:** the updater trusts HTTPS to GitHub and the account that publishes there, like a download by hand. The checksum comes from the same place, so it finds damaged downloads, not a hijacked account; that would take a signature whose key is kept outside GitHub.
+
+**Tests:** `tests/test_updater.py`, `tests/test_update_apply.py`, and `tools/updater_e2e.py` with real builds.

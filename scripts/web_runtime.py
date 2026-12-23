@@ -63,6 +63,7 @@ class RuntimeCapabilities:
     default_music_volume: float
     default_sound_volume: float
     show_feedback_link: bool
+    supports_self_update: bool  # scripts/updater.py, in the packaged app
 
 
 _DESKTOP_CAPABILITIES = RuntimeCapabilities(
@@ -88,6 +89,7 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     default_music_volume=0.0,
     default_sound_volume=0.0,
     show_feedback_link=False,
+    supports_self_update=True,
 )
 
 _WEB_CAPABILITIES = RuntimeCapabilities(
@@ -115,6 +117,7 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
     show_feedback_link=True,
+    supports_self_update=False,
 )
 
 

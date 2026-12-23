@@ -23,6 +23,10 @@ Started without a console (the windowed Windows build from Explorer),
 crashes; they then go to ``logs/game.log`` (``logs/server.log`` for a hosted
 server) in the user folder, rewritten on each start.
 
+Updating itself (``scripts/updater.py``) starts the new version's binary with
+``--apply-update <job.json>``; that runs the helper that swaps the app
+(``scripts/update_apply.py``) instead of the game.
+
 CI smoke test: with ``NINJA_GAME_SMOKE_SECONDS`` set, the app writes ``ok``
 to ``NINJA_GAME_SMOKE_RESULT`` and exits 0 if it is still running after that
 many seconds; a crash writes the traceback there and exits 1 (no error dialog
@@ -39,6 +43,12 @@ import threading
 import traceback
 from pathlib import Path
 from typing import Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+if not getattr(sys, "frozen", False) and str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # run from source: scripts/ is next to packaging/
+
+from scripts import update_apply  # noqa: E402
 
 APP_NAME = "Ninja Game"
 ASSET_STAMP = ".bundle-assets.json"  # in the user data dir: which build linked the assets
@@ -129,7 +139,17 @@ def _attach_missing_streams(name: str) -> None:
 def _run(entry: Callable[[], None]) -> None:
     seconds = os.environ.get("NINJA_GAME_SMOKE_SECONDS")
     if not seconds:
-        entry()
+        try:
+            entry()
+        except Exception:
+            if update_apply.awaiting_first_frame(Path.cwd()):
+                # The helper puts the old version back once this process has ended;
+                # PyInstaller's error dialog would keep it open
+                Path("logs").mkdir(exist_ok=True)
+                with open("logs/update.log", "a", encoding="utf-8") as f:
+                    traceback.print_exc(file=f)
+                os._exit(1)
+            raise
         return
     result = Path(os.environ.get("NINJA_GAME_SMOKE_RESULT", "smoke-result.txt"))
 
@@ -149,6 +169,8 @@ def _run(entry: Callable[[], None]) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == update_apply.ARGUMENT:
+        sys.exit(update_apply.main(sys.argv[2]))
     server = len(sys.argv) > 1 and sys.argv[1] == "server.py"
     _attach_missing_streams("server" if server else "game")
     if os.environ.get("NINJA_GAME_SMOKE_RESULT"):
