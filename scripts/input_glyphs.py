@@ -3,6 +3,7 @@
 A glyph is a text: the label of a key ("SPACE", "UP", "L SHIFT"; the arrow keys
 are drawn as arrows) or, for a controller, "<family>:<button>" as in
 "playstation:south" (scripts/input_devices.py names families and buttons).
+"mouse:1" is a mouse with that button (pygame's number) lit.
 "pad:stick" is the left stick pushed left and right. `draw` makes a small
 surface of the given height; scale it up by whole numbers.
 """
@@ -13,7 +14,7 @@ from typing import Dict, List, Sequence, Tuple
 
 import pygame
 
-from scripts.bindings import Input
+from scripts.bindings import MOUSE, Input
 from scripts.input_devices import BUTTON_LABELS, key_label
 
 Glyph = str
@@ -29,6 +30,7 @@ PAD_SIDE = (34, 40, 58)
 PAD_EDGE = (14, 17, 28)
 PAD_TEXT = (240, 244, 252)
 PAD_LIT = (255, 204, 88)
+MOUSE_LIT = (232, 96, 64)
 ARROWS = {"LEFT", "RIGHT", "UP", "DOWN"}
 FACE = ("south", "east", "west", "north")
 
@@ -49,7 +51,9 @@ _legends: Dict[tuple, pygame.Surface] = {}
 
 def glyph_of(inp: Input, family: str = "generic") -> Glyph:
     """The glyph of a key, or of a button on a controller of `family`."""
-    return f"{family}:{inp}" if isinstance(inp, str) else key_label(inp)
+    if isinstance(inp, str):
+        return f"{family}:{inp}"
+    return next((f"mouse:{button}" for button, key in MOUSE.items() if key == inp), key_label(inp))
 
 
 def draw(glyph: Glyph, height: int) -> pygame.Surface:
@@ -58,7 +62,9 @@ def draw(glyph: Glyph, height: int) -> pygame.Surface:
     surf = _cache.get(key)
     if surf is None:
         family, _, button = glyph.partition(":")
-        if button == "stick":
+        if family == "mouse":
+            surf = _mouse(int(button), height)
+        elif button == "stick":
             surf = _stick(height)
         elif button.startswith("dpad_"):
             surf = _dpad(button[5:].upper(), height)
@@ -175,6 +181,35 @@ def _face_button(family: str, button: str, size: int) -> pygame.Surface:
         pygame.draw.rect(surf, color, (cx - r, cy - r, 2 * r + 1, 2 * r + 1), 1)
     else:
         pygame.draw.polygon(surf, color, [(cx, cy - r - 1), (cx - r, cy + r - 1), (cx + r, cy + r - 1)], 1)
+    return surf
+
+
+def _mouse(button: int, height: int) -> pygame.Surface:
+    """A mouse seen from above with `button` lit; the thumb buttons have their number beside it."""
+    w = height * 5 // 7 | 1  # odd, so the wheel sits in the middle
+    text = _font().render({6: "4", 7: "5"}[button], False, PAD_TEXT) if button in (6, 7) else None
+    side = 1 if text else 0  # the thumb buttons stick out on the left
+    surf = pygame.Surface((side + w + (text.get_width() + 1 if text else 0), height), pygame.SRCALPHA)
+    body = pygame.Rect(side, 0, w, height)
+    pygame.draw.rect(surf, CAP_EDGE, body, border_radius=4)
+    face = body.inflate(-2, -2)
+    pygame.draw.rect(surf, CAP_SIDE, face, border_radius=3)
+    pygame.draw.rect(surf, CAP_FACE, (face.x, face.y, face.w, face.h - 1), border_radius=3)
+    split = height // 2 - 1  # where the buttons end
+    if button in (1, 3):
+        corner = "border_top_left_radius" if button == 1 else "border_top_right_radius"
+        left = face.x if button == 1 else body.centerx + 1
+        pygame.draw.rect(surf, MOUSE_LIT, (left, face.y, face.w // 2, split - face.y), **{corner: 3})
+    surf.fill(CAP_EDGE, (face.x, split, face.w, 1))
+    surf.fill(CAP_EDGE, (body.centerx, face.y, 1, split - face.y))
+    if button == 2:
+        surf.fill(CAP_EDGE, (body.centerx - 2, face.y, 5, split - face.y))
+        surf.fill(MOUSE_LIT, (body.centerx - 1, face.y + 1, 3, split - face.y - 1))
+    if text:
+        y = split + (3 if button == 6 else -2)
+        surf.fill(CAP_EDGE, (0, y - 1, 4, 5))
+        surf.fill(MOUSE_LIT, (1, y, 2, 3))
+        surf.blit(text, (side + w + 1, (height - text.get_height()) // 2))
     return surf
 
 

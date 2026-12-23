@@ -67,7 +67,7 @@ ninja-game
 
 ## Controls
 
-Every action can be remapped in **Options → Controls**, for the keyboard and for each kind of controller. The defaults:
+Every action can be remapped in **Options → Controls**, for keyboard and mouse and for each kind of controller. The defaults:
 
 | Action | Keyboard / Mouse | Controller (PS5 / Xbox / Switch) |
 |--------|------------------|----------------------------------|

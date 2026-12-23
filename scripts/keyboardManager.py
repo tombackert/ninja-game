@@ -3,7 +3,7 @@ import sys
 import pygame
 
 from scripts import death_log
-from scripts.bindings import is_key
+from scripts.bindings import as_key, held_mouse_actions, is_key
 
 
 def controls() -> dict:
@@ -26,7 +26,7 @@ class KeyboardManager:
         Takes the events instead of polling the global event queue, so
         the application loop / StateManager fetches events once per frame.
         """
-        for event in events:
+        for event in map(as_key, events):
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
@@ -65,8 +65,9 @@ class KeyboardManager:
                     self.game.movement[1] = False
 
     def handle_mouse_input(self):
-        mouse_buttons = pygame.mouse.get_pressed()
-        if mouse_buttons[0]:  # Left mouse button
+        """What goes on while a mouse button is held: shooting and dashing."""
+        held = held_mouse_actions()
+        if "shoot" in held:
             self.game.player.shoot()
-        if mouse_buttons[2]:  # Right mouse button
+        if "dash" in held:
             self.game.player.dash()

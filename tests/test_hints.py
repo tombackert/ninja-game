@@ -19,8 +19,8 @@ def setup_module():
 
 def test_hints_name_the_bound_keys():
     assert hints.key_groups("jump") == [["UP"], ["W"]]
-    assert hints.key_groups("dash") == [["SPACE"]]
-    assert hints.key_groups("shoot") == [["X"]]
+    assert hints.key_groups("dash") == [["SPACE"], ["mouse:3"]]
+    assert hints.key_groups("shoot") == [["X"], ["mouse:1"]]
     assert hints.key_groups("left+right") == [["LEFT", "RIGHT"], ["A", "D"]]
     assert hints.key_groups("pause_toggle") == [["ESC"]]
     assert hints.key_groups("SPACE") == [["SPACE"]]  # a literal key cap

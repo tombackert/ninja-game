@@ -14,7 +14,7 @@ A hint's text has one line per "\\n": the first, the move and its keys, is
 drawn large; the others, a tip, small under it. An action in square brackets
 ("[jump]", "[dash]", "[pause_toggle]") is drawn as the keys bound to it
 (scripts/bindings.py), the table the game plays the keys from, so a hint always
-names the keys that work; while a controller is in use (scripts/input_devices.py),
+names the keys that work (a tip only the first); while a controller is in use (scripts/input_devices.py),
 as the first of its buttons. "[left+right]" pairs the keys of two actions ("A D"
 and the arrows). An upper-case word in brackets ("[X]") is a key cap with that
 label. scripts/input_glyphs.py draws the caps and buttons. `render_hint` draws
@@ -90,7 +90,8 @@ def _line(text: str, size: int, color) -> pygame.Surface:
     parts: List[pygame.Surface] = []
     for i, piece in enumerate(_TOKEN.split(text)):
         if i % 2:  # keys
-            for g, group in enumerate(key_groups(piece)):
+            groups = key_groups(piece)
+            for g, group in enumerate(groups if size >= BIG else groups[:1]):  # a tip names one key
                 if g:
                     parts.append(small.render("/", False, TIP))
                 parts.extend(input_glyphs.draw(glyph, cap_h) for glyph in group)

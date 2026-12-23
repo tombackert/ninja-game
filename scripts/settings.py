@@ -95,7 +95,7 @@ class Settings:
             "GameState": {
                 "debug_toggle": [pygame.K_F1],
                 "net_hud_toggle": [pygame.K_F2],
-                # The one table of the game's keys (scripts/bindings.py):
+                # The one table of the game's keys and mouse buttons (scripts/bindings.py):
                 # KeyboardManager plays the moves from it, the InputRouter
                 # names the actions the replay records (and multiplayer's),
                 # the control hints and the Controls screen show it
@@ -366,6 +366,8 @@ class Settings:
                     self._dirty = True  # an old default: the new one replaces it
                     continue
                 self.key_bindings[state][action] = keys
+        if "pad_bindings" not in data:
+            bindings.add_mouse(self.key_bindings["GameState"])
         bindings.lock_pause(self.key_bindings["GameState"], pygame.K_ESCAPE)
         for family, table in _dict(data.get("pad_bindings")).items():
             if family in bindings.DEFAULT_PADS:

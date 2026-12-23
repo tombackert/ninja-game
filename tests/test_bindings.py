@@ -9,7 +9,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from scripts import bindings, web_runtime  # noqa: E402
-from scripts.bindings import DEFAULT_KEYS, DEFAULT_PADS  # noqa: E402
+from scripts.bindings import DEFAULT_KEYS, DEFAULT_PADS, MOUSE, MOUSE_LEFT, MOUSE_RIGHT  # noqa: E402
 from scripts.input_devices import BUTTON_LABELS, display_name, family_of  # noqa: E402
 from scripts.settings import Settings  # noqa: E402
 
@@ -24,25 +24,25 @@ def file(tmp_path, monkeypatch):
 
 def test_a_free_key_is_just_bound():
     after = bindings.assign(DEFAULT_KEYS, "dash", 0, pygame.K_e)
-    assert after["dash"] == [pygame.K_e]
+    assert after["dash"] == [pygame.K_e, MOUSE_RIGHT]
     assert {a: k for a, k in after.items() if a != "dash"} == {a: k for a, k in DEFAULT_KEYS.items() if a != "dash"}
-    assert DEFAULT_KEYS["dash"] == [pygame.K_SPACE]  # the table given is not changed
+    assert DEFAULT_KEYS["dash"] == [pygame.K_SPACE, MOUSE_RIGHT]  # the table given is not changed
 
 
 def test_an_empty_slot_adds_a_key():
-    after = bindings.assign(DEFAULT_KEYS, "dash", 1, pygame.K_e)
-    assert after["dash"] == [pygame.K_SPACE, pygame.K_e]
+    after = bindings.assign(DEFAULT_KEYS, "dash", 2, pygame.K_e)
+    assert after["dash"] == [pygame.K_SPACE, MOUSE_RIGHT, pygame.K_e]
 
 
 def test_a_key_in_use_swaps():
     assert bindings.clashes(DEFAULT_KEYS, "dash", 0, pygame.K_x) == ["shoot"]
     after = bindings.assign(DEFAULT_KEYS, "dash", 0, pygame.K_x)
-    assert (after["dash"], after["shoot"]) == ([pygame.K_x], [pygame.K_SPACE])
+    assert (after["dash"], after["shoot"]) == ([pygame.K_x, MOUSE_RIGHT], [pygame.K_SPACE, MOUSE_LEFT])
 
 
 def test_a_key_in_use_put_in_an_empty_slot_is_taken_away():
-    after = bindings.assign(DEFAULT_KEYS, "dash", 1, pygame.K_x)
-    assert (after["dash"], after["shoot"]) == ([pygame.K_SPACE, pygame.K_x], [])
+    after = bindings.assign(DEFAULT_KEYS, "dash", 2, pygame.K_x)
+    assert (after["dash"], after["shoot"]) == ([pygame.K_SPACE, MOUSE_RIGHT, pygame.K_x], [MOUSE_LEFT])
 
 
 def test_the_two_keys_of_one_action_change_places():
@@ -61,6 +61,21 @@ def test_keys_of_the_browser_are_reserved_there_only(monkeypatch):
     assert bindings.is_reserved(pygame.K_F11) and not bindings.is_reserved(pygame.K_LCTRL)
     monkeypatch.setattr(web_runtime, "is_web", lambda: True)
     assert bindings.is_reserved(pygame.K_LCTRL) and not bindings.is_reserved(pygame.K_e)
+
+
+def test_mouse_buttons_swap_like_keys_and_the_wheel_is_none():
+    after = bindings.assign(DEFAULT_KEYS, "jump", 2, MOUSE_LEFT)
+    assert (after["jump"][2], after["shoot"]) == (MOUSE_LEFT, [pygame.K_x])
+    after = bindings.assign(DEFAULT_KEYS, "dash", 1, MOUSE_LEFT)
+    assert (after["dash"][1], after["shoot"][1]) == (MOUSE_LEFT, MOUSE_RIGHT)
+    wheel = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=4, pos=(0, 0))
+    assert bindings.as_key(wheel) is wheel
+
+
+def test_the_thumb_buttons_leave_the_page_in_a_browser(monkeypatch):
+    assert not any(map(bindings.is_reserved, MOUSE.values()))
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    assert [b for b, key in MOUSE.items() if bindings.is_reserved(key)] == [6, 7]
 
 
 def test_a_duel_move_shares_the_button_of_a_campaign_move():
@@ -106,8 +121,8 @@ def test_changes_survive_a_restart(file):
     settings.bind_pad("switch", bindings.assign(DEFAULT_PADS["switch"], "jump", 0, "r1"))
     again = Settings()
     # X dashes and Space shoots, exactly the pair an old default had: a choice now, not replaced
-    assert again.key_bindings["GameState"]["dash"] == [pygame.K_x]
-    assert again.key_bindings["GameState"]["shoot"] == [pygame.K_SPACE]
+    assert again.key_bindings["GameState"]["dash"] == [pygame.K_x, MOUSE_RIGHT]
+    assert again.key_bindings["GameState"]["shoot"] == [pygame.K_SPACE, MOUSE_LEFT]
     assert again.pad_table("switch")["jump"] == ["r1", "dpad_up"]
     assert again.pad_table("xbox") == DEFAULT_PADS["xbox"]  # the other families keep their own
 
@@ -118,6 +133,16 @@ def test_the_defaults_of_a_controller_are_not_written(file):
     assert json.loads(file.read_text())["pad_bindings"]["xbox"]["jump"] == ["r3", "dpad_up"]
     settings.bind_pad("xbox", DEFAULT_PADS["xbox"])
     assert json.loads(file.read_text())["pad_bindings"] == {}
+
+
+def test_a_save_from_before_the_mouse_was_bindable_keeps_its_clicks(file):
+    file.write_text(json.dumps({"key_bindings": {"GameState": {"dash": [pygame.K_e, pygame.K_f, pygame.K_g]}}}))
+    settings = Settings()
+    game = settings.key_bindings["GameState"]
+    assert (game["dash"], game["shoot"]) == ([pygame.K_e, pygame.K_f, MOUSE_RIGHT], [pygame.K_x, MOUSE_LEFT])
+    # Taken away since, it stays away
+    settings.bind_keys(bindings.clear(game, "dash", 2))
+    assert Settings().key_bindings["GameState"]["dash"] == [pygame.K_e, pygame.K_f]
 
 
 def test_a_damaged_file_cannot_take_the_way_out(file):

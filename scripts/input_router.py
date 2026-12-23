@@ -21,7 +21,7 @@ from typing import Callable, Dict, Iterable, List
 
 import pygame
 
-from scripts.bindings import VIRTUAL_KEYS
+from scripts.bindings import MOUSE, VIRTUAL_KEYS, as_key
 
 Action = str
 Rule = Callable[[pygame.event.Event], Action | None]
@@ -61,7 +61,7 @@ class InputRouter:
         menu_rules: List[Rule] = []
         for act, keys in menu_binds.items():
             menu_rules.extend(bind(keys, act))
-        # Mouse clicks are not routed here: a click must hit a menu row,
+        # Mouse clicks are not routed to the menus: a click must hit a row,
         # which only the state knows (ui_widgets.PointerRouter)
 
         # GameState (complex)
@@ -103,8 +103,9 @@ class InputRouter:
         pause_rules: List[Rule] = []
         for act, keys in pause_binds.items():
             pause_rules.extend(bind(keys, act))
-        # The key that paused resumes, unless it moves or chooses in the pause menu
-        pause_rules.extend(bind(game_binds.get("pause_toggle", []), "pause_close"))
+        # The key that paused resumes, unless it moves or chooses in the pause menu (as the mouse does)
+        pause_keys = [key for key in game_binds.get("pause_toggle", []) if key not in MOUSE.values()]
+        pause_rules.extend(bind(pause_keys, "pause_close"))
 
         # JoinGameState types free text; only Enter (confirm) and Escape
         # (back) act as menu actions — Backspace etc. edit the text field.
@@ -156,6 +157,8 @@ class InputRouter:
             self._register_default_rules()
         rules = self._rules.get(state_name, [])
         actions: List[Action] = []
+        if state_name == "GameState":  # elsewhere a click may mean a button on the screen: the state's to know
+            events = map(as_key, events)
         for e in events:
             for rule in rules:
                 a = rule(e)

@@ -221,8 +221,13 @@ _KEY_LABELS = {
 }
 
 
+_MOUSE_LABELS = dict(zip(bindings.MOUSE.values(), ("LEFT CLICK", "MIDDLE CLICK", "RIGHT CLICK", "MOUSE 4", "MOUSE 5")))
+
+
 def key_label(key: int) -> str:
-    """What is printed on a key: "SPACE", "L SHIFT", "Ö", "NUM 4"."""
+    """What is printed on a key: "SPACE", "L SHIFT", "Ö", "NUM 4"; or a mouse button's short name."""
+    if key in _MOUSE_LABELS:
+        return _MOUSE_LABELS[key]
     name = pygame.key.name(key)
     if name in _KEY_LABELS:
         return _KEY_LABELS[name]

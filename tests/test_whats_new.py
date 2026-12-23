@@ -19,10 +19,11 @@ def _settings(tmp_path, saved: dict | None) -> Settings:
     path = tmp_path / "settings.json"
     if saved is not None:
         path.write_text(json.dumps(saved))
-    s = Settings()
-    s.SETTINGS_FILE = str(path)
-    s.load_settings()
-    return s
+
+    class Own(Settings):  # reads no file but this one, whatever other tests saved
+        SETTINGS_FILE = str(path)
+
+    return Own()
 
 
 def test_a_new_player_starts_up_to_date(tmp_path) -> None:

@@ -47,7 +47,15 @@ from scripts.duel.sim import (
     FighterState,
 )
 from scripts.entities import afterimage
-from scripts.input_devices import DEVICES, action_label, fill_prompts, input_label, main_input, menu_buttons
+from scripts.input_devices import (
+    DEVICES,
+    action_inputs,
+    action_label,
+    fill_prompts,
+    input_label,
+    main_input,
+    menu_buttons,
+)
 from scripts.input_glyphs import Glyph, LegendItem, draw_legend, glyph_of
 from scripts.menu_theme import (
     ACCENT_RIM,
@@ -91,10 +99,6 @@ SCRIPTED_PROFILE = DifficultyProfile(
 
 ALL_OPPONENTS: Tuple[DifficultyProfile, ...] = DIFFICULTY_PROFILES + (SCRIPTED_PROFILE,)
 
-# Mouse buttons as in the campaign: the left one shoots (the katana here), the right one dashes
-MOUSE_PRESSES = {1: "slash", 3: "dash"}
-
-
 # The binding table's name of an action (scripts/bindings.py) -> the duel's
 _DUEL_PRESSES = {"jump": "jump", "dash": "dash", "roll": "roll", "shoot": "slash", "block": "block", "star": "star"}
 
@@ -110,9 +114,12 @@ def duel_key(key: int) -> Tuple[Optional[str], Optional[str]]:
     return None, _DUEL_PRESSES.get(action or "")
 
 
-def _key_of(action: str) -> List[Glyph]:
-    inp, family = main_input(action, duel=True)
-    return [] if inp is None else [glyph_of(inp, family)]
+def _key_of(action: str, mouse: bool = False) -> List[Glyph]:
+    """The key or button to name for `action`, with `mouse` its first mouse button as well."""
+    inputs, family = action_inputs(action, duel=True)
+    inp, _ = main_input(action, duel=True)
+    named = [i for i in inputs if i in bindings.MOUSE.values() and i != inp][:1] if mouse else []
+    return [] if inp is None else [glyph_of(i, family) for i in (inp, *named)]
 
 
 def controls_legend(star: str = "Shuriken") -> List[LegendItem]:
@@ -120,8 +127,7 @@ def controls_legend(star: str = "Shuriken") -> List[LegendItem]:
     pad = DEVICES.active
     walk = [*_key_of("left"), *_key_of("right")] if pad is None else [f"{pad.family}:stick"]
     moves = (("jump", "Jump"), ("dash", "Dash"), ("roll", "Roll"), ("shoot", "Katana"), ("block", "Block"))
-    mouse = {"dash": ["RMB"], "shoot": ["LMB"]} if pad is None else {}
-    keys = [([*_key_of(action), *mouse.get(action, [])], name) for action, name in (*moves, ("star", star))]
+    keys = [(_key_of(action, mouse=True), name) for action, name in (*moves, ("star", star))]
     return [(walk, "Move"), *((glyphs, name) for glyphs, name in keys if glyphs)]
 
 
@@ -632,6 +638,11 @@ class DuelGameState(State):
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.phase == "match_end":
+                if click_link_pill(self._link_hits, e.pos):
+                    self._play("menu_select")
+                    return
+            e = bindings.as_key(e)
             if e.type == pygame.KEYDOWN:
                 action = bindings.key_action(e.key, duel=True)
                 if action == "pause_toggle":
@@ -651,14 +662,6 @@ class DuelGameState(State):
                 self._press(e.key, False)
             elif e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.phase == "match_end":
-                if click_link_pill(self._link_hits, e.pos):
-                    self._play("menu_select")
-                    return
-            elif e.type == pygame.MOUSEBUTTONDOWN and not self.showcase:
-                press = MOUSE_PRESSES.get(e.button)
-                if press:
-                    self.intent.press(press)
 
     def _press(self, key: int, down: bool) -> None:
         """A key of the human fighter: the campaign's own bindings (settings), so

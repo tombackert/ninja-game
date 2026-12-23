@@ -2,7 +2,9 @@
 
 The remappable actions (`ACTIONS`) are bound in tables ``{action: [input, ...]}``:
 
-- one for the keyboard, ``settings.key_bindings["GameState"]``, of pygame keys;
+- one for keyboard and mouse, ``settings.key_bindings["GameState"]``, of pygame
+  keys and mouse buttons (`MOUSE`), which count as keys: `as_key` makes a click
+  the press of one;
 - one per controller family, ``settings.pad_table(family)``, of button names
   ("south", "l1", "dpad_up", ...: the position on the pad, see `PAD_BUTTONS`).
 
@@ -27,7 +29,7 @@ import pygame
 
 from scripts import web_runtime
 
-Input = Union[int, str]  # a pygame key or the name of a controller button
+Input = Union[int, str]  # a pygame key, a mouse button (MOUSE) or the name of a controller button
 Table = Dict[str, List[Any]]
 
 ACTIONS = (
@@ -48,20 +50,27 @@ CAMPAIGN = tuple(a for a in ACTIONS if a not in DUEL_ONLY)
 # A campaign action the duel does without (its controller button restarts the duel)
 NOT_IN_DUEL = ("checkpoint",)
 
-KEY_SLOTS = 2
+KEY_SLOTS = 3
 PAD_SLOTS = 4
 
 # Always pause and cannot be bound to anything else, so there is a way out of
 # every level and every "press a key" (the menus' own keys are not remappable)
 LOCKED = (pygame.K_ESCAPE, "start")
 
+# Mouse buttons as keys no keyboard sends: pygame's button number -> key. The
+# wheel (4, 5) is none of them; 6 and 7 are the thumb buttons, back and forward.
+MOUSE = {button: 0x7D000000 + button for button in (1, 2, 3, 6, 7)}
+MOUSE_LEFT, MOUSE_RIGHT = MOUSE[1], MOUSE[3]
+# What repeats while a mouse button is held (a key does it once a press)
+HOLD_REPEATS = ("shoot", "dash")
+
 DEFAULT_KEYS: Table = {
     "left": [pygame.K_LEFT, pygame.K_a],
     "right": [pygame.K_RIGHT, pygame.K_d],
     "jump": [pygame.K_UP, pygame.K_w],
     "roll": [pygame.K_DOWN, pygame.K_s],
-    "dash": [pygame.K_SPACE],
-    "shoot": [pygame.K_x],
+    "dash": [pygame.K_SPACE, MOUSE_RIGHT],
+    "shoot": [pygame.K_x, MOUSE_LEFT],
     "block": [pygame.K_LSHIFT, pygame.K_RSHIFT],
     "star": [pygame.K_c, pygame.K_k],
     "checkpoint": [pygame.K_p],
@@ -84,9 +93,20 @@ RESERVED_KEYS = frozenset(
         pygame.K_CAPSLOCK,
     )
 )
-# Ctrl + W closes the tab, Alt opens the browser's menu, F5 reloads the page
+# Ctrl + W closes the tab, Alt opens the browser's menu, F5 reloads the page and
+# the mouse's thumb buttons leave it
 BROWSER_KEYS = frozenset(
-    (pygame.K_LCTRL, pygame.K_RCTRL, pygame.K_LALT, pygame.K_RALT, pygame.K_F5, pygame.K_F6, pygame.K_F12)
+    (
+        pygame.K_LCTRL,
+        pygame.K_RCTRL,
+        pygame.K_LALT,
+        pygame.K_RALT,
+        pygame.K_F5,
+        pygame.K_F6,
+        pygame.K_F12,
+        MOUSE[6],
+        MOUSE[7],
+    )
 )
 
 # Bindable controller buttons. D-pad left / right and the left stick always move.
@@ -169,6 +189,20 @@ def key_action(key: int, duel: bool = False) -> Optional[str]:
         if key == virtual:
             return action
     return owner(_keys(), key, duel)
+
+
+def as_key(event: pygame.event.Event) -> pygame.event.Event:
+    """A mouse button's event as that of its key; any other event as it is."""
+    if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and event.button in MOUSE:
+        kind = pygame.KEYDOWN if event.type == pygame.MOUSEBUTTONDOWN else pygame.KEYUP
+        return pygame.event.Event(kind, key=MOUSE[event.button], mod=0, unicode="")
+    return event
+
+
+def held_mouse_actions() -> List[str]:
+    """The actions of the held mouse buttons that repeat (HOLD_REPEATS)."""
+    held = [key for key, down in zip(MOUSE.values(), pygame.mouse.get_pressed(5)) if down]
+    return [action for action in HOLD_REPEATS if any(is_key(key, action) for key in held)]
 
 
 def key_for(action: str, duel: bool = False) -> int:
@@ -279,6 +313,13 @@ def lock_pause(table: Table, inp: Input) -> None:
         if inp in table.get(action, ()):
             table[action] = [i for i in table[action] if i != inp]
     table["pause_toggle"] = [inp, *table.get("pause_toggle", ())]
+
+
+def add_mouse(table: Table) -> None:
+    """Give a table from before the mouse was in it the buttons that were fixed then."""
+    for action in HOLD_REPEATS:
+        for button in (i for i in DEFAULT_KEYS[action] if i in MOUSE.values()):
+            table[action] = [i for i in table.get(action, ()) if i != button][: KEY_SLOTS - 1] + [button]
 
 
 def read_pad_table(family: str, saved: Any) -> Table:

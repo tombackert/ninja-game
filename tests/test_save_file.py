@@ -153,7 +153,7 @@ class TestSettings:
     def test_good_binding_beside_a_bad_one_is_kept(self):
         put(self.path, {"key_bindings": {"GameState": {"jump": "w", "dash": [100]}, "MenuState": 3}})
         s = Settings()
-        assert s.key_bindings["GameState"]["dash"] == [100]
+        assert s.key_bindings["GameState"]["dash"][0] == 100
         assert s.key_bindings["GameState"]["jump"]
 
     def test_odd_level_keys_are_ignored(self):

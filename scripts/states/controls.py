@@ -1,6 +1,6 @@
 """Options -> Controls: what the keys and controller buttons do, and changing it.
 
-Two pages, keyboard and controller, share one layout: the actions with their
+Two pages, keyboard & mouse and controller, share one layout: the actions with their
 slots on the left, the ninja showing the selected action on the right. Enter (or
 a click) on a slot asks for the new key; the next press is bound. A key another
 action already uses asks first and then swaps the two (scripts/bindings.py).
@@ -69,6 +69,8 @@ GROUPS = (
 # A cell of the slot grid as one number, for the pointer: row * CELLS + slot
 CELLS = 8
 MESSAGE_TIME = 2.6
+# Seconds a new question ignores clicks: the second of a double click is no answer
+CLICK_GUARD = 0.3
 
 
 class ControlsState(State):
@@ -108,6 +110,9 @@ class ControlsState(State):
         self.choice = 0  # its selected button
         self.pending: Optional[bindings.Input] = None  # the input a clash is about
         self._armed = False  # the press that opened "listen" is over
+        self._asked_at = 0.0  # when it opened
+        self._cancel_rect: Optional[pygame.Rect] = None  # its prompts, which the mouse can click
+        self._clear_rect: Optional[pygame.Rect] = None
         self.notice = ""  # why the last press could not be bound
 
         self.message = ""
@@ -182,7 +187,7 @@ class ControlsState(State):
 
     @property
     def accepts_input(self) -> bool:
-        """While a key is asked for, no key and no click means anything in the menu."""
+        """While a key is asked for, keys and clicks are answers and do nothing in the menu."""
         return self.dialog != "listen"
 
     def handle_actions(self, actions: Sequence[str]) -> None:
@@ -246,6 +251,8 @@ class ControlsState(State):
                 self.dialog, self.choice = "reset", 1
         elif not self._is_locked():
             self.dialog, self.notice, self._armed = "listen", "", False
+            self._asked_at = self._time
+            self._cancel_rect = self._clear_rect = None
             DEVICES.capturing = True
 
     def _is_locked(self) -> bool:
@@ -275,7 +282,9 @@ class ControlsState(State):
         DEVICES.capturing = False
 
     def _listen(self, e: pygame.event.Event) -> None:
-        if e.type == pygame.MOUSEBUTTONDOWN or (e.type == PAD_BUTTON and e.button == "start"):
+        if e.type == pygame.MOUSEBUTTONDOWN:
+            self._listen_mouse(e)
+        elif e.type == PAD_BUTTON and e.button == "start":
             ui_sound("menu_back")
             self._stop_listening()
         elif e.type == pygame.KEYDOWN:
@@ -289,6 +298,16 @@ class ControlsState(State):
                 self._pressed(e.key)
         elif e.type == PAD_BUTTON and self.page == PAD and e.family == self.family:
             self._pressed(e.button)
+
+    def _listen_mouse(self, e: pygame.event.Event) -> None:
+        if self._clear_rect is not None and self._clear_rect.collidepoint(e.pos):
+            self._stop_listening()
+            self.clear_slot()
+        elif self.page == PAD or (self._cancel_rect is not None and self._cancel_rect.collidepoint(e.pos)):
+            ui_sound("menu_back")
+            self._stop_listening()
+        elif e.button in bindings.MOUSE and self._time - self._asked_at >= CLICK_GUARD:
+            self._pressed(bindings.MOUSE[e.button])
 
     def _pressed(self, inp: bindings.Input) -> None:
         if bindings.is_reserved(inp):
@@ -436,7 +455,7 @@ class ControlsState(State):
             self._render_dialog(surface)
 
     def _render_tabs(self, surface: pygame.Surface, x: int, W: int) -> None:
-        tab_w = max(120, min(214, W // 6))
+        tab_w = max(120, min(250, W // 5))
         for i, page in enumerate((KEYS, PAD)):
             rect = pygame.Rect(x + i * (tab_w + 10), 68, tab_w, 34)
             active, hovered = page == self.page, i == self._hovered_tab
@@ -617,8 +636,6 @@ class ControlsState(State):
         lines = [(self.text(key, always), TEXT_MUTED)]
         if action in (RESET, MOVE):
             return lines
-        if self.page == KEYS and action in ("shoot", "dash"):
-            lines.append((self.text(f"mouse.{action}"), READY_CYAN))
         inputs = self.inputs(action)
         if not inputs:
             if self._is_missed(action):
@@ -694,16 +711,22 @@ class ControlsState(State):
 
         if self.notice:
             self._write(surface, 14, self.notice, cx, card.y + 206, AMBER, align="center", scale=1)
+        elif self.page == KEYS:
+            self._write(surface, 14, self.text("press_mouse"), cx, card.y + 206, TEXT_MUTED, align="center", scale=1)
         prompts = [(f"{self.family}:start" if self.page == PAD else "ESC", self.text("foot_cancel"))]
         if self.slot < len(inputs) and DEVICES.active is None:
             prompts.append(("DEL", self.text("foot_clear")))
         font = self._ui.get_font(14)
         width = sum(self._glyph(g, 14).get_width() + 10 + font.size(t)[0] for g, t in prompts) + 34 * (len(prompts) - 1)
         x, y = cx - width // 2, card.bottom - 36
+        rects: List[pygame.Rect] = []
         for glyph_name, text in prompts:
             cap = self._glyph(glyph_name, 14)
             surface.blit(cap, cap.get_rect(midleft=(x, y)))
-            x = self._write(surface, 14, text, x + cap.get_width() + 10, y, TEXT_MUTED) + 34
+            end = self._write(surface, 14, text, x + cap.get_width() + 10, y, TEXT_MUTED)
+            rects.append(pygame.Rect(x - 10, y - 20, end - x + 20, 40))
+            x = end + 34
+        self._cancel_rect, self._clear_rect = rects[0], rects[1] if len(rects) > 1 else None
 
     def _question(self) -> Tuple[str, List[Tuple[str, Tuple[int, int, int]]], str]:
         """(title, lines, label of the button that goes ahead) of the open question."""

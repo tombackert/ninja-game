@@ -22,7 +22,6 @@ import pygame
 from scripts import bindings
 from scripts.duel.arena import ARENAS
 from scripts.duel.duel_state import (
-    MOUSE_PRESSES,
     DuelGameState,
     _render_text,
     controls_legend,
@@ -94,7 +93,7 @@ class DuelNetGameState(DuelGameState):
         pass  # ESC (below) leaves; there is no pause in a match against a person
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        for e in events:
+        for e in map(bindings.as_key, events):
             if e.type == pygame.KEYDOWN:
                 if bindings.key_action(e.key, duel=True) == "pause_toggle":
                     self._leave("client_disconnect")
@@ -104,10 +103,6 @@ class DuelNetGameState(DuelGameState):
                 self._press(e.key, True)
             elif e.type == pygame.KEYUP:
                 self._press(e.key, False)
-            elif e.type == pygame.MOUSEBUTTONDOWN:
-                press = MOUSE_PRESSES.get(e.button)
-                if press:
-                    self._presses.append(press)
 
     def _host_key(self, event: pygame.event.Event) -> bool:
         """The host's ENTER (rematch) and ←/→ (arena): whether `event` was one."""

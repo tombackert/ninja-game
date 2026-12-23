@@ -10,6 +10,7 @@ import pytest  # noqa: E402
 
 from app import _dispatch_state_transitions  # noqa: E402
 from scripts import bindings, hints, web_runtime  # noqa: E402
+from scripts.bindings import MOUSE, MOUSE_LEFT, MOUSE_RIGHT  # noqa: E402
 from scripts.controller_input import AXIS_MAX, ControllerInput  # noqa: E402
 from scripts.input_devices import DEVICES, fill_prompts  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
@@ -171,8 +172,8 @@ def test_rebinding_by_pressing(game):
     game.key(pygame.K_DOWN, pygame.K_DOWN, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RETURN)
     assert (game.state.action, game.state.dialog) == ("dash", "listen")
     game.key(pygame.K_e)
-    assert (keys("dash"), game.state.dialog) == ([pygame.K_e], None)
-    assert Settings().key_bindings["GameState"]["dash"] == [pygame.K_e]  # already in the file
+    assert (keys("dash"), game.state.dialog) == ([pygame.K_e, MOUSE_RIGHT], None)
+    assert Settings().key_bindings["GameState"]["dash"] == [pygame.K_e, MOUSE_RIGHT]  # already in the file
     assert game.router.process([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_e)], "GameState") == ["dash"]
     assert game.router.process([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)], "GameState") == []
 
@@ -180,7 +181,7 @@ def test_rebinding_by_pressing(game):
 def test_the_menus_keys_can_be_bound_and_still_work_in_the_menu(game):
     game.go_to("shoot")
     game.key(pygame.K_RETURN, pygame.K_RETURN)
-    assert (keys("shoot"), game.state.dialog) == ([pygame.K_RETURN], None)
+    assert (keys("shoot"), game.state.dialog) == ([pygame.K_RETURN, MOUSE_LEFT], None)
     game.key(pygame.K_RETURN)
     assert game.state.dialog == "listen"
 
@@ -188,11 +189,11 @@ def test_the_menus_keys_can_be_bound_and_still_work_in_the_menu(game):
 def test_a_key_in_use_asks_before_it_swaps(game):
     game.go_to("dash")
     game.key(pygame.K_RETURN, pygame.K_x)
-    assert game.state.dialog == "clash" and keys("dash") == [pygame.K_SPACE]
+    assert game.state.dialog == "clash" and keys("dash") == [pygame.K_SPACE, MOUSE_RIGHT]
     game.key(pygame.K_ESCAPE)
-    assert game.state.dialog is None and keys("dash") == [pygame.K_SPACE]
+    assert game.state.dialog is None and keys("dash") == [pygame.K_SPACE, MOUSE_RIGHT]
     game.key(pygame.K_RETURN, pygame.K_x, pygame.K_RETURN)
-    assert (keys("dash"), keys("shoot")) == ([pygame.K_x], [pygame.K_SPACE])
+    assert (keys("dash"), keys("shoot")) == ([pygame.K_x, MOUSE_RIGHT], [pygame.K_SPACE, MOUSE_LEFT])
 
 
 def test_escape_cancels_and_reserved_keys_say_why(game):
@@ -218,31 +219,107 @@ def test_reset_asks_and_starts_on_cancel(game):
     settings.bind_keys(bindings.assign(bindings.DEFAULT_KEYS, "dash", 0, pygame.K_e))
     game.go_to("reset")
     game.key(pygame.K_RETURN, pygame.K_RETURN)
-    assert keys("dash") == [pygame.K_e]
+    assert keys("dash") == [pygame.K_e, MOUSE_RIGHT]
     game.key(pygame.K_RETURN, pygame.K_LEFT, pygame.K_RETURN)
-    assert keys("dash") == [pygame.K_SPACE]
+    assert keys("dash") == bindings.DEFAULT_KEYS["dash"]
     game.key(pygame.K_RETURN)
     assert game.state.dialog is None  # nothing left to reset
 
 
 def test_mouse_binds_clears_and_switches_the_page(game):
     row = game.state.rows.index("dash") * controls_module.CELLS
-    slot = next(rect for i, rect in game.state.grid.hit_rects if i == row + 1)
+    slot = next(rect for i, rect in game.state.grid.hit_rects if i == row + 2)
     game.click(slot.center)
     assert game.state.dialog == "listen"
     game.key(pygame.K_e)
-    assert keys("dash") == [pygame.K_SPACE, pygame.K_e]
+    assert keys("dash") == [pygame.K_SPACE, MOUSE_RIGHT, pygame.K_e]
     game.click(slot.center, button=3)
-    assert keys("dash") == [pygame.K_SPACE]
+    assert keys("dash") == [pygame.K_SPACE, MOUSE_RIGHT]
     game.click(game.state.tabs.hit_rects[1][1].center)
     assert game.state.page == "pad" and game.state.empty
 
 
-def test_a_click_cancels_the_question_and_selects_nothing(game):
-    game.go_to("dash")
+def ask(game, action, slot=0):
+    """Open the question for a slot and wait until it takes clicks."""
+    game.go_to(action, slot)
     game.key(pygame.K_RETURN)
-    game.click(game.state.grid.hit_rects[0][1].center)
-    assert game.state.dialog is None and keys("dash") == [pygame.K_SPACE]
+    for _ in range(20):
+        game.frame()
+    assert game.state.dialog == "listen"
+
+
+@pytest.mark.parametrize("button", MOUSE)
+def test_every_mouse_button_can_be_bound(game, button):
+    ask(game, "jump", 2)
+    game.click(game.state.grid.hit_rects[0][1].center, button)  # over another row: it is an answer, not a click
+    if game.state.dialog == "clash":
+        game.key(pygame.K_RETURN)
+    assert game.state.dialog is None and keys("jump") == [pygame.K_UP, pygame.K_w, MOUSE[button]]
+    assert game.state.action == "jump"
+    game.sm.set(GameState(level=0))
+    down = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=(5, 5))
+    assert game.frame(down) == ["jump"]
+
+
+def test_a_double_click_does_not_bind_the_left_button(game):
+    slot = next(r for i, r in game.state.grid.hit_rects if i == game.state.rows.index("jump") * controls_module.CELLS)
+    game.click(slot.center)
+    game.click(slot.center)
+    assert game.state.dialog == "listen" and keys("jump") == [pygame.K_UP, pygame.K_w]
+
+
+def test_the_mouse_can_cancel_and_clear(game):
+    ask(game, "jump")
+    game.click(game.state._cancel_rect.center)
+    assert game.state.dialog is None and keys("jump") == [pygame.K_UP, pygame.K_w]
+    ask(game, "jump")
+    game.click(game.state._clear_rect.center)
+    assert game.state.dialog is None and keys("jump") == [pygame.K_w]
+
+
+def test_a_mouse_button_moves_while_it_is_held(game):
+    settings.bind_keys(bindings.assign(bindings.DEFAULT_KEYS, "right", 2, MOUSE_RIGHT))
+    game.sm.set(GameState(level=0))
+    movement = game.state._game.movement
+    game.frame(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(5, 5)))
+    assert movement == [False, True]
+    game.frame(pygame.event.Event(pygame.MOUSEBUTTONUP, button=3, pos=(5, 5)))
+    assert movement == [False, False]
+
+
+def test_a_held_button_goes_on_with_what_it_is_bound_to(monkeypatch):
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda n=3: (True, False, True, False, False))
+    assert bindings.held_mouse_actions() == ["shoot", "dash"]
+    settings.bind_keys(bindings.assign(bindings.DEFAULT_KEYS, "jump", 2, MOUSE_LEFT))
+    assert bindings.held_mouse_actions() == ["dash"]  # jumping does not repeat
+
+
+def test_a_mouse_button_that_pauses_still_chooses_in_the_pause_menu(game):
+    settings.bind_keys(bindings.assign(bindings.DEFAULT_KEYS, "pause_toggle", 1, MOUSE_LEFT))
+    click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(5, 5))
+    assert game.router.process([click], "GameState") == ["pause_toggle"]
+    assert game.router.process([click], "PauseState") == []
+
+
+def test_multiplayer_and_duel_follow_the_mouse_bindings():
+    from scripts.duel.duel_state import DuelGameState, controls_legend
+    from scripts.multiplayer_state import MultiplayerGameState
+
+    table = bindings.assign(bindings.DEFAULT_KEYS, "block", 0, MOUSE[2])
+    settings.bind_keys(bindings.assign(table, "roll", 0, MOUSE_RIGHT))
+    middle, right = (pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=b, pos=(400, 300)) for b in (2, 3))
+    mp = MultiplayerGameState()
+    mp._connected, mp._phase = True, "playing"
+    mp.handle([right])
+    assert mp._action_buffer == ["roll"]
+
+    pygame.display.set_mode((1280, 720))
+    duel = DuelGameState(showcase=False)
+    pressed = []
+    duel.intent.press = pressed.append
+    duel.handle([middle, right])
+    assert pressed == ["block", "roll"]
+    assert (["X", "mouse:1"], "Katana") in controls_legend()
 
 
 # --- controller -------------------------------------------------------------------
@@ -373,9 +450,9 @@ def test_a_shared_button_blocks_in_the_duel_and_dashes_in_a_level():
 
 
 def test_hints_name_the_buttons_of_the_device_used_last(game):
-    assert hints.bound_glyphs("dash") == ["SPACE"]
+    assert hints.bound_glyphs("dash") == ["SPACE", "mouse:3"]
     game.plug(PADS["playstation"])
-    assert hints.bound_glyphs("dash") == ["SPACE"]  # plugged in, not used yet
+    assert hints.bound_glyphs("dash") == ["SPACE", "mouse:3"]  # plugged in, not used yet
     game.press("up")
     assert hints.bound_glyphs("dash") == ["playstation:east"]
     assert fill_prompts("<select> / <back>") == "CROSS / CIRCLE"
