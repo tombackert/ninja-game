@@ -12,8 +12,10 @@ player moves, then a touch kills.
   it falls (CRUMBLE_DELAY frames after the route first stood on it, minus
   `margin` frames of slack), or before it is back.
 
-`build` runs it after each plan (tools/worlds/build.py); a problem fails the
-level, so the designer moves a jet's `phase` or shortens the stand.
+The route planner (tools/worlds/route.py) puts off a segment's start until its
+flames and saws let it pass. `build` runs the check after each plan
+(tools/worlds/build.py); a problem that is left fails the level, so the
+designer moves a jet's `phase` or shortens the stand.
 """
 
 from __future__ import annotations
@@ -44,9 +46,10 @@ def _jets(tiles: dict) -> list:
     return jets
 
 
-def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int = 4) -> list[str]:
+def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int = 4, since: int = 0) -> list[str]:
     """Problems of the route `frames` ((move, jump, dash) per frame) from
-    `spawn_px` on the map tiles `tiles` ({"x;y": tile}), as text lines."""
+    `spawn_px` on the map tiles `tiles` ({"x;y": tile}), as text lines; with
+    `since`, only those after that frame."""
     jets = _jets(tiles)
     saws = [Sawblade(t, ph.TS) for t in tiles.values() if t["type"] == SAWBLADE]
     crumble = {tuple(t["pos"]) for t in tiles.values() if t["type"] == CRUMBLE}
@@ -58,13 +61,13 @@ def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int 
     for k, (m, j, d) in enumerate(frames, 1):
         s, down, _dead = ph.apply_frame(s, m, j, d, solids)
         rx, ry = int(s[ph.X]), int(s[ph.Y])
-        for jet, boxes in jets:
+        for jet, boxes in jets if k > since else ():
             if jet.burning(k) and any(
                 rx < bx + bw and bx < rx + ph.PW and ry < by + bh and by < ry + ph.PH for bx, by, bw, bh in boxes
             ):
                 problems.append(f"flame: frame {k} at ({rx}, {ry}) in the jet at {jet.pos}")
                 break
-        if saws:
+        if saws and k > since:
             prect = pygame.Rect(rx, ry, ph.PW, ph.PH)
             for saw in saws:
                 if saw.hits_rect(prect, k):
@@ -76,9 +79,10 @@ def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int 
                 start = first_stand.setdefault(tile, k)
                 age = k - start
                 if CRUMBLE_DELAY - margin <= age < CRUMBLE_DELAY + CRUMBLE_RETURN:
-                    problems.append(
-                        f"crumble: frame {k} still on the block at {tile}, {age} frames after stepping on it"
-                    )
+                    if k > since:
+                        problems.append(
+                            f"crumble: frame {k} still on the block at {tile}, {age} frames after stepping on it"
+                        )
                     first_stand[tile] = -(10**9)  # report each block once
         if len(problems) >= 10:
             break

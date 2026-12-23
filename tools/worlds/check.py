@@ -3,7 +3,7 @@
 docs/design/level-building-process.md, 3.4. Builds and saves the level,
 plans its route, checks the physics replica against the game along it, the
 banner on the route, the shortcut probes and the breath, and rates it with
-the timing-window model (as players play: no dash wall climb). Prints at
+the timing-window model (as players play: no wall jump during a dash). Prints at
 most about 15 lines; the details go to out/check/<id>/report.json and
 elements.txt.
 
@@ -157,7 +157,8 @@ def run_check(
     spawn = (lv.spawn_tile[0] * ph.TS, lv.spawn_tile[1] * ph.TS)
     rstore = None if fresh else route_store()
     t0 = time.time()
-    res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=False, cache=rstore)
+    tiles = lv.to_json()["map_data"]["tilemap"]  # its flames and saws
+    res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=False, cache=rstore, tiles=tiles)
     plan_s = time.time() - t0
     guides = sum(1 for w in lv.route if w.guide)
     cached = f" ({rstore.stats()} segments)" if rstore else ""

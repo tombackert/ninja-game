@@ -81,6 +81,7 @@ def _key(s: tuple, down: bool) -> tuple:
         ad = d if d > 0 else -d
         dash_bucket = ad if ad > 48 else 100 + (ad >> 4)
     air = s[4]
+    kick = s[13]  # the lift a wall still has depends on it (scripts/wall_kick.py)
     return (
         round(s[0]),
         round(s[1]),
@@ -88,7 +89,7 @@ def _key(s: tuple, down: bool) -> tuple:
         round(s[3] * 4),
         air if air < 6 else 6,
         s[5],
-        s[6],
+        s[6] if kick is None else 1000 + 2 * (kick >> 4) + s[6],
         dash_bucket,
         s[8],
         s[9],
@@ -107,6 +108,31 @@ def key_water(s: tuple, down: bool) -> tuple:
     if s[ph.BREATH] == ph.BREATH_FRAMES and s[ph.SWIM] == 0:
         return k
     return k[:10] + (s[ph.BREATH] // 180, s[ph.SWIM] // 4, down)
+
+
+def key_coarse(s: tuple, down: bool) -> tuple:
+    """F6: a key coarse enough to get out of a dead end. At the foot of a shaft
+    the heuristic likes the wall under the goal best, and `_key` tells so many
+    states apart there that the search never gets round to the other wall."""
+    d, kick = abs(s[ph.DASH]), s[ph.KICK_Y]
+    lost = 0 if kick is None else max(0, int(kick - s[ph.Y]) >> 3)  # what the wall's lift is short of
+    return (
+        int(s[ph.X] // 8),
+        int(s[ph.Y] // 8),
+        round(s[ph.VX] / 2),
+        round(s[ph.VY] / 2),
+        s[ph.AIR] > 4,
+        s[ph.JUMPS],
+        s[ph.WALL],
+        0 if d == 0 else (1 if d > ph.DASH_MIN_ACTIVE_ABS else 2 + (d >> 4)),
+        s[ph.DASH] > 0,
+        s[ph.FLIP],
+        s[ph.LASTM],
+        lost,
+        s[ph.BREATH] // 180,
+        s[ph.SWIM] // 4,
+        down,
+    )
 
 
 # --- F1: a heuristic that sees the walls ---------------------------------------
@@ -223,6 +249,9 @@ class FieldGoal:
         return max(d0, f - TS)
 
 
+ACROSS = 48  # frames at most a jump is held until it reaches the next wall (F6)
+
+
 # --- F4: arrivals that can still land ----------------------------------------------
 
 REACT = 10  # frames until a correction takes effect
@@ -258,14 +287,15 @@ def can_land(s: tuple, solids, *, floor: float | None = None, frames: int = 240,
     return False
 
 
-# --- the dash wall climb ---------------------------------------------------------
+# --- wall jumps during a dash ----------------------------------------------------
 
 
 def dash_climb_press(s: tuple, dash: bool, solids) -> bool:
-    """Whether a jump pressed at `s` (with `dash` pressed in the same frame) is the
-    dash wall climb: a wall jump while a dash is active, so the dash cancels the
-    push-off (docs/design/level-building-findings.md, section 4). A dash pressed in the
-    same frame is active from that frame's update on, so it counts too."""
+    """Whether a jump pressed at `s` (with `dash` pressed in the same frame) is a
+    wall jump while a dash is active: the dash cancels the push-off, so the player
+    stays on the wall. It climbs no wall (scripts/wall_kick.py), but players hardly
+    ever press it, so the rating and the RL agent leave it out. A dash pressed in
+    the same frame is active from that frame's update on, so it counts too."""
     if not s[ph.WALL]:
         return False
     if abs(s[ph.DASH]) <= ph.DASH_MIN_ACTIVE_ABS and not (dash and s[ph.DASH] == 0):
@@ -275,7 +305,7 @@ def dash_climb_press(s: tuple, dash: bool, solids) -> bool:
 
 
 def dash_climbs(start: tuple, frames: list, solids) -> int:
-    """How many presses of a program are the dash wall climb."""
+    """How many presses of a program are wall jumps during a dash."""
     n = 0
     s = start
     for m, j, d in frames:
@@ -324,6 +354,7 @@ class SegmentSearch:
         safe: bool = False,
         no_dash_climb: bool = False,
         blocked=None,
+        across: bool = False,
     ):
         if field and not isinstance(goal, FieldGoal):
             goal = FieldGoal(goal, solids)
@@ -343,10 +374,11 @@ class SegmentSearch:
             start_down,
             hazard,
             wait,
-            key_water if water_key else _key,
+            key_coarse if across else key_water if water_key else _key,
             safe and not getattr(goal, "ground", False),
             no_dash_climb,
             blocked,
+            across,
         )
 
     def next_arrival(self) -> SegmentResult | None:
@@ -369,6 +401,7 @@ class SegmentSearch:
         safe,
         no_dash_climb,
         blocked,
+        across,
     ):
         if goal.contains(start, start_down):
             yield SegmentResult(True, [], start, 0)
@@ -417,6 +450,7 @@ class SegmentSearch:
                 if adash <= dash_min_active and adash not in durs:
                     wait_k = adash  # F3: hold on until the dash is ready
             max_k = wait_k if wait_k > durs_max else durs_max
+            reach_k = ACROSS if across and ACROSS > max_k else 0
             for m in (1, -1, 0):
                 for jump in jumps:
                     for dash in dashes:
@@ -433,7 +467,9 @@ class SegmentSearch:
                         reached_at = 0
                         reached_s = None
                         reached_down = False
-                        for i in range(max_k):
+                        far = jump and reach_k  # hold on to the next wall
+                        off_wall = not s[6]
+                        for i in range(far or max_k):
                             if i == 0:
                                 if hazard is not None and hazard(g, press_dash_fn(cur) if dash else cur):
                                     break
@@ -464,6 +500,14 @@ class SegmentSearch:
                                 next_k = durs[ki] if ki < durs_len else 0
                             if step_n == wait_k:
                                 wait_snap = (step_n, cur, cur_down)
+                            if far:
+                                if not cur[6]:
+                                    off_wall = True
+                                elif off_wall:
+                                    wait_snap = (step_n, cur, cur_down)
+                                    break
+                                if cur_down and step_n > durs_max:
+                                    break
                         if wait_snap is not None:
                             snaps.append(wait_snap)
                         if not snaps and not reached_at:
@@ -519,6 +563,7 @@ def plan_segment(
     safe: bool = False,
     no_dash_climb: bool = False,
     blocked=None,
+    across: bool = False,
 ) -> SegmentResult:
     """Best-first search from `start` until the hitbox center is in `goal`.
 
@@ -533,7 +578,10 @@ def plan_segment(
     ready, `safe` (F4) an air waypoint counts as reached first by a state that can
     still land (`can_land`; others only once the search is spent).
 
-    `no_dash_climb` leaves out the dash wall climb (`dash_climb_press`), as the
+    `across` (F6) is for shafts climbed wall to wall: a jump may be held until it
+    reaches the next wall, and the states are told apart by `key_coarse`.
+
+    `no_dash_climb` leaves out wall jumps during a dash (`dash_climb_press`), as the
     difficulty rating plays it (players almost never use it). `blocked(state)`:
     states it is True for count as dead (the shortcut checker's walls).
     """
@@ -554,6 +602,7 @@ def plan_segment(
         safe=safe,
         no_dash_climb=no_dash_climb,
         blocked=blocked,
+        across=across,
     )
     res = search.next_arrival()
     if res is None:
