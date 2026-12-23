@@ -399,7 +399,9 @@ class UI:
             dst.blit(UI._mask_outline(game.display, dst), (0, 0))
             return
         sil = game.display.copy()
-        sil.fill((0, 0, 0, 127), special_flags=pygame.BLEND_RGBA_SUB)
+        # The colours go too: the MAX blends below would carry those of faint
+        # pixels (a glow over the sky) into the outline.
+        sil.fill((255, 255, 255, 127), special_flags=pygame.BLEND_RGBA_SUB)
         pygame.transform.solid_overlay(sil, (0, 0, 0, OUTLINE_ALPHA), dest_surface=sil)
         outline = sil.copy()
         outline.blit(sil, (-1, 0), special_flags=pygame.BLEND_RGBA_MAX)
