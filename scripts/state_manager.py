@@ -7,6 +7,7 @@ Concrete state implementations live in cohesive modules under ``scripts/states/`
 - ``scripts.states.levels``: ``LevelsState``
 - ``scripts.states.armory``: ``ArmoryState`` (``StoreState``, ``AccessoriesState``)
 - ``scripts.states.options``: ``OptionsState``
+- ``scripts.states.controls``: ``ControlsState``
 - ``scripts.states.results``: ``ResultScreen``, ``LevelCompleteState``, ``GameOverState``
 """
 
@@ -16,6 +17,7 @@ from scripts.states import (
     MENU_SOUNDS,
     AccessoriesState,
     ArmoryState,
+    ControlsState,
     GameOverState,
     GameState,
     LevelCompleteState,
@@ -47,6 +49,7 @@ __all__ = [
     "StoreState",
     "AccessoriesState",
     "OptionsState",
+    "ControlsState",
     "ResultScreen",
     "LevelCompleteState",
     "GameOverState",
