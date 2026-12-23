@@ -365,7 +365,8 @@ def scenario_closed(lab: Lab) -> None:
     """The game dies while the helper copies: no update behind the player's back."""
     with lab.player("closed") as (p, server):
         p.start(server)
-        p.wait("the helper", lambda: (p.user / "updates" / "job.json").exists())
+        # Not job.json: the game writes it before it starts the helper, and must not die in between
+        p.wait("the helper copies", lambda: any(".update-new" in f.name for f in p.neighbour.parent.iterdir()))
         assert p.game is not None
         p.game.kill()
         p.game.wait(10)
