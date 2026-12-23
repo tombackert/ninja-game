@@ -66,6 +66,23 @@ def test_everything_else_is_not(data) -> None:
     assert updater.parse_release(data, ZIP) is None
 
 
+@pytest.mark.parametrize(
+    "notes, headline",
+    [
+        ("## What's new\n\nPatch.\n\n- **New `Mars` world:** Go there.\n- **Second:** No.", "New Mars world"),
+        ("- **What's new?**\r\n", "What's new?"),
+        ("* **A\x07 bell:** x", "A bell"),
+        ("Just text with **bold** words", ""),
+        ("", ""),
+        (None, ""),
+        (5, ""),
+    ],
+)
+def test_the_first_point_of_the_notes_is_the_headline(notes, headline) -> None:
+    release = updater.parse_release(_release_data(body=notes), ZIP)
+    assert release is not None and release.headline == headline
+
+
 def test_versions_compare_as_numbers(monkeypatch) -> None:
     monkeypatch.setattr(updater, "VERSION", "3.9.9")
     assert updater.parse_release(_release_data(tag_name="v3.10.0"), ZIP) is not None
@@ -333,34 +350,13 @@ def screen(monkeypatch):
     return pygame.Surface((1280, 720))
 
 
-def test_the_menu_offers_the_update_above_quit(screen, monkeypatch) -> None:
-    from scripts.state_manager import MenuState
-
-    monkeypatch.setattr(updater, "_available", None)
-    menu = MenuState()
-    menu.list_widget.select(len(menu.options) - 1)
-    menu.update(0.016)
-    assert "menu.update" not in menu.options_keys
-    monkeypatch.setattr(updater, "_available", Release("99.0.0", "", 100, ""))
-    menu.update(0.016)
-    menu.update(0.016)
-    menu.render(screen)
-    assert menu.options[-2:] == ["Update to v99.0.0", "Quit"]
-    assert menu.options_keys[menu.list_widget.selected_index] == "menu.quit"  # the selection stays where it was
-    assert len(menu.list_widget.hit_rects) == len(menu.options) == len(menu.options_keys)
-    menu.list_widget.move_up()
-    menu.handle_actions(["menu_select"])
-    menu.update(0.016)
-    assert menu.next_state == "Update"
-
-
 def test_an_offer_known_before_the_menu_opens_is_not_lost(screen, monkeypatch) -> None:
     from scripts.state_manager import MenuState
 
     monkeypatch.setenv("NINJA_UPDATE_SERVER", "http://127.0.0.1:1")
     monkeypatch.setenv("NINJA_UPDATE_NOW", "1")
     menu = MenuState()
-    assert "menu.update" in menu.options_keys
+    assert menu.card is not None
     assert menu.next_state == "Update"
 
 
@@ -368,7 +364,7 @@ def test_the_browser_offers_none(screen, monkeypatch) -> None:
     from scripts.state_manager import MenuState
 
     monkeypatch.setattr(web_runtime, "is_web", lambda: True)
-    assert "menu.update" not in MenuState().options_keys
+    assert MenuState().card is None
 
 
 def test_the_screen_downloads_and_then_quits_the_game(screen) -> None:

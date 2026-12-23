@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import pygame
 
@@ -15,6 +15,9 @@ from scripts.states.levels import LevelsState
 from scripts.title_intro import TitleIntro
 from scripts.ui_widgets import BackButton, ScrollableListWidget
 from scripts.version import VERSION
+
+if TYPE_CHECKING:
+    from scripts.update_card import UpdateCard
 
 WHATS_NEW_URL = f"{web_runtime.CHANGELOG_URL}#v{VERSION}"
 
@@ -72,30 +75,36 @@ class MenuState(State):
             skin = settings.selected_skin
             paths = CollectableManager.SKIN_PATHS
             self.intro = TitleIntro(paths[skin] if 0 <= skin < len(paths) else "default")
+        self.card: UpdateCard | None = None
         self._offer_update()
 
     def _offer_update(self) -> None:
-        """Add "Update to vX.Y.Z" above "Quit" once a newer release is known (scripts/updater.py)."""
-        if not web_runtime.capabilities().supports_self_update:
+        """Show the update card once a newer release is known (scripts/updater.py)."""
+        if self.card is not None or not web_runtime.capabilities().supports_self_update:
             return
         from scripts import updater
 
         release = updater.available()
-        if release is None or "menu.update" in self.options_keys:
+        if release is None:
             return
-        at = len(self.options_keys) - 1
-        self.options_keys.insert(at, "menu.update")
-        self.options.insert(at, self.loc.translate("menu.update", release.version))
-        widget = self.list_widget
-        widget.options = self.options
-        widget.visible_rows = len(self.options)
-        if widget.selected_index >= at:
-            widget.selected_index += 1  # the selection stays on "Quit"
+        from scripts.update_card import UpdateCard
+
+        self.card = UpdateCard(release)
         if updater.taken_at_once():
             self.next_state = "Update"
 
     def pointer_widgets(self):
-        return (self.list_widget,)
+        return (self.list_widget,) if self.card is None else (self.list_widget, self.card.widget)
+
+    def pointer_select(self, widget: ScrollableListWidget, index: int) -> None:
+        if self.card is not None:
+            self.card.focused = widget is self.card.widget
+        widget.select(index)
+
+    def pointer_scroll(self, widget: ScrollableListWidget, steps: int) -> None:
+        if self.card is not None:
+            self.card.focused = False
+        self.list_widget.step(steps)  # wherever the pointer is: the card has nothing to scroll
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         from scripts.menu_theme import click_link_pill
@@ -121,8 +130,17 @@ class MenuState(State):
     def handle_actions(self, actions: Sequence[str]) -> None:
         if not self.accepts_input:
             return
+        card = self.card
         for act in actions:
-            if act == "menu_up":
+            if card is not None and card.focused and act in ("menu_up", "menu_down", "options_left", "options_right"):
+                if card.move(act) and act.startswith("options"):  # (up and down click by themselves)
+                    ui_sound("menu_move")
+            elif card is not None and card.focused and act == "menu_back":
+                card.close()
+            elif act == "options_right":
+                if card is not None and card.focus():
+                    ui_sound("menu_move")
+            elif act == "menu_up":
                 self.list_widget.move_up()
             elif act == "menu_down":
                 self.list_widget.move_down()
@@ -137,6 +155,12 @@ class MenuState(State):
             self.intro.update(dt)
             if self.intro.done:
                 self.intro = None
+        elif self.card is not None:
+            self.card.update(dt)
+        if self.enter and self.card is not None and self.card.focused:
+            if self.card.activate():
+                self.next_state = "Update"
+            self.enter = False
         if self.enter:
             idx = self.list_widget.selected_index
             key = self.options_keys[idx]
@@ -155,8 +179,6 @@ class MenuState(State):
                 self.next_state = "Armory"
             elif key == "menu.options":
                 self.next_state = "Options"
-            elif key == "menu.update":
-                self.next_state = "Update"
             self.enter = False
 
     # The title screen: clips of every world playing behind a column
@@ -304,25 +326,26 @@ class MenuState(State):
         self._bar_y = glide(self._bar_y, target_y)
         bar_rect = pygame.Rect(0, 0, card.w - 32, spacing - 8)
         bar_rect.center = (card.centerx, round(self._bar_y))
-        draw_selection_bar(surface, bar_rect)
+        in_card = self.card is not None and self.card.focused  # the selection is on the update card
+        if not in_card:
+            draw_selection_bar(surface, bar_rect)
 
         # Menu options inside the card (full-width hit rects for effortless clicking)
         font = UI.get_font(self.list_widget.font_size)
         self.list_widget.clear_hit_rects()
         for i, option in enumerate(self.options):
             ry = rows_y + i * spacing
-            is_sel = i == self.list_widget.selected_index
-            is_update = self.options_keys[i] == "menu.update"  # a longer text, not a part of the game
-            color = UI.SELECTOR_COLOR if is_sel else READY_CYAN if is_update else TEXT_PRIMARY
+            is_sel = i == self.list_widget.selected_index and not in_card
+            color = UI.SELECTOR_COLOR if is_sel else TEXT_PRIMARY
             UI.draw_text_with_outline(
                 surface=surface,
-                font=UI.get_font(16) if is_update else font,
+                font=font,
                 text=option,
                 x=card.centerx,
                 y=ry,
                 text_color=color,
                 center=True,
-                scale=2 if is_update else 3,
+                scale=3,
             )
             row_hit = pygame.Rect(card.left + 16, ry - spacing // 2, card.w - 32, spacing)
             self.list_widget.record_row(i, row_hit, pad_x=0)
@@ -388,14 +411,22 @@ class MenuState(State):
         if w >= 640:
             # "What's new" opens the changelog at this version; a dot marks an update not yet looked at
             whats_new = ("What's new", WHATS_NEW_URL, ACCENT)
+            card_open = self.card is not None and self.card.open and intro is None
+            links = community_links()
             self._link_hits = draw_link_pills(
                 surface,
-                [whats_new, *community_links()],
+                links if card_open else [whats_new, *links],  # the card has its own "What's new"
                 right=w - 56 if web_runtime.is_web() else w - 20,
                 bottom=h - 14 + edge,
                 hover_pos=self._hover_pos,
                 dot_urls=(WHATS_NEW_URL,) if settings.whats_new_unseen else (),
             )
+            if self.card is not None and intro is None:
+                left, top = self._link_hits[0][0].topleft
+                if card_open:
+                    self.card.render(surface, w - 20, top - 14)
+                else:
+                    self.card.render_pill(surface, left - 8, h - 14)
         else:
             self._link_hits = []
         if intro is not None and logo is not None:

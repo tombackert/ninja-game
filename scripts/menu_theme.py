@@ -364,6 +364,36 @@ def pixel_play_icon(color: ColorRGB = READY_CYAN, scale: int = 2) -> pygame.Surf
     return surf
 
 
+def pixel_close_icon(color: ColorRGB = TEXT_MUTED, scale: int = 2) -> pygame.Surface:
+    """Crisp pixel "x" that closes a card."""
+    key = ("close", color, scale)
+    surf = _ICON_CACHE.get(key)
+    if surf is None:
+        surf = _build_pixel_icon(["C...C", ".C.C.", "..C..", ".C.C.", "C...C"], {"C": color}, scale)
+        _cache_put(_ICON_CACHE, key, surf)
+    return surf
+
+
+def pixel_download_icon(color: ColorRGB = READY_CYAN, scale: int = 2) -> pygame.Surface:
+    """Crisp pixel arrow down onto a line, for an update."""
+    key = ("download", color, scale)
+    surf = _ICON_CACHE.get(key)
+    if surf is None:
+        pattern = [
+            "...CC...",
+            "...CC...",
+            "...CC...",
+            ".CCCCCC.",
+            "..CCCC..",
+            "...CC...",
+            "........",
+            "CCCCCCCC",
+        ]
+        surf = _build_pixel_icon(pattern, {"C": color}, scale)
+        _cache_put(_ICON_CACHE, key, surf)
+    return surf
+
+
 def pixel_status_dot(color: ColorRGB, scale: int = 2) -> pygame.Surface:
     """Crisp pixel status indicator dot (online/hosting/offline)."""
     key = ("dot", color, scale)
@@ -596,6 +626,8 @@ __all__ = [
     "pixel_medal_icon",
     "pixel_check_icon",
     "pixel_play_icon",
+    "pixel_close_icon",
+    "pixel_download_icon",
     "pixel_status_dot",
     "pixel_coin_icon",
     "draw_coin_pill",
