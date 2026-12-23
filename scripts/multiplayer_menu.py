@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts.input_devices import prompt
 from scripts.level_info import level_name
 from scripts.network.online import Background, Identity, JoinOnline, call_rendezvous, normalize_code
 from scripts.state_manager import State
@@ -255,7 +256,7 @@ class MultiplayerMenuState(State):
             )
 
         # Clean bottom footer hint
-        hint = self.loc.translate("menu.enter_hint") + "  /  ESC " + self.loc.translate("mp.back")
+        hint = f"{self.loc.translate('menu.enter_hint')}  /  {prompt('back')} {self.loc.translate('mp.back')}"
         h_font = UI.get_font(14)
         UI.draw_text_with_outline(surface, h_font, hint, cx, H - 28, TEXT_MUTED, center=True, scale=2)
 
@@ -277,7 +278,7 @@ class JoinGameState(State):
         self.display = pygame.Surface((self.dm.BASE_W, self.dm.BASE_H), pygame.SRCALPHA)
         self.bg = pygame.image.load("data/images/background-big.png")
         self.text = initial or "127.0.0.1"
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.back: BackButton = BackButton()
         self.request_back = False
         self.join_request: Optional[Tuple[str, int]] = None
         self._connect_rect: Optional[pygame.Rect] = None
@@ -372,7 +373,7 @@ class JoinGameState(State):
         UI.draw_text_with_outline(
             surface,
             UI.get_font(18),
-            "ENTER  Connect",
+            self.loc.translate("mp.connect_btn"),
             cta.centerx,
             cta.centery,
             TEXT_PRIMARY if self._connect_hovered else UI.SELECTOR_COLOR,
@@ -401,7 +402,7 @@ class _MenuScreen(State):
         self.dm = DisplayManager()
         self.display = pygame.Surface((self.dm.BASE_W, self.dm.BASE_H), pygame.SRCALPHA)
         self.bg = pygame.image.load("data/images/background-big.png")
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.back: BackButton = BackButton()
 
     def _render_frame(self, surface: pygame.Surface, title: str, hint: str, *, title_y: int = 52) -> None:
         """Background, crisp title, pill back button bottom-left, and muted hint bottom-right."""
@@ -580,7 +581,7 @@ class FriendsState(_MenuScreen):
         W, H = surface.get_size()
         cx = W // 2
         hint = self.loc.translate("mp.add_hint" if self.adding else "mp.friends_hint")
-        self.back.label = self.loc.translate("menu.cancel" if self.adding else "menu.back")
+        self.back.label = "menu.cancel" if self.adding else "menu.back"
         self._render_frame(surface, self.loc.translate("mp.friends_title"), hint, title_y=52)
 
         rows = self.rows
@@ -751,7 +752,7 @@ class JoiningState(_MenuScreen):
         cx, cy = W // 2, H // 2
         phase = self.session.phase
         hint = self.loc.translate("mp.retry_hint") if phase == "failed" else ""
-        self.back.label = self.loc.translate("menu.back" if phase == "failed" else "menu.cancel")
+        self.back.label = "menu.back" if phase == "failed" else "menu.cancel"
         self._render_frame(surface, self.loc.translate("mp.joining_title"), hint, title_y=max(52, cy - 140))
 
         panel_w = min(560, max(280, W - 80))
@@ -1157,7 +1158,7 @@ class HostSetupState(_MenuScreen):
         UI.draw_text_with_outline(
             surface,
             UI.get_font(18),
-            "ENTER  Host Game",
+            self.loc.translate("mp.host_btn"),
             cta_r.centerx,
             cta_r.centery,
             TEXT_PRIMARY if self._host_hovered else UI.SELECTOR_COLOR,

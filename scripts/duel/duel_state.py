@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts import bindings
 from scripts.asset_manager import AssetManager
 from scripts.audio_service import AudioService
 from scripts.collectableManager import CollectableManager
@@ -46,6 +47,8 @@ from scripts.duel.sim import (
     FighterState,
 )
 from scripts.entities import afterimage
+from scripts.input_devices import DEVICES, action_label, fill_prompts, input_label, main_input, menu_buttons
+from scripts.input_glyphs import Glyph, LegendItem, draw_legend, glyph_of
 from scripts.menu_theme import (
     ACCENT_RIM,
     COIN_GOLD,
@@ -88,41 +91,53 @@ SCRIPTED_PROFILE = DifficultyProfile(
 
 ALL_OPPONENTS: Tuple[DifficultyProfile, ...] = DIFFICULTY_PROFILES + (SCRIPTED_PROFILE,)
 
-# World viewport matching close-camera pixel-art clarity (exact 16:9 around 384x240 arena)
-# The duel's keys beyond the campaign's bindings (settings.key_bindings["GameState"])
-BLOCK_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT)  # block / parry
-STAR_KEYS = (pygame.K_c, pygame.K_k)  # shuriken
 # Mouse buttons as in the campaign: the left one shoots (the katana here), the right one dashes
 MOUSE_PRESSES = {1: "slash", 3: "dash"}
+
+
+# The binding table's name of an action (scripts/bindings.py) -> the duel's
+_DUEL_PRESSES = {"jump": "jump", "dash": "dash", "roll": "roll", "shoot": "slash", "block": "block", "star": "star"}
 
 
 def duel_key(key: int) -> Tuple[Optional[str], Optional[str]]:
     """What a key does in the duel: ("left" / "right", None) for held movement,
     (None, press) for a DuelIntent press, (None, None) for nothing."""
-    bound = settings.key_bindings.get("GameState", {})
-
-    def is_(action: str) -> bool:
-        return key in bound.get(action, ())
-
-    if is_("left"):
-        return "left", None
-    if is_("right"):
-        return "right", None
-    if key in BLOCK_KEYS:
-        return None, "block"
-    if is_("jump"):
-        return None, "jump"
-    if is_("dash"):
-        return None, "dash"
-    if is_("shoot") or key == pygame.K_j:
-        return None, "slash"
-    if key in STAR_KEYS:
-        return None, "star"
-    if is_("roll"):
-        return None, "roll"
-    return None, None
+    action = bindings.key_action(key, duel=True)
+    if action is None and key == pygame.K_j:
+        action = "shoot"  # J next to K (shuriken), unless the player uses J for something
+    if action in ("left", "right"):
+        return action, None
+    return None, _DUEL_PRESSES.get(action or "")
 
 
+def _key_of(action: str) -> List[Glyph]:
+    inp, family = main_input(action, duel=True)
+    return [] if inp is None else [glyph_of(inp, family)]
+
+
+def controls_legend(star: str = "Shuriken") -> List[LegendItem]:
+    """The duel's moves with the keys or buttons that do them on the device in use."""
+    pad = DEVICES.active
+    walk = [*_key_of("left"), *_key_of("right")] if pad is None else [f"{pad.family}:stick"]
+    moves = (("jump", "Jump"), ("dash", "Dash"), ("roll", "Roll"), ("shoot", "Katana"), ("block", "Block"))
+    mouse = {"dash": ["RMB"], "shoot": ["LMB"]} if pad is None else {}
+    keys = [([*_key_of(action), *mouse.get(action, [])], name) for action, name in (*moves, ("star", star))]
+    return [(walk, "Move"), *((glyphs, name) for glyphs, name in keys if glyphs)]
+
+
+def leave_key(name: str) -> LegendItem:
+    """The key or button that leaves a duel, for the legend."""
+    pad = DEVICES.active
+    return [f"{pad.family}:start" if pad is not None else "ESC"], name
+
+
+def leave_label() -> str:
+    """The key or button that leaves a duel."""
+    pad = DEVICES.active
+    return input_label("start", pad.family) if pad is not None else "ESC"
+
+
+# World viewport matching close-camera pixel-art clarity (exact 16:9 around 384x240 arena)
 VIEW_W = 416
 VIEW_H = 256
 
@@ -396,7 +411,7 @@ class DuelSetupState(State):
             border=(*SUCCESS_GREEN, 240) if btn_active else (*prof.accent_rgb, 200),
         )
         btn_txt = _render_text(
-            "ENTER - WATCH AI SHOWCASE" if self.showcase else "ENTER - START DUEL",
+            fill_prompts("<select> - WATCH AI SHOWCASE" if self.showcase else "<select> - START DUEL"),
             16,
             TEXT_PRIMARY,
         )
@@ -404,18 +419,14 @@ class DuelSetupState(State):
 
         # Controls legend bar at bottom
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 66)
-        ctrl1 = _render_text(
-            "A/D Move | W Jump | SPACE/RMB Dash | S Roll | X/LMB Katana | C Star",
-            10,
-            READY_CYAN,
-        )
-        ctrl2 = _render_text(
-            "SHIFT Block & Parry | TAB AI Brain HUD | R Rematch | ESC Back",
-            10,
-            TEXT_MUTED,
-        )
-        surface.blit(ctrl1, ctrl1.get_rect(centerx=card.centerx, y=card.bottom - 50))
-        surface.blit(ctrl2, ctrl2.get_rect(centerx=card.centerx, y=card.bottom - 28))
+        pad = DEVICES.active
+        extras: List[LegendItem] = [] if pad else [(["TAB"], "AI Brain HUD")]
+        extras.append((_key_of("restart"), "Rematch"))
+        extras.append(([f"{pad.family}:{menu_buttons(pad.family)[1]}" if pad else "ESC"], "Back"))
+        ctrl1 = draw_legend(controls_legend(), 10, READY_CYAN)
+        ctrl2 = draw_legend(extras, 10, TEXT_MUTED)
+        surface.blit(ctrl1, ctrl1.get_rect(centerx=card.centerx, y=card.bottom - 54))
+        surface.blit(ctrl2, ctrl2.get_rect(centerx=card.centerx, y=card.bottom - 31))
 
 
 class DuelGameState(State):
@@ -469,13 +480,6 @@ class DuelGameState(State):
 
         # The fighter at the keyboard (None: the AI fights both sides)
         self.me: Optional[int] = None if showcase else 0
-        self.controls_hint = (
-            "SHOWCASE MODE · TAB AI Brain · R Restart · ESC Menu"
-            if showcase
-            else "A/D Move · W Jump · SPACE/RMB Dash · S Roll · X/LMB Katana · SHIFT Block · C Shuriken · TAB AI Brain"
-        )
-        self.end_hint = "ENTER Rematch | R Setup | ESC Menu"
-
         self.screenshake = 0
         self.fx_tick = 0
         self.show_brain_hud = True
@@ -567,6 +571,20 @@ class DuelGameState(State):
             else:
                 self.bot1 = make_bot("tactician", seed=random.randint(1, 99999))
 
+    @property
+    def legend(self) -> List[LegendItem]:
+        """The bar at the bottom: the keys or buttons of the device in use."""
+        brain: List[LegendItem] = [] if DEVICES.active else [(["TAB"], "AI Brain")]
+        if self.showcase:
+            return [([], "SHOWCASE MODE"), *brain, (_key_of("restart"), "Restart"), leave_key("Menu")]
+        return [*controls_legend(), *brain]
+
+    @property
+    def end_hint(self) -> str:
+        """The keys on the match's result card (a controller has no button for the rematch)."""
+        rematch = "" if DEVICES.active else "ENTER Rematch | "
+        return f"{rematch}{action_label('restart', duel=True)} Setup | {leave_label()} Menu"
+
     # The match's state, read (and in tests set) as the duel's own
     sim = property(lambda self: self.match.sim)
     scores = property(lambda self: self.match.scores)
@@ -615,11 +633,12 @@ class DuelGameState(State):
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
             if e.type == pygame.KEYDOWN:
-                if e.key == pygame.K_ESCAPE:
+                action = bindings.key_action(e.key, duel=True)
+                if action == "pause_toggle":
                     self.request_menu = True
-                elif e.key == pygame.K_TAB:
+                elif e.key == pygame.K_TAB and action is None:
                     self.show_brain_hud = not self.show_brain_hud
-                elif e.key == pygame.K_r:
+                elif action == "restart":
                     if self.phase == "match_end":
                         self.request_setup = True
                     else:
@@ -643,8 +662,8 @@ class DuelGameState(State):
 
     def _press(self, key: int, down: bool) -> None:
         """A key of the human fighter: the campaign's own bindings (settings), so
-        moving, jumping, dashing, rolling and shooting work as in every level;
-        the duel's extras on top: Shift blocks / parries, C throws a shuriken."""
+        moving, jumping, dashing, rolling and shooting work as in every level,
+        with block / parry and shuriken on top."""
         held, press = duel_key(key)
         if held == "left":
             self.intent.left = down
@@ -1071,9 +1090,9 @@ class DuelGameState(State):
         surface.blit(tlbl, tlbl.get_rect(centerx=mid.centerx, y=mid.y + 24))
 
         # Compact bottom control bar
-        ht = _render_text(self.controls_hint, 11, TEXT_MUTED)
+        ht = draw_legend(self.legend, 11, TEXT_MUTED)
         if ht.get_width() > w - 60:  # a small window: the smaller font still fits it
-            ht = _render_text(self.controls_hint, 9, TEXT_MUTED)
+            ht = draw_legend(self.legend, 9, TEXT_MUTED)
         bar = pygame.Rect((w - ht.get_width() - 28) // 2, h - 28, ht.get_width() + 28, 22)
         draw_pill(surface, bar, bg=(8, 12, 24, 175), border=(90, 118, 148, 120))
         surface.blit(ht, ht.get_rect(center=bar.center))

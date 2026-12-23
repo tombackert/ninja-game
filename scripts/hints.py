@@ -11,15 +11,15 @@ wins. Levels without hints show nothing. Built levels place them with
 `Level.hint` (tools/worlds/builder.py), hand-drawn maps by hand.
 
 A hint's text has one line per "\\n": the first, the move and its keys, is
-drawn large; the others, a tip, small under it. An action in square
-brackets ("[jump]", "[dash]", "[pause_toggle]") is drawn as the key caps of
-the keys bound to it in settings.key_bindings (GameState first, then
-PauseState), the table the game plays the keys from, so a hint always names
-the keys that work; "[left+right]"
-pairs the keys of two actions ("A D" and the arrows). An upper-case word in
-brackets ("[X]") is a key cap with that label. LEFT, RIGHT, UP and DOWN are
-drawn as arrows. `render_hint` draws the panel at the game's base
-resolution; Renderer._hint scales it, places it and fades it in and out.
+drawn large; the others, a tip, small under it. An action in square brackets
+("[jump]", "[dash]", "[pause_toggle]") is drawn as the keys bound to it
+(scripts/bindings.py), the table the game plays the keys from, so a hint always
+names the keys that work; while a controller is in use (scripts/input_devices.py),
+as the first of its buttons. "[left+right]" pairs the keys of two actions ("A D"
+and the arrows). An upper-case word in brackets ("[X]") is a key cap with that
+label. scripts/input_glyphs.py draws the caps and buttons. `render_hint` draws
+the panel at the game's base resolution; Renderer._hint scales it, places it
+and fades it in and out.
 """
 
 from __future__ import annotations
@@ -29,46 +29,36 @@ from typing import List, Optional, Tuple
 
 import pygame
 
+from scripts import input_glyphs
+from scripts.input_devices import DEVICES, action_inputs
+from scripts.input_glyphs import Glyph
+
 BIG, SMALL = 16, 8  # font sizes of the first line and of the others (the pixel font is 8 px a step)
-KEY_LABEL = 8  # font size of a key cap's label
 PAD_X, PAD_Y, GAP = 10, 6, 4  # panel padding and the space between lines
 PANEL = (14, 20, 36, 205)
 PANEL_EDGE = (255, 255, 255, 46)
 TEXT = (246, 244, 236)
 TIP = (176, 198, 216)
-CAP_FACE = (236, 231, 214)
-CAP_SIDE = (122, 116, 104)
-CAP_EDGE = (34, 30, 40)
-ARROWS = {"LEFT", "RIGHT", "UP", "DOWN"}
-KEY_LABELS = {"escape": "ESC", "return": "ENTER", "left shift": "SHIFT", "right shift": "SHIFT"}
-BINDING_STATES = ("GameState", "PauseState")
 
 _TOKEN = re.compile(r"\[([A-Za-z0-9_+]+)\]")
 
 
-def key_label(key: int) -> str:
-    name = pygame.key.name(key)
-    return KEY_LABELS.get(name, name.upper())
+def bound_glyphs(action: str) -> List[Glyph]:
+    """The keys, or the first button, bound to `action` ("?" if there is none)."""
+    if DEVICES.active is not None and action in ("left", "right"):
+        return ["pad:stick"] if action == "left" else []  # one stick for "[left+right]"
+    inputs, family = action_inputs(action)
+    glyphs = [input_glyphs.glyph_of(i, family) for i in inputs] or ["?"]
+    return glyphs[:1] if DEVICES.active is not None else glyphs
 
 
-def bound_keys(action: str) -> List[str]:
-    """Labels of the keys bound to `action` (see the module doc)."""
-    from scripts.settings import settings
-
-    for state in BINDING_STATES:
-        keys = settings.key_bindings.get(state, {}).get(action)
-        if keys:
-            return [key_label(k) for k in keys]
-    return [action.upper()]
-
-
-def key_groups(token: str) -> List[List[str]]:
+def key_groups(token: str) -> List[List[Glyph]]:
     """The key caps of a bracketed token, in groups to show side by side:
     one group per key of an action, or per pair of keys of "a+b"."""
     if token.isupper() or token.isdigit():
         return [[token]]
-    columns = [bound_keys(action) for action in token.split("+")]
-    return [list(group) for group in zip(*columns)]
+    columns = [bound_glyphs(action) for action in token.split("+")]
+    return [list(group) for group in zip(*[c for c in columns if c])]
 
 
 def active_hint(tilemap, player) -> Optional[str]:
@@ -92,48 +82,18 @@ def _font(size: int) -> pygame.font.Font:
     return UI.get_font(size)
 
 
-def _arrow(surf: pygame.Surface, rect: pygame.Rect, direction: str) -> None:
-    cx, cy = rect.center
-    r = max(2, min(rect.w, rect.h) // 4)
-    points = {
-        "LEFT": [(cx - r, cy), (cx + r - 1, cy - r), (cx + r - 1, cy + r)],
-        "RIGHT": [(cx + r, cy), (cx - r + 1, cy - r), (cx - r + 1, cy + r)],
-        "UP": [(cx, cy - r), (cx - r, cy + r - 1), (cx + r, cy + r - 1)],
-        "DOWN": [(cx, cy + r), (cx - r, cy - r + 1), (cx + r, cy - r + 1)],
-    }[direction]
-    pygame.draw.polygon(surf, CAP_EDGE, points)
-
-
-def _key_cap(label: str, height: int) -> pygame.Surface:
-    """A keyboard key `height` px tall (its side included) with `label` on it."""
-    font = _font(KEY_LABEL)
-    text = None if label in ARROWS else font.render(label, False, CAP_EDGE)
-    w = max(height, (text.get_width() if text else 0) + 8)
-    cap = pygame.Surface((w, height), pygame.SRCALPHA)
-    side = 2
-    pygame.draw.rect(cap, CAP_EDGE, cap.get_rect(), border_radius=3)
-    pygame.draw.rect(cap, CAP_SIDE, cap.get_rect().inflate(-2, -2), border_radius=2)
-    face = pygame.Rect(1, 1, w - 2, height - 2 - side)
-    pygame.draw.rect(cap, CAP_FACE, face, border_radius=2)
-    if text is None:
-        _arrow(cap, face, label)
-    else:
-        cap.blit(text, text.get_rect(center=face.center))
-    return cap
-
-
 def _line(text: str, size: int, color) -> pygame.Surface:
     """One line of a hint: its words with the [KEY]s drawn as key caps."""
     font = _font(size)
     cap_h = size + 4 if size >= BIG else size + 6
-    small = _font(KEY_LABEL)
+    small = _font(SMALL)
     parts: List[pygame.Surface] = []
     for i, piece in enumerate(_TOKEN.split(text)):
         if i % 2:  # keys
             for g, group in enumerate(key_groups(piece)):
                 if g:
                     parts.append(small.render("/", False, TIP))
-                parts.extend(_key_cap(label, cap_h) for label in group)
+                parts.extend(input_glyphs.draw(glyph, cap_h) for glyph in group)
         elif piece:
             parts.append(font.render(piece, False, color))
     h = max([p.get_height() for p in parts] or [size])

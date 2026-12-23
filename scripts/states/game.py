@@ -7,6 +7,7 @@ from typing import Sequence
 import pygame
 
 from scripts import gpu_renderer
+from scripts.input_devices import DEVICES, prompt
 from scripts.states.base import State
 from scripts.states.results import GameOverState, LevelCompleteState
 
@@ -799,8 +800,8 @@ class PauseState(State):
         self.widget.render(surface, cx, options_y)
 
         # Clean bottom-left footer hint
-        hint = self.loc.translate("menu.enter_hint") + "  /  ESC " + self.loc.translate("menu.resume")
-        if self.can_restart:
+        hint = f"{self.loc.translate('menu.enter_hint')}  /  {prompt('back')} {self.loc.translate('menu.resume')}"
+        if self.can_restart and DEVICES.active is None:
             hint += "  /  R " + self.loc.translate("menu.restart")
         UI.render_menu_ui_element(surface, hint, 20, h - 40)
 

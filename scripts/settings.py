@@ -4,7 +4,7 @@ from typing import Any, Dict
 
 import pygame
 
-from scripts import save_file, web_runtime
+from scripts import bindings, save_file, web_runtime
 from scripts.level_cache import list_levels
 from scripts.logger import get_logger
 from scripts.version import VERSION
@@ -21,7 +21,8 @@ CAMERA_ZOOM_SIZES = {"classic": (640, 360), "close": (480, 270)}
 # Defaults that never matched the keys the game reacts to (Space was listed as
 # a jump key, X as dash and C as shoot, while Space dashed and X shot): a saved
 # binding still equal to one of them was never chosen, so loading replaces it
-# with today's default.
+# with today's default. (Not in files with "pad_bindings": those were written
+# since the Controls screen exists, where a player can choose exactly these.)
 OLD_DEFAULT_BINDINGS = {
     "GameState": {
         "jump": [pygame.K_UP, pygame.K_w, pygame.K_SPACE],
@@ -92,20 +93,13 @@ class Settings:
                 "accessories_switch": [pygame.K_TAB],
             },
             "GameState": {
-                "pause_toggle": [pygame.K_ESCAPE],
                 "debug_toggle": [pygame.K_F1],
                 "net_hud_toggle": [pygame.K_F2],
-                # The one table of the game's keys: KeyboardManager plays the
-                # moves from it, the InputRouter names the actions the replay
-                # records (and multiplayer's), the control hints show it
-                "left": [pygame.K_LEFT, pygame.K_a],
-                "right": [pygame.K_RIGHT, pygame.K_d],
-                "jump": [pygame.K_UP, pygame.K_w],
-                "dash": [pygame.K_SPACE],
-                "roll": [pygame.K_DOWN, pygame.K_s],
-                "shoot": [pygame.K_x],
-                "restart": [pygame.K_r],
-                "checkpoint": [pygame.K_p],
+                # The one table of the game's keys (scripts/bindings.py):
+                # KeyboardManager plays the moves from it, the InputRouter
+                # names the actions the replay records (and multiplayer's),
+                # the control hints and the Controls screen show it
+                **bindings.copy(bindings.DEFAULT_KEYS),
             },
             "PauseState": {
                 "pause_close": [pygame.K_ESCAPE],
@@ -116,7 +110,32 @@ class Settings:
                 "menu_select": [pygame.K_RETURN, pygame.K_KP_ENTER],
             },
         }
+        # The controller families whose buttons the player changed: {family: table}
+        self.pad_bindings: Dict[str, bindings.Table] = {}
+        self.bindings_revision = 0  # goes up with every change (InputRouter, hints)
         self.load_settings()
+
+    def pad_table(self, family: str) -> bindings.Table:
+        """What the buttons of a controller family do (scripts/bindings.py)."""
+        return self.pad_bindings.get(family) or bindings.DEFAULT_PADS[family]
+
+    def bind_keys(self, table: bindings.Table) -> None:
+        """Save the keyboard's new bindings; they work at once."""
+        self.key_bindings["GameState"].update(bindings.copy(table))
+        self._bindings_changed()
+
+    def bind_pad(self, family: str, table: bindings.Table) -> None:
+        """Save a controller family's new buttons; the defaults are not kept in the file."""
+        if table == bindings.DEFAULT_PADS[family]:
+            self.pad_bindings.pop(family, None)
+        else:
+            self.pad_bindings[family] = bindings.copy(table)
+        self._bindings_changed()
+
+    def _bindings_changed(self) -> None:
+        self.bindings_revision += 1
+        self._dirty = True
+        self.flush()
 
     @property
     def music_volume(self):
@@ -343,10 +362,14 @@ class Settings:
             for action, keys in _dict(binds).items():
                 if not isinstance(keys, list) or not all(type(key) is int for key in keys):
                     continue
-                if keys == OLD_DEFAULT_BINDINGS.get(state, {}).get(action):
+                if "pad_bindings" not in data and keys == OLD_DEFAULT_BINDINGS.get(state, {}).get(action):
                     self._dirty = True  # an old default: the new one replaces it
                     continue
                 self.key_bindings[state][action] = keys
+        bindings.lock_pause(self.key_bindings["GameState"], pygame.K_ESCAPE)
+        for family, table in _dict(data.get("pad_bindings")).items():
+            if family in bindings.DEFAULT_PADS:
+                self.pad_bindings[family] = bindings.read_pad_table(family, table)
 
     def save_settings(self):  # backward compatibility; now conditional
         if self._dirty:
@@ -374,6 +397,7 @@ class Settings:
             "fullscreen": self._fullscreen,
             "whats_new_seen": self._whats_new_seen,
             "key_bindings": self.key_bindings,
+            "pad_bindings": self.pad_bindings,
         }
         if save_file.write(self.SETTINGS_FILE, data):
             self._dirty = False

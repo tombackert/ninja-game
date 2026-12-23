@@ -9,6 +9,7 @@ import pygame
 
 from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
+from scripts.input_devices import DEVICES
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
 from scripts.title_intro import TitleIntro
@@ -369,7 +370,9 @@ class MenuState(State):
         from scripts.menu_theme import ACCENT, community_links, draw_link_pills
         from scripts.settings import settings
 
-        hint_key = "menu.title_hint" if web_runtime.capabilities().can_quit else "menu.enter_hint"
+        # Only Esc quits: a controller's back button does nothing here
+        quits = web_runtime.capabilities().can_quit and DEVICES.active is None
+        hint_key = "menu.title_hint" if quits else "menu.enter_hint"
         hint = self.loc.translate(hint_key)
         hint_font = UI.get_font(14)
         UI.draw_text_with_outline(
@@ -426,7 +429,7 @@ class WebMultiplayerInfoState(State):
             "Back to Menu",
         ]
         self.widget = ScrollableListWidget(self.options, visible_rows=3, spacing=46, font_size=20)
-        self.back: BackButton = BackButton(self.loc.translate("menu.back"))
+        self.back: BackButton = BackButton()
         self.request_back = False
         self.enter = False
         self.status_msg = ""

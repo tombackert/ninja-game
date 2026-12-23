@@ -19,19 +19,25 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import pygame
 
+from scripts import bindings
 from scripts.duel.arena import ARENAS
-from scripts.duel.duel_state import MOUSE_PRESSES, DuelGameState, _render_text, duel_key
+from scripts.duel.duel_state import (
+    MOUSE_PRESSES,
+    DuelGameState,
+    _render_text,
+    controls_legend,
+    duel_key,
+    leave_key,
+    leave_label,
+)
 from scripts.duel.net_game import FIGHTER_FIELDS, PHASE_WAITING, PROJECTILE_FIELDS
 from scripts.duel.sim import DuelProjectile
+from scripts.input_glyphs import LegendItem
 from scripts.menu_theme import ACCENT_RIM, PANEL_BG_DEEP, READY_CYAN, TEXT_MUTED, TEXT_PRIMARY, draw_card
 
 # States waiting to be drawn beyond which the oldest are skipped: bounds the
 # delay a burst of late packets adds to the picture
 MAX_BACKLOG = 3
-
-HINT = "A/D Move · W Jump · SPACE Dash · S Roll · X/LMB Katana · SHIFT Block · C Star · ESC Leave"
-HOST_HINT = "ENTER Rematch | ←/→ Arena | ESC Leave"
-GUEST_HINT = "The host starts the rematch | ESC Leave"
 
 
 class DuelNetGameState(DuelGameState):
@@ -54,8 +60,6 @@ class DuelNetGameState(DuelGameState):
         super().__init__(arena_id=client.level, best_of=3)
         self.me = None  # until the server seats us
         self.show_brain_hud = False
-        self.controls_hint = HINT
-        self.end_hint = GUEST_HINT
         self.match.phase = PHASE_WAITING
         self.seats: List[List[Any]] = []
         self._seated = [False, False]  # whether a player steers each fighter
@@ -75,6 +79,15 @@ class DuelNetGameState(DuelGameState):
     def is_host(self) -> bool:
         return bool(self._client.is_host)
 
+    @property
+    def legend(self) -> List[LegendItem]:
+        return [*controls_legend("Star"), leave_key("Leave")]
+
+    @property
+    def end_hint(self) -> str:
+        host = "ENTER Rematch | ←/→ Arena" if self.is_host else "The host starts the rematch"
+        return f"{host} | {leave_label()} Leave"
+
     # --- input ----------------------------------------------------------------
 
     def handle_actions(self, actions: Sequence[str]) -> None:
@@ -83,10 +96,10 @@ class DuelNetGameState(DuelGameState):
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
             if e.type == pygame.KEYDOWN:
-                if e.key == pygame.K_ESCAPE:
+                if bindings.key_action(e.key, duel=True) == "pause_toggle":
                     self._leave("client_disconnect")
                     return
-                if self.is_host and self._host_key(e.key):
+                if self.is_host and self._host_key(e):
                     continue
                 self._press(e.key, True)
             elif e.type == pygame.KEYUP:
@@ -96,9 +109,12 @@ class DuelNetGameState(DuelGameState):
                 if press:
                     self._presses.append(press)
 
-    def _host_key(self, key: int) -> bool:
-        """The host's ENTER (rematch) and ←/→ (arena): whether `key` was one."""
+    def _host_key(self, event: pygame.event.Event) -> bool:
+        """The host's ENTER (rematch) and ←/→ (arena): whether `event` was one."""
         phase = self.match.phase
+        key = event.key
+        if getattr(event, "controller", False):  # its stick presses the player's own keys for left / right
+            key = {"left": pygame.K_LEFT, "right": pygame.K_RIGHT}.get(duel_key(key)[0] or "", key)
         if key == pygame.K_RETURN and phase == "match_end":
             self._client.send_host_command("start_round")
             return True
@@ -183,7 +199,6 @@ class DuelNetGameState(DuelGameState):
         sim.projectiles = [DuelProjectile(**dict(zip(PROJECTILE_FIELDS, values))) for values in st["p"]]
 
         self._apply_seats(st["seats"])
-        self.end_hint = HOST_HINT if self.is_host else GUEST_HINT
 
         fresh = [(name, data) for tick, name, data in st["ev"] if tick > self._last_event_tick]
         if st["ev"]:

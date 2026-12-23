@@ -7,6 +7,7 @@ import json
 import os
 from typing import Dict
 
+from scripts.input_devices import fill_prompts
 from scripts.logger import get_logger
 
 log = get_logger("localization")
@@ -53,6 +54,8 @@ class LocalizationService:
 
         Returns:
             The formatted localized string, or the key itself if not found.
+            ``<select>`` and the like name the button of the device in use
+            (scripts/input_devices.py).
         """
         locale_data = self._strings.get(self._current_locale, {})
         # Fallback to default if missing in current
@@ -62,8 +65,8 @@ class LocalizationService:
         template = locale_data.get(key, key)
         try:
             if args:
-                return template.format(*args)
-            return template
+                template = template.format(*args)
+            return fill_prompts(template)
         except Exception as e:
             log.warn(f"Error formatting string '{key}': {e}")
             return template

@@ -116,7 +116,7 @@ class Renderer:
         self._hud_dirty: Optional[pygame.Rect] = None
         self._hud_dirty_rects: List[pygame.Rect] = []
         self._hud_scaled_bufs: dict = {}
-        # ((text key, window size), scaled panel, position) of the control hint
+        # (what it shows, scaled panel, position) of the control hint
         self._hint_cache: Optional[tuple] = None
         self._hint_fader: Optional[Any] = None  # scripts.hints.HintFader, made on the first frame
         # Background scaled to the window (rebuilt if the source or size changes)
@@ -775,6 +775,8 @@ class Renderer:
         Drawn apart from the HUD layer, whose dirty area it would stretch over
         the whole screen, and rendered and scaled once per text."""
         from scripts.hints import HintFader, active_hint, render_hint
+        from scripts.input_devices import DEVICES
+        from scripts.settings import settings
 
         target = active_hint(getattr(game, "tilemap", None), getattr(game, "player", None)) if shown else None
         if self._hint_fader is None:
@@ -783,7 +785,9 @@ class Renderer:
         if key is None or alpha <= 0:
             return None
         cached = self._hint_cache
-        if cached is None or cached[0] != (key, size):
+        # Other bindings or another device in use: other key caps
+        version = (key, size, settings.bindings_revision, DEVICES.revision)
+        if cached is None or cached[0] != version:
             from scripts.localization import LocalizationService
 
             panel = render_hint(LocalizationService.get().translate(key))
@@ -791,7 +795,7 @@ class Renderer:
             if (sx, sy) != (1, 1):
                 panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
             pos = ((size[0] - panel.get_width()) // 2, size[1] - panel.get_height() - round(HINT_BOTTOM * sy))
-            cached = self._hint_cache = ((key, size), panel, pos)
+            cached = self._hint_cache = (version, panel, pos)
         cached[1].set_alpha(alpha)
         return cached[1], cached[2]
 
