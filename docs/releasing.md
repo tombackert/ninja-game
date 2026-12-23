@@ -85,6 +85,7 @@ Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by *
 Installed games update themselves from the latest GitHub Release (`scripts/updater.py`, `docs/architecture.md` section 18). A release that breaks the updater leaves every player who installs it without further updates, so:
 
 - **Never rename** the zips (`NinjaGame-windows.zip`, `NinjaGame-mac-arm64.zip`, `NinjaGame-mac-intel.zip`) or what is in them (`Ninja Game.app`; `Ninja Game/Ninja Game.exe` and `Ninja Game/_internal`). Nor the files and fields the versions exchange (`scripts/update_apply.py`).
+- **Put the main news first:** The title menu's update card shows the bold lead-in of the first bullet in the release notes, best at most about 45 characters.
 - **Tags are `vX.Y.Z`** and match `scripts/version.py` (`tools/release.py --check`); a mismatch is refused by the updater.
 - **The desktop build tests it** (`tools/updater_e2e.py`): from this build and from the last published one to a v99.0.0 of the same source, plus downloads and versions that fail. If that step is red, nothing is published. Do not skip it.
 - **To withdraw a bad release**, delete it or mark it as a pre-release: the one before becomes the latest and nobody else is offered the bad one. Players who already have it get the next higher version.
