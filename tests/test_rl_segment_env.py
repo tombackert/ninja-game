@@ -331,7 +331,7 @@ def test_the_guide_finds_the_nearest_state_as_a_full_search_does():
 
 
 def test_a_plan_ends_at_a_state_the_guide_knows_a_whole_way_on_from():
-    s = (400.0, 200.0, 0.0, 0.0, 0, 2, False, 0, False, 0, 600, 0)  # out of the jet's reach
+    s = (400.0, 200.0, 0.0, 0.0, 0, 2, False, 0, False, 0, 600, 0, 0, None)  # out of the jet's reach
     wp = segment_env.Waypoint(0, 0, 0, 0, ground=True, label="far")
     solids = segment_env.terrain(LEVEL)
     goal = guide._Reach(guide.FieldGoal(wp, solids), 0, ({guide.key(s, True, 0)}, set()))

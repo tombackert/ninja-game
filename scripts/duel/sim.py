@@ -27,11 +27,11 @@ from scripts.constants import (
     SWORD_HITBOX_HEIGHT,
     SWORD_REACH,
     WALL_JUMP_HORIZONTAL_VEL,
-    WALL_JUMP_VERTICAL_VEL,
     WALL_SLIDE_MAX_SPEED,
 )
 from scripts.duel.actions import ACTIONS, DuelAction
 from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX, TILE_SIZE, ArenaDef, get_arena
+from scripts.wall_kick import kick_speed
 
 PW, PH = 8, 15  # Exact Player hitbox from game.py
 
@@ -96,6 +96,8 @@ class FighterState:
     air_time: int = 0
     jumps: int = 1
     wall_slide: bool = False
+    wall_x: int = 0  # the wall slid on last, and the height of the first kick off it (scripts/wall_kick.py)
+    kick_y: Optional[int] = None
     dashing: int = 0
     last_move: int = 0
     hp: int = DUEL_MAX_HP
@@ -232,6 +234,14 @@ class DuelSim:
         if self.record_fx:
             self.fx_events.append((event, data))
 
+    @staticmethod
+    def _kick_wall(f: FighterState, away: int) -> None:
+        f.vx = away * WALL_JUMP_HORIZONTAL_VEL
+        f.vy = kick_speed(f.y, f.vy, f.kick_y)
+        if f.kick_y is None:
+            f.kick_y = int(f.y)
+        f.air_time = 5
+
     def _apply_tap_inputs(self, f: FighterState, act: DuelAction) -> int:
         """Apply single-frame tap triggers (face, jump, dash, slash, star, roll). Returns 1 if wall-jumped."""
         if act.face < 0:
@@ -243,17 +253,13 @@ class DuelSim:
         if act.jump:
             if f.wall_slide:
                 if f.flip and (f.last_move < 0 or act.move < 0):
-                    f.vx = WALL_JUMP_HORIZONTAL_VEL
-                    f.vy = WALL_JUMP_VERTICAL_VEL
-                    f.air_time = 5
+                    self._kick_wall(f, 1)
                     f.jumps = max(0, f.jumps - 1)
                     f.wall_jumps += 1
                     wj = 1
                     self._emit("wall_jump", fid=f.fighter_id, x=f.x, y=f.cy, dir=1)
                 elif (not f.flip) and (f.last_move > 0 or act.move > 0):
-                    f.vx = -WALL_JUMP_HORIZONTAL_VEL
-                    f.vy = WALL_JUMP_VERTICAL_VEL
-                    f.air_time = 5
+                    self._kick_wall(f, -1)
                     f.jumps = max(0, f.jumps - 1)
                     f.wall_jumps += 1
                     wj = 1
@@ -382,11 +388,15 @@ class DuelSim:
                 self._emit("land", fid=f.fighter_id, x=f.cx, y=f.y + PH, speed=fall_speed)
             f.air_time = 0
             f.jumps = 1
+            f.kick_y = None
 
         # Wall slide
         f.wall_slide = False
         if (f.col_right or f.col_left) and f.air_time > 4:
             f.wall_slide = True
+            if f.x != f.wall_x:  # another wall
+                f.wall_x = int(f.x)
+                f.kick_y = None
             f.vy = min(f.vy, WALL_SLIDE_MAX_SPEED)
             f.flip = not f.col_right
 
@@ -625,6 +635,7 @@ class DuelSim:
                                 attacker.vy = DUEL_STOMP_BOUNCE
                                 attacker.air_time = 5
                                 attacker.jumps = 1
+                                attacker.kick_y = None
                                 attacker.stomps += 1
                                 stomps[attacker.fighter_id] += 1
                                 hits[attacker.fighter_id] += 1

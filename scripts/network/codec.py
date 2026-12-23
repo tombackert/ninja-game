@@ -283,6 +283,9 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     "wall_jumps",
     # Protocol 10: the co-op bubble
     "bubble",
+    # Protocol 11: the wall last kicked off (scripts/wall_kick.py)
+    "wall_x",
+    "kick_y",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

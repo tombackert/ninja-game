@@ -38,6 +38,8 @@ def real_state(p) -> tuple:
         p.last_movement[0],
         p.breath,
         p.swim_cooldown,
+        p.wall_x,
+        p.kick_y,
     )
 
 
@@ -47,7 +49,7 @@ def set_state(p, s: tuple) -> None:
     p.velocity = [s[ph.VX], s[ph.VY]]
     p.air_time, p.jumps, p.wall_slide, p.dashing, p.flip = s[ph.AIR : ph.LASTM]
     p.last_movement = (s[ph.LASTM], 0)
-    p.breath, p.swim_cooldown = s[ph.BREATH], s[ph.SWIM]
+    p.breath, p.swim_cooldown, p.wall_x, p.kick_y = s[ph.BREATH :]
 
 
 def route_states(map_id, solids) -> list:

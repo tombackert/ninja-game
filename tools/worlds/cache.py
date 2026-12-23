@@ -26,6 +26,7 @@ import pickle
 from tools.worlds import physics as ph
 from tools.worlds import planner
 
+PHYSICS = ("physics.py", os.path.join("..", "..", "scripts", "wall_kick.py"))
 CACHE_DIR = os.path.join("out", "check", "cache")
 MARGIN = 3  # tiles round the stepped-from positions a step can read (neighbours, the hitbox, one step's travel)
 
@@ -189,8 +190,8 @@ class Store:
 
 
 def route_store(root: str = CACHE_DIR) -> Store:
-    return Store("route", code_version("physics.py", "planner.py", "route.py"), root)
+    return Store("route", code_version(*PHYSICS, "planner.py", "route.py"), root)
 
 
 def element_store(root: str = CACHE_DIR) -> Store:
-    return Store("element", code_version("physics.py", "planner.py", "route.py", "windows.py"), root)
+    return Store("element", code_version(*PHYSICS, "planner.py", "route.py", "windows.py"), root)

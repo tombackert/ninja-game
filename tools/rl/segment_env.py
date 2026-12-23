@@ -22,14 +22,14 @@ to a learned policy:
 - Human limits: the agent decides every `action_repeat` frames and sees the
   world as it was `reaction_delay` frames ago. Jump and dash are taps on the
   first frame of a decision, as a key press is. No gear and no weapon (the
-  player's own equipment from settings is ignored), and no dash wall climb:
-  a jump that would be one is dropped (players almost never use it, see
-  docs/design/level-building-findings.md section 4).
+  player's own equipment from settings is ignored), and no wall jump during a dash:
+  a jump that would be one is dropped (players almost never use it, and the
+  shipped policy was trained without it).
 
 Besides moves, the agent has one action that follows the route (with
 `route_action`): the planner knows the geometry, so what is left to learn is
 when to leave the route (dodging, waiting, killing). The route is planned
-once for the stretch without the dash wall climb, and around it a guide
+once for the stretch without wall jumps during a dash, and around it a guide
 (tools/rl/guide.py): the planner's move for states off the route, and by a
 flame jet for each point of its beat (both cached in tools/rl/cache/, built
 once per stretch). The action plays the route's next input while the player
@@ -123,7 +123,7 @@ from tools.worlds.planner import Waypoint, dash_climb_press, plan_segment  # noq
 from tools.worlds.route import PLANS_DIR, load_plan  # noqa: E402
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 FIXES = {"field": True, "water_key": True, "wait": True}
 GUIDE_ROUNDS = 3  # rounds (at most) of planning from the states the guide did not know ...
 MISS_STOP = True  # plans from them end where they reach the route (see guide._Reach)
@@ -131,8 +131,8 @@ GUIDE_GAIN = 0.03  # ... while the last one cut the share of frames it knew no w
 ENEMY_ROUNDS = 2  # rounds (at most) of planning from where the route action with the enemies in gets lost
 TIMED_LOOK = 60  # frames the guide's blind way is checked against the flames, for a timed plan
 STALL = 60  # frames without progress along the route after which the state counts as missed too
-# Planning the stretch once (cached): the route builder's tries, none with the
-# dash wall climb, in the agent's own decisions (a move held 4 or 8 frames)
+# Planning the stretch once (cached): the route builder's tries, none with a
+# wall jump during a dash, in the agent's own decisions (a move held 4 or 8 frames)
 ROUTE_TRIES = (
     {"weight": 5.0, "max_expand": 8000, "durations": guide.DURATIONS},
     {"weight": 5.0, "max_expand": 20000, "durations": guide.DURATIONS, **FIXES},
@@ -213,6 +213,8 @@ class StartState:
     wall_slide: bool
     breath: int
     swim_cooldown: int
+    wall_x: int
+    kick_y: int | None
 
 
 def _inputs(m: int, jump: bool, dash: bool) -> list:
@@ -262,6 +264,8 @@ def phys_state(p) -> tuple:
         p.last_movement[0],
         p.breath,
         p.swim_cooldown,
+        p.wall_x,
+        p.kick_y,
     )
 
 
@@ -276,6 +280,8 @@ def set_phys_state(p, s: tuple) -> None:
     p.last_movement = (s[ph.LASTM], 0)
     p.breath = s[ph.BREATH]
     p.swim_cooldown = s[ph.SWIM]
+    p.wall_x = s[ph.WALL_X]
+    p.kick_y = s[ph.KICK_Y]
 
 
 def plan_start(level: int, start: int) -> tuple[tuple, bool]:
@@ -297,7 +303,7 @@ def _cache_key(level: int) -> str:
 
 def human_route(level: int, start: int, span: int, log=print) -> list:
     """Inputs from the start of segment `start` through its next `span`
-    waypoints, planned without the dash wall climb, in the agent's decisions.
+    waypoints, planned without wall jumps during a dash, in the agent's decisions.
     Cached in CACHE_DIR, keyed by the stored plan, so a re-planned level is
     planned again."""
     plan, _starts = route_starts(level)
@@ -319,7 +325,9 @@ def human_route(level: int, start: int, span: int, log=print) -> list:
             if res.ok:
                 break
         if not res.ok:
-            raise RuntimeError(f"level {level}: waypoint '{wp.label}' is not reachable without the dash wall climb")
+            raise RuntimeError(
+                f"level {level}: waypoint '{wp.label}' is not reachable without wall jumps during a dash"
+            )
         log(f"[route] level {level} '{wp.label}': {len(res.frames)} frames ({res.expanded:,} nodes)")
         for m, j, d in res.frames:
             s, down, _dead = ph.apply_frame(s, m, j, d, solids)
@@ -504,6 +512,8 @@ def _capture(p, frame: int) -> StartState:
         bool(p.wall_slide),
         getattr(p, "breath", 0),
         getattr(p, "swim_cooldown", 0),
+        p.wall_x,
+        p.kick_y,
     )
 
 
@@ -523,11 +533,13 @@ def route_starts(level: int) -> tuple[dict, list]:
     g.load_level(level)
     g.enemies.clear()
     p = g.player
-    begins = {start: i for i, (start, _n) in enumerate(plan["segments"])}
+    begins: dict = {}  # frame -> its segments: one that is reached at once shares its frame with the next
+    for i, (start, _n) in enumerate(plan["segments"]):
+        begins.setdefault(start, []).append(i)
     starts: list = [None] * len(plan["segments"])
     for f, (m, jump, dash) in enumerate(plan["frame_list"]):
-        if f in begins:
-            starts[begins[f]] = _capture(p, f)
+        for i in begins.get(f, ()):
+            starts[i] = _capture(p, f)
         g.apply_inputs(_inputs(m, jump, dash))
         g.step()
         if g.dead:
@@ -741,7 +753,7 @@ class SegmentEnv:
         self.end = handoff_end(self.plan["waypoints"], start, span)  # exclusive: waypoints start .. end-1
         self.waypoints = self.plan["waypoints"][start : self.end]
         self.solids = terrain(level)
-        # The stretch's own route (no dash wall climb) and the state before each of its frames
+        # The stretch's own route (no wall jump during a dash) and the state before each of its frames
         self.start_state, _down = plan_start(level, start)
         self.span = self.end - start
         self.route_frames = human_route(level, start, self.span)
@@ -998,7 +1010,7 @@ class SegmentEnv:
                 m, jump, dash = self.actions[action]
                 jump, dash = jump and k == 0, dash and k == 0
                 if jump and dash_climb_press(phys_state(p), dash, self.solids):
-                    jump = False  # no dash wall climb
+                    jump = False  # no wall jump during a dash
             g.apply_inputs(_inputs(m, jump, dash))
             self._sim_step()
             self.frames += 1
@@ -1706,7 +1718,7 @@ class SegmentEnv:
                             if owner is target:
                                 moves = moves[: k + 1]  # then the guide's way
                             if not dashing:  # Player.stomp
-                                s = s[: ph.VY] + (STOMP_BOUNCE_VELOCITY, 5) + s[ph.AIR + 1 :]
+                                s = s[: ph.VY] + (STOMP_BOUNCE_VELOCITY, 5) + s[ph.AIR + 1 : ph.KICK_Y] + (None,)
                             continue
                 if dashing or not getattr(path, "hurts", True):
                     continue
