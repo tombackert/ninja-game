@@ -18,7 +18,7 @@ starts, or that the element's last waypoint is its own exit.
 all over a void) and rates it with `windows.profile_built`. The result per
 parameter point: narrowest window, played-safe seconds, the presses with
 their windows and fatal shares, presses of 4 frames or less, exposed presses,
-dashes and trick element (the dash wall climb), and the program itself.
+dashes and trick element (needs a wall jump during a dash), and the program itself.
 `grid(kind, points)` measures many points at once; results are cached in
 tools/worlds/library_data/<kind>.json under a hash of the model's code.
 

@@ -1,12 +1,14 @@
-"""The rating plays as players play: no dash wall climb (docs/design/level-building-process.md, step 3)."""
+"""The rating plays as players play: no wall jump during a dash (docs/design/level-building-process.md,
+step 3 and section 4.6)."""
 
 import os
+
+import pytest
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("NINJA_GAME_TESTING", "1")
 
 from tools.worlds import physics as ph  # noqa: E402
-from tools.worlds import route  # noqa: E402
 from tools.worlds import windows as W  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
 from tools.worlds.planner import Waypoint, dash_climb_press, dash_climbs, plan_segment  # noqa: E402
@@ -35,7 +37,7 @@ def _on_the_wall(solids):
     return s
 
 
-def test_a_wall_jump_during_an_active_dash_is_the_trick():
+def test_which_presses_are_a_wall_jump_during_a_dash():
     solids = _block(8)
     wall = _on_the_wall(solids)
     assert not dash_climb_press(wall, False, solids)  # a plain wall jump
@@ -47,17 +49,16 @@ def test_a_wall_jump_during_an_active_dash_is_the_trick():
     assert not dash_climb_press(_standing(solids), True, solids)  # a jump off the ground
 
 
-def test_the_planner_climbs_a_tall_block_only_with_the_trick():
+@pytest.mark.parametrize("no_dash_climb", [False, True])
+def test_a_tall_block_is_not_climbed_at_all(no_dash_climb):
     solids = _block(6)
     s = _standing(solids)
     goal = Waypoint(15, 13, 17, 13, ground=True)
-    full = plan_segment(s, goal, solids, weight=5.0, max_expand=20000, kill_y=solids.kill_y)
-    assert full.ok and dash_climbs(s, full.frames, solids) > 0
-    player = plan_segment(s, goal, solids, weight=5.0, max_expand=20000, kill_y=solids.kill_y, no_dash_climb=True)
-    assert not player.ok
+    res = plan_segment(s, goal, solids, weight=5.0, max_expand=20000, kill_y=solids.kill_y, no_dash_climb=no_dash_climb)
+    assert not res.ok
 
 
-def test_a_low_block_is_climbed_without_the_trick():
+def test_a_low_block_is_climbed_without_a_wall_jump_during_a_dash():
     solids = _block(3)
     s = _standing(solids)
     goal = Waypoint(15, 16, 17, 16, ground=True)
@@ -65,36 +66,37 @@ def test_a_low_block_is_climbed_without_the_trick():
     assert choice is not None and dash_climbs(s, choice.frames, solids) == 0
 
 
-def test_seeds_that_use_the_trick_are_left_out():
-    solids = _block(6)
+def test_seeds_with_a_wall_jump_during_a_dash_are_left_out():
+    solids = _block(4)
     s = _standing(solids)
-    goal = Waypoint(15, 13, 17, 13, ground=True)
-    trick = plan_segment(s, goal, solids, weight=5.0, max_expand=20000, kill_y=solids.kill_y).frames
-    assert W.most_forgiving(s, [goal], solids, seeds=[trick], dash_climb=False, nodes=2000) is None
-    with_it = W.most_forgiving(s, [goal], solids, seeds=[trick], dash_climb=True, nodes=2000)
-    assert with_it is not None
+    goal = Waypoint(15, 15, 17, 15, ground=True)
+    seed = plan_segment(s, goal, solids, weight=5.0, max_expand=20000, kill_y=solids.kill_y).frames
+    assert dash_climbs(s, seed, solids) > 0
+    choice = W.most_forgiving(s, [goal], solids, seeds=[seed], dash_climb=False, nodes=2000)
+    assert choice is None or dash_climbs(s, choice.frames, solids) == 0
+    assert W.most_forgiving(s, [goal], solids, seeds=[seed], dash_climb=True, nodes=2000) is not None
 
 
-def _tall_block_level(h: int) -> Level:
+def test_an_element_that_needs_a_wall_jump_during_a_dash_is_flagged_and_rated_with_it(monkeypatch):
     lv = Level(996, "stone")
     lv.rect(-10, 20, 40, 21)
-    lv.rect(15, 20 - h, 17, 19)
+    lv.rect(15, 16, 17, 19)
     lv.spawn(10, 19)
-    lv.wp(15, 19 - h, 17, 19 - h, ground=True, label="block top")
+    lv.wp(15, 15, 17, 15, ground=True, label="block top")
     lv.wp(25, 19, 27, 19, ground=True, label="beyond")
-    return lv
+    search = W.most_forgiving
 
+    def only_with_it(s, goals, solids, **kw):
+        """As if the search found no other way up the block."""
+        if goals[0].label == "block top" and not kw["dash_climb"]:
+            return None
+        return search(s, goals, solids, **kw)
 
-def test_an_element_that_needs_the_trick_is_flagged_and_rated_with_it(monkeypatch):
-    # a smaller budget for the deep search, so the test stays quick
-    monkeypatch.setattr(route, "TRIES", tuple((n, {**kw, "max_expand": 3000}) for n, kw in route.TRIES))
-    lv = _tall_block_level(6)
+    monkeypatch.setattr(W, "most_forgiving", only_with_it)
     r = W.profile_built(lv, dash_climb=False)
-    assert r is not None
-    assert r["trick_elements"] == ["block top"]
-    full = W.profile_built(lv, dash_climb=True)
-    assert full["trick_elements"] == []
+    assert r is not None and r["trick_elements"] == ["block top"]
+    assert W.profile_built(lv, dash_climb=True)["trick_elements"] == []
 
 
-def test_the_rating_plays_without_the_trick_by_default():
+def test_the_rating_plays_without_them_by_default():
     assert W.DASH_CLIMB is False

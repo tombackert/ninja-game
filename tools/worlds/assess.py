@@ -545,7 +545,9 @@ def main() -> int:
     ap.add_argument("--json", default=None)
     ap.add_argument("--jobs", type=int, default=1, help="levels rated at once (--windows, --calibrate)")
     ap.add_argument(
-        "--dash-climb", action="store_true", help="let the rating's search use the dash wall climb (for comparison)"
+        "--dash-climb",
+        action="store_true",
+        help="let the rating's search use wall jumps during a dash (for comparison)",
     )
     args = ap.parse_args()
     climb = True if args.dash_climb else None

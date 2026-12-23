@@ -15,8 +15,8 @@ through them (scripts/menu_demo.py, path_at).
 Every window of CLIP_FRAMES frames (starting anywhere but mid-dash) is rated
 by its action: enemies killed, jumps and air time, ground covered; walking
 back and forth and standing about count against it. Left out are windows
-with a life lost, a death or the flag, the dash-climb trick (a dash into a
-wall slide), more than MAX_TURNS turns, where a wall or floor holds the
+with a life lost, a death or the flag, the dash wall climb of older runs (a dash
+into a wall slide; the game has it no more), more than MAX_TURNS turns, where a wall or floor holds the
 ninja off the recorded path (a changed map), and anything in the last part
 of a level (SPOILER_TAIL): the menu should not show how a level ends.
 
@@ -160,13 +160,13 @@ def play(demo, clip: dict, frames: int) -> list:
 
 MAX_TURNS = 3  # direction changes a clip may have: clean scenes, not back and forth
 MAX_IDLE = 45  # frames standing about
-CLIMB_WINDOW = 12  # a dash this close before a wall slide is the dash-climb trick
+CLIMB_WINDOW = 12  # a dash this close before a wall slide may be the old dash wall climb
 
 
 def score(records: list, frames: list, s: int, n: int, track: dict) -> float | None:
     """How good a clip frames s..s+n make; None if it must not be shown: a
     hit, a life lost or a death (in the recording or the replay), the
-    dash-climb trick, back and forth, or standing about."""
+    old dash wall climb, back and forth, or standing about."""
     window = records[s : s + n]
     if len(window) < n:
         return None
