@@ -10,8 +10,9 @@ os.environ.setdefault("NINJA_GAME_TESTING", "1")
 
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import windows as W  # noqa: E402
-from tools.worlds.builder import Level  # noqa: E402
+from tools.worlds.mapfile import MapLevel  # noqa: E402
 from tools.worlds.planner import Waypoint, dash_climb_press, dash_climbs, plan_segment  # noqa: E402
+from tools.worlds.route import LEAD_IN, load_plan  # noqa: E402
 
 
 def _block(h: int) -> ph.Terrain:
@@ -77,25 +78,22 @@ def test_seeds_with_a_wall_jump_during_a_dash_are_left_out():
     assert W.most_forgiving(s, [goal], solids, seeds=[seed], dash_climb=True, nodes=2000) is not None
 
 
-def test_an_element_that_needs_a_wall_jump_during_a_dash_is_flagged_and_rated_with_it(monkeypatch):
-    lv = Level(996, "stone")
-    lv.rect(-10, 20, 40, 21)
-    lv.rect(15, 16, 17, 19)
-    lv.spawn(10, 19)
-    lv.wp(15, 15, 17, 15, ground=True, label="block top")
-    lv.wp(25, 19, 27, 19, ground=True, label="beyond")
-    search = W.most_forgiving
-
-    def only_with_it(s, goals, solids, **kw):
-        """As if the search found no other way up the block."""
-        if goals[0].label == "block top" and not kw["dash_climb"]:
-            return None
-        return search(s, goals, solids, **kw)
-
-    monkeypatch.setattr(W, "most_forgiving", only_with_it)
-    r = W.profile_built(lv, dash_climb=False)
-    assert r is not None and r["trick_elements"] == ["block top"]
-    assert W.profile_built(lv, dash_climb=True)["trick_elements"] == []
+def test_an_element_that_needs_a_wall_jump_during_a_dash_is_flagged_and_rated_with_it():
+    """The jump up to a ledge of level 3, from where its planned route stands before it."""
+    solids = MapLevel.load(3).solids()
+    plan = load_plan(3)
+    at = next(i for i, wp in enumerate(plan["waypoints"]) if wp.label == "13;-55")
+    start, n = plan["segments"][at]
+    s = ph.spawn_state(*plan["spawn"])
+    for f in plan["frame_list"][:start]:
+        s, down, _dead = ph.apply_frame(s, *f, solids)
+    assert down
+    frames = [(0, False, False)] * LEAD_IN + plan["frame_list"][start : start + n]
+    route = solids, (s[ph.X], s[ph.Y]), [plan["waypoints"][at]], frames, [(LEAD_IN, n)]
+    (el,) = W.analyse_route(*route, dash_climb=False)
+    assert el.trick and dash_climbs(el.start, el.frames, solids) > 0
+    (el,) = W.analyse_route(*route, dash_climb=True)
+    assert not el.trick
 
 
 def test_the_rating_plays_without_them_by_default():
