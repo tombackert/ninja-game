@@ -379,10 +379,8 @@ def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
         seed.set_at((1, 0), (tr, tr, tr))
         seed.set_at((0, 1), (bl, bl, bl))
         seed.set_at((1, 1), (br, br, br))
-        # smoothscale puts the seed's pixel centers at a quarter and three
-        # quarters of the way: the middle half runs from corner to corner
-        big = pygame.transform.smoothscale(seed, (size * 2, size * 2))
-        grad = _GRADIENTS[(corners, size)] = big.subsurface((size // 2, size // 2, size, size)).copy()
+        # smoothscale runs from the seed's first pixel to its last, so from corner to corner
+        grad = _GRADIENTS[(corners, size)] = pygame.transform.smoothscale(seed, (size, size))
     return grad
 
 

@@ -139,6 +139,14 @@ def test_a_dense_chunk_shows_the_same_ground_as_the_plain_one() -> None:
     assert key in tilemap._render_chunks and (*key, hd.DENSITY) in tilemap._render_chunks
 
 
+def test_shade_runs_on_from_tile_to_tile_without_a_step() -> None:
+    """Neighbours share their corners' shades, so they must also meet in the same gray."""
+    for size in (16, 32):
+        left, right = dressing.gradient((100, 96, 100, 96), size), dressing.gradient((96, 88, 96, 88), size)
+        assert left.get_at((0, 5))[0] == 255  # as bright as the unshaded tile before it
+        assert left.get_at((size - 1, 5)) == right.get_at((0, 5))
+
+
 def test_shade_gradients_of_both_sizes_live_side_by_side() -> None:
     corners = (100, 60, 60, 20)
     small, big = dressing.gradient(corners, 16), dressing.gradient(corners, 32)
