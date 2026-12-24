@@ -494,9 +494,8 @@ class Boss:
         from scripts.collectables import HEART_IMAGE, Heart
 
         spot = [self.arena.centerx - 8, self.floor - 20]
-        if tuple(spot) not in self.game.hearts_taken:
-            self.game.cm.hearts.append(Heart(spot, item_fx.image(HEART_IMAGE)))
-            self._sparks(6, (spot[0] + 8, spot[1] + 8))
+        self.game.cm.hearts.append(Heart(spot, item_fx.image(HEART_IMAGE)))  # in every fight anew
+        self._sparks(6, (spot[0] + 8, spot[1] + 8))
 
     def _spill_coins(self) -> None:
         """A shower of coins; once they fall, the ninja picks them up like any other."""
