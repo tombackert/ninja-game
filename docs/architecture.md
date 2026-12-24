@@ -271,7 +271,7 @@ ninja-game/
 ---
 ## 11. Future Directions
 
-Active feature ideas, level-pipeline follow-ups, and technical debt items are tracked in [`docs/backlog.md`](backlog.md).
+Active feature ideas, level-pipeline follow-ups, and technical debt items are tracked in [`docs/backlog.md`](backlog.md), finished ones in [`docs/backlog-done.md`](backlog-done.md).
 - **Profiling Tool Panel:** In-game performance analysis.
 - **Full Localization:** Complete translation support with language selection UI.
 
