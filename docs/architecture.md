@@ -105,6 +105,7 @@ A critical pillar of the architecture is **Determinism**, enabling Ghosts, Repla
 - `EntitySnapshot.owner_id`: Player ID who controls this entity (for multiplayer authority).
 - `ProjectileSnapshot.id`: Unique projectile identifier.
 - `ProjectileSnapshot.owner_id`: Player ID who fired the projectile.
+- `ProjectileSnapshot.max_range`, `traveled`: Range and distance flown, so that clients end a shot where the server does.
 
 **Delta Compression (ID-Based):**
 The delta system uses ID-based matching instead of index-based:
@@ -119,7 +120,7 @@ This allows proper delta compression even when entities are reordered or dynamic
 AI logic is decoupled from Entity classes using a **Strategy Pattern**.
 - **Policy Interface:** `scripts/ai/core.py`. Defines `decide(entity, context) -> intentions`.
 - **Enemy kinds** (`scripts/enemy_kinds.py`): each kind has fixed numbers (speed, bullet speed, sight, fire period, hurts on touch) and a behavior in `scripts/ai/behaviors.py`. The map stores the kind as the enemy spawner's variant, so the editor places a kind by its spawner image and old maps (variant 1) keep the gunner.
-    - `gunner` (1, red): wanders, stops, fires along its line of sight (range: just past the frame edge).
+    - `gunner` (1, red): wanders, stops, fires along its line of sight (sight: just past the frame edge). Its bullets and the turret's fly as far as they see (`max_range`, 264 px), dimming over the last third.
     - `patrol` (2, amber): walks its platform edge to edge without a pause; no gun, hurts on touch.
     - `turret` (3, steel): stands, turns to the player, fires on a fixed beat after a wind-up.
     - `chaser` (4, purple): wakes when the player comes near and runs at them; stops at edges; hurts on touch.

@@ -36,6 +36,7 @@ class EnemyKind:
     bullet_speed: float = 0.0  # px per frame; 0: carries no gun
     sight_x: int = 0  # fires only at a player this close horizontally (px) ...
     sight_y: int = 0  # ... and vertically
+    max_range: float | None = None  # px a shot flies before it fizzles out; None: no limit
     fire_period: int = 0  # turret: frames between shots
     contact: bool = False  # touching it costs a life (unless dashing)
     hop_period: int = 0  # jumper: frames on the ground between hops
@@ -53,10 +54,17 @@ class EnemyKind:
 # Half the default close view (480 px -> 240 px) plus a small margin: an enemy
 # engages right as it enters the screen, never sniping from far off-screen.
 SIGHT_X = 264
+# A bullet flies as far as its shooter sees: it still reaches a player who stands
+# where the enemy opens fire, and hits nobody further off.
+BULLET_RANGE = SIGHT_X
 
-GUNNER = EnemyKind("gunner", 1, "gunner", speed=0.6, bullet_speed=1.9, sight_x=SIGHT_X, sight_y=20)
+GUNNER = EnemyKind(
+    "gunner", 1, "gunner", speed=0.6, bullet_speed=1.9, sight_x=SIGHT_X, sight_y=20, max_range=BULLET_RANGE
+)
 PATROL = EnemyKind("patrol", 2, "patrol", speed=0.6, contact=True)
-TURRET = EnemyKind("turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=28, fire_period=96)
+TURRET = EnemyKind(
+    "turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=28, max_range=BULLET_RANGE, fire_period=96
+)
 CHASER = EnemyKind("chaser", 4, "chaser", speed=1.0, sight_x=144, sight_y=36, contact=True)
 JUMPER = EnemyKind("jumper", 5, "jumper", speed=0.7, contact=True, hop_period=50, hop_velocity=-2.6)
 # A turret on its feet: paces 5 tiles (2.5 to either side) and lobs stars over

@@ -392,6 +392,8 @@ def test_a_player_expects_the_shot_of_an_aiming_gunner():
     assert x == gunner.rect().centerx + 8
     path = env._shot_path(x, y, vx, vy, grav, f)
     assert path[3] is None and path[5] is not None  # in the air from frame 6 on
+    path = env._shot_path(x, y, vx, vy, grav, 0, left=3.5 * vx)
+    assert path[2] is not None and path[3] is None  # its range ends in the fourth frame
     gunner.aim_timer = 0  # not aiming: no shot expected yet
     armed = [a for a in env._walker_snapshot()[2] if a[0] is gunner]
     assert env._expected_shots(armed, age=0) == []

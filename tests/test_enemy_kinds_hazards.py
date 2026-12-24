@@ -172,6 +172,51 @@ def test_bullet_speed_is_the_kinds_not_the_levels(game, level):
         settings._selected_level = old
 
 
+def fire_right(g, kind):
+    """The shot an enemy of `kind` at x tile 12 fires to the right."""
+    e = enemy_at(g, 12, kind)
+    intent = {"throw": (2.0, -2.2)} if kind == "thrower" else {"shoot": True, "shoot_direction": 1}
+    e.policy = type("P", (), {"decide": lambda self, ent, ctx: intent})()
+    e.update(g.tilemap)
+    (shot,) = g.projectiles
+    return shot
+
+
+@pytest.mark.parametrize("kind", ["gunner", "turret"])
+def test_a_bullet_fades_and_ends_at_its_kinds_range(game, kind):
+    shot = fire_right(game, kind)
+    start, max_range = shot["pos"][0], KINDS[kind].max_range
+    fresh = next(game.projectiles.get_draw_commands())[0]
+    while len(game.projectiles):
+        x = shot["pos"][0]
+        faded = next(game.projectiles.get_draw_commands())[0]
+        game.projectiles.update(game.tilemap, [], [])
+    assert max_range - KINDS[kind].bullet_speed <= x - start < max_range
+    assert fresh.get_alpha() is None and 100 <= faded.get_alpha() < 200  # dimmed, but still to be seen
+
+
+def test_a_throwers_star_has_no_range(game):
+    assert KINDS["thrower"].max_range is None
+    assert fire_right(game, "thrower")["max_range"] is None
+
+
+@pytest.mark.parametrize("kind", ["gunner", "turret"])
+@pytest.mark.parametrize("side", [-1, 1])
+def test_a_bullet_reaches_a_player_at_the_edge_of_sight_and_no_further(game, kind, side):
+    p, sight = game.player, KINDS[kind].sight_x
+    e = enemy_at(game, 20, kind)
+    for gap, hits in ((sight - 1, 1), (sight + 24, 0)):
+        p.pos[0] = e.pos[0] + side * gap
+        p.invulnerable = 0
+        r = e.rect()
+        speed = side * e.kind.bullet_speed
+        game.projectiles.spawn(r.centerx + side * 8, r.centery, speed, "enemy", max_range=e.kind.max_range)
+        hit = 0
+        while len(game.projectiles):
+            hit += game.projectiles.update(game.tilemap, [p], [])["hits_player"]
+        assert hit == hits
+
+
 def test_unarmed_kinds_never_fire(game):
     e = enemy_at(game, 12, "patrol")
     e.policy = type("P", (), {"decide": lambda self, ent, ctx: {"shoot": True, "shoot_direction": 1}})()
