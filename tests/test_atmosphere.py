@@ -6,7 +6,7 @@ import os
 import pygame
 import pytest
 
-from scripts.atmosphere import WORLDS, Atmosphere, vignette, world_for
+from scripts.atmosphere import WORLDS, Atmosphere, look_for, vignette, world_for
 from scripts.renderer import Renderer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,11 +26,12 @@ def test_every_map_background_has_a_world():
         with open(os.path.join(ROOT, "data", "maps", name)) as f:
             meta = json.load(f).get("meta_data", {})
         bg = meta.get("background")
-        world = world_for(bg)
+        look = look_for(bg)
         # An unknown background falls back to the sky: only the default may
         if bg is not None:
-            assert WORLDS[world]["background"] == bg, name
-        seen.add(world)
+            assert WORLDS[look]["background"] == bg, name
+        assert world_for(bg) in WORLDS
+        seen.add(look)
     assert seen == set(WORLDS)
 
 

@@ -121,6 +121,7 @@ class Tilemap:
     _max_solid_y: int | None = None
     _min_solid_x: int | None = None
     boss = None
+    scenery: list = []
     barriers: dict[tuple[int, int], dict] = {}
 
     def __init__(self, game, tile_size=16):
@@ -139,6 +140,7 @@ class Tilemap:
         self.route = []
         self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
         self.boss = None  # the level's boss and his hall (scripts/boss.py)
+        self.scenery = []  # [sprite of data/images/shrine/, column, ground row]: torii along a path
         self.barriers = {}  # tiles made solid for a while (set_barrier)
         self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
         self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
@@ -366,6 +368,15 @@ class Tilemap:
             for dx, dy in NEIGHBOR_OFFSET:
                 self._rects_around_cache.pop((x - dx, y - dy), None)
 
+    def is_bare(self, x: int, y: int) -> bool:
+        """Tile (x, y) is set by hand and stays free of the decor that grows by
+        itself: a boss's hall (scripts/shrine_hall.py), the scenery's places."""
+        if self.boss:
+            x0, y0, x1, y1 = self.boss["arena"]
+            if x0 - 3 <= x <= x1 + 3 and y0 - 7 <= y <= y1 + 1:
+                return True
+        return any(abs(x - sx) <= 2 and sy - 5 <= y <= sy for _, sx, sy in self.scenery)
+
     def extract(self, id_pairs, keep=False):
         pairs = set(id_pairs)
         if not pairs:
@@ -524,6 +535,8 @@ class Tilemap:
             tilemap_data["hints"] = self.hints
         if self.boss:
             tilemap_data["boss"] = self.boss
+        if self.scenery:
+            tilemap_data["scenery"] = self.scenery
         # Persist version inside meta_data for forward detection
         meta_data["version"] = self.version
         game_state["meta_data"] = meta_data
@@ -572,6 +585,7 @@ class Tilemap:
             self.route = map_data.get("route", [])
             self.hints = map_data.get("hints", [])
             self.boss = map_data.get("boss")
+            self.scenery = map_data.get("scenery", [])
             self.barriers = {}
             self._dress = None
             self._water_renderer = None

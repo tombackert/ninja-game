@@ -6,8 +6,8 @@ outline, automatically receiving water godrays and front water tint when
 submerged, and lit by ``compose_lit`` in ``cave`` / ``deep``):
 
 - **Handcrafted pixel-art craft across all 6 worlds**:
-  - ``sky``: fluted limestone temple columns, ivy-draped citadel ramparts,
-    voussoir archways, and curved vermilion-cedar shrine Torii gates.
+  - ``sky``: a Japanese shrine's lacquered pillars, torii, garden walls with
+    tiled roofs, bamboo fences and clan banners, as sprites (scripts/shrine.py).
   - ``desert``: carved lotus-capital sandstone columns, stepped desert
     crenellations, pointed palace archways, and windblown sand drifts.
   - ``mars``: riveted steel truss columns with 3D X-bracing, chamfered
@@ -46,6 +46,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
+from scripts import hd, shrine
 from scripts.tilemap import PHYSICS_TILES
 
 # Game view size in base pixels (matches atmosphere.VIEW_W / VIEW_H)
@@ -971,163 +972,8 @@ def _draw_pillar(
 
 
 # ---------------------------------------------------------------------------
-# Handcrafted Shrine Torii (Sky), Armored Bulkhead (Mars), Arches & Ruins
+# Armored Bulkhead (Mars), Arches & Ruins
 # ---------------------------------------------------------------------------
-
-
-def _draw_torii(
-    surf: pygame.Surface,
-    x0: int,
-    total_w: int,
-    y_base: int,
-    gate_h: int,
-    seg_x: int,
-    ty_floor: int,
-    pal: _ArchPalette,
-) -> None:
-    """Weathered vermilion-cedar shrine Torii gate with curved upturned kasagi
-    eaves, slate cap, gakuzuka plaque, shimenawa rope, shide charms, and mossy
-    stone kamebara footings."""
-    a = pal.alpha
-    c_ct = _rgba(pal.contour, a)
-    c_sh = _rgba(pal.shadow, a)
-    c_mid = _rgba(pal.mid, a)
-    c_lt = _rgba(pal.light, a)
-    c_hi = _rgba(pal.highlight, a)
-    c_rd = _rgba(pal.recess_deep, a)
-    # Vermilion-cedar timber ramp
-    c_wd = _rgba(pal.accent_dark, a)
-    c_wm = _rgba(pal.accent, a)
-    c_wl = _rgba(pal.accent_light, a)
-    # Dark weathered wood outline (rich warm umber-slate)
-    c_wo = (72, 40, 44, a)
-
-    y_top = y_base - gate_h
-    post_w = 5
-    inset = max(6, min(10, total_w // 6))
-    post_l = x0 + inset
-    post_r = x0 + total_w - inset - post_w
-    if post_r - post_l < 14:
-        post_l = x0 + 5
-        post_r = x0 + total_w - 5 - post_w
-
-    # 1. Sculpted tapered stone kamebara footings anchored into the platform
-    for px in (post_l, post_r):
-        # Upper collar ring (narrower)
-        _draw_rect(surf, px - 1, y_base - 6, post_w + 2, 2, c_mid)
-        _draw_rect(surf, px - 1, y_base - 6, post_w + 2, 1, c_lt)
-        _set_px(surf, px, y_base - 6, c_hi)
-        _draw_rect(surf, px - 1, y_base - 6, 1, 2, c_ct)
-        _draw_rect(surf, px + post_w, y_base - 6, 1, 2, c_ct)
-        _draw_rect(surf, px - 1, y_base - 7, post_w + 2, 1, c_ct)
-        # Wide stepped lower plinth
-        _draw_rect(surf, px - 2, y_base - 4, post_w + 4, 4, c_mid)
-        _draw_rect(surf, px - 2, y_base - 4, post_w + 4, 1, c_lt)
-        _set_px(surf, px - 1, y_base - 4, c_hi)
-        _draw_rect(surf, px - 1, y_base - 2, post_w + 2, 2, c_sh)
-        _draw_rect(surf, px - 2, y_base - 4, 1, 4, c_ct)
-        _draw_rect(surf, px + post_w + 1, y_base - 4, 1, 4, c_ct)
-
-    # 2. Sturdy weathered vermilion-cedar hashira posts (cylindrical 3-tone shading)
-    post_top = y_top + 6
-    post_h = max(8, (y_base - 6) - post_top)
-    for pi, px in enumerate((post_l, post_r)):
-        _draw_rect(surf, px, post_top, post_w, post_h, c_wm)
-        _draw_rect(surf, px, post_top, 1, post_h, c_wo)
-        _draw_rect(surf, px + 1, post_top, 1, post_h, c_wl)
-        _draw_rect(surf, px + post_w - 2, post_top, 1, post_h, c_wd)
-        _draw_rect(surf, px + post_w - 1, post_top, 1, post_h, c_wo)
-        # Subtle vertical timber grain / weathered dark rings
-        gh = _tile_hash(seg_x + pi, ty_floor, 307)
-        for gy in range(post_top + 4, y_base - 8, 6):
-            if ((gh >> (gy % 8)) & 1) == 0:
-                _set_px(surf, px + 2, gy, c_wd)
-        # Decorative collar rings near top of post (daiwa)
-        _draw_rect(surf, px - 1, post_top + 1, post_w + 2, 2, c_wo)
-        _draw_rect(surf, px, post_top + 1, 2, 1, c_wl)
-
-    # 3. Lower tie beam (nuki) extending past both posts with end-wedges (kusabi)
-    nuki_y = y_top + 12
-    nuki_x = post_l - 5
-    nuki_w = (post_r - post_l) + post_w + 10
-    _draw_rect(surf, nuki_x, nuki_y, nuki_w, 4, c_wm)
-    _draw_rect(surf, nuki_x, nuki_y, nuki_w, 1, c_wl)
-    _draw_rect(surf, nuki_x, nuki_y + 3, nuki_w, 1, c_wo)
-    _draw_rect(surf, nuki_x, nuki_y, 1, 4, c_wo)
-    _draw_rect(surf, nuki_x + nuki_w - 1, nuki_y, 1, 4, c_wo)
-    # Darker wooden kusabi wedges where nuki pierces each post + cast shadow below
-    for px in (post_l, post_r):
-        _draw_rect(surf, px - 1, nuki_y - 1, post_w + 2, 1, c_wo)
-        _draw_rect(surf, px, nuki_y + 4, post_w, 2, c_wd)
-
-    # 4. Central framed gakuzuka nameplate plaque between nuki and kasagi
-    mid_cx = (post_l + post_r + post_w) // 2
-    plaque_x = mid_cx - 3
-    plaque_y = y_top + 6
-    plaque_h = max(4, nuki_y - plaque_y)
-    _draw_rect(surf, plaque_x, plaque_y, 7, plaque_h, c_wo)
-    _draw_rect(surf, plaque_x + 1, plaque_y + 1, 5, max(1, plaque_h - 2), c_rd)
-    # Subtle muted gold/cream calligraphic emblem pixels inside tablet
-    _set_px(surf, mid_cx, plaque_y + 2, c_hi)
-    if plaque_h >= 6:
-        _set_px(surf, mid_cx, plaque_y + 3, c_lt)
-        _set_px(surf, mid_cx - 1, plaque_y + 3, c_wl)
-        _set_px(surf, mid_cx + 1, plaque_y + 3, c_wl)
-
-    # 5. Graceful curved upturned kasagi lintel + dark slate-blue shimaki roof cap
-    span_x = post_l - 8
-    span_w = (post_r - post_l) + post_w + 16
-    # Under-lintel cedar beam (shimaki)
-    _draw_rect(surf, span_x + 1, y_top + 4, span_w - 2, 3, c_wm)
-    _draw_rect(surf, span_x + 2, y_top + 4, span_w - 4, 1, c_wl)
-    _draw_rect(surf, span_x + 1, y_top + 6, span_w - 2, 1, c_wo)
-    # Dark slate tiled roof cap curving gently upward at both eaves
-    for dx in range(span_w):
-        # Curve lift: 0 across center, +1 near ends, +2 at outer 3px eave tips
-        edge_d = min(dx, span_w - 1 - dx)
-        lift = 2 if edge_d < 3 else (1 if edge_d < 7 else 0)
-        ry = y_top + 2 - lift
-        _draw_rect(surf, span_x + dx, ry, 1, 3, c_ct)
-        _set_px(surf, span_x + dx, ry, c_lt if edge_d > 1 else c_hi)
-        _set_px(surf, span_x + dx, ry + 1, c_sh)
-        if lift > 0:
-            # Fill cedar underside curving up under the upturned eave tip
-            _draw_rect(surf, span_x + dx, ry + 3, 1, lift, c_wm if edge_d >= 2 else c_wd)
-            _set_px(surf, span_x + dx, ry + 3 + lift, c_wo)
-    # Crisp outer tips of upturned eaves
-    _set_px(surf, span_x - 1, y_top, c_ct)
-    _set_px(surf, span_x + span_w, y_top, c_ct)
-
-    # 6. Delicate draped shimenawa rope under the nuki with tiny paper shide charms
-    rope_x0 = post_l + post_w
-    rope_x1 = post_r - 1
-    rope_span = rope_x1 - rope_x0
-    if rope_span >= 12:
-        c_rope = _rgba(pal.light, a)
-        c_rope_sh = _rgba(pal.shadow, a)
-        c_shide = _rgba(pal.highlight, a)
-        for rx in range(rope_x0, rope_x1 + 1):
-            t = (rx - rope_x0) / max(1, rope_span)
-            sag = round(math.sin(t * math.pi) * 3.0)
-            ry = nuki_y + 4 + sag
-            _set_px(surf, rx, ry, c_rope)
-            if sag >= 2:
-                _set_px(surf, rx, ry + 1, c_rope_sh)
-        # Three tiny zigzag shide paper charms hanging from the rope
-        for frac in (0.25, 0.5, 0.75):
-            sx = rope_x0 + round(rope_span * frac)
-            sag = round(math.sin(frac * math.pi) * 3.0)
-            sy = nuki_y + 5 + sag
-            _set_px(surf, sx, sy, c_shide)
-            _set_px(surf, sx + 1, sy + 1, c_shide)
-            _set_px(surf, sx, sy + 2, c_lt)
-
-    # 7. Subtle moss tufts clinging to stone footings & roof edge
-    seed = _tile_hash(seg_x, ty_floor, 311)
-    if pal.foliage is not None:
-        _draw_moss_drape(surf, post_l - 1, y_base - 6, 3, 2, pal, seed)
-        if (seed & 1) == 0:
-            _draw_moss_drape(surf, span_x + span_w // 3, y_top + 2, 4, 2, pal, seed ^ 0x33)
 
 
 def _draw_bulkhead(
@@ -1943,17 +1789,10 @@ def _draw_ruin_wall(
     pal: _ArchPalette,
     world: str = "sky",
 ) -> None:
-    """Draw a handcrafted biome-aware ruin wall, archway, bulkhead or shrine torii."""
+    """Draw a handcrafted biome-aware ruin wall, archway or bulkhead."""
     x0 = seg_x * ts - chunk_wx
     total_w = seg_w * ts
     y_base = ty_floor * ts - chunk_wy + 1  # sunk 1px into platform top so never detached
-
-    if kind == "torii":
-        gate_h = min(min(col_heights) * ts - 1, 38)
-        if gate_h >= 24 and total_w >= 38:
-            _draw_torii(surf, x0, total_w, y_base, gate_h, seg_x, ty_floor, pal)
-            return
-        kind = "ruin_wall"
 
     if kind == "bulkhead":
         wall_h = min(min(col_heights) * ts - 1, 34)
@@ -2213,7 +2052,7 @@ class BackgroundArchSystem:
         self.world = world
         self.tile_count = len(tilemap.tilemap)
         self.water_count = len(getattr(tilemap, "water", None) or ())
-        self._chunks: Dict[Tuple[int, int], _ChunkCacheEntry] = {}
+        self._chunks: Dict[tuple, _ChunkCacheEntry] = {}
         self._chunk_features: Dict[Tuple[int, int], List[ArchFeature]] = {}
 
     def stale(self, tilemap, world: str) -> bool:
@@ -2285,7 +2124,7 @@ class BackgroundArchSystem:
             x = rx1 + 1
         return runs
 
-    def _build_chunk(self, cx: int, cy: int) -> _ChunkCacheEntry:
+    def _build_chunk(self, cx: int, cy: int, density: int = 1) -> _ChunkCacheEntry:
         tm = self.tilemap
         if hasattr(tm, "_ensure_spatial_cache"):
             tm._ensure_spatial_cache()
@@ -2301,6 +2140,29 @@ class BackgroundArchSystem:
         pal = _BIOME_PALETTES.get(self.world, _BIOME_PALETTES["sky"])
         surf: Optional[pygame.Surface] = None
         features: List[ArchFeature] = []
+        sky = self.world == "sky"
+        bare = getattr(tm, "is_bare", None)  # a boss hall brings its own walls and pillars
+
+        def new_chunk() -> pygame.Surface:
+            kind = pygame.Surface if density == 1 else hd.DenseSurface
+            return kind((chunk_px * density, chunk_px * density), pygame.SRCALPHA)
+
+        def draw_pillar(px: int, ty_top: int, ty_bot: int, whole: bool) -> None:
+            assert surf is not None  # the caller made it
+            if sky:
+                mid = px * ts + ts // 2 - chunk_wx
+                top, bottom = (ty_top + 1) * ts - chunk_wy, ty_bot * ts - chunk_wy
+                shrine.pillar(surf, mid, top, bottom, whole, _tile_hash(px, ty_top, 131), density)
+            else:
+                _draw_pillar(surf, chunk_wx, chunk_wy, px, ty_top, ty_bot, whole, ts, self.world, pal)
+
+        # 0. Scenery set by hand (map_data["scenery"])
+        for sprite, sx, ground in getattr(tm, "scenery", None) or ():
+            left, top = (sx - 3) * ts - chunk_wx, (ground - 6) * ts - chunk_wy
+            if left < chunk_px and left + 7 * ts > 0 and top < chunk_px and top + 7 * ts > 0:
+                if surf is None:
+                    surf = new_chunk()
+                shrine.stand(surf, sprite, left, 7 * ts, ground * ts - chunk_wy, density)
 
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly
@@ -2314,7 +2176,7 @@ class BackgroundArchSystem:
                 px = rx0 + margin
                 while px <= rx1 - margin:
                     h_step = _tile_hash(px, ty_top, 101)
-                    if x0 - 1 <= px <= x1 + 1:
+                    if x0 - 1 <= px <= x1 + 1 and not (bare is not None and bare(px, ty_top + 1)):
                         # Scan downward 2..MAX_PILLAR_SPAN tiles for a solid floor
                         floor_ty: Optional[int] = None
                         if solid_tiles is not None:
@@ -2332,8 +2194,8 @@ class BackgroundArchSystem:
                             # Full ceiling-to-floor column
                             if floor_ty > y0 and (ty_top + 1) <= y1:
                                 if surf is None:
-                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
-                                _draw_pillar(surf, chunk_wx, chunk_wy, px, ty_top, floor_ty, True, ts, self.world, pal)
+                                    surf = new_chunk()
+                                draw_pillar(px, ty_top, floor_ty, True)
                                 if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
                                     features.append(ArchFeature("pillar_full", px, px, ty_top, floor_ty))
                         elif run_w >= 3 and (_tile_hash(px, ty_top, 109) & 0xFF) < 96:
@@ -2342,8 +2204,8 @@ class BackgroundArchSystem:
                             bot_open = ty_top + 1 + drop
                             if bot_open > y0 and (ty_top + 1) <= y1:
                                 if surf is None:
-                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
-                                _draw_pillar(surf, chunk_wx, chunk_wy, px, ty_top, bot_open, False, ts, self.world, pal)
+                                    surf = new_chunk()
+                                draw_pillar(px, ty_top, bot_open, False)
                                 if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
                                     features.append(ArchFeature("pillar_broken", px, px, ty_top, bot_open))
                     # Rhythmic spacing: every 4..7 tiles along ceiling/bridge
@@ -2366,7 +2228,8 @@ class BackgroundArchSystem:
                     # Tasteful ~32% density so parallax and sky breathe
                     if (h & 0xFF) < 82:
                         seg_end = seg_x + seg_w - 1
-                        if seg_end >= x0 - 1 and seg_x <= x1 + 1:
+                        here = seg_end >= x0 - 1 and seg_x <= x1 + 1
+                        if here and not (bare is not None and bare(seg_x, ty_floor - 1)):
                             # Compute open headroom above every tile in the segment (1..3 tiles)
                             col_heights: List[int] = []
                             for tx in range(seg_x, seg_end + 1):
@@ -2391,8 +2254,9 @@ class BackgroundArchSystem:
 
                             if ty_floor - max_h <= y1 and ty_floor >= y0:
                                 pick = (h >> 12) & 0x7
-                                if self.world == "sky" and seg_w >= 3 and min_head >= 2 and pick in (0, 1):
-                                    kind = "torii"
+                                sprite = ""
+                                if sky:
+                                    kind, sprite, max_h = shrine.choose(seg_w, min_head, h >> 10)
                                 elif self.world == "mars" and min_head >= 2 and (pick & 1) == 0:
                                     kind = "bulkhead"
                                 elif seg_w >= 3 and min_head >= 2 and (pick & 1) == 0:
@@ -2401,20 +2265,24 @@ class BackgroundArchSystem:
                                     kind = "ruin_wall"
 
                                 if surf is None:
-                                    surf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
-                                _draw_ruin_wall(
-                                    surf,
-                                    chunk_wx,
-                                    chunk_wy,
-                                    seg_x,
-                                    seg_w,
-                                    ty_floor,
-                                    capped_heights,
-                                    kind,
-                                    ts,
-                                    pal,
-                                    world=self.world,
-                                )
+                                    surf = new_chunk()
+                                if sky:
+                                    left, ground = seg_x * ts - chunk_wx, ty_floor * ts - chunk_wy
+                                    shrine.stand(surf, sprite, left, seg_w * ts, ground, density)
+                                else:
+                                    _draw_ruin_wall(
+                                        surf,
+                                        chunk_wx,
+                                        chunk_wy,
+                                        seg_x,
+                                        seg_w,
+                                        ty_floor,
+                                        capped_heights,
+                                        kind,
+                                        ts,
+                                        pal,
+                                        world=self.world,
+                                    )
                                 if x0 <= seg_x <= x1 and y0 <= ty_floor - 1 <= y1:
                                     features.append(ArchFeature(kind, seg_x, seg_end, ty_floor - max_h, ty_floor))
                         seg_x += seg_w + 2 + ((h >> 6) % 3)
@@ -2428,14 +2296,20 @@ class BackgroundArchSystem:
         bbox = surf.get_bounding_rect()
         if bbox.width <= 0 or bbox.height <= 0:
             return None
-        cropped = surf.subsurface(bbox).copy()
-        return (cropped, chunk_wx + bbox.x, chunk_wy + bbox.y)
+        # (to whole game pixels)
+        bx, by = bbox.x // density, bbox.y // density
+        size = (-(-bbox.right // density) - bx) * density, (-(-bbox.bottom // density) - by) * density
+        kind = pygame.Surface if density == 1 else hd.DenseSurface
+        cropped = kind(size, pygame.SRCALPHA)
+        cropped.blit(surf, (0, 0), (bx * density, by * density, *size))
+        return (cropped, chunk_wx + bx, chunk_wy + by)
 
-    def get_chunk(self, cx: int, cy: int) -> _ChunkCacheEntry:
-        """Fetch or lazily build the cached surface entry for chunk ``(cx, cy)``."""
-        key = (cx, cy)
+    def get_chunk(self, cx: int, cy: int, density: int = 1) -> _ChunkCacheEntry:
+        """Fetch or lazily build the cached surface entry for chunk ``(cx, cy)``, at
+        `density` pixels per game pixel where the world's art comes in both."""
+        key = (cx, cy) if density == 1 or self.world != "sky" else (cx, cy, density)
         if key not in self._chunks:
-            self._chunks[key] = self._build_chunk(cx, cy)
+            self._chunks[key] = self._build_chunk(*key)
         return self._chunks[key]
 
     def chunk_features(self, cx: int, cy: int) -> List[ArchFeature]:
@@ -2451,6 +2325,7 @@ class BackgroundArchSystem:
         sw, sh = surf.get_size()
         ts = self.tilemap.tile_size
         chunk_px = CHUNK_TILES * ts
+        density = getattr(surf, "density", 1)  # (gpu_renderer.GPUSurface)
 
         cx0 = math.floor(ox / chunk_px)
         cx1 = math.floor((ox + sw) / chunk_px)
@@ -2460,7 +2335,7 @@ class BackgroundArchSystem:
         blits: List[Tuple[pygame.Surface, Tuple[int, int]]] = []
         for cy in range(cy0, cy1 + 1):
             for cx in range(cx0, cx1 + 1):
-                entry = self.get_chunk(cx, cy)
+                entry = self.get_chunk(cx, cy, density)
                 if entry is not None:
                     chunk_surf, wx, wy = entry
                     blits.append((chunk_surf, (wx - ox, wy - oy)))

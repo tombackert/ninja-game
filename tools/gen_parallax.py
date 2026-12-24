@@ -1,12 +1,12 @@
 """Pixel art generator for the parallax layers behind every world.
 
-Each world gets two or three horizontal strips, 640 px wide and tileable
+The sky islands' strips come from tools/gen_sky_art.py; every other world
+gets two or three horizontal strips, 640 px wide and tileable
 (every shape wraps around x = 640), drawn in flat colors that fade toward
 the world's sky the farther back a layer sits. The renderer scrolls them at
 a fraction of the camera speed (see `scripts/atmosphere.py`, which also
 holds each layer's depth and position).
 
-- `parallax/sky`: distant floating islands, a sea of clouds, nearer islands
 - `parallax/desert`: hazy mesas, sandstone buttes, dunes
 - `parallax/mars`: a shield volcano and crater rims, rock spires, regolith
 - `parallax/lagoon`: palm islands on the horizon
@@ -251,62 +251,6 @@ def _save(img: Image.Image, world: str, index: int) -> None:
     d = os.path.join(OUT_DIR, world)
     os.makedirs(d, exist_ok=True)
     _clean(img).save(os.path.join(d, f"{index}.png"))
-
-
-# --- Sky islands ------------------------------------------------------------------
-
-
-def _island(img: Image.Image, rng: random.Random, cx: int, top: int, half: int, body, grass, trees: int, tree) -> None:
-    """A floating island: a flat grassy top over a rock cone in stairs."""
-    depth = half * rng.uniform(0.7, 1.1)
-    jag = _wave(rng, [(31, 3.0), (53, 2.0)])
-    tops, bots = [10**6] * W, [0] * W
-    for dx in range(-half, half + 1):
-        x = (cx + dx) % W
-        t = abs(dx) / half
-        tops[x] = top + (2 if t > 0.85 else 0)
-        bots[x] = top + 4 + depth * (1 - t**1.6) + jag(x)
-    gx = 4 if half > 30 else 2
-    tq, bq = _q(tops, gx, 2), _q(bots, gx, 2)
-    _fill_profile(img, tq, body, rim=grass, bottom=bq, rim_h=(2, 3), gx=gx, seed=cx)
-    for _ in range(trees):
-        tx = 2 * ((cx + rng.randint(-half + 8, half - 8)) // 2)
-        th = 2 * rng.randint(3, 5)
-        _cluster(img, tx, top - th, 2, th, tree)
-        r = rng.uniform(4.5, 7)
-        _disc(img, tx + 1, top - th - r * 0.5, r, tree)
-        _disc(img, tx + 1 + rng.choice((-1, 1)) * r * 0.8, top - th - r * 0.1, r * 0.7, tree)
-
-
-def generate_sky() -> None:
-    rng = random.Random(101)
-    # 0: far islands, pale from the haze
-    far = _new(200)
-    for i in range(5):
-        cx = round(i * W / 5 + rng.randint(-30, 30))
-        top = 2 * rng.randint(20, 60)
-        _island(
-            far, rng, cx, top, rng.randint(18, 34), (52, 158, 220), (88, 192, 230), rng.randint(0, 2), (52, 158, 220)
-        )
-    _save(far, "sky", 0)
-    # 1: a sea of clouds far below, two banks of puffs
-    sea = _new(220)
-    tops_f = _bumps(rng, [(5, 14), (9, 9), (17, 5)])
-    _fill_profile(sea, _q([70 - tops_f(x) for x in range(W)], 4, 2), (196, 238, 252), rim=(236, 252, 255), gx=4, seed=1)
-    tops_b = _bumps(rng, [(7, 10), (13, 7), (23, 4)])
-    _fill_profile(
-        sea, _q([110 - tops_b(x) for x in range(W)], 4, 2), (226, 248, 255), rim=(250, 255, 255), gx=4, seed=2
-    )
-    _save(sea, "sky", 1)
-    # 2: nearer islands, a little darker and with trees
-    near = _new(240)
-    for i in range(3):
-        cx = round(i * W / 3 + rng.randint(-40, 40))
-        top = 2 * rng.randint(30, 70)
-        _island(
-            near, rng, cx, top, rng.randint(32, 48), (40, 120, 186), (74, 176, 160), rng.randint(1, 3), (52, 140, 166)
-        )
-    _save(near, "sky", 2)
 
 
 # --- Desert ---------------------------------------------------------------------
@@ -584,7 +528,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", default=None, help="optional montage output path")
     args = ap.parse_args()
-    generate_sky()
     generate_desert()
     generate_mars()
     generate_lagoon()

@@ -65,6 +65,7 @@ class Level:
         self.object_fields: dict[tuple[int, int], dict] = {}  # extra fields for dynamic non-solid tiles
         self.hints: list[dict] = []  # control hints (scripts/hints.py)
         self.boss_spec: dict | None = None  # the level's boss (scripts/boss.py)
+        self.scenery: list = []
 
     # --- terrain ---------------------------------------------------------
     def rect(self, x0, y0, x1, y1, t: str | None = None):
@@ -236,6 +237,13 @@ class Level:
             raise ValueError(f"level {self.map_id}: the hall {arena} has a hole in its floor")
         self.boss_spec = {"kind": kind, "arena": list(arena), "gates": [list(way_in), list(way_out)]}
 
+    def stand(self, sprite: str, x: int, ground: int):
+        """Scenery behind the level: data/images/shrine/`sprite`.png, its middle
+        over column `x`, its foot on the ground tile in row `ground`."""
+        if (x, ground) not in self.solid:
+            raise ValueError(f"level {self.map_id}: scenery {sprite} at column {x} stands on nothing")
+        self.scenery.append([sprite, x, ground])
+
     def wp(self, x0, y0, x1=None, y1=None, ground=False, label="", guide=False):
         """Next route waypoint: the hitbox center must enter tiles x0..x1, y0..y1.
         `guide`: there only so the planner gets through, not a stop of the design."""
@@ -330,6 +338,8 @@ class Level:
             map_data["hints"] = self.hints
         if self.boss_spec:
             map_data["boss"] = self.boss_spec
+        if self.scenery:
+            map_data["scenery"] = self.scenery
         return {
             "meta_data": meta,
             "entities_data": {"players": [], "enemies": []},

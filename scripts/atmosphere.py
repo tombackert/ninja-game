@@ -51,7 +51,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import gpu_renderer, web_runtime
+from scripts import gpu_renderer, hd, web_runtime
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -78,12 +78,32 @@ WORLDS: Dict[str, dict] = {
             {"depth": 0.22, "y": 60, "anchor": "free"},
         ],
         "particles": {
-            "kind": "mote",
-            "count": 26,
-            "colors": [(255, 255, 230), (220, 250, 255)],
-            "vx": (0.05, 0.25),
-            "vy": (-0.12, 0.05),
+            "kind": "petal",
+            "count": 18,
+            "colors": [(255, 214, 228), (246, 176, 202)],
+            "vx": (0.12, 0.45),
+            "vy": (0.08, 0.26),
         },
+    },
+    # The sky islands at dusk, where the Gatekeeper waits: the same world to
+    # everything that asks for one (LOOK_OF), in another light
+    "dusk": {
+        "grade": {"tint": (255, 236, 230), "haze": (210, 80, 90), "haze_a": 0.05, "vignette": 0.24},
+        "glow_scale": 1.0,
+        "background": "background-dusk.png",
+        "layers": [
+            {"depth": 0.06, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 250, "anchor": "bottom"},
+            {"depth": 0.22, "y": 60, "anchor": "free"},
+        ],
+        "particles": {
+            "kind": "petal",
+            "count": 30,
+            "colors": [(255, 176, 190), (240, 128, 152)],
+            "vx": (-0.75, -0.3),
+            "vy": (0.12, 0.34),
+        },
+        "light": {"color": (34, 14, 54), "strength": 112, "inner": 130, "outer": 360, "edge_dim": 0.0},
     },
     "desert": {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
@@ -180,10 +200,18 @@ WORLDS: Dict[str, dict] = {
 # Background image -> world. Maps without a background show the sky.
 _BY_BACKGROUND = {spec["background"]: name for name, spec in WORLDS.items()}
 _BY_BACKGROUND["background.png"] = "sky"
+LOOK_OF = {"dusk": "sky"}  # looks that are another world in a different light
+
+
+def look_for(background: Optional[str]) -> str:
+    """The entry of WORLDS that `background` belongs to."""
+    return _BY_BACKGROUND.get(background or "", "sky")
 
 
 def world_for(background: Optional[str]) -> str:
-    return _BY_BACKGROUND.get(background or "", "sky")
+    """The world of `background`: what grows, stands and sounds there."""
+    look = look_for(background)
+    return LOOK_OF.get(look, look)
 
 
 def _smoothstep(e0: float, e1: float, x: float) -> float:
@@ -304,7 +332,14 @@ class _Layer:
         box = img.get_bounding_rect()
         top, bottom = max(0, box.top - 1), min(h, box.bottom + 1)
         self.rows = (top, bottom - top)
-        self.part = img.subsurface((0, top, w, bottom - top))
+        area = pygame.Rect(0, top, w, bottom - top)
+        self.part = hd.derive(img.subsurface(area), img, lambda art: _rows(art, area, w))
+
+
+def _rows(art: pygame.Surface, area: pygame.Rect, width: int) -> pygame.Surface:
+    """`area` of a strip `width` px wide, cut out of its twin `art`."""
+    k = art.get_width() // width
+    return art.subsurface((area.x * k, area.y * k, area.w * k, area.h * k)).copy()
 
 
 # Particles live on a field a little larger than the view and wrap around it
@@ -316,8 +351,15 @@ _TWINKLE = (110, 170, 230, 255)  # alpha steps a mote cycles through
 def _mote_sprites(kind: str, color) -> List[pygame.Surface]:
     """The same mote at each twinkle brightness (pre-baked, no set_alpha per frame)."""
     out = []
-    for a in _TWINKLE:
-        if kind == "streak":
+    for turn, a in enumerate(_TWINKLE):
+        if kind == "petal":
+            # A cherry petal turning over as it falls: broad, on edge, broad, tilted
+            s = pygame.Surface((4, 4), pygame.SRCALPHA)
+            dark = tuple(c * 3 // 4 for c in color)
+            for rect in (((0, 1, 4, 2),), ((1, 0, 2, 2), (1, 2, 1, 1)), ((0, 1, 3, 2),), ((1, 1, 2, 3),))[turn]:
+                s.fill((*color, 235), rect)
+            s.set_at((1, 2), (*dark, 235))
+        elif kind == "streak":
             # 2 px tall like everything else in the picture: a fading dash
             s = pygame.Surface((6, 2), pygame.SRCALPHA)
             for i, f in enumerate((0.3, 0.3, 0.7, 0.7, 1.0, 1.0)):
@@ -378,7 +420,8 @@ class Atmosphere:
 
     def __init__(self, background: Optional[str]) -> None:
         self.world = world_for(background)
-        self.spec = WORLDS[self.world]
+        self.look = look_for(background)
+        self.spec = WORLDS[self.look]
         self.background = background or "background-big.png"
         self.light = self.spec.get("light")
         # Grade as two fills: multiply by tint * (1 - a), then add haze * a
@@ -434,14 +477,14 @@ class Atmosphere:
         self._layers = []
         for i, spec in enumerate(self.spec["layers"]):
             try:
-                img = am.get_image(f"parallax/{self.world}/{i}.png")
+                img = am.get_image(f"parallax/{self.look}/{i}.png")
             except (FileNotFoundError, pygame.error):
                 continue
             img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
             self._layers.append(_Layer(img, spec))
         pspec = self.spec.get("particles")
         if pspec:
-            rng = random.Random(zlib.crc32(self.world.encode()))
+            rng = random.Random(zlib.crc32(self.look.encode()))
             sprites = [_mote_sprites(pspec["kind"], c) for c in pspec["colors"]]
             self._motes = sorted((_Mote(rng, pspec, sprites) for _ in range(pspec["count"])), key=lambda m: m.depth)
             self._motes_back = [m for m in self._motes if m.depth <= 1.0]
@@ -552,7 +595,7 @@ class Atmosphere:
                     frame.fill(layer.fill, (0, 0, fw, wy))
             return
         if self._scaled is None or self._scaled[0] != size:
-            key = (self.world, size)
+            key = (self.look, size)
             scaled = Atmosphere._scaled_cache.get(key)
             if scaled is None or len(scaled) != len(self._layers):
                 scaled = []
