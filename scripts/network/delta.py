@@ -447,6 +447,8 @@ def diff_projectile(a: ProjectileSnapshot, b: ProjectileSnapshot) -> Dict[str, A
         d["velocity"] = b.velocity
     if a.timer != b.timer:
         d["timer"] = b.timer
+    if a.owner != b.owner:  # a sword parry turns an enemy's shot into the player's
+        d["owner"] = b.owner
     if a.owner_id != b.owner_id:
         d["owner_id"] = b.owner_id
     if a.vy != b.vy:
@@ -455,7 +457,7 @@ def diff_projectile(a: ProjectileSnapshot, b: ProjectileSnapshot) -> Dict[str, A
         d["max_range"] = b.max_range
     if a.traveled != b.traveled:
         d["traveled"] = b.traveled
-    # owner, gravity and kind are constant
+    # gravity and kind are constant
     return d
 
 

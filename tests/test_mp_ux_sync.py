@@ -25,10 +25,14 @@ from scripts.multiplayer_state import (
     MultiplayerGameState,
     _predict_weapon_cooldown,
 )
+from scripts.network.codec import decode_packet, encode_packet
+from scripts.network.delta import apply_delta, compute_delta
 from scripts.network.game_client import GameClient
+from scripts.network.headless_game import MODE_COOP, HeadlessGame
 from scripts.network.interpolation import SnapshotBuffer
+from scripts.network.messages import Message
 from scripts.projectile_system import ProjectileSystem
-from scripts.snapshot import EntitySnapshot, ProjectileSnapshot
+from scripts.snapshot import EntitySnapshot, ProjectileSnapshot, SnapshotService
 from scripts.weapons.armory import Armory
 
 
@@ -390,6 +394,38 @@ class TestProjectileSyncAndPrediction:
         st._apply_projectile_snapshots([p_reflected])
         assert any(p.text == "PARRY!" for p in g.popups.items)
         assert any(name == "dash" for name, _ in audio.played)
+        assert len(g.sparks) > 0
+
+    @pytest.mark.parametrize("viewer", [1, 2], ids=["the player who parries", "another player"])
+    def test_a_parried_bullet_changes_sides_on_every_client(self, viewer):
+        server = HeadlessGame(level=0, mode=MODE_COOP)
+        server.enemies = []
+        ninja = server.add_player(1, armory=Armory({"Sword": 2}, "Sword"))
+        server.add_player(2)
+        ninja.grant_run_weapon("Sword")
+        ninja.shoot_cooldown = 0
+        ninja.flip = False
+        cx, cy = ninja.rect().center
+        server.projectiles.spawn(cx + 12.0, cy, -3.0, "enemy", max_range=264.0)
+        before = SnapshotService.capture(server)
+        assert server.player_shoot(ninja)
+        after = SnapshotService.capture(server)
+
+        message = Message("snapshot", {"data": compute_delta(before, after)})
+        decoded = decode_packet(encode_packet(1, 0, 0, 0.0, message))
+        assert decoded is not None
+        received = apply_delta(before, decoded[4].payload["data"])
+        assert received.projectiles == after.projectiles
+
+        st, g, _audio, local = _make_mp_state(0)
+        st._my_player_id = local.id = viewer
+        local.pos = list(ninja.pos)
+        st._apply_projectile_snapshots(before.projectiles, fresh=True)
+        g.sparks.clear()
+        g.popups.clear()
+        st._apply_projectile_snapshots(received.projectiles)
+        assert [(p["owner"], p["owner_id"]) for p in g.projectiles] == [("player", 1)]
+        assert [p.text for p in g.popups.items] == ["PARRY!"]
         assert len(g.sparks) > 0
 
 

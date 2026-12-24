@@ -13,6 +13,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **New Level Complete screen:** Your time counts up along a bar with the bronze, silver and gold times, a big medal is stamped down, and you see how far off your best you were, what each coin was for, how fast the next medal is and a picture of the level that comes next. You can go straight to the level selection from there, too.
 - **Walls can no longer be climbed forever:** Kicking off the same wall again and again with a dash in between used to carry you up any height. Now a wall gives one full kick; the next ones from higher up lift you less, until you land, slide on a wall on the other side or jump in the air. Everything else moves as before, and every level can still be finished.
 - **No more shots from nowhere:** Enemy bullets now fly only as far as the enemy sees, a little over half a screen, and dim before they fizzle out. They used to cross almost two screens.
+- **Parries count online:** In multiplayer, a bullet you knock back with an upgraded sword now looks like yours to everyone, with the sparks and the "PARRY!" that were missing.
 
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 
