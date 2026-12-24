@@ -16,6 +16,7 @@ from scripts import bubble  # noqa: E402
 from scripts.entities import Enemy  # noqa: E402
 from scripts.hazards import CRUMBLE_DELAY, CRUMBLE_RETURN  # noqa: E402
 from scripts.multiplayer_state import MultiplayerGameState  # noqa: E402
+from scripts.network.codec import decode_packet, encode_packet  # noqa: E402
 from scripts.network.delta import apply_delta, compute_delta  # noqa: E402
 from scripts.network.headless_game import MODE_COOP, MODE_RACE, HeadlessGame  # noqa: E402
 from scripts.weapons.armory import Armory  # noqa: E402
@@ -323,6 +324,11 @@ class _FakeClient:
         self.sent_host_cmds: List[Tuple[str, dict]] = []
 
     def push_snapshot(self, snap: SimulationSnapshot) -> None:
+        # Over the wire and back, as a real client gets it
+        packet = encode_packet(1, 0, 0, 0.0, Message("snapshot", {"data": SnapshotService.serialize(snap)}))
+        received = decode_packet(packet)
+        assert received is not None
+        snap = SnapshotService.deserialize(received[-1].payload["data"])
         self.server_tick = snap.tick
         self.level = snap.level
         self.mode = snap.mode
@@ -720,8 +726,6 @@ def _crumble_shown(hazards: Any, tilemap: Any) -> str:
 
 
 def test_snapshot_delta_and_codec_carry_the_crumbling_blocks():
-    from scripts.network.codec import decode_packet, encode_packet
-
     hg = HeadlessGame(level=5, mode=MODE_COOP, countdown_ticks=0)
     hg.enemies = []
     friend = hg.add_player(2, name="Max")
@@ -743,7 +747,9 @@ def test_snapshot_delta_and_codec_carry_the_crumbling_blocks():
     for payload in (SnapshotService.serialize(s1), delta):
         decoded = decode_packet(encode_packet(1, 0, 0, 0.0, Message("snapshot", {"data": payload})))
         assert decoded is not None
-        assert decoded[-1].payload["data"]["crumbles"] == s1.crumbles
+        crumbles = decoded[-1].payload["data"]["crumbles"]
+        assert crumbles == s1.crumbles
+        assert all(type(n) is int for crack in crumbles for n in crack)  # an index: 3.0 is no 3
     assert SnapshotService.deserialize(SnapshotService.serialize(s1)).crumbles == s1.crumbles
 
 

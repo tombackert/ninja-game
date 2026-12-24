@@ -518,14 +518,15 @@ def _encode_value(
             _encode_value(v, buf)
     elif t is list or t is tuple:
         n = len(val)
-        # Fast path for 2D position/velocity vectors [x, y]
+        # Fast path for 2D position/velocity vectors [x, y]. It decodes to floats, so
+        # two ints ([block index, tick]) go as a plain list and stay ints
         if n == 2:
             v0, v1 = val[0], val[1]
             t0, t1 = type(v0), type(v1)
-            if (t0 is float or t0 is int) and (t1 is float or t1 is int):
+            if (t0 is float and (t1 is float or t1 is int)) or (t0 is int and t1 is float):
                 f0 = float(v0)
                 f1 = float(v1)
-                # Lossless fixed-point tenths for quantized vectors (enemies, projectiles, integers)
+                # Lossless fixed-point tenths for quantized vectors (enemies, projectiles)
                 if -214748364.0 <= f0 <= 214748364.0 and -214748364.0 <= f1 <= 214748364.0:
                     i0 = _round(f0 * 10.0)
                     i1 = _round(f1 * 10.0)
