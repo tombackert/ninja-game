@@ -97,11 +97,14 @@ async function scene(job) {
     const result = { name: job.name, load_ms: performance.now() - loadStart, renderer: state.renderer, canvas: state.canvas };
 
     await wait(2000); // the menu's own start-up
-    note(`${job.name}: level start`);
-    probe.reset();
-    key("keydown", "Enter");
-    await wait(60);
-    key("keyup", "Enter");
+    note(`${job.name}: start`);
+    for (const code of job.keys) { // through the menus
+        await wait(300);
+        probe.reset();
+        key("keydown", code);
+        await wait(60);
+        key("keyup", code);
+    }
     await wait(3000);
     result.start = { longest_frame_ms: Math.max(...probe.flips), render_max_ms: Math.max(...probe.render) };
 

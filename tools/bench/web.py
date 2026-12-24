@@ -1,20 +1,23 @@
-"""The web build's frame times in a real browser window, HD graphics off and on.
+"""The web build's frame times in a real browser, HD graphics off and on.
 
 Usage (from the repo root, after `python packaging/build_web.py`):
     python -m tools.bench.web                       # every scene, off and on
     python -m tools.bench.web --scenes sky --seconds 5
     python -m tools.bench.web --shots DIR           # + a picture of each scene
     python -m tools.bench.web --build DIR           # another build/web, e.g. main's
+    python -m tools.bench.web --headless            # without a window
     python -m tools.bench.web --open                # prints the address: open it in any
                                                     # browser on this machine by hand
 
 Serves build/web with a page (web_page.html) that plays each scene in a
 frame and posts the numbers back, so no browser driver is needed. Each scene
-is a fresh page load that goes through the title menu into the level, then
+is a fresh page load that goes through the menus into the level or duel, then
 plays the same keys twice: paced by the browser (frame intervals, dropped
 frames: what the player gets), then waiting for the GPU after every frame
 (CPU + GPU cost of a frame; browsers may round these times to 0.1 ms or 1 ms).
-The window has to stay visible: browsers stop hidden pages.
+The window has to stay visible: browsers stop hidden pages, and every page
+while the screen is locked. Headless Chromium draws on the same GPU without a
+window, so `python -m tools.bench --windows` uses that.
 """
 
 from __future__ import annotations
@@ -31,18 +34,24 @@ import sys
 import tempfile
 import threading
 
-from .metrics import WINDOW_SCENES
+from .metrics import DUEL_SCENE, WINDOW_SCENES
 from .runner import ROOT, keep_awake
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
 BUILD = os.path.join(ROOT, "build", "web")
-SCENES = {scene: level for scene, _, level in WINDOW_SCENES}
+SCENES = {scene: level for scene, _, level in WINDOW_SCENES} | {DUEL_SCENE[0]: 0}
+# From the title menu into the level, or into a duel of two computer fighters in the third arena
+START_KEYS = ["Enter"]
+DUEL_KEYS = [*["ArrowDown"] * 3, "Enter", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowRight", "Enter"]
 SECONDS = 8.0  # of play per scene and pass
 CHROMIUM = (
     "~/Library/Caches/ms-playwright/chromium-*/chrome-mac*/*.app/Contents/MacOS/*",
     "~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 )
+HEADLESS = ["--headless=new", "--enable-gpu", "--ignore-gpu-blocklist"]
+if sys.platform == "darwin":
+    HEADLESS.append("--use-angle=metal")
 CHROMIUM_NAMES = ("google-chrome", "chromium", "chromium-browser")
 
 
@@ -67,7 +76,8 @@ def jobs(scenes: list[str], modes: list[str], seconds: float) -> list[dict]:
                 "ghost_enabled": False,
                 "hd_graphics": mode == "hd",
             }
-            out.append({"name": f"{scene}-{mode}", "seconds": seconds, "settings": settings})
+            keys = DUEL_KEYS if scene == DUEL_SCENE[0] else START_KEYS
+            out.append({"name": f"{scene}-{mode}", "seconds": seconds, "settings": settings, "keys": keys})
     return out
 
 
@@ -118,7 +128,7 @@ class Bench:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
 
-def run(build: str, todo: list[dict], browser: str | None, log=print) -> Bench:
+def run(build: str, todo: list[dict], browser: str | None, log=print, headless: bool = False) -> Bench:
     bench = Bench(build, todo, log)
     timeout = 60 + sum(60 + 3 * job["seconds"] for job in todo)
     if browser is None:
@@ -130,6 +140,7 @@ def run(build: str, todo: list[dict], browser: str | None, log=print) -> Bench:
     args += ["--window-size=1300,860", "--window-position=40,40", "--autoplay-policy=no-user-gesture-required"]
     # Keep drawing when another window covers this one
     args += ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"]
+    args += HEADLESS if headless else []
     proc = subprocess.Popen([browser, *args, bench.url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         bench.done.wait(timeout)
@@ -165,7 +176,12 @@ def measure(log=print) -> dict[str, float]:
         missing = "Chromium" if browser is None else "web build (python packaging/build_web.py)"
         log(f"  web: skipped, no {missing}")
         return {}
-    return metrics(run(BUILD, jobs(list(SCENES), ["sd", "hd"], SECONDS), browser, log=lambda text: None))
+    todo = jobs(list(SCENES), ["sd", "hd"], SECONDS)
+    bench = run(BUILD, todo, browser, log=lambda text: None, headless=True)
+    failed = [job["name"] for job in todo if "error" in bench.results.get(job["name"], {"error": "no answer"})]
+    if failed:
+        log(f"  web: failed: {', '.join(failed)}")
+    return metrics(bench)
 
 
 def table(bench: Bench) -> None:
@@ -173,7 +189,7 @@ def table(bench: Bench) -> None:
     first = next(iter(bench.results.values()), {})
     print(f"Renderer: {first.get('renderer')}, canvas {first.get('canvas')}")
     head = f"{'scene':10}{'render p50':>11}{'p99':>7}{'interval p50':>13}{'p99':>7}{'>25 ms':>10}"
-    print(head + f"{'CPU+GPU p50':>13}{'p99':>7}{'level start':>13}")
+    print(head + f"{'CPU+GPU p50':>13}{'p99':>7}{'start':>13}")
     for name, r in bench.results.items():
         if "error" in r:
             print(f"{name:10}failed: {r['error']}")
@@ -197,6 +213,7 @@ def main() -> None:
     ap.add_argument("--modes", default="sd,hd", help="HD graphics off (sd) and on (hd)")
     ap.add_argument("--seconds", type=float, default=SECONDS, help="of play per scene and pass")
     ap.add_argument("--browser", help="a Chromium-based browser to start (default: the first one found)")
+    ap.add_argument("--headless", action="store_true", help="show no window (works while the screen is locked)")
     ap.add_argument("--open", action="store_true", help="start no browser, print the address")
     ap.add_argument("--shots", metavar="DIR", help="save a picture of each scene")
     ap.add_argument("--json", metavar="PATH", help="also write the results to PATH")
@@ -207,7 +224,9 @@ def main() -> None:
     if browser is None and not args.open:
         ap.error("no Chromium found: --browser PATH, or --open to use any browser by hand")
     keep_awake()
-    bench = run(args.build, jobs(args.scenes.split(","), args.modes.split(","), args.seconds), browser)
+    bench = run(
+        args.build, jobs(args.scenes.split(","), args.modes.split(","), args.seconds), browser, headless=args.headless
+    )
     for name, r in bench.results.items():
         shot = r.pop("shot", None)
         if shot and args.shots:

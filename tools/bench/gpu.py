@@ -72,7 +72,8 @@ class GpuSession(smod.Session):
         return {"ms": (t3 - t0) * 1000, "render": (t2 - t1) * 1000, "gpu_wait": (t3 - t2) * 1000}
 
     def first_frame(self, level: int) -> float:
-        """The frame that shows a level for the first time: every image is new to the GPU."""
+        """The longest frame until a level shows for the first time: the first one
+        builds it, the second one draws it, with every image new to the GPU."""
         try:
             from scripts import hd
 
@@ -82,7 +83,26 @@ class GpuSession(smod.Session):
         self.ctx.clear_caches()
         self.settings.selected_level = level
         self.sm.set(self.sm_mod.GameState())
-        return self.step()["ms"]
+        return max(self.step()["ms"] for _ in range(2))
+
+    def game_over(self) -> list[dict]:
+        """The grey picture closing in on the ninja, up to the Game Over screen."""
+        gs, *_ = self._prepare_slice(*SLICES["sky"])
+        gs.game.player.lives = 0
+        rows = []
+        while self.sm.current is gs and len(rows) < FRAMES:
+            rows.append(self.step())
+        return rows[:-1]  # (the last one builds the next screen)
+
+    def duel(self) -> list[dict]:
+        """Two computer fighters in the arena with the most moving parts."""
+        from scripts.duel.duel_state import DuelGameState
+
+        self.seed(0)
+        self.sm.set(DuelGameState(arena_id=2, showcase=True))
+        for _ in range(120):  # past the countdown
+            self.step()
+        return [self.step() for _ in range(FRAMES)]
 
     def turn(self, name: str) -> list[dict]:
         level, kind, skip = SLICES[name]
@@ -110,6 +130,11 @@ class GpuSession(smod.Session):
                 self.settings._hd_graphics = MODES[mode]
                 first[mode].append(self.first_frame(level))
                 rows.setdefault((name, mode), []).extend(self.turn(name))
+        for name, play in (("game_over", self.game_over), ("duel", self.duel)):
+            for mode in TURNS:
+                self.settings._hd_graphics = MODES[mode]
+                play()  # not counted: uploads the images
+                rows.setdefault((name, mode), []).extend(play())
         for (name, mode), frames in rows.items():
             ms = [r["ms"] for r in frames]
             self.metrics[f"gpu.{name}.{mode}_p50_ms"] = smod.pct(ms, 0.5)
