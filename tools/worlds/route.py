@@ -72,16 +72,21 @@ LEAD_IN = 30
 # The tries per segment (docs/design/level-building-process.md 3.2): the
 # search the routes were first planned with comes first, so easy moves stay as
 # they were; then the fixed search (F1 distance field, F2 water key, F3 wait
-# for the dash, F4 safe arrival) at weight 5 and 2; the old weight-2 search is
-# the last resort.
+# for the dash, F4 safe arrival) at weight 5, the search for shafts climbed wall
+# to wall (F6) and the fixed one at weight 2; the old weight-2 search is the last
+# resort.
 FIXES = {"field": True, "water_key": True, "wait": True, "safe": True}
 TRIES = (
     ("plain w5", {"weight": 5.0, "max_expand": 20000}),
     ("field w5", {"weight": 5.0, "max_expand": 20000, **FIXES}),
+    ("across", {"weight": 1.2, "max_expand": 40000, "durations": (2, 8), "across": True, **FIXES}),
     ("field w2", {"weight": 2.0, "max_expand": 120000, **FIXES}),
     ("plain w2", {"weight": 2.0, "max_expand": 120000}),
 )
 TRY_LIMITS = {name: kw["max_expand"] for name, kw in TRIES}
+IDLE = [(0, False, False)]
+WAIT_STEP, WAIT_MAX = 6, 240  # frames a segment's start is put off by until its flames and saws let it pass
+WAIT_BACK = 4  # segments before it to look for a place to wait
 ARRIVALS = 4  # distinct arrivals per waypoint the next segment may start from (F5)
 
 
@@ -170,17 +175,57 @@ def _first_arrival(s, wp, solids, kill_y, tries, cache):
     return seg, res
 
 
+def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids) -> tuple[list, list, tuple]:
+    """The route so far, with a stop where its last segment meets a burning
+    flame or a saw (tools/worlds/hazard_check.py), as a player waits for them:
+    before that segment, or up to WAIT_BACK segments earlier where there is no
+    footing. Returns frames, segments and the state at the end; unchanged when
+    the way is clear at once or no wait helps."""
+    from tools.worlds.hazard_check import check_route
+
+    if not tiles or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
+        return frames, segments, end
+    for i in range(len(segments) - 1, max(-1, len(segments) - 2 - WAIT_BACK), -1):
+        at = segments[i][1]
+        s = _play(ph.spawn_state(*spawn_px), frames[:at], solids)
+        for wait in range(WAIT_STEP, WAIT_MAX + 1, WAIT_STEP):
+            s = _play(s, IDLE * WAIT_STEP, solids)
+            last = _play(s, frames[at:], solids)
+            if (last[ph.X], last[ph.Y]) != (end[ph.X], end[ph.Y]):  # no footing here
+                break
+            waiting = frames[:at] + IDLE * wait + frames[at:]
+            if not check_route(tiles, spawn_px, waiting, solids, since=at):
+                label, _start, n, nodes = segments[i]
+                later = [(lb, start + wait, k, e) for lb, start, k, e in segments[i + 1 :]]
+                return waiting, [*segments[:i], (label, at, n + wait, nodes), *later], last
+    return frames, segments, end
+
+
+def _play(s: tuple, frames: list, solids) -> tuple:
+    for f in frames:
+        s = ph.apply_frame(s, *f, solids)[0]
+    return s
+
+
 def plan_route(
-    solids: set, spawn_px: tuple, route: list[Waypoint], kill_y: float, verbose=True, tries=TRIES, cache=None
+    solids: set,
+    spawn_px: tuple,
+    route: list[Waypoint],
+    kill_y: float,
+    verbose=True,
+    tries=TRIES,
+    cache=None,
+    tiles: dict | None = None,
 ) -> RouteResult:
     """Inputs from the spawn through every waypoint of `route` in order. Each
     segment runs the `tries` until one reaches the waypoint; if the next segment
     cannot be planned from there, it is tried from up to ARRIVALS distinct
     arrivals at this waypoint (F5) before the route fails. `cache`: a
-    tools.worlds.cache.Store for the segments' first arrivals."""
+    tools.worlds.cache.Store for the segments' first arrivals. `tiles`: the map's
+    tiles, for a route that waits for flames and saws (which the search does not see)."""
     t0 = time.time()
     s = ph.spawn_state(*spawn_px)
-    frames: list = [(0, False, False)] * LEAD_IN
+    frames: list = IDLE * LEAD_IN
     for _ in range(LEAD_IN):
         s, _down, _dead = ph.step(s, 0, solids)
     segments, stats = [], []
@@ -198,7 +243,7 @@ def plan_route(
             frames = frames[:start] + alt.frames
             segments[-1] = (prev.wp.label, start, len(alt.frames), alt.expanded)
             stats[-1] = prev.stat(prev.arrivals - 1)
-            s = alt.end
+            frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames, segments, alt.end, solids)
             seg, res = _first_arrival(s, wp, solids, kill_y, tries, cache)
         if res is None:
             stats.append(seg.stat(0))
@@ -210,8 +255,7 @@ def plan_route(
             return RouteResult(False, frames, segments, i, s, time.time() - t0, stats)
         segments.append((wp.label, len(frames), len(res.frames), res.expanded))
         stats.append(seg.stat(0))
-        frames += res.frames
-        s = res.end
+        frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames + res.frames, segments, res.end, solids)
         prev = seg
         i += 1
     return RouteResult(True, frames, segments, None, s, time.time() - t0, stats)

@@ -18,7 +18,7 @@ route over them is only checked in the real game (tools/worlds/play.py).
 
 State is an immutable tuple so the route planner can hash and branch it:
     (x, y, vx, vy, air_time, jumps, wall_slide, dashing, flip, last_m,
-     breath, swim_cooldown)
+     breath, swim_cooldown, kick_side, kick_y)
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from scripts.constants import (
     SWIM_STROKE_COOLDOWN,
     SWIM_STROKE_VELOCITY,
     WALL_JUMP_HORIZONTAL_VEL,
-    WALL_JUMP_VERTICAL_VEL,
     WALL_SLIDE_MAX_SPEED,
     WATER_CURRENTS,
     WATER_DASH_SPEED,
@@ -49,11 +48,12 @@ from scripts.constants import (
 )
 from scripts.hazards import SPIKES, spike_box
 from scripts.tilemap import NEIGHBOR_OFFSET, PHYSICS_TILES
+from scripts.wall_kick import kick
 
 TS = 16
 PW, PH = 8, 15  # player hitbox
 
-X, Y, VX, VY, AIR, JUMPS, WALL, DASH, FLIP, LASTM, BREATH, SWIM = range(12)
+X, Y, VX, VY, AIR, JUMPS, WALL, DASH, FLIP, LASTM, BREATH, SWIM, KICK_SIDE, KICK_Y = range(14)
 
 _DRY: dict = {}
 
@@ -154,7 +154,7 @@ def terrain_from_map(map_data: dict) -> Terrain:
 
 def spawn_state(px: float, py: float) -> tuple:
     """State of a freshly spawned player (Player.__init__ defaults)."""
-    return (px, py, 0, 0, 0, 1, False, 0, False, 0, BREATH_FRAMES, 0)
+    return (px, py, 0, 0, 0, 1, False, 0, False, 0, BREATH_FRAMES, 0, 0, 0)
 
 
 def water_at(x: float, y: float, water: dict):
@@ -175,7 +175,7 @@ _NEIGHBOR_OFFSETS = tuple(NEIGHBOR_OFFSET)
 
 def press_jump(s: tuple, solids=_DRY) -> tuple:
     """Player.jump() (no grapple, no moon boots). Returns the new state."""
-    x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim = s
+    x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y = s
     water = solids.water if type(solids) is Terrain else getattr(solids, "water", _DRY)
     if water:
         cx, ry = int(x) + 4, int(y)
@@ -197,41 +197,31 @@ def press_jump(s: tuple, solids=_DRY) -> tuple:
                 lastm,
                 breath,
                 SWIM_STROKE_COOLDOWN,
+                kick_side,
+                kick_y,
             )
     if wall:
-        if flip and lastm < 0:
-            return (
-                x,
-                y,
-                WALL_JUMP_HORIZONTAL_VEL,
-                WALL_JUMP_VERTICAL_VEL,
-                5,
-                jumps - 1 if jumps > 0 else 0,
-                wall,
-                dashing,
-                flip,
-                lastm,
-                breath,
-                swim,
-            )
-        if not flip and lastm > 0:
-            return (
-                x,
-                y,
-                -WALL_JUMP_HORIZONTAL_VEL,
-                WALL_JUMP_VERTICAL_VEL,
-                5,
-                jumps - 1 if jumps > 0 else 0,
-                wall,
-                dashing,
-                flip,
-                lastm,
-                breath,
-                swim,
-            )
-        return s
+        if not (flip and lastm < 0 or not flip and lastm > 0):
+            return s
+        vy, kick_y = kick(y, vy, kick_side, kick_y)
+        return (
+            x,
+            y,
+            WALL_JUMP_HORIZONTAL_VEL if flip else -WALL_JUMP_HORIZONTAL_VEL,
+            vy,
+            5,
+            jumps - 1 if jumps > 0 else 0,
+            wall,
+            dashing,
+            flip,
+            lastm,
+            breath,
+            swim,
+            -1 if flip else 1,
+            kick_y,
+        )
     if jumps:
-        return (x, y, vx, JUMP_VELOCITY, 5, jumps - 1, wall, dashing, flip, lastm, breath, swim)
+        return (x, y, vx, JUMP_VELOCITY, 5, jumps - 1, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y)
     return s
 
 
@@ -247,16 +237,22 @@ def can_jump(s: tuple, solids=_DRY) -> bool:
     return bool(s[5])
 
 
+def lift(s: tuple, vy: float) -> tuple:
+    """Thrown up at speed `vy` by something else than a jump off the ground or a
+    wall (Player.stomp, an air jump): the walls are fresh again."""
+    return s[:VY] + (vy, 5) + s[JUMPS:KICK_SIDE] + (0,) + s[KICK_Y:]
+
+
 def press_dash(s: tuple) -> tuple:
     if s[7]:
         return s
     d = -DASH_DURATION_FRAMES if s[8] else DASH_DURATION_FRAMES
-    return (s[0], s[1], s[2], s[3], s[4], s[5], s[6], d, s[8], s[9], s[10], s[11])
+    return s[:DASH] + (d,) + s[FLIP:]
 
 
 def step(s: tuple, m: int, solids: set) -> tuple:
     """One `Player.update(tilemap, (m, 0))`. Returns (state, down, dead)."""
-    x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim = s
+    x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y = s
     down = up = right = left = False
 
     if type(solids) is Terrain:
@@ -413,6 +409,7 @@ def step(s: tuple, m: int, solids: set) -> tuple:
     air += 1
     if flow is not None:
         air = 0
+        kick_side = 0
         if head_wet:
             jumps = 1
     breath = breath - 1 if head_wet else BREATH_FRAMES
@@ -434,6 +431,7 @@ def step(s: tuple, m: int, solids: set) -> tuple:
     if down:
         air = 0
         jumps = 1
+        kick_side = 0
 
     wall = False
     if (right or left) and air > 4:
@@ -442,6 +440,8 @@ def step(s: tuple, m: int, solids: set) -> tuple:
         if vy > WALL_SLIDE_MAX_SPEED:
             vy = WALL_SLIDE_MAX_SPEED
         flip = not right
+        if kick_side != (1 if right else -1):
+            kick_side = 0
 
     if dashing > 0:
         dashing -= 1
@@ -465,7 +465,7 @@ def step(s: tuple, m: int, solids: set) -> tuple:
         if vx > 0:
             vx = 0
 
-    return (x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim), down, dead
+    return (x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y), down, dead
 
 
 def apply_frame(s: tuple, m: int, jump: bool, dash: bool, solids: set) -> tuple:

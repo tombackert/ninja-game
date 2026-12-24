@@ -56,7 +56,7 @@ LENGTH_COST = 1e-4  # log-chance a frame of extra length is worth
 # frames or less.
 # - sigma and pace of "expert" are fitted (tools/worlds/calibrate.py) to the
 #   main tester's session of 2026-11-03 (levels 13-25), with the rating playing
-#   without the dash wall climb.
+#   without wall jumps during a dash.
 # - The lapse comes from the death log (tools/worlds/playtests.py): the
 #   developer's first clears of the calibration course and levels 27, 28 and 31
 #   on 2026-11-16, 5 deaths, none from a bullet. It fits 0.04 (95 %: 0.005 to
@@ -71,8 +71,8 @@ PROFILES = {
 }
 
 # The rating plays as players play: its search for the most forgiving way
-# leaves out the dash wall climb (a wall jump while a dash is active), which
-# the route plans use for half their wall jumps and the testers for 1.8 %
+# leaves out wall jumps during a dash (`planner.dash_climb_press`), which the
+# route plans used for half their wall jumps and the testers for 1.8 %
 # (docs/design/level-building-process.md, 4.2). An element that cannot be
 # played without it is rated with it and flagged as a trick element. The press
 # windows themselves are measured with the game's full physics: a mistimed
@@ -544,8 +544,8 @@ def most_forgiving(
     its tightest presses a few frames (a dash to the top of its jump) and
     planning the rest anew. Spends at most `nodes` planner search nodes. `seeds`
     are programs to start from (the designed route's, an earlier search's).
-    Without `dash_climb` (default: DASH_CLIMB) no program may use the dash wall
-    climb."""
+    Without `dash_climb` (default: DASH_CLIMB) no program may use a
+    wall jump during a dash."""
     climb = DASH_CLIMB if dash_climb is None else dash_climb
     best: Choice | None = None
     tried: set = set()
@@ -657,7 +657,7 @@ class Element:
     fatal: list  # per press: share of its misses no quick correction saves
     plan_frames: int  # frames the designed (fastest) route takes for it
     start: tuple = ()  # the state it is played from
-    trick: bool = False  # only played through with the dash wall climb (rated with it)
+    trick: bool = False  # only played through with wall jumps during a dash (rated with it)
 
     @property
     def narrowest(self) -> int:
@@ -703,7 +703,7 @@ def _choose(s, settled, states, pa, pb, plan_frames, goals, seeds, solids, climb
     """The most forgiving way through an element: from where the element before
     left off, else from where the designed route starts it. Without `climb`, a
     deeper search (`deep_plan`) seeds the search when the usual one finds no way
-    without the dash wall climb, and only then is the trick allowed (trick
+    without wall jumps during a dash, and only then is the trick allowed (trick
     element). Returns (choice, start, settled, trick)."""
     starts = [(s, settled, seeds)]
     if not _same(s, states[pa]):
@@ -747,8 +747,8 @@ def analyse_route(
 ) -> list:
     """Elements of a route with their most forgiving programs. `plan_frames` and
     `segments` ((start, n) per waypoint) are the designed route's plan.
-    `dash_climb` (default DASH_CLIMB): whether the search may use the dash wall
-    climb; without it, elements that need it are flagged (`Element.trick`).
+    `dash_climb` (default DASH_CLIMB): whether the search may use wall
+    jumps during a dash; without them, elements that need one are flagged (`Element.trick`).
     `cache`: a tools.worlds.cache.Store for the elements' ratings."""
     climb = DASH_CLIMB if dash_climb is None else dash_climb
     from tools.worlds.assess import section_name
@@ -805,7 +805,7 @@ def analyse_route(
             print(
                 f"  {el.label[:44]:44s} {el.seconds:5.1f} s (route {el.plan_frames / 60:4.1f} s) "
                 f"narrowest {el.narrowest:2d}  presses {sorted(w.width for w in ws)[:6]}  ({time.time() - t0:.1f} s)"
-                f"{'  TRICK: needs the dash wall climb' if trick else ''}",
+                f"{'  TRICK: needs a wall jump during a dash' if trick else ''}",
                 flush=True,
             )
         end = play(s, frames, goals, solids).end
@@ -1016,7 +1016,7 @@ def print_summary(r: dict) -> None:
     hard = ", ".join(f"{label} {n}" for label, n, _f in r["hardest"] if n < FREE)
     print(f"  level {r['level']} hardest elements (narrowest window, frames): {hard or '-'}")
     if r.get("trick_elements"):
-        print(f"  level {r['level']} trick elements (need the dash wall climb): {', '.join(r['trick_elements'])}")
+        print(f"  level {r['level']} trick elements (need a wall jump during a dash): {', '.join(r['trick_elements'])}")
     for name, fc in r["first_clear"].items():
         print(
             f"  level {r['level']} {name}: ~{fc['minutes']} min to the first clear, ~{fc['deaths']} deaths, "

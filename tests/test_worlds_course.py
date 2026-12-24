@@ -1,4 +1,4 @@
-"""Element library, composer, calibration course and the climb scan (cheap parts)."""
+"""Element library, composer, calibration course and the shortcut probes (cheap parts)."""
 
 import os
 import random
@@ -11,7 +11,6 @@ import pytest  # noqa: E402
 from tools.worlds import compose as CP  # noqa: E402
 from tools.worlds import course as CO  # noqa: E402
 from tools.worlds import library as L  # noqa: E402
-from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import shortcuts as SC  # noqa: E402
 from tools.worlds import windows as W  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
@@ -157,18 +156,7 @@ def test_chi2_tail():
     assert abs(CO.chi2_sf(5.99, 2) - 0.05) < 0.002
 
 
-# --- the climb scan ------------------------------------------------------------------------------------
-
-
-def test_a_sheer_wall_is_climbable_and_a_capped_one_is_not():
-    floor = {(x, y) for x in range(30) for y in (20, 21)}
-    wall = {(10, y) for y in range(12, 20)}
-    assert (10, -1, 12, 19) in SC.climbable_faces(ph.Terrain(floor | wall))
-    cap = {(9, 11), (8, 11)}  # an overhang over the air west of it
-    faces = SC.climbable_faces(ph.Terrain(floor | wall | cap))
-    assert (10, -1, 12, 19) not in faces
-    low = {(10, y) for y in range(17, 20)}
-    assert not [f for f in SC.climbable_faces(ph.Terrain(floor | low)) if f[0] == 10]
+# --- the shortcut probes ------------------------------------------------------------------------------------
 
 
 def test_a_skip_that_saves_time_is_proven():
@@ -227,13 +215,11 @@ def test_the_place_decides_when_a_banner_was_jumped_past():
     assert [(c.deaths, c.passes) for c in cs] == [(1, 1), (1, 1), (0, 1)]
 
 
-def test_a_capped_crag_has_no_face_to_climb_over():
+def test_a_capped_crag_overhangs_the_side_it_is_come_at_from():
     from tools.worlds.kits.mars import tooth
 
-    plain, capped = Level(951, "mars"), Level(952, "mars")
-    for lv, cap in ((plain, 0), (capped, 4)):
-        lv.rect(0, 28, 40, 30)
-        tooth(lv, 20, 28, 6, cap=cap)
-    assert any(f[0] == 20 and f[1] == -1 for f in SC.climbable_faces(plain.solids()))
-    assert not any(f[1] == -1 and 16 <= f[0] <= 20 for f in SC.climbable_faces(capped.solids()))
-    assert (16, 21) in capped.solid and (16, 22) in capped.solid  # two rows thick, four tiles out
+    lv = Level(952, "mars")
+    lv.rect(0, 28, 40, 30)
+    tooth(lv, 20, 28, 6, cap=4)
+    assert (16, 21) in lv.solid and (16, 22) in lv.solid  # two rows thick, four tiles out
+    assert (16, 23) not in lv.solid

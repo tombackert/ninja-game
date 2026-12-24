@@ -452,6 +452,8 @@ class SpringPad:
             entity.jumps = 0
         if hasattr(entity, "_max_air_jumps"):
             entity.air_jumps = entity._max_air_jumps()
+        if hasattr(entity, "kick_side"):
+            entity.kick_side = 0
         if hasattr(entity, "dashing"):
             entity.dashing = 0
         if hasattr(entity, "grapple_point"):

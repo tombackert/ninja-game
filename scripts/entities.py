@@ -59,7 +59,6 @@ from scripts.constants import (
     SWIM_STROKE_COOLDOWN,
     SWIM_STROKE_VELOCITY,
     WALL_JUMP_HORIZONTAL_VEL,
-    WALL_JUMP_VERTICAL_VEL,
     WALL_SLIDE_MAX_SPEED,
     WATER_CURRENTS,
     WATER_DASH_SPEED,
@@ -79,6 +78,7 @@ from scripts.rng_service import RNGService
 from scripts.safe_start import player_safe
 from scripts.services import ServiceContainer
 from scripts.spark import Spark
+from scripts.wall_kick import kick
 
 
 # Frame size anim_offset is measured for (player skins may draw larger frames)
@@ -612,6 +612,8 @@ class Player(PhysicsEntity):
         self.air_time = 0
         self.jumps = 1
         self.wall_slide = False
+        self.kick_side = 0  # the first wall kick (scripts/wall_kick.py): its side (0 = the walls are fresh) ...
+        self.kick_y = 0  # ... and its height
         self.dashing = 0
         # Store canonical field _lives and expose property alias.
         self._lives = lives
@@ -1084,6 +1086,7 @@ class Player(PhysicsEntity):
                 enemy.die(self, sound="stomp")
                 enemies.remove(enemy)
         self.velocity[1] = STOMP_BOUNCE_VELOCITY
+        self.kick_side = 0
         self.air_time = 5  # in the air, as after a jump
         self._squash(-JUMP_STRETCH)
         return True
@@ -1143,6 +1146,7 @@ class Player(PhysicsEntity):
                 self.velocity[0] = dx / dist * GRAPPLE_PULL_SPEED
                 self.velocity[1] = dy / dist * GRAPPLE_PULL_SPEED
             self.grapple_frames += 1
+            self.kick_side = 0
 
         prev_bottom = self.rect().bottom
         fall_speed = self.velocity[1]
@@ -1226,6 +1230,7 @@ class Player(PhysicsEntity):
             # Swimming: the water holds the player, no fall; under the surface
             # the jumps recharge so the player can leap out once surfaced
             self.air_time = 0
+            self.kick_side = 0
             if head_wet:
                 self.jumps = 1
                 self.air_jumps = self._max_air_jumps()
@@ -1272,6 +1277,7 @@ class Player(PhysicsEntity):
                 self._land(fall_speed)
             self.air_time = 0
             self.jumps = 1
+            self.kick_side = 0
             self.air_jumps = self._max_air_jumps()  # moon boots double jump recharges on landing
             self.spin = 0
 
@@ -1287,6 +1293,8 @@ class Player(PhysicsEntity):
                 self.flip = False
             else:
                 self.flip = True
+            if self.kick_side != (-1 if self.flip else 1):
+                self.kick_side = 0
             self.set_action("wall_slide")
 
         self._advance_roll(self.pos[0] - prev_x)
@@ -1618,6 +1626,7 @@ class Player(PhysicsEntity):
             if self.velocity[1] <= air_vy:
                 return False
             self.velocity[1] = air_vy
+            self.kick_side = 0
             self.air_jumps -= 1
             self.air_time = 5
             self.jump_kind = "double_jump"
@@ -1634,21 +1643,15 @@ class Player(PhysicsEntity):
 
     def wall_jump(self, wall_dir: int) -> bool:
         """Kick off a wall on side `wall_dir` (-1 left wall, +1 right wall)."""
-        if wall_dir == -1:
-            self.velocity[0] = WALL_JUMP_HORIZONTAL_VEL
-            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-            self.air_time = 5
-            self.jumps = max(0, self.jumps - 1)
-            self._wall_kick(self.rect().midleft, 1)
-            return True
-        if wall_dir == 1:
-            self.velocity[0] = -WALL_JUMP_HORIZONTAL_VEL
-            self.velocity[1] = WALL_JUMP_VERTICAL_VEL
-            self.air_time = 5
-            self.jumps = max(0, self.jumps - 1)
-            self._wall_kick(self.rect().midright, -1)
-            return True
-        return False
+        if wall_dir not in (-1, 1):
+            return False
+        self.velocity[0] = -wall_dir * WALL_JUMP_HORIZONTAL_VEL
+        self.velocity[1], self.kick_y = kick(self.pos[1], self.velocity[1], self.kick_side, self.kick_y)
+        self.kick_side = wall_dir
+        self.air_time = 5
+        self.jumps = max(0, self.jumps - 1)
+        self._wall_kick(self.rect().midleft if wall_dir == -1 else self.rect().midright, -wall_dir)
+        return True
 
     def _wall_kick(self, wall_point, away: int) -> None:
         self.jump_kind = "wall_jump"

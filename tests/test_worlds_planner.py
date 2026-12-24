@@ -68,8 +68,8 @@ def test_in_open_air_the_field_agrees_with_the_straight_line():
 def test_the_water_key_is_the_old_key_until_breath_or_strokes_count():
     s = ph.spawn_state(100, 100)
     assert key_water(s, True) == _key(s, True)
-    wet = s[: ph.BREATH] + (ph.BREATH_FRAMES - 70, 7)
-    wetter = s[: ph.BREATH] + (ph.BREATH_FRAMES - 130, 5)
+    wet = s[: ph.BREATH] + (ph.BREATH_FRAMES - 70, 7) + s[ph.KICK_SIDE :]
+    wetter = s[: ph.BREATH] + (ph.BREATH_FRAMES - 130, 5) + s[ph.KICK_SIDE :]
     assert _key(wet, False) != _key(wetter, False)
     assert key_water(wet, False) == key_water(wetter, False)  # same 3 s bucket, same 4-frame stroke bucket
 

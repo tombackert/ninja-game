@@ -38,6 +38,8 @@ def real_state(p) -> tuple:
         p.last_movement[0],
         p.breath,
         p.swim_cooldown,
+        p.kick_side,
+        p.kick_y,
     )
 
 
@@ -47,7 +49,7 @@ def set_state(p, s: tuple) -> None:
     p.velocity = [s[ph.VX], s[ph.VY]]
     p.air_time, p.jumps, p.wall_slide, p.dashing, p.flip = s[ph.AIR : ph.LASTM]
     p.last_movement = (s[ph.LASTM], 0)
-    p.breath, p.swim_cooldown = s[ph.BREATH], s[ph.SWIM]
+    p.breath, p.swim_cooldown, p.kick_side, p.kick_y = s[ph.BREATH :]
 
 
 def route_states(map_id, solids) -> list:
@@ -63,6 +65,10 @@ def route_states(map_id, solids) -> list:
 
 def check_map(game, map_id, frames: int, seed: int, route: bool = False) -> int:
     game.load_level(map_id)
+    # The replica knows movement only: no stomps and hits that throw the player,
+    # no crumbling blocks that fall (they are solid tiles to it), no springs
+    game.enemies.clear()
+    game.hazards = None
     solids = ph.Terrain(ph.solids_from_map(game.tilemap.tilemap), game.tilemap.water)
     p = game.player
     s = real_state(p)

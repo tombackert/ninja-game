@@ -6,7 +6,7 @@ enemies) with the ninja in the player's skin running it, then a fade to
 black and the next clip. The clips (data/menu/clips.json) are cut by
 tools/gen_menu_clips.py from your recorded best runs: clean moments with
 the most action (jumps, kills, ground covered), without a life lost, a
-fall, the dash-climb trick or much back and forth.
+fall, the old dash wall climb or much back and forth.
 
 The menu shows every world, one after the other and each as often as the
 next. So that it gives little away, a clip is a few seconds long, a level
@@ -214,7 +214,17 @@ class DemoGame(Game):
 
 
 # The ninja's movement state a clip starts from (tools/gen_menu_clips.py stores it)
-PLAYER_STATE = ("air_time", "jumps", "air_jumps", "dashing", "wall_slide", "breath", "swim_cooldown")
+PLAYER_STATE = (
+    "air_time",
+    "jumps",
+    "air_jumps",
+    "dashing",
+    "wall_slide",
+    "breath",
+    "swim_cooldown",
+    "kick_side",
+    "kick_y",
+)
 
 
 def player_state(p) -> dict:

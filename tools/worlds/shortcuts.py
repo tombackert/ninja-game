@@ -1,23 +1,15 @@
 """Shortcut checker: ways past a level's design that are shorter than its route.
 
-docs/design/level-building-process.md, 3.3. Three probes, from cheap to
-expensive. Each finding is **proven** (a way was found, with its time and
-place), **refuted** (the search ran out of states: within its moves there is
-none) or **not proven** (its node budget ran out first).
+docs/design/level-building-process.md, 3.3. Two kinds of probe. Each finding
+is **proven** (a way was found, with its time and place), **refuted** (the
+search ran out of states: within its moves there is none) or **not proven**
+(its node budget ran out first).
 
-1. **Climb scan** (static, milliseconds). With the dash wall climb (kept in
-   the game, decision D1 = A) a player climbs any sheer wall: a face of rock
-   with open air beside it all the way up and nothing overhanging the air at
-   its top. The scan lists each such wall at least TRICK_ROWS tall whose air
-   is near the route early on and whose top is near it much later: climbing
-   it would save at least MIN_GAIN frames, counting CLIMB_FRAMES per row. Each
-   one is then probed: the planner, with the game's full physics, from the
-   route's state where it passes the wall's foot to where it passes its top.
-2. **Skip probes** (about 25 CPU minutes per level: two probes of up to 30,000 nodes per waypoint). From the route's
+1. **Skip probes** (about 25 CPU minutes per level: two probes of up to 30,000 nodes per waypoint). From the route's
    arrival at waypoint i straight to waypoint i+2 and i+3, with the skipped
    waypoints' boxes (a tile wider) walled off and SKIP_NODES nodes: a way that
    is shorter than the designed one by SHORTER and MIN_GAIN frames is proven.
-3. **Obstacle probes**, for the obstacles a level file declares
+2. **Obstacle probes**, for the obstacles a level file declares
    (`Level.obstacle`): the designed route's trail between the waypoints
    before and after the obstacle is made deadly (a tile wider, not near
    either end), and so is everything outside the obstacle's box widened by
@@ -38,16 +30,12 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from tools.worlds import physics as ph
-from tools.worlds.planner import SegmentSearch, Waypoint
+from tools.worlds.planner import SegmentSearch
 
 TS = ph.TS
-TRICK_ROWS = 5  # a sheer wall this tall is only climbed with the dash wall climb (wall jumps alone: 4.5 rows)
-NEAR = 3  # tiles: a place this close to the route's trail is on the route
 MIN_GAIN = 90  # frames (1.5 s) a way round must save to count as a shortcut
 SHORTER = 0.8  # ... and it must take at most this share of the designed time
-CLIMB_FRAMES = 17  # frames per row the planner's dash climb takes (12 rows in 3.3 s)
 SKIP_NODES = 30000
-CLIMB_NODES = 15000
 OBSTACLE_NODES = 60000
 PROBE = {"weight": 5.0, "field": True, "water_key": True, "wait": True}  # the route's fixed search
 
@@ -56,7 +44,7 @@ PROVEN, REFUTED, NOT_PROVEN = "proven", "refuted", "not proven"
 
 @dataclass
 class Finding:
-    probe: str  # "climb", "skip" or "obstacle"
+    probe: str  # "skip" or "obstacle"
     label: str
     verdict: str
     where: tuple = ()  # tile
@@ -179,123 +167,11 @@ def _search(start, goal, solids, blocked, nodes) -> tuple:
     return (REFUTED if search.exhausted else NOT_PROVEN), None, search.expanded
 
 
-# --- 1. the climb scan -------------------------------------------------------------------------
-
-
-def climbable_faces(solids, min_rows: int = TRICK_ROWS) -> list:
-    """Sheer faces a player can climb with the dash wall climb and get over:
-    (x, side, y_top, y_bottom): column x is rock from y_top to y_bottom with open
-    air in column x + side beside every row and two rows over the top, and the
-    top (x, y_top - 1) open to stand on."""
-    cols: dict = {}
-    for x, y in solids:
-        cols.setdefault(x, []).append(y)
-    out = []
-
-    def flush(x, side, run):
-        if len(run) < min_rows:
-            return
-        top, bottom = run[0], run[-1]
-        if (x, top - 1) not in solids and (x + side, top - 1) not in solids and (x + side, top - 2) not in solids:
-            out.append((x, side, top, bottom))
-
-    for x, ys in cols.items():
-        for side in (-1, 1):
-            run: list = []
-            for y in sorted(ys):
-                if (x + side, y) in solids:  # no air beside this row: not a face
-                    flush(x, side, run)
-                    run = []
-                    continue
-                if run and y != run[-1] + 1:
-                    flush(x, side, run)
-                    run = []
-                run.append(y)
-            flush(x, side, run)
-    return out
-
-
-def _near_frames(route: Route) -> dict:
-    """{tile: (first frame, last frame)} the trail passes within NEAR tiles of it."""
-    near: dict = {}
-    for i in range(0, len(route.states), 2):
-        cx, cy = route.tile(i)
-        for dx in range(-NEAR, NEAR + 1):
-            for dy in range(-NEAR, NEAR + 1):
-                t = (cx + dx, cy + dy)
-                a = near.get(t)
-                near[t] = (i, i) if a is None else (a[0], i)
-    return near
-
-
-def climb_scan(route: Route) -> list[dict]:
-    """Walls whose climb (with the trick) would skip MIN_GAIN frames or more of the route."""
-    near = _near_frames(route)
-    out = []
-    for x, side, top, bottom in climbable_faces(route.solids):
-        lane = x + side
-        tops = [near[t][1] for t in ((x, top - 1), (x - side, top - 1), (x, top - 2)) if t in near]
-        if not tops:
-            continue
-        late = max(tops)
-        best = None
-        for y in range(top + TRICK_ROWS - 1, bottom + 1):  # caught lower down: a climb wall jumps alone cannot make
-            seen = near.get((lane, y))
-            if seen is None:
-                continue
-            rows = y - top + 1
-            gain = late - seen[0] - rows * CLIMB_FRAMES
-            if best is None or gain > best[0]:
-                best = (gain, seen[0], y, rows)
-        if best is not None and best[0] >= MIN_GAIN:
-            gain, at, y, rows = best
-            out.append(
-                {
-                    "x": x,
-                    "side": side,
-                    "top": top,
-                    "bottom": bottom,
-                    "catch": y,
-                    "rows": rows,
-                    "from_frame": at,
-                    "to_frame": late,
-                    "gain": gain,
-                }
-            )
-    out.sort(key=lambda c: -c["gain"])
-    return out
-
-
-def probe_climb(route: Route, c: dict, nodes: int = CLIMB_NODES) -> Finding:
-    t0 = time.time()
-    start = route.states[c["from_frame"]]
-    tx, ty = route.tile(c["to_frame"])
-    goal = Waypoint(tx - 1, ty - 1, tx + 1, ty + 1, label="the route further on")
-    verdict, frames, spent = _search(start, goal, route.solids, None, nodes)
-    designed = (c["to_frame"] - c["from_frame"]) / 60
-    found = len(frames) / 60 if frames is not None else None
-    if verdict == PROVEN and not _shorter(found, designed):
-        verdict, detail = REFUTED, "the way found is no shorter than the route"
-    else:
-        detail = f"wall at column {c['x']} rows {c['top']}..{c['bottom']}, climbed {c['rows']} rows"
-    return Finding(
-        "climb",
-        f"wall x={c['x']}",
-        verdict,
-        (c["x"], c["top"]),
-        round(designed, 1),
-        None if found is None else round(found, 1),
-        spent,
-        detail,
-        round(time.time() - t0, 1),
-    )
+# --- 1. skip probes ------------------------------------------------------------------------------
 
 
 def _shorter(found: float | None, designed: float) -> bool:
     return found is not None and found <= designed * SHORTER and designed - found >= MIN_GAIN / 60
-
-
-# --- 2. skip probes ------------------------------------------------------------------------------
 
 
 def _box_blocker(boxes: list, goal) -> callable:
@@ -356,7 +232,7 @@ def probe_skip(route: Route, i: int, skip: int, nodes: int = SKIP_NODES) -> Find
     )
 
 
-# --- 3. obstacle probes ----------------------------------------------------------------------------
+# --- 2. obstacle probes ----------------------------------------------------------------------------
 
 
 def probe_obstacle(route: Route, ob: dict, nodes: int = OBSTACLE_NODES) -> Finding:
@@ -408,12 +284,9 @@ def probe_obstacle(route: Route, ob: dict, nodes: int = OBSTACLE_NODES) -> Findi
 # --- running it -------------------------------------------------------------------------------------
 
 
-def jobs_for(level: int, skips: bool = True, climbs: bool = True) -> list[tuple]:
+def jobs_for(level: int, skips: bool = True) -> list[tuple]:
     route = load(level)
-    out = []
-    if climbs:
-        out += [("climb", level, c) for c in climb_scan(route)]
-    out += [("obstacle", level, ob) for ob in route.obstacles]
+    out = [("obstacle", level, ob) for ob in route.obstacles]
     if skips:
         out += [("skip", level, (i, k)) for i in range(-1, len(route.waypoints) - 2) for k in (1, 2)]
     return out
@@ -422,19 +295,17 @@ def jobs_for(level: int, skips: bool = True, climbs: bool = True) -> list[tuple]
 def run_job(job: tuple) -> tuple:
     kind, level, arg = job
     route = load(level)
-    if kind == "climb":
-        f = probe_climb(route, arg)
-    elif kind == "obstacle":
+    if kind == "obstacle":
         f = probe_obstacle(route, arg)
     else:
         f = probe_skip(route, *arg)
     return level, None if f is None else asdict(f)
 
 
-def check(levels, jobs: int = 1, skips: bool = True, climbs: bool = True) -> dict:
-    """{level: {"walls": climb scan rows, "findings": [Finding dicts]}}."""
-    out = {n: {"walls": climb_scan(load(n)), "findings": []} for n in levels}
-    work = [j for n in levels for j in jobs_for(n, skips, climbs)]
+def check(levels, jobs: int = 1, skips: bool = True) -> dict:
+    """{level: {"findings": [Finding dicts]}}."""
+    out: dict = {n: {"findings": []} for n in levels}
+    work = [j for n in levels for j in jobs_for(n, skips)]
     if jobs > 1 and len(work) > 1:
         from concurrent.futures import ProcessPoolExecutor
 
@@ -449,9 +320,8 @@ def check(levels, jobs: int = 1, skips: bool = True, climbs: bool = True) -> dic
 
 
 def summary(res: dict) -> str:
-    """One line: static walls | skips proven | obstacles refuted / not proven."""
+    """One line: skips proven | obstacles refuted / not proven."""
     fs = res["findings"]
-    climbs = [f for f in fs if f["probe"] == "climb"]
     skips = [f for f in fs if f["probe"] == "skip"]
     obs = [f for f in fs if f["probe"] == "obstacle"]
 
@@ -459,8 +329,8 @@ def summary(res: dict) -> str:
         return sum(1 for f in group if f["verdict"] == v)
 
     return (
-        f"climbs {len(res['walls'])} walls, {n(climbs, PROVEN)} proven | skip {n(skips, PROVEN)} of {len(skips)} "
-        f"proven | obstacles {n(obs, REFUTED)} refuted, {n(obs, PROVEN)} proven, {n(obs, NOT_PROVEN)} not proven"
+        f"skip {n(skips, PROVEN)} of {len(skips)} proven | "
+        f"obstacles {n(obs, REFUTED)} refuted, {n(obs, PROVEN)} proven, {n(obs, NOT_PROVEN)} not proven"
     )
 
 

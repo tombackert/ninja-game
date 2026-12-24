@@ -307,6 +307,7 @@ class Game:
                 player.velocity = [0, 0]  # Reset velocity too for safety
                 player.breath = BREATH_FRAMES
                 player.swim_cooldown = 0
+                player.kick_side = 0
                 if hasattr(player, "clear_run_powerups"):
                     player.clear_run_powerups()
             for spawner in self.tilemap.extract(SPAWNER_IDS):

@@ -8,7 +8,7 @@ simulation takes microseconds a frame).
 
 So the planning is done ahead, once per stretch (cached in tools/rl/cache/):
 the planner plans in the agent's own decisions (a move held for 4 or 8
-frames, jump and dash pressed on the first frame, no dash wall climb) from
+frames, jump and dash pressed on the first frame, no wall jump during a dash) from
 many states around the route: the route's own states at every decision, and
 from each a few that a player gets into by leaving it (a few random moves:
 standing, turning back, jumping, dashing). Every state along each plan is

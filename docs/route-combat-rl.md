@@ -11,7 +11,7 @@ Practical reference for using the accelerated route planner (`tools/worlds`), th
 2. **Recovery Guide (`tools/rl/guide.py`, cached in `tools/rl/cache/`)**
    Pre-plans recovery paths around a stretch's route (and flame-jet beats) so the agent can dodge, attack, or wait and rejoin the route without calling the planner mid-episode. Saved as JSON plus an auto-validated `.pkl` sidecar for instant reloads.
 3. **Combat Environment (`tools/rl/segment_env.py`)**
-   Runs live enemies under human limits (`reaction_delay=12` / 200 ms, `action_repeat=4` / 15 Hz decisions, no gear/weapon, no dash wall climb). Exposes 12 raw moves plus `route_action` (which follows the route/guide and runs synced lookahead dodging/attacking for all 6 enemy kinds).
+   Runs live enemies under human limits (`reaction_delay=12` / 200 ms, `action_repeat=4` / 15 Hz decisions, no gear/weapon, no wall jump during a dash). Exposes 12 raw moves plus `route_action` (which follows the route/guide and runs synced lookahead dodging/attacking for all 6 enemy kinds).
 4. **Multi-Stretch Generalist PPO (`tools/rl/ppo.py`)**
    Trains a decoupled `LayerNorm + SiLU` Actor-Critic MLP across many stretches simultaneously using shared-`Game` pure-NumPy rollout workers, critic warmup, adaptive stretch weighting, and route-anchor regularization (`--route-anchor`).
 5. **Pure-NumPy `.npz` Runtime (`tools/rl/policy_np.py`)**
@@ -148,7 +148,7 @@ print(report["pass_rate"], report["est_deaths"], report["stretches"])
 |---|---|---|
 | `data/models/route_combat_generalist.npz` | **Tracked** | Shipped pure-NumPy multi-stretch combat policy (`~1.9 MB`, `obs=1015`, `act=13`). |
 | `tools/rl/models/*.pt` | Ignored | Local PyTorch training checkpoints (`generalist.pt`, `<lv>_<start>_<span>.pt`). |
-| `tools/rl/cache/<lv>_<start>_<span>.json` | Ignored | Cached dash-climb-free stretch route (auto-invalidated by level map/plan hash). |
+| `tools/rl/cache/<lv>_<start>_<span>.json` | Ignored | Cached stretch route without wall jumps during a dash (auto-invalidated by level map/plan hash). |
 | `tools/rl/cache/*_guide.json` + `.pkl` | Ignored | Cached recovery guide + fast pickle sidecar (keyed by hash, `guide.VERSION`, `mtime_ns`, size). |
 | `out/check/<id>/report.json` | Ignored | Full `tools.worlds.check` output including `"combat"` when `--combat` is set. |
 

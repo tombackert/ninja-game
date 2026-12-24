@@ -101,6 +101,7 @@ def build() -> Level:
     lv.wp(36, 51, 39, 51, ground=True, label="west shelf")
     lv.rect(34, 32, 34, 47, CRYSTAL)  # the column, a gap under it
     lv.rect(33, 32, 35, 33, CRYSTAL)
+    lv.wp(29, 51, 29, 51, ground=True, label="halfway")  # by the banner
     rests(lv, 29, 33, [(-1, 46), (1, 41), (-1, 36)], "west")
     lv.wp(33, 31, 35, 31, ground=True, label="west column top")
     lv.checkpoint(29, 51)  # halfway

@@ -25,7 +25,7 @@ It builds on the findings (sections 3, 4 and 6 there) and on the rating model in
 - **Each round costs minutes and a lot of context:** planning 1-2 minutes, rating 1-5, five separate commands with long outputs, and no shortcut check (2.1, 2.4, 2.5).
 
 **Decided by the user (section 6.0):**
-- **D1: A.** The dash wall climb stays. Walls that must block get caps or ceilings, and every check scans for climbable walls.
+- **D1: A, superseded on 2026-12-24.** The dash wall climb stayed at first, with caps or ceilings on walls that must block. It is gone from the game now: one full kick per wall (4.6).
 - **D2: a realistic rating comes first.** Length alone adds no tension, and length can be added later. First the rating has to say how hard an element and a whole course really are. Then length and difficulty can be balanced and varied on purpose. The finding above that "the time target is a question of length" is the model's view. The calibration has to test it.
 - **D3: yes.** The death log goes in at the one place where every death ends, as the first step, because the calibration needs its data.
 
@@ -254,7 +254,7 @@ So the fix is an addition, not a replacement: easy moves stay as they are, and t
 **Idea.** `tools/worlds/shortcuts.py`. For each obstacle or stretch it says **proven** (a way round was found, with its time and position), **refuted** (the search ran out of states, so within its moves there is none) or **not proven** (the budget ran out).
 
 **Three probes, from cheap to expensive:**
-1. **Static wall scan (milliseconds).** Every sheer wall face with free air beside it and nothing overhanging its top can be climbed with the dash trick (if D1 keeps it). The scan lists each such wall whose top reaches a place later on the route than its foot.
+1. **Static wall scan (milliseconds; removed with the trick, 4.6).** Every sheer wall face with free air beside it and nothing overhanging its top can be climbed with the dash trick (if D1 keeps it). The scan lists each such wall whose top reaches a place later on the route than its foot.
 2. **Skip probes (about a minute per level on 7 cores).** For every waypoint i, plan from the arrival state at i straight to waypoints i+2 and i+3, with a fixed budget of 30,000 nodes. Then compare the time against the designed route. That is what the agents did by hand.
 3. **Blocked-trail probes for declared obstacles (about 25 s each).** The level file names its obstacles (a box, a label). The probe makes the designed route's trail between the waypoints before and after the obstacle deadly, so the search has to find another way. The search runs until the goal or until it runs out of states, inside a bounding box round the obstacle. Running out inside the box is the "refuted" answer, and it is cheap because the box is small.
 
@@ -393,6 +393,27 @@ Consequences of B1:
 
 The decision changes what blocks a player. So it comes before the element library is measured (section 3.1) and before the shortcut checker gets its rules (section 3.3). Either way, the planner and the checker have to see the same physics as the game.
 
+### 4.6 What the Game Does Now: One Full Kick per Wall
+
+Since 2026-12-24 no single wall can be climbed without limit. The first kick is remembered by the side the wall is on and its height. A wall jump on that side from there or lower has its full lift; from higher up it has only what is left of the first kick's energy. It never slows a player who is still rising, and it always pushes off at full speed. The walls are fresh again after landing, water, a slide on the other side, an air jump, a grapple, a stomp, a spring or leaving the co-op bubble. The rule is one function, `scripts/wall_kick.py`, shared by the game, the multiplayer server and prediction, Shadow Duel and the replica.
+
+How far a player gets up a lone 40-row wall (best of a 60,000-node search, or a fixed rhythm of presses for 30 s):
+
+| Rule | Search | Rhythm of presses |
+| --- | --- | --- |
+| Before | 17.2 rows, still rising | 15-33 rows |
+| B1: a wall jump ends the dash | 8.0 rows, still rising | up to 25 rows, by dashing back to the wall right after the push-off |
+| No dash back to the same wall | not measured | not measured (it swallows dash presses) |
+| One full kick per x of the wall's face | 4.9 rows, the end; 12-14 rows and rising on a face with notches | the same |
+| **One full kick per side** | **4.9 rows, the end, with and without notches** | the same |
+
+Why this one: B1 does not stop the climb, because the dash back to the wall is as good as the dash into it. Forbidding that dash would stop it, but 39 runs by people hold 145 dashes back to the wall just kicked, and each would be a dead key. Telling walls apart by x lets a wall with notches hand out a full kick at each of them. The chosen rule ignores no press: it lowers the lift of 37 of the 819 wall jumps in the same runs, 18 of them in the one run that climbed with the trick (level 8). By x it would be 33.
+
+What it changed:
+- **Routes:** all 42 were planned anew and reach the flag in the real game. Levels 6, 7, 8 and 10 got new waypoints where the old ones went up an outer wall; they now go the way the testers go. No rock was moved. The planner got a search for shafts climbed wall to wall, and waits for flames and saws.
+- **Ghosts of older runs:** 43 recorded runs (133,835 frames) play as before; 9 frames differ, by at most 2 px.
+- **Rating:** it still leaves out wall jumps during a dash, because people hardly press them. They no longer climb a wall. An element that needs one is still flagged as a trick element.
+
 ---
 
 ## 5. Recommendation
@@ -449,7 +470,7 @@ The rating rows come first. Under D2, a level that hits its target on paper only
 
 ### 6.0 Decided on 2026-11-06
 
-- **D1: A, keep the dash wall climb and design around it.**
+- **D1: A, keep the dash wall climb and design around it.** *Superseded on 2026-12-24: the trick is gone, by a rule of its own (4.6).*
   - Every wall that must block gets a cap or a ceiling.
   - The static climb scan is part of every check, and the old levels 11-25 get it once (4.3).
   - The rating does not play the trick (step 3 in 5.1), so its most forgiving ways stay close to how the testers play.
@@ -475,7 +496,7 @@ The text below is the decision brief as it was put to the user.
 | Every new level | needs caps or ceilings on every wall that must block, plus the static scan | no extra rule |
 | Old levels 11-25 | need one scan, plus fixes or an explicit "allowed" per wall it flags | covered by the re-verification |
 
-**Lean: A, for now.**
+**Lean: A, for now.** (Superseded, see 4.6.)
 - B1's cost is measured and large: about eleven of 22 levels need rework at their chimney rests and climbs, plus a re-calibration with diverging runs.
 - A's cost is a design rule that the kits can carry (the desert kit's hoodoo caps already overhang) and a static scan that takes milliseconds.
 - The testers barely use the trick, so it hurts the design tools more than the players.

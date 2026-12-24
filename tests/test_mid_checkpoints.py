@@ -15,6 +15,11 @@ from tools.worlds.mapfile import MapLevel  # noqa: E402
 from tools.worlds.route import load_plan  # noqa: E402
 
 LEVELS = range(42)
+# Levels whose banner comes a little before the general limit of 0.3 of the route
+EARLY = {
+    2: 0.25,  # 8 s long: the way to the banner lost half a second to a better plan
+    6: 0.28,  # the way back over the islands got longer without the climb up the tower's outside
+}
 TILE = 16
 
 
@@ -51,4 +56,5 @@ def test_the_planned_route_touches_the_banner_around_the_middle(level):
         if s[ph.X] < right and s[ph.X] + ph.PW > left and s[ph.Y] < bottom and s[ph.Y] + ph.PH > top
     ]
     assert touched, "the route runs past the banner"
-    assert 0.3 < touched[0] / len(states) < 0.67
+    lo, hi = EARLY.get(level, 0.3), 0.67
+    assert lo < touched[0] / len(states) < hi

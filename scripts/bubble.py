@@ -70,6 +70,7 @@ def leave(player: Any, pos: Sequence[float]) -> None:
     player.velocity = [0, 0]
     player.air_time = 0
     player.jumps = 1
+    player.kick_side = 0
     player.breath = BREATH_FRAMES
 
 
