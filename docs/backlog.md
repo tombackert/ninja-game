@@ -1,89 +1,112 @@
 # Backlog
 
+Open work, ordered by return on investment: how much an item gives players and how far it lifts the game towards a professional release, against its effort. Finished items are in [backlog-done.md](backlog-done.md).
+
+**Value** and **Effort** are estimates (S: up to a day, M: a few days, L: a week or more). Take the next item from the top; an item that is done moves to `backlog-done.md`.
+
 ## Next Up
-- **Desktop updater on real Windows PCs**: The updater (`docs/architecture.md`, section 18) is tested with real builds on macOS and, in CI, on a Windows server. Not yet seen: what SmartScreen, Smart App Control and virus scanners on a player's PC say to a swapped app, and whether the restarted window comes to the front. Try it with the first release that updates from a version with the updater.
-- **GPU benchmark mode**: `tools/bench` runs headless (SDL dummy driver) and so only measures the software fallback, never the SDL2 GPU renderer (Metal / Direct3D / OpenGL). Add a mode that plays the sessions in a real window on the GPU in the sandbox, with GPU frame / render / present metrics in `BENCHMARKS.md` and the dashboard next to the software numbers, so GPU wins and regressions become measurable and reproducible. Build it before the 2x pixel-density upgrade so each step of that upgrade can be compared.
-- **Faster level and route planner**: `tools/worlds/planner.py` and `route.py` take one to several minutes to plan a level and need special searches for shafts and flames. Rework them for efficiency.
-- **Web build on slower hardware**: Measure the browser build with the `?latency` probe (`docs/experiments/web-input-latency.md`) on a mid-range Windows laptop, Firefox, Safari and a 120 Hz display. (Below 60 FPS single-player levels keep their speed: `CatchUp` in `scripts/frame_pacer.py`. Multiplayer and the local Shadow Duel still run one tick per frame.)
-- **Web benchmark history & web-vs-desktop comparison in benchmark dashboard**: Add a repeatable browser/WASM benchmark capture feeding into `docs/benchmarks/dashboard.html` (`tools/bench/dashboard_template.html`), with a historical web-performance graph alongside a web-vs-desktop comparison graph across the tracked scenes/levels.
-- **Visual & smoothness upgrade (preserving pixel-art style)**: Elevate overall graphics quality while staying faithful to the pixel-art aesthetic - richer, more vibrant/saturated colors and contrast, sharper rendering/scaling without blur, and smoother frame pacing with fewer hitches/stutters.
-	- Unify pixel-art style across all remaining legacy sprites and tiles
+
+| # | Item | Value | Effort | Why now |
+| --- | --- | --- | --- | --- |
+| 1 | Real network test in CI | High | S | A crash for every online player passed all tests |
+| 2 | Crash reports | High | S | Players' crashes are invisible today |
+| 3 | First ten minutes | High | S-M | Decides whether a new player stays; every later level depends on it |
+| 4 | Signed downloads | High | S + yearly cost | The first thing a new player sees is a security warning |
+| 5 | Boss fights at the chapter finales | High | L | The biggest missing piece of a complete platformer |
+| 6 | One consistent look | High | L | Decides how professional screenshots and the store page look |
+| 7 | Touch controls in the browser | Medium-high | M | Phone visitors cannot play at all |
+| 8 | Steam page | High | M + fee | The step from a hobby project to a commercial-grade release; after 3-6 |
+
+### 1. Real network test in CI
+`tools/mp_e2e.py` plays a server and two clients as real processes, but CI does not run it. The crash of #195 (integer pairs came back as floats, fixed in #198) got through because the test client skipped the wire codec.
+- Run a short `mp_e2e.py` session in CI, on a level with crumbling blocks and with a player stepping on one
+- **World state that differs between players**: look for more state that each client simulates only for itself, as crumbling blocks and parried bullets were, and add each to that test
+- Done when CI fails with the fix of #198 taken out
+
+### 2. Crash reports
+Started from Explorer, the Windows app writes to `logs/game.log`, which the next start overwrites (`packaging/desktop_main.py`), so the trace of a crash is gone once the player tries again.
+- Keep the last crashes in files of their own, with version, system and level
+- After a crash, offer "Report" at the next start: a prefilled GitHub issue that the player sees and sends; nothing is sent by itself
+- Done when a forced crash in the packaged Windows and Mac apps leads to a readable report
+
+### 3. First ten minutes
+- Watch about five people who do not know the game play levels 0, 41 and 1-3 without help; note where they stop, die or ask. The death log (`data/deaths/`) helps on the desktop, the browser build has none
+- Fix the three biggest obstacles found
+- Ease the levels where testers get stuck, starting with the early ones. Levels still unlock only by clearing the one before: opening the next level after several game overs was considered and rejected
+- Root Caves and Deep Labyrinth (levels 9-10) are re-cast; read the death log again after some play. Deep Labyrinth is still the harder of the two
+- Done when most new testers finish level 3 without help
+
+### 4. Signed downloads
+Mac players must open System Settings to start the game and Windows shows SmartScreen.
+- Mac: Apple Developer Program, sign and notarize in `desktop-build.yml`
+- Windows: a certificate builds reputation over time but does not remove the warning at once. Microsoft's Artifact Signing takes individuals only from the USA and Canada, so a private person in the EU needs an OV certificate ([Microsoft's comparison](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)). Start with the Mac
+- **Desktop updater on real Windows PCs**: the updater (`docs/architecture.md`, section 18) is tested on macOS and on a Windows server in CI. Not yet seen: what SmartScreen, Smart App Control and virus scanners say to a swapped app, and whether the restarted window comes to the front. Check it with the next release
+- Done when a downloaded Mac build opens with a double-click
+
+### 5. Boss fights at the chapter finales
+The finales are long levels without a boss.
+- One scripted boss as a trial, in one finale: clear attack patterns, a health bar, its own music and a reward. The scripted fighters of the Shadow Duel (`scripts/duel/bots.py`) are a starting point
+- Then one per chapter, if the trial is fun; RL-trained bosses later
+- Done when the trial boss is beaten by testers and asked for again
+
+### 6. One consistent look
+- Unify the pixel-art style of the remaining legacy sprites and tiles
+- Richer colours and contrast, sharp scaling without blur, fewer hitches
+- Moving platforms with a Japanese ninja look
+- Go through the campaign level by level with fresh screenshots, first the levels a new player sees
+- Done when no legacy sprite is left and the store screenshots are retaken
+
+### 7. Touch controls in the browser
+On-screen stick and buttons for phones and tablets; today the browser build needs a keyboard or gamepad.
+- Measure the browser build on slower hardware first (`?latency` probe, `docs/experiments/web-input-latency.md`): a mid-range Windows laptop, a phone, Firefox, Safari, a 120 Hz display
+- If it misses 60 FPS: a quality step without foliage, motes and glows (13-32 % of the GPU frame, `docs/experiments/python-overhead.md`, round 2 #9)
+- Done when levels 0-3 can be finished on a phone
+
+### 8. Steam page
+A page collects wishlists long before a release. Steam charges a fee per game ([Steamworks](https://partner.steamgames.com/doc/gettingstarted/appfee)). Needs items 3-6 and a decision on price and scope first.
+
+## Later
+
+### Players
+- **Item Blocks for every player**: online, a Mystery Item Block opens once per round for everybody and only its opener gets a drop (`PlayerItemBlocks` in `scripts/item_blocks.py`). Let every player open each block once, with a drop from their own Armory
+- **Languages**: only English exists; `data/strings.json` and `scripts/localization.py` are ready for more. Add German and a language option
+- **Faster and smoother online play**: find and fix what still feels laggy on real links (prediction errors, snaps, view age), measured with `tools/mp_netbench.py`
+- **Rework the online Shadow Duel**: settle the scope at the start
+- **World map** for level selection (Super Mario Bros style)
+- **Menu**: group the modes (Solo / Online / Shadow Duel) and show the equipped gear
+- Swimming: head-first dive animation, dedicated dive input, gradual breath recharge
+- More moves to learn (basic roll and air flip are done)
+- Night sky level: vary times of day, not only biomes
+- More foliage layers in front of and behind the player
+- Expand the campaign to 50+ levels (currently 42)
+- Online multiplayer in the browser build (browsers cannot open the UDP connections it uses)
+- A small invitation to star the repository or leave a review, only after a success
+
+### Levels and tools
+- **Faster, time-aware route planner**: `tools/worlds/planner.py` and `route.py` take one to several minutes per level and need special searches for shafts and flames. Rework them and let them plan for flame phases and crumbling blocks instead of rejecting routes only in `hazard_check`
+- Difficulty model (`tools/worlds/assess`): add an exposure term for enemies and bullets alongside `tools.worlds.check --combat`
+- Re-cast hand-placed finale enemies by kind (`Level.enemy(x, y, "turret")`, etc.)
+- Record human replays for hand levels 8-10
+- Raise the skill ceiling on water levels and improve human-input coverage in level evaluation
+- Editor: usage documentation (`editor.py`), route planner from inside the editor, map hot reload
+
+### Performance and code
+- **GPU benchmark mode**: `tools/bench` measures only the software fallback, never the SDL2 GPU renderer. Play the sessions in a real window, with GPU metrics in `BENCHMARKS.md` and the dashboard. Build it before the 2x art below
+- **Web benchmark history**: a repeatable browser capture in `docs/benchmarks/dashboard.html`, next to the desktop numbers
+- Software renderer (`NINJA_GPU=0`): composing open worlds at game resolution, as the web build does, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1), but clouds, parallax and camera move in whole game pixels (`docs/experiments/python-overhead.md`, "Software renderer")
+- Load settings deterministically from memory (remaining singleton and file-IO assumptions)
+- Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py` and `scripts/hud.py`
+- Split `scripts/multiplayer_state.py` and `scripts/background_arch.py`; narrow broad `except Exception` handlers in `scripts/audio_service.py`
+- Update the development tools `black` and `pytest`, which have known vulnerabilities (`pip-audit -r requirements-ci.txt`); players are not affected
+- Shrink the git history (large old WAV and trailer files) if clone size becomes an issue
+- Profiling panel in the game
 
 ## Open Experiments
-- **2x pixel-density art (to be continued)**: The world drawn at twice the pixel density (e.g. the 14x18 ninja at 28x36, 16x16 tiles at 32x32, same size on screen) with machine-made 2x twins of all art, behind `NINJA_HD=1`. Spike, frame-time measurements and screenshots on branch `chore/hd-art-spike` (`docs/experiments/hd-art-spike.md`): about 2x today's frame time (close camera 4.8–6.1 ms p50, under 9 ms p99 on an M1), finer stone, grass, characters and smooth light. Next steps:
+- **2x pixel-density art (to be continued)**: The world drawn at twice the pixel density (e.g. the 14x18 ninja at 28x36, 16x16 tiles at 32x32, same size on screen) with machine-made 2x twins of all art, behind `NINJA_HD=1`. Spike, frame-time measurements and screenshots on branch `chore/hd-art-spike` (`docs/experiments/hd-art-spike.md`; the branch is not on GitHub yet, push it first): about 2x today's frame time (close camera 4.8–6.1 ms p50, under 9 ms p99 on an M1), finer stone, grass, characters and smooth light. Next steps:
 	- Measure the web build's frame time at 2x
 	- Hand-drawn 2x art file by file via `data/images_hd/`, starting with the player and one world's tiles
 	- Make twins at build time instead of in the menu preload
 	- Cut the remaining per-pixel cost (silhouette outline pass, render chunk builds when the camera reaches a new row)
-
-## Features & Polish
-- Add subtle in-game banners/prompts inviting players to star the repository or leave a review on GitHub
-- Redesign moving platforms with a Japanese ninja aesthetic
-- Polish and beautify the campaign levels and presentation
-- Boss enemies (start scripted, later RL-trained)
-- Expand the campaign to 50+ levels (currently 42)
-- Sky level with a night sky: vary times of day, not only biomes
-- 2D navigable overworld / world map for level selection (Super Mario Bros style; level names and preview thumbnails are done, see `docs/campaign.md`)
-- Swimming polish: head-first dive animation / body rotation, dedicated dive input, and gradual breath recharge instead of instant refill
-- Advanced movement / jump combo skills to learn (basic roll and air tuck/flip are done)
-- Group main menu modes cleanly (Solo / Online / Shadow Duel)
-- Display equipped accessories/gear in the menu HUD
-- Touch controls for phones and tablets in the browser build (on-screen stick and buttons); today it needs a keyboard or gamepad
-- Online multiplayer in the browser build; today it is desktop only, because browsers cannot open the UDP connections it uses
-- More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
-
-## Multiplayer
-- **Faster and smoother online play**: Find and fix what still feels laggy or jumpy on real links (prediction errors, snaps, view age, latency), measured with `tools/mp_netbench.py`. The large steps are done, see `perf/multiplayer-robustness` below
-- **World state that differs between players**: Look for more state that each client simulates only for itself, as crumbling blocks and parried bullets were
-- **Item Blocks for every player**: A Mystery Item Block opens once per round for everybody and only its opener gets a drop (`PlayerItemBlocks` in `scripts/item_blocks.py`), so the others come away empty. Let every player open each block once, with a drop from their own Armory
-- **Rework the online Shadow Duel**: Make it much better than now; settle the scope at the start
-
-## Campaign, Enemies & Level Pipeline
-- Ease the difficulty jump at Root Caves, rest: level 9 is re-cast (48 -> 41 enemies, 29 -> 4 shooters, `tests/test_root_caves.py`), "Continue" after a game over and a banner halfway are in. Deep Labyrinth (level 10) is re-cast as well (34 -> 49 enemies, 20 -> 6 that attack from a distance) and is still the harder of the two. Look at the local death log again after some play, for both levels. Later levels only unlock by clearing them
-- Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
-- Re-cast hand-placed finale enemies intentionally by kind (`Level.enemy(x, y, "turret")`, etc.)
-- Record human replays for hand levels 8–10 (currently untested by human replay)
-- Make the route planner time-aware for flame-jet phases and crumbling blocks (instead of rejecting routes only in `hazard_check`)
-- Raise skill ceiling on water levels and improve human-input coverage in level evaluation
-- Editor usage documentation (`editor.py`)
-- In-game editor & code-level pipeline parity (route planner support directly from the editor)
-- Map hot reload during development
-
-## Architecture, Code Quality & Tooling
-- Software renderer (`NINJA_GPU=0`): open worlds composed at game resolution, as the web build's switches `compose_world_at_game_res` + `direct_world_upscale` do, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1). Visible: clouds and parallax layers move in whole game pixels, and the camera loses its sub-pixel glide (`docs/experiments/python-overhead.md`, "Software renderer")
-- Quality step for slow machines (no foliage, motes, glows: 13-32 % of the GPU frame, gameplay untouched), if the web build misses 60 FPS on slower hardware (`docs/experiments/python-overhead.md`, round 2 #9)
-- Ensure settings load deterministically from memory (decouple remaining singleton/file-IO assumptions)
-- Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py`, and `scripts/hud.py`
-- Decompose remaining large modules (`scripts/multiplayer_state.py`, `scripts/background_arch.py`) and narrow broad `except Exception` handlers in `scripts/audio_service.py`
-- Git history storage cleanup (large historical WAV/trailer blobs in git history if clone size becomes an issue)
-- In-game/dev profiling tool panel
-
-## Completed on `add/checkpoints-coop-bubble`
-- [x] **Continue from the checkpoint after Game Over**: With a banner reached, the Game Over screen offers "Continue" (from the banner, full lives) before "Start Over". It is the same run going on: the clock and the coins carry on and the total time counts as a best time, but there is no no-death bonus and no replay or ghost is saved from it. A death after a banner now also keeps the clock running; before, the time restarted at the banner, so a best time could be measured from halfway.
-- [x] **One checkpoint banner halfway in every level**: Added to levels 1-25 and 41 where the planned route passes between 39 and 59 % of it; the finales 30, 35 and 40 went from two to one. `tests/test_mid_checkpoints.py` checks every level.
-- [x] **Co-op bubble**: A player who dies floats back to the team in a bubble that a teammate pops (`scripts/bubble.py`, `docs/multiplayer.md`), and a banner counts for the whole team. The bubble key (B, right stick press; `bindings.COOP_ONLY`) gets a player into one on purpose, at no cost.
-
-## Completed on `perf/python-overhead`
-- [x] **Performance experiment: Python per-object overhead**: Profiled the sky, cave and deep-water slices on the software fallback and the SDL2 GPU renderer, on the M1's fast cores and on its efficiency cores as a weaker CPU (`taskpolicy -b`), with `experiments/python_overhead/probe.py` (`docs/experiments/python-overhead.md`). The game is CPU-bound, not GPU-bound: the GPU finishes a frame about 0.5 ms after the CPU submits it, and on the M1 the desktop frame is capped by presentation (8.33 ms, about 3 ms of it work). Per-object Python (enemy AI and physics, foliage) is 40-45 % of the CPU frame, so removing all of it would make the CPU frame only 1.7-1.8x faster, not 10x. The cheap wins (off-screen culling, batched `fblits`) are already in place; numpy foliage would save 2-4 % and was not done. On efficiency cores the GPU path stays at 7.5-9.2 ms (inside 60 FPS); the software fallback reaches 13-18 ms, half of it spent upscaling pixels in C. Round 2 measured ideas from console engines (AI time slicing, mypyc, one post-processing shader, GPU-animated foliage, low-res and baked light, cached HUD, GC control, quality scaling): all together at their ceilings 1.5-1.8x; worth doing are freezing the heap after level loads (no gen-2 collections in gameplay, the slowest frame 15.9 -> 13.5 ms) and a quality step for slow machines (13-32 %).
-
-## Completed on `fix/autotile-thin-runs`
-- [x] **Auto-tile every shape**: `AUTOTILE_MAP` in `scripts/tilemap.py` now covers all 16 sets of same-type neighbours: shapes one tile thin (lone blocks, platforms, pillars) take the closest look the builder already gave them (`autotile_variant`, shared by `Tilemap.autotile` and `tools/worlds/builder.py`), so the editor's auto-tile (T) and the Shadow Duel arenas no longer leave them with a stale variant (90-94 tiles per arena showed a top-left corner). Built maps are byte-identical; the hand-built maps (0, 3-10, `data/menu.json`) had 464 tiles off the rule and now follow it (only those `variant` values changed).
-
-## Completed on `fix/torch-placement`
-- [x] **Lighting polish: smarter light-source placement**: Torches are picked like trees, crystals and lanterns (the spot that wants one most among its neighbours wins, whichever chunk asks first): `TORCH_GAP` apart across and up or down, never within `TORCH_CLEAR` tiles of a crystal (light shines through rock), never under water; crystals are placed first, so a torch never takes a crystal's place. Crystals keep `CRYSTAL_GAP` tiles apart across and more than `CRYSTAL_ROWS` rows straight up or down, less on a slant (an oval); a glowing reef sprite within `GLOW_CLEAR` tiles of a crystal adds no light of its own. A spot gives way only to a prop that really stands among its neighbours, so no gaps open where spots pushed each other out and all came away empty. Campaign levels: cave torches 82 -> 24, crystals 112 -> 119 (cave), 138 -> 147 (Mars), 69 -> 79 (deep), cave floor lit 57 % -> 54 %; cave lights closer than 4.5 tiles 54 -> 0, deep-sea glows inside a crystal's pool 5 -> 0. `light_fade` can fade lights toward the screen edges (`edge_dim`, off: the distant glow is the caves' magic).
-
-## Completed on `fix/web-input-lag`
-- [x] **Investigate intermittent web-build input lag**: Measured with a switchable in-page probe (`?latency`): the input path reads every key on the next frame, but per-pixel blends cost ~9 ns a pixel in WASM, so the title screen ran at ~37 FPS and gameplay used ~70 % of the frame budget on an M1. Mask-based world outline, blit-based grade, menu shades at game size and the underwater ambience decoded at level start bring the menu to 60 FPS (render 25 -> 14 ms) and gameplay render to 7-8 ms (`docs/experiments/web-input-latency.md`).
-
-## Completed on `perf/multiplayer-robustness`
-- [x] **Multiplayer speed, robustness & tougher benchmarks**: Upgraded `tools/mp_netem.py` (correlated jitter, packet duplication, bidirectional congestion spikes, asymmetric loss) and `tools/mp_netbench.py` (`burst_wlan`, Level 9 `heavy_combat` workload, `--check` regression guardrails). Fixed reconciliation wall-jump grace & past-enemy replay desync (eliminating 20 px `heavy_combat` snaps), added O(1) zero-replay prediction fast path (reconcile p95 `0.19 -> 0.01 ms`), lossless fixed-point 2D vector codec + enemy-only delta/snapshot fast paths (`-18%` Level 9 delta/bandwidth, `-67%` delta CPU), 60 Hz 2-tick interpolation settle (`-15–20 ms` view age), teleport-safe interpolation, 16-tick input redundancy + adaptive burst catch-up, and malformed/stray UDP packet hardening.
-- [x] **Multiplayer UX sync (projectiles, enemies, sounds & remote visuals)**: Added local-player spatial earshot attenuation across shots, enemy deaths, collectables, and Item Blocks; fixed coin combo sound and kill combo/screenshake/directional death FX; added server-authoritative local hit/respawn audio, sparks, shake, and far-respawn camera snap (eliminating false `RESPAWN` popups on non-fatal hits); synced local checkpoint hoisting and celebration; fixed projectile water drag, Ninja Star spin age, solid-wall stops, muzzle/impact sparks, Sword parry popups, and zero-latency cosmetic local shots with smooth server handoff; removed phantom past-enemy contact damage during prediction and stuck `enemy.stomped` flags; time-aligned remote player visuals (`lives`, `breath`, `dashing`, `grapple_point`, `rolling`, `invulnerable`) to the interpolation clock, fixed stuck `powerup_lost_fx`, added remote PvP/movement feedback, and hardened Shadow Duel stale-tick/RTT handling.
-
-## Completed on `chore/repo-cleanup`
-- [x] Remove leftover legacy asset bloat (~35 MB: `music.wav`, `music_0.wav`, `ambience.wav`, `maps-old/`, legacy thumbnails, `shadow_duel_v1/v2.npz`) and apply quality-preserving web-build exclusions to `packaging/ninja-game.spec`
-- [x] Consolidate release notes into `docs/release-notes/`, untrack personal `.vscode/settings.json` (added `.vscode/` to `.gitignore`), and remove dead legacy v1 modules (`button.py`, `genericMenu.py`, `inputManager.py`)
-- [x] Clean up stale migration comments and outdated docstrings in `app.py` (`_dispatch_state_transitions()` extracted) and core modules (`Issue N` references)
-- [x] Split monolithic `scripts/state_manager.py` (4,189 lines) into `scripts/states/`, enable `mypy` `check_untyped_defs = true`, and tighten `ruff` rules
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`
