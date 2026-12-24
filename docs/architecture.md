@@ -209,7 +209,7 @@ The `Renderer` (`scripts/renderer.py`) ensures consistent draw order:
 8.  **Effects (Post):** Screenshake.
 9.  **Present:** Blit to window.
 
-**HD graphics** (`scripts/hd.py`, Options → HD Graphics, GPU renderer only): the world targets hold 2x2 pixels per game pixel. Drawing code keeps using game pixels; `GPUSurface.density` scales positions on the GPU, and each image is uploaded once as its Scale2x twin (light and lettering as they are). The frame is filtered down to the window last. Multiplayer and Shadow Duel use the software renderer and have no HD. Measurements: `docs/experiments/hd-graphics.md`.
+**HD graphics** (`scripts/hd.py`, Options → HD Graphics, GPU renderer only): the world targets hold 2x2 pixels per game pixel. Drawing code keeps using game pixels; `GPUSurface.density` scales positions on the GPU, and each image is uploaded once as its Scale2x twin (light and lettering as they are). Where game pixels do not fit whole window pixels, the world is enlarged by a whole number and filtered down last (`GPUSurface.draw_even`). Every screen is drawn on the GPU (`gpu_native`), multiplayer and Shadow Duel included. Measurements: `docs/experiments/hd-graphics.md`.
 
 ---
 ## 10. Directory Structure

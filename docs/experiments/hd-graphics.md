@@ -10,7 +10,8 @@ Draw the world at 2x pixel density without drawing new art, and let the GPU do t
 - **Dense targets.** The renderer's world targets hold 2x2 pixels per game pixel (`GPUSurface.density`). Drawing code keeps speaking game pixels: SDL scales the positions (`Renderer.scale`).
 - **Twins.** A surface drawn onto a dense target is uploaded once as its Scale2x (EPX) twin, `pygame.transform.scale2x`. Render chunks are composed from twins and cached (`hd.DenseSurface`).
 - **Light stays 1x** (glows, light map, vignette) and is filtered smoothly. **Lettering stays as it is** (`hd.plain`): Scale2x bends its strokes.
-- **The last step** scales a 2560x1440 frame to the window with linear filtering, so pixels stay even at every camera zoom and in fullscreen.
+- **The last step** enlarges the world by a whole number and filters it down to the window (`GPUSurface.draw_even`), so pixels stay even at every camera zoom and in fullscreen.
+- **Every screen is `gpu_native`**, multiplayer and Shadow Duel included. The blurred pictures behind pause, game over and level complete are made on the GPU; only a copy of a sixth of the size is read back for the blur.
 - Options → HD Graphics, on by default. The software renderer has no HD: the row then says NEEDS GPU.
 
 ## Taken from the spike, and not
@@ -19,11 +20,12 @@ Taken: 2x buffers with game-pixel coordinates, twins of the art, everything at o
 ## Results
 Current numbers for the desktop window and Chromium, off and on, are in [BENCHMARKS.md](../../BENCHMARKS.md) (`python -m tools.bench --windows`).
 
-- **Game over in the browser** needed a fix: its grey picture is made by the CPU, and at 2x it cost 24 ms a frame (about 37 FPS) against 11 ms. In the browser it is now made at game size and costs 13 ms (`dense_gray` in `scripts/web_runtime.py`). The desktop keeps the 2x grey, about 2 ms more a frame.
+- **Game over** makes its grey picture on the CPU. At 2x that cost 24 ms a frame in the browser (about 37 FPS). Now only the part that still shows is read back: 10 ms with HD, 9 ms without; on the desktop 2.6 ms.
+- **Start of a level or a duel**: building it and uploading its art happen in two frames instead of one. In Chromium the longest frame is 61-93 ms with HD (99-151 ms before HD graphics) and 53-80 ms for a duel (85 ms).
 - **WebKit** (a `WKWebView`, the engine of Safari) draws it correctly, 6-7 ms a frame off and on; its clock only counts whole milliseconds.
-- **Memory** on the desktop, after the sky, cave and water slices: 290-310 MB off, about 375 MB on (textures hold four times the pixels).
+- **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. When a level starts, images the one before did not draw leave the GPU (`GPUContext.trim`).
 
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
-- Multiplayer and Shadow Duel are drawn by the software renderer, also on the GPU, and stay as they were. The blurred picture behind the pause menu does too.
+- Lettering, menus and the figures in them stay as they were.
 - Measured on one Apple M1 only. Windows, Linux, Firefox, phones and integrated Intel graphics are open.

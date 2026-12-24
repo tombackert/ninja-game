@@ -3,8 +3,9 @@
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
 ## Completed on `add/hd-graphics`
-- [x] **HD graphics**: The world at twice the pixel density, scaled by the GPU from Scale2x twins, with an option to switch it off (`scripts/hd.py`, `docs/experiments/hd-graphics.md`).
-- [x] **GPU and web benchmark**: `python -m tools.bench --windows` measures the GPU renderer in a real window and the web build in Chromium, HD off and on (`tools/bench/gpu.py`, `tools/bench/web.py`). `--save` records both in `BENCHMARKS.md` and the dashboard.
+- [x] **HD graphics**: The world at twice the pixel density, scaled by the GPU from Scale2x twins, with an option to switch it off, in single player, multiplayer and Shadow Duel (`scripts/hd.py`, `docs/experiments/hd-graphics.md`).
+- [x] **Multiplayer and Shadow Duel on the GPU**: Both were drawn in software and uploaded as one picture. Desktop p50: multiplayer 5.2 instead of 7.3 ms, a duel 0.8 instead of 2.8 ms; a duel in the browser 5.4 instead of 9.6 ms (HD on, against the software renderer without HD).
+- [x] **GPU and web benchmark**: `python -m tools.bench --windows` measures the GPU renderer in a real window and the web build in headless Chromium, HD off and on (`tools/bench/gpu.py`, `tools/bench/web.py`). `--save` records both in `BENCHMARKS.md` and the dashboard.
 
 ## Completed on `add/checkpoints-coop-bubble`
 - [x] **Continue from the checkpoint after Game Over**: With a banner reached, the Game Over screen offers "Continue" (from the banner, full lives) before "Start Over". It is the same run going on: the clock and the coins carry on and the total time counts as a best time, but there is no no-death bonus and no replay or ghost is saved from it. A death after a banner now also keeps the clock running; before, the time restarted at the banner, so a best time could be measured from halfway.
