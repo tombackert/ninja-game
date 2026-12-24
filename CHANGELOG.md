@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Joining a co-op game late:** If your team already hoisted the checkpoint banner, you now see it up and start again from there like everybody else. Before, it looked untouched to you, and you went back to the start of the level.
 - **Crash reports:** If the game crashes, it now remembers what happened. At the next start a small card in the title menu offers to report it: one click opens a filled-in report on GitHub, which you read and send yourself. Nothing is sent without you. In the browser, a crash no longer leaves a frozen picture but a button to reload.
 - **HD Graphics:** The world is now drawn with twice as many pixels in each direction: edges of the ninja, enemies, plants and stones look rounder, and light fades more smoothly. It is on by default, on the desktop and in the browser, and can be switched off under Options → HD Graphics if your device struggles.
 - **Smoother multiplayer and Shadow Duel:** Both are now drawn by the graphics card like the rest of the game, so each picture takes less work, on the desktop and for Shadow Duel in the browser too. Starting a level, pausing and reaching the flag stutter less as well.

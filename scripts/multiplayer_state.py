@@ -927,7 +927,6 @@ class MultiplayerGameState(State):
         self._sync_interp_clock()
         self._net_hud.note_frame(self._client.server_tick - self._interp_tick, self._interp_delay)
         self._update_remote_entities()
-        self._hoist_team_checkpoints()
         self._measure_view_age()
 
         # 6. Extrapolate projectiles between snapshots
@@ -1360,20 +1359,19 @@ class MultiplayerGameState(State):
 
             share(self._game.checkpoints, cp, self._game.players)
 
-    def _hoist_team_checkpoints(self) -> None:
-        """Co-op: hoist the banners the teammates touch, as the server does."""
-        checkpoints = getattr(self._game, "checkpoints", None)
-        if self._mode != "coop" or self._phase != "playing" or not checkpoints:
-            return
-        from scripts.checkpoints import touch
+    def _hoist_team_checkpoints(self, banners: Sequence[int], fresh: bool) -> None:
+        """Co-op: hoist the banners the server has hoisted, whoever touched them
+        (`fresh`: they were up before this player came)."""
+        from scripts.checkpoints import HOISTED
 
-        for player in self._game.players:
-            if player.id == self._my_player_id or getattr(player, "bubble", False) is True:
+        for i, cp in enumerate(getattr(self._game, "checkpoints", None) or ()):
+            if i not in banners:
                 continue
-            reached = touch(checkpoints, player)
-            if reached is not None:
-                self._celebrate_checkpoint(reached)
-                self._share_checkpoint(reached)
+            if not cp.hoisted:
+                cp.tile["variant"] = HOISTED
+                if not fresh:
+                    self._celebrate_checkpoint(cp)
+            self._share_checkpoint(cp)
 
     def _block_occupants(self) -> List[Any]:
         """Who keeps a fallen crumbling block from coming back: everybody but the
@@ -1844,6 +1842,8 @@ class MultiplayerGameState(State):
             player.mp_coins = p_snap.coins
             new_players.append(player)
         g.players = new_players
+        if self._mode == "coop":
+            self._hoist_team_checkpoints(snapshot.banners, fresh)
 
         # Show the crumbling blocks as they stand now (the predicted clock while playing)
         if hazards_sync is not None and hasattr(hazards_sync, "settle_crumbles"):

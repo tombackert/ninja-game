@@ -98,10 +98,10 @@ last. The server log records the mode (`session` line, `host_cmd` events).
   toward the teammate. They pop it by touching it, and you go on from there,
   safe for one second. If nobody is left to pop it (everyone fell, finished or
   left), the whole team starts again from the checkpoint. A checkpoint one
-  player reaches counts for the whole team. **B** (right stick press on a
-  controller) gets you into a bubble at any time, to be carried past a hard
-  spot or out of a fall: it costs no life and no powerup, but the last one on
-  their feet cannot use it.
+  player reaches counts for the whole team, also for who joins later. **B**
+  (right stick press on a controller) gets you into a bubble at any time, to
+  be carried past a hard spot or out of a fall: it costs no life and no
+  powerup, but the last one on their feet cannot use it.
 - Falling off the map costs a life and, in a race, respawns you at your last
   checkpoint with your powerups gone (opened blocks stay opened, and a
   drop still waiting for you stays there); at 0 lives you
@@ -257,6 +257,12 @@ Protocol decisions:
   shows their crack a little late but, under 500 ms ping, still before the
   block falls (30 ticks). A block the server keeps away past
   its time (somebody stood inside) comes back when the server says so.
+- **Co-op banners come from the server.** Snapshots list the hoisted
+  checkpoint banners (`banners`, indices into the level's checkpoints), so
+  whoever joins later sees them hoisted, too; the server gives them the
+  team's respawn point. The own touch is still shown at once. In a race
+  everybody hoists their own, and the list stays empty. Clients that do not
+  know the field skip it, so it needed no new protocol version.
 - **Collectables sync by stable ID** — extraction order from the level JSON
   (coins, then ammo) is identical on client and server.
 - **Packet sequence numbers are per peer**, so a receiver counts loss from

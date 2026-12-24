@@ -480,6 +480,10 @@ class HeadlessGame:
         player.mp_name = name or f"P{player_id}"
         player.armory = armory if isinstance(armory, Armory) else Armory()
         self._fresh_run(player)
+        if self.mode == MODE_COOP:  # the banners the team hoisted count for whoever comes later, too
+            for cp in self.checkpoints:
+                if cp.hoisted:
+                    share_checkpoint(self.checkpoints, cp, [player])
         self.players.append(player)
         self._input_buffers[player_id] = InputBuffer()
         self.session_wins.setdefault(player_id, 0)
