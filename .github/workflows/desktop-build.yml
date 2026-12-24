@@ -129,6 +129,9 @@ jobs:
           if (Test-Path $result) { Get-Content $result } else { Write-Output "(no result file: the app died before Python ran)" }
           if ($p.ExitCode -ne 0 -or -not (Test-Path $result) -or (Get-Content $result -Raw).Trim() -ne "ok") { exit 1 }
 
+      - name: Test the crash reports (an exception and a crash below Python)
+        run: python tools/crash_e2e.py
+
       - name: Test the updater (from this build and from the last published one)
         # Players get the next version through the updater of the one they have,
         # so a broken updater must never be published (docs/releasing.md).

@@ -394,6 +394,26 @@ def pixel_download_icon(color: ColorRGB = READY_CYAN, scale: int = 2) -> pygame.
     return surf
 
 
+def pixel_warning_icon(color: ColorRGB = COIN_GOLD, scale: int = 2) -> pygame.Surface:
+    """Crisp pixel warning triangle, for something that went wrong."""
+    key = ("warning", color, scale)
+    surf = _ICON_CACHE.get(key)
+    if surf is None:
+        pattern = [
+            "....C....",
+            "...CCC...",
+            "...C.C...",
+            "..CC.CC..",
+            "..CC.CC..",
+            ".CCCCCCC.",
+            ".CCC.CCC.",
+            "CCCCCCCCC",
+        ]
+        surf = _build_pixel_icon(pattern, {"C": color}, scale)
+        _cache_put(_ICON_CACHE, key, surf)
+    return surf
+
+
 def pixel_status_dot(color: ColorRGB, scale: int = 2) -> pygame.Surface:
     """Crisp pixel status indicator dot (online/hosting/offline)."""
     key = ("dot", color, scale)

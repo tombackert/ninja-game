@@ -2,6 +2,9 @@
 
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
+## Completed on `add/crash-reports`
+- [x] **Crash reports**: A crash used to leave nothing: the packaged Mac app just vanished, the Windows app's log was overwritten at the next start, and the browser showed a still picture. Now the last 10 crashes are kept as text files, crashes below Python included, and the next title menu offers to open a filled-in GitHub issue; nothing is sent by itself (`scripts/crash_report.py`, `docs/architecture.md`, section 19). Checked with forced crashes in the packaged Mac app and in Chromium, and with the crash of #195 put back in: its report names `load_crumble_state` and the level. `tools/crash_e2e.py` repeats the check in every desktop build; its first run on Windows is still to come.
+
 ## Completed on `add/hd-graphics`
 - [x] **HD graphics**: The world at twice the pixel density, scaled by the GPU from Scale2x twins, with an option to switch it off, in single player, multiplayer and Shadow Duel (`scripts/hd.py`, `docs/experiments/hd-graphics.md`).
 - [x] **Multiplayer and Shadow Duel on the GPU**: Both were drawn in software and uploaded as one picture. Desktop p50: multiplayer 5.2 instead of 7.3 ms, a duel 0.8 instead of 2.8 ms; a duel in the browser 5.4 instead of 9.6 ms (HD on, against the software renderer without HD).

@@ -21,7 +21,8 @@ argument is dispatched to the dedicated server instead of the game.
 Started without a console (the windowed Windows build from Explorer),
 ``sys.stdout`` and ``sys.stderr`` are None and anything that writes to them
 crashes; they then go to ``logs/game.log`` (``logs/server.log`` for a hosted
-server) in the user folder, rewritten on each start.
+server) in the user folder, rewritten on each start. What a crash leaves behind
+is kept in ``logs/crashes/`` (``scripts/crash_report.py``).
 
 Updating itself (``scripts/updater.py``) starts the new version's binary with
 ``--apply-update <job.json>``; that runs the helper that swaps the app

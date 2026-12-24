@@ -17,7 +17,7 @@ from scripts.ui_widgets import BackButton, ScrollableListWidget
 from scripts.version import VERSION
 
 if TYPE_CHECKING:
-    from scripts.update_card import UpdateCard
+    from scripts.corner_card import CornerCard
 
 WHATS_NEW_URL = f"{web_runtime.CHANGELOG_URL}#v{VERSION}"
 
@@ -75,8 +75,19 @@ class MenuState(State):
             skin = settings.selected_skin
             paths = CollectableManager.SKIN_PATHS
             self.intro = TitleIntro(paths[skin] if 0 <= skin < len(paths) else "default")
-        self.card: UpdateCard | None = None
+        self.card: CornerCard | None = None
+        self._offer_crash_report()
         self._offer_update()
+
+    def _offer_crash_report(self) -> None:
+        """Show the card for a crash that was not offered yet; an update waits until it is closed."""
+        from scripts import crash_report
+
+        report = crash_report.pending()
+        if report is not None:
+            from scripts.crash_card import CrashCard
+
+            self.card = CrashCard(report)
 
     def _offer_update(self) -> None:
         """Show the update card once a newer release is known (scripts/updater.py)."""
@@ -150,6 +161,8 @@ class MenuState(State):
                 self.quit_requested = True
 
     def update(self, dt: float) -> None:
+        if self.card is not None and self.card.gone:
+            self.card = None
         self._offer_update()
         if self.intro is not None:
             self.intro.update(dt)
@@ -415,7 +428,7 @@ class MenuState(State):
             links = community_links()
             self._link_hits = draw_link_pills(
                 surface,
-                links if card_open else [whats_new, *links],  # the card has its own "What's new"
+                links if self.card is not None and card_open and self.card.has_news else [whats_new, *links],
                 right=w - 56 if web_runtime.is_web() else w - 20,
                 bottom=h - 14 + edge,
                 hover_pos=self._hover_pos,

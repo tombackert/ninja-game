@@ -14,7 +14,7 @@ import time
 
 import pygame
 
-from scripts import gpu_renderer, perf_hud, web_runtime
+from scripts import crash_report, gpu_renderer, perf_hud, web_runtime
 from scripts.controller_input import ControllerInput
 from scripts.frame_pacer import VSYNC_LEAD, CatchUp, FramePacer
 from scripts.input_router import InputRouter
@@ -263,6 +263,12 @@ def _update(sm: StateManager, catch_up: CatchUp, dt: float) -> int:
 
 
 async def run_async(argv: list[str] | None = None) -> None:
+    """The whole game, on the desktop and in the browser; a crash leaves a report."""
+    with crash_report.watch():
+        await _run(argv)
+
+
+async def _run(argv: list[str] | None) -> None:
     caps = web_runtime.capabilities()
     web_runtime.restore_web_storage()
 
@@ -425,6 +431,7 @@ async def run_async(argv: list[str] | None = None) -> None:
 
         if _dispatch_state_transitions(sm, caps, _start_hosting):
             running = False
+        crash_report.note(sm)
 
         # --- Update & Render cycle ---
         t_update = time.perf_counter()

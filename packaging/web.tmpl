@@ -141,6 +141,14 @@ config = {
         setTimeout(() => { screen.hidden = true; }, 500);
     };
 
+    // Called by the game when it crashed: the picture stands still from here on.
+    // The next start offers to report it (scripts/crash_report.py).
+    window.__ninjaCrashed = function () {
+        document.getElementById("loading").hidden = true;
+        document.getElementById("crashed").hidden = false;
+        document.getElementById("crashreload").focus();
+    };
+
     function progress(part, loaded, total) {
         const size = part.size || total;
         if (!size) return;
@@ -812,6 +820,30 @@ config = {
             color: #76e2ff;
         }
 
+        #crashed {
+            position: fixed;
+            inset: 0;
+            z-index: 999999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 24px;
+            background: rgba(10, 15, 28, 0.86);
+            color: #e8f2fa;
+            font: 14px/2 "Press Start 2P", monospace;
+            text-align: center;
+        }
+
+        #crashreload {
+            padding: 10px 24px;
+            border: 0;
+            background: #76e2ff;
+            color: #0a0f1c;
+            font: inherit;
+            cursor: pointer;
+        }
+
         #loadhint {
             margin-top: 28px;
             color: #96afc8;
@@ -874,6 +906,10 @@ config = {
             <div id="loadstatus"><span id="loadlabel">LOADING</span><span id="loadpercent">0%</span></div>
         </div>
         <div id="loadhint">First load takes about 20 seconds.<br>After that it starts much faster.</div>
+    </div>
+    <div id="crashed" hidden>
+        <div>Sorry, the game crashed.<br>Your saved progress is safe.</div>
+        <button id="crashreload" onclick="location.reload()">Reload</button>
     </div>
     <div id=html></div>
 
