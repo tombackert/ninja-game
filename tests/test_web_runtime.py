@@ -185,9 +185,9 @@ def test_build_web_staging_filters_bloat(tmp_path: Path) -> None:
     assert not (stage / "data" / "sfx" / "ambience.wav").exists()
     assert not (stage / "data" / "models" / "route_combat_generalist.npz").exists()
 
-    # All 42 campaign maps + both Shadow Duel RL models included
+    # All 43 campaign maps + both Shadow Duel RL models included
     maps = list((stage / "data" / "maps").glob("*.json"))
-    assert len(maps) == 42
+    assert len(maps) == 43
     assert (stage / "data" / "models" / "shadow_duel_apprentice.npz").is_file()
     assert (stage / "data" / "models" / "shadow_duel_v3.npz").is_file()
 

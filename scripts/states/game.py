@@ -68,6 +68,7 @@ class GameState(State):
         # One death sound per death, one fanfare per cleared level
         self._death_heard = False
         self._clear_heard = False
+        self._boss_playing = False  # the boss music (_boss_music)
         self.request_pause = False
         self.game_over = False  # the last life is gone: GameOverState took over
         # Performance HUD (timings + counts) toggle (F1) - start disabled to match legacy debug overlay test expectation
@@ -172,6 +173,7 @@ class GameState(State):
         self._input_buffer.reset()
         self._death_heard = False
         self._initialized_audio = False  # the music comes back (on_enter)
+        self._boss_playing = False
 
     def _holding(self) -> bool:
         return getattr(self._game, "hitstop", 0) > 0
@@ -449,6 +451,7 @@ class GameState(State):
             self._begin_clear(g)
         self._event_sounds(g)
         self._reactive_audio(g)
+        self._boss_music(g)
 
     @staticmethod
     def _reactive_audio(g) -> None:
@@ -477,6 +480,18 @@ class GameState(State):
                 set_ws(True, speed)
             else:
                 set_ws(False, 0.0)
+
+    def _boss_music(self, g) -> None:
+        """A boss has his own track, from the shut gate to his last hit."""
+        boss = getattr(g, "boss", None)
+        if boss is None or g.dead or not self._initialized_audio:
+            return
+        if boss.fighting != self._boss_playing:
+            from scripts.audio_service import BOSS_MUSIC, music_for
+
+            fighting = self._boss_playing = boss.fighting
+            track = BOSS_MUSIC if fighting else music_for(g.tilemap.meta_data, level=g.level)
+            g.audio.play_music(track, loops=-1, fade_ms=250 if fighting else 1500)
 
     def _begin_clear(self, g) -> None:
         """The flag is reached: the picture holds with a flash and the music

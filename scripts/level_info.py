@@ -31,6 +31,7 @@ class LevelInfo:
     gold_ms: int = 0
     silver_ms: int = 0
     bronze_ms: int = 0
+    solo: bool = False  # single player only (a boss fight)
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ def _load() -> Dict[int, LevelInfo]:
                     gold_ms=gold_ms,
                     silver_ms=silver_ms,
                     bronze_ms=bronze_ms,
+                    solo=bool(lvl.get("solo")),
                 )
             _chapters_cache.append(ChapterInfo(number=number, name=ch_name, level_ids=tuple(ch_ids)))
     return _cache

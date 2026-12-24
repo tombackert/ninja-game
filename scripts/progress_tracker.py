@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import List, Set
 
 from scripts.level_cache import list_levels
+from scripts.level_info import chapter_of
 from scripts.logger import get_logger
 from scripts.settings import settings
 
@@ -59,6 +60,10 @@ class ProgressTracker:
         # treat all discovered levels unlocked
         if os.environ.get("DEV_UNLOCK_LEVELS") == "1" and "PYTEST_CURRENT_TEST" not in os.environ:
             self.unlocked.update(self.levels)
+        # A level added in the middle of the campaign is open to players who are past it
+        campaign = [lvl for lvl in self.levels if chapter_of(lvl)]
+        furthest = max((i for i, lvl in enumerate(campaign) if lvl in self.unlocked), default=0)
+        self.unlocked.update(campaign[:furthest])
         # Normalize settings map to discovered levels only
         self._sync_settings()
         log.debug("ProgressTracker init", self.levels, self.unlocked)

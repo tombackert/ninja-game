@@ -811,10 +811,10 @@ class HostSetupState(_MenuScreen):
 
     def __init__(self, initial_level: Optional[int] = None, initial_mode: Optional[str] = None) -> None:
         super().__init__()
-        from scripts.level_cache import list_levels
+        from scripts.level_cache import list_online_levels
         from scripts.settings import settings
 
-        self.levels: List[int] = list_levels() or [0]
+        self.levels: List[int] = list_online_levels() or [0]
         selected = settings.selected_level if initial_level is None else initial_level
         self.index = self.levels.index(selected) if selected in self.levels else 0
         # Starts in the mode hosted last time, so a re-host keeps Race or Co-op

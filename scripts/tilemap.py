@@ -120,6 +120,8 @@ class Tilemap:
     _offgrid_max_h: int = 64
     _max_solid_y: int | None = None
     _min_solid_x: int | None = None
+    boss = None
+    barriers: dict[tuple[int, int], dict] = {}
 
     def __init__(self, game, tile_size=16):
         self.game = game
@@ -136,6 +138,8 @@ class Tilemap:
         # kept as loaded so a save in the editor writes them back unchanged
         self.route = []
         self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
+        self.boss = None  # the level's boss and his hall (scripts/boss.py)
+        self.barriers = {}  # tiles made solid for a while (set_barrier)
         self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
         self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
         self._deep = None  # strata and multi-tile features in deep ground, planned with _dress
@@ -228,6 +232,7 @@ class Tilemap:
                     max_solid_y = py
                 if min_solid_x is None or px < min_solid_x:
                     min_solid_x = px
+        solid_tiles.update(self.barriers)
         self._tile_grid = tile_grid
         self._solid_tiles = solid_tiles
         self._solid_rects = {}
@@ -347,6 +352,19 @@ class Tilemap:
                 cache.pop((tx - dx, ty - dy), None)
         self._invalidate_chunks_for_tile(pos[0], pos[1])
         self._spatial_len = len(self.tilemap)
+
+    def set_barrier(self, cells, solid: bool) -> None:
+        """Make air tiles solid, or air again, without a tile of the map: the
+        gates of a boss's hall (scripts/boss.py), which draws them itself."""
+        self._ensure_spatial_cache()
+        for x, y in cells:
+            if solid:
+                self.barriers[(x, y)] = self._solid_tiles[(x, y)] = {"type": "stone", "variant": 0, "pos": [x, y]}
+            elif self.barriers.pop((x, y), None) is not None:
+                self._solid_tiles.pop((x, y), None)
+            self._solid_rects.pop((x, y), None)
+            for dx, dy in NEIGHBOR_OFFSET:
+                self._rects_around_cache.pop((x - dx, y - dy), None)
 
     def extract(self, id_pairs, keep=False):
         pairs = set(id_pairs)
@@ -504,6 +522,8 @@ class Tilemap:
             tilemap_data["route"] = self.route
         if self.hints:
             tilemap_data["hints"] = self.hints
+        if self.boss:
+            tilemap_data["boss"] = self.boss
         # Persist version inside meta_data for forward detection
         meta_data["version"] = self.version
         game_state["meta_data"] = meta_data
@@ -551,6 +571,8 @@ class Tilemap:
             self.water = water_from_rows(map_data.get("water", []))
             self.route = map_data.get("route", [])
             self.hints = map_data.get("hints", [])
+            self.boss = map_data.get("boss")
+            self.barriers = {}
             self._dress = None
             self._water_renderer = None
             self._extracted = []

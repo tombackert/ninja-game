@@ -131,6 +131,9 @@ AI logic is decoupled from Entity classes using a **Strategy Pattern**.
 - **Difficulty:** no scaling with the level number. A level's difficulty comes from its cast: which kinds stand where (`tools/worlds/roster.py` introduces the kinds over the campaign and fills in spawners a level script leaves open). Every hit costs a life without a respawn: a bullet, a thrown star, touching a patrol, chaser or jumper, spikes or a flame (`Player.take_hit`). The player is thrown back from a touch and blinks for `HIT_INVULNERABLE_FRAMES` (1.5 s), during which nothing hits them; an armed shield takes the hit instead. Only falls and drowning are deaths (respawn at the last banner). Two ways kill any kind: a dash through it, or landing on it from above (`Player.stomp`), which bounces the player up a little (`STOMP_BOUNCE_VELOCITY`, lower than a jump). A stomp comes before the touch check, so landing on a patrol, chaser or jumper does not hurt; walking or jumping up into one does. The multiplayer client only predicts the bounce (`game.predicting`) and the server makes the kill and credits the coin.
 - **Hazards** (`scripts/hazards.py`, `HazardSystem` built per level load): spikes (hurt, not solid), crumbling blocks (fall `CRUMBLE_DELAY` frames after a step, come back later) and flame jets (burn on a beat: `period`, `on`, `phase` tile fields). Their clock counts ticks since the level was (re)loaded, so every attempt starts on the same beat. Which crumbling blocks fall depends on where players stand, so they are state, not a function of the clock: each block stepped on is a `Crack` (the tick it cracked), snapshots carry the cracks (`crumbles`) and the tilemap follows them (`settle_crumbles`). The route planner sees spikes; `tools/worlds/hazard_check.py` checks a planned route against flames and crumbling blocks.
 
+### Boss fights (`scripts/boss.py`)
+A map names its boss in `map_data.boss` (`Level.boss` in the builder): kind, the hall's air and its two gates. `Game.boss` is built on every load and updated in `Game.step()`, a state machine with fixed timings that reads the ninja's place and draws no random numbers, so a fight replays exactly. The gates are solid through `Tilemap.set_barrier`, apart from the map's tiles. Each `Phase` lists its cycle of attacks and their timing; a hit counts only while he is dazed. While he fights, the camera holds the hall (`Boss.camera`), the HUD shows his bar (`GameHUD._render_boss_bar`) and his own track plays (`GameState._boss_music`). A respawn starts the fight anew with a shorter entrance; once beaten he stays beaten for the run. A boss level is marked `solo` in `data/levels.json` and left out online (`list_online_levels`), and it plays without a ghost. Art: `tools/gen_boss_art.py`; sounds and music: `tools/gen_audio.py`.
+
 ---
 ## 6. Audio System
 `scripts/audio_service.py`: Centralized audio management.
@@ -260,7 +263,7 @@ ninja-game/
 │   ├── images/               # Sprites & backgrounds
 │   ├── sfx/                  # Lossless SFX & world ambiences
 │   ├── music/                # Stereo & underwater OGG soundtracks
-│   ├── maps/                 # 42 campaign level JSON files
+│   ├── maps/                 # 43 campaign level JSON files
 │   ├── models/               # Shipped Shadow Duel NumPy checkpoints
 │   └── thumbnails/           # Level preview thumbnails
 ├── packaging/                # Desktop (PyInstaller) & HTML5/WASM (pygbag) builds

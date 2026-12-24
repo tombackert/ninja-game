@@ -59,6 +59,8 @@ SFX_NAMES = [
     "crumble", "spring",
     # micro-feedback SFX
     "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
+    # boss fights
+    "boss_roar", "boss_slam", "boss_charge", "boss_guard", "boss_hurt", "boss_defeat", "gate",
 ]  # fmt: skip
 
 # Loudness of each effect relative to the sound volume setting. Measured via
@@ -93,6 +95,14 @@ BASE_VOLUME = {
     "wall_slide": 0.072,
     "enemy_telegraph": 0.121,
     "enemy_hop": 0.16,
+    # Boss fights
+    "boss_roar": 0.853,
+    "boss_slam": 0.996,
+    "boss_charge": 0.557,
+    "boss_guard": 0.154,
+    "boss_hurt": 0.511,
+    "boss_defeat": 0.994,
+    "gate": 0.583,
 }
 
 # Ambient loop base levels relative to sound_volume
@@ -145,6 +155,7 @@ LEGACY_DEFAULT_MUSIC = "data/music/music_0.wav"
 DEFAULT_MUSIC = "data/music/music_sky.ogg"
 MENU_MUSIC = "data/music/music_menu.ogg"
 FINALE_MUSIC = "data/music/music_finale.ogg"
+BOSS_MUSIC = "data/music/music_boss.ogg"  # while a boss fight lasts (GameState._boss_music)
 
 WORLD_MUSIC = {
     "background-big.png": "data/music/music_sky.ogg",

@@ -81,6 +81,10 @@ class SwordWeapon(Weapon):
                     pass
                 kills += 1
 
+        boss = getattr(game, "boss", None)
+        if boss is not None and boss.slashed(hit_rect):
+            kills += 1
+
         # Trigger adjacent Item Blocks when slashed
         item_blocks = getattr(game, "item_blocks", None)
         if item_blocks is not None and hasattr(item_blocks, "hit_rect"):

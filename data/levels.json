@@ -11,7 +11,8 @@
    {"id": 5, "name": "The Ramparts", "setting": "Ruined stone walls float in the clouds", "targets": [50, 80, 115]},
    {"id": 6, "name": "Cloud Gardens", "setting": "Overgrown islands with stone towers", "targets": [40, 65, 95]},
    {"id": 7, "name": "The Arch", "setting": "A great arch of floating platforms", "targets": [75, 115, 160]},
-   {"id": 8, "name": "Sky Labyrinths", "setting": "The largest island course", "targets": [90, 135, 185]}
+   {"id": 8, "name": "Sky Labyrinths", "setting": "The largest island course", "targets": [90, 135, 185]},
+   {"id": 42, "name": "The Gatekeeper", "setting": "An oni guards the way underground (finale)", "targets": [90, 115, 150], "solo": true}
   ]},
   {"name": "Underground", "levels": [
    {"id": 9, "name": "Root Caves", "setting": "Under the islands, earth and stone hold hollow caves", "targets": [80, 125, 170]},

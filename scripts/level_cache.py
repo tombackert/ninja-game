@@ -55,10 +55,18 @@ def list_levels() -> List[int]:
     return list(_cache["levels"])  # type: ignore[arg-type]
 
 
+def list_online_levels() -> List[int]:
+    """list_levels() without the single-player ones: the server and its clients
+    do not run boss fights (scripts/boss.py)."""
+    from scripts.level_info import level_info
+
+    return [lvl for lvl in list_levels() if not level_info(lvl).solo]
+
+
 def invalidate_level_cache() -> None:
     """Force next list_levels() call to rescan directory."""
     _cache["levels"] = None
     _cache["mtime"] = None
 
 
-__all__ = ["list_levels", "invalidate_level_cache", "MAPS_DIR"]
+__all__ = ["list_levels", "list_online_levels", "invalidate_level_cache", "MAPS_DIR"]

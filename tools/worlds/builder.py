@@ -33,6 +33,7 @@ from scripts.hazards import (
     SPRING,
     UP,
 )
+from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
 from scripts.tilemap import AUTOTILE_SIDES, autotile_variant
 from scripts.water import water_leaks, water_to_rows
 from tools.worlds import roster
@@ -63,6 +64,7 @@ class Level:
         self.fixed: dict[tuple[int, int], dict] = {}  # solid tiles with their own variant (hazards), + fields
         self.object_fields: dict[tuple[int, int], dict] = {}  # extra fields for dynamic non-solid tiles
         self.hints: list[dict] = []  # control hints (scripts/hints.py)
+        self.boss_spec: dict | None = None  # the level's boss (scripts/boss.py)
 
     # --- terrain ---------------------------------------------------------
     def rect(self, x0, y0, x1, y1, t: str | None = None):
@@ -125,6 +127,12 @@ class Level:
         for x in range(min(x0, x1 if x1 is not None else x0), max(x0, x1 if x1 is not None else x0) + 1):
             self.solid[(x, y)] = CRUMBLE
             self.fixed[(x, y)] = {"variant": 0}
+
+    def item_block(self, x, y):
+        """A mystery item block (scripts/item_blocks.py) at (x, y). Most levels get
+        theirs from tools/worlds/item_blocks.py instead."""
+        self.solid[(x, y)] = ITEM_BLOCK
+        self.fixed[(x, y)] = {"variant": VARIANT_MYSTERY}
 
     def flamejet(self, x, y, facing: str = "up", period: int = FLAME_PERIOD, on: int = FLAME_ON, phase: int = 0):
         """A flame jet nozzle (a solid block) at (x, y) firing `facing` for
@@ -217,6 +225,17 @@ class Level:
         x0..x1, y0..y1 the HUD shows the string `text` of data/strings.json."""
         self.hints.append({"box": [x0, y0, x1, y1], "text": text})
 
+    def boss(self, kind: str, arena: tuple, way_in: tuple, way_out: tuple):
+        """A boss (scripts/boss.py) in the hall of air tiles `arena` (x0, y0, x1, y1),
+        its gates each a column of air tiles (x, y0, y1) in the hall's walls."""
+        x0, y0, x1, y1 = arena
+        for x, top, bottom in (way_in, way_out):
+            if any((x, y) in self.solid for y in range(top, bottom + 1)):
+                raise ValueError(f"level {self.map_id}: gate at column {x} inside solid tiles")
+        if any((x, y1 + 1) not in self.solid for x in range(x0, x1 + 1)):
+            raise ValueError(f"level {self.map_id}: the hall {arena} has a hole in its floor")
+        self.boss_spec = {"kind": kind, "arena": list(arena), "gates": [list(way_in), list(way_out)]}
+
     def wp(self, x0, y0, x1=None, y1=None, ground=False, label="", guide=False):
         """Next route waypoint: the hitbox center must enter tiles x0..x1, y0..y1.
         `guide`: there only so the planner gets through, not a stop of the design."""
@@ -279,7 +298,7 @@ class Level:
         tilemap = {}
         for (x, y), t in self.solid.items():
             fixed = self.fixed.get((x, y))
-            if fixed is not None and t in (CRUMBLE, FLAMEJET):
+            if fixed is not None and t in (CRUMBLE, FLAMEJET, ITEM_BLOCK):
                 tilemap[f"{x};{y}"] = {"type": t, "pos": [x, y], **fixed}
                 continue
             nb = [o for o in AUTOTILE_SIDES if self.solid.get((x + o[0], y + o[1])) == t]
@@ -309,6 +328,8 @@ class Level:
             map_data["route"] = route_to_json(self.route)
         if self.hints:
             map_data["hints"] = self.hints
+        if self.boss_spec:
+            map_data["boss"] = self.boss_spec
         return {
             "meta_data": meta,
             "entities_data": {"players": [], "enemies": []},

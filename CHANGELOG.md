@@ -4,6 +4,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **The first boss:** At the end of the Sky Islands waits the Gatekeeper, an oni with an iron club, in a new level of his own. He leaps, throws stars and storms across his hall; let him run into the wall and strike while he sees stars. Six hits in three phases, each faster than the last, with a health bar, music of his own and a shower of coins for the winner. The level is for single player; if you are already past the Sky Islands, it is open to you right away.
 - **Joining a co-op game late:** If your team already hoisted the checkpoint banner, you now see it up and start again from there like everybody else. Before, it looked untouched to you, and you went back to the start of the level.
 - **Crash reports:** If the game crashes, it now remembers what happened. At the next start a small card in the title menu offers to report it: one click opens a filled-in report on GitHub, which you read and send yourself. Nothing is sent without you. In the browser, a crash no longer leaves a frozen picture but a button to reload.
 - **HD Graphics:** The world is now drawn with twice as many pixels in each direction: edges of the ninja, enemies, plants and stones look rounder, and light fades more smoothly. It is on by default, on the desktop and in the browser, and can be switched off under Options → HD Graphics if your device struggles.

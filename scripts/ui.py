@@ -338,6 +338,9 @@ class UI:
             UI.render_backdrop_elements(game, render_scroll, dst)
         if atmosphere is not None:
             atmosphere.render_trees(game.display, game.tilemap, render_scroll)
+        boss = getattr(game, "boss", None)
+        if boss is not None:
+            boss.render_gates(game.display, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
         banners.render(game.display, game, render_scroll)
         if getattr(game.tilemap, "water", None):
@@ -357,6 +360,8 @@ class UI:
         # Enemies
         for enemy in game.enemies:
             enemy.render(game.display, offset=render_scroll)
+        if boss is not None:
+            boss.render(game.display, render_scroll)
 
         if not game.dead:
             for player in game.players:
