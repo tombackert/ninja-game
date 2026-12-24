@@ -17,6 +17,8 @@ Projectile record fields:
     age: int (frames since spawn)
     owner: str ("player" | "enemy") for future friendly-fire logic
     owner_id: int | None (player ID who fired, for multiplayer)
+    max_range: float | None (px it may fly; None: no limit)
+    traveled: float (px flown so far)
 
 Public API:
     spawn(x, y, vx, owner, owner_id=None): -> projectile dict
@@ -30,6 +32,7 @@ projectiles and draws them (preserving separation of simulation & presentation).
 
 Collision Rules (parity with prior logic):
   * Solid tile: remove projectile & spawn impact sparks.
+  * Flown `max_range` px (if it has one): remove & spawn sparks.
   * Age > PROJECTILE_LIFETIME_FRAMES: remove.
   * Hit enemy (player owned) or player (enemy owned) while player not dashing
     aggressively: remove, apply damage/effects.
@@ -54,6 +57,17 @@ from scripts.constants import DASH_MIN_ACTIVE_ABS, PROJECTILE_LIFETIME_FRAMES, P
 from scripts.effects_util import spawn_hit_sparks, spawn_projectile_sparks
 from scripts.entity_id import EntityIDGenerator
 from scripts.safe_start import in_safe_zone
+
+
+def range_spent(proj: Dict[str, Any]) -> float:
+    """Share of its range a projectile has flown (>= 1: it ends here); 0 without a range."""
+    max_range = proj.get("max_range")
+    return proj.get("traveled", 0.0) / max_range if max_range else 0.0
+
+
+def range_fade(proj: Dict[str, Any]) -> float:
+    """How far a projectile has faded: 0 up to 65 % of its range, 1 at its end."""
+    return min(1.0, max(0.0, (range_spent(proj) - 0.65) / 0.35))
 
 
 class ProjectileSystem:
@@ -172,8 +186,7 @@ class ProjectileSystem:
                 continue
 
             # Range cap & lifetime expiry
-            max_range = proj.get("max_range")
-            if max_range is not None and proj["traveled"] >= max_range:
+            if range_spent(proj) >= 1.0:
                 self._projectiles.remove(proj)
                 spawn_projectile_sparks(self.game, proj["pos"], -proj["vel"][0])
                 removed += 1
@@ -313,19 +326,13 @@ class ProjectileSystem:
                 img = item_fx.star_image(angle)
             elif proj.get("owner") == "player":
                 # The ninja's bullets: head at the position, tracer behind; fades near max_range
-                fade = 0.0
-                max_range = proj.get("max_range")
-                if max_range and max_range > 0:
-                    frac = proj.get("traveled", 0.0) / max_range
-                    if frac > 0.65:
-                        fade = min(1.0, (frac - 0.65) / 0.35)
-                img = item_fx.bullet_image(abs(vx) > PROJECTILE_SPEED + 0.5, vx < 0, fade=fade)
+                img = item_fx.bullet_image(abs(vx) > PROJECTILE_SPEED + 0.5, vx < 0, fade=range_fade(proj))
                 head = img.get_width() - 1
                 yield img, (x - head if vx >= 0 else x - 1), y - img.get_height() / 2
                 continue
             else:
-                img = self.game.assets["projectile"]
+                img = item_fx.enemy_bullet_image(self.game.assets["projectile"], range_fade(proj))
             yield img, x - img.get_width() / 2, y - img.get_height() / 2
 
 
-__all__ = ["ProjectileSystem"]
+__all__ = ["ProjectileSystem", "range_fade", "range_spent"]

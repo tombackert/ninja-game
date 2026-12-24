@@ -422,6 +422,7 @@ class Enemy(PhysicsEntity):
                 self.rect().centery,
                 shoot_dir * self.kind.bullet_speed,
                 "enemy",
+                max_range=self.kind.max_range,
             )
 
         # A thrown star: an arc (scripts/ai/behaviors.py, throw_velocity)

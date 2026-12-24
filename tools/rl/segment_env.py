@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import random
 from collections import deque
@@ -1353,7 +1354,7 @@ class SegmentEnv:
         (enemy, x, y, facing left, vertical speed, frames to its next hop,
         awake);
         the enemies' shots, (x, y, vx, vy,
-        gravity); and the armed enemies, (enemy, x, y, facing left, frames
+        gravity, px left of its range); and the armed enemies, (enemy, x, y, facing left, frames
         left of its walk, frames to its next shot, awake)."""
         g = self.game
         walkers, armed = [], []
@@ -1366,7 +1367,9 @@ class SegmentEnv:
                     (e, e.pos[0], e.pos[1], e.flip, e.walking, e.cooldown, e.awake, getattr(e, "aim_timer", 0))
                 )
         shots = [
-            (*pr["pos"], *pr["vel"], pr.get("gravity", 0.0)) for pr in g.projectiles if pr.get("owner") != "player"
+            (*pr["pos"], *pr["vel"], pr.get("gravity", 0.0), (pr["max_range"] or math.inf) - pr["traveled"])
+            for pr in g.projectiles
+            if pr.get("owner") != "player"
         ]
         return walkers, shots, armed
 
@@ -1476,16 +1479,17 @@ class SegmentEnv:
                     if t >= age:
                         path.append((walker.pos[0], walker.pos[1], w, hgt, True))
                 paths.append(_Path(path, e, hurts=False))
-        # Shots fly straight on (a star falls) until they hit a wall
-        for x, y, vx, vy, grav in shots:
-            path = self._shot_path(x, y, vx, vy, grav, -age, look)
+        # Shots fly straight on (a star falls) until they hit a wall or their range ends
+        for x, y, vx, vy, grav, left in shots:
+            path = self._shot_path(x, y, vx, vy, grav, -age, look, left)
             if path is not None:
                 paths.append(_Path(path))
         for x, y, vx, vy, grav, f, e in self._expected_shots(armed, age, look) if self.expect_shots else ():
             # A star comes down where the player is when it is thrown: one
             # thrown later is aimed again along each way the look tries
             aim = (x - (6 if vx > 0 else -6) if vx else x, y) if grav and f > 1 else None
-            path = self._shot_path(x, y, vx, vy, grav, f, look) if vx or vy else None
+            max_range = e.kind.max_range or math.inf
+            path = self._shot_path(x, y, vx, vy, grav, f, look, max_range) if vx or vy else None
             if path is not None or aim is not None:
                 paths.append(_Path(path or [None] * look, e, fired=f, aim=aim))
         return paths
@@ -1504,17 +1508,27 @@ class SegmentEnv:
         return _Path(out or [None] * look, path.owner, fired=path.fired)
 
     def _shot_path(
-        self, x: float, y: float, vx: float, vy: float, grav: float, f: int, look: int = LOOK
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        grav: float,
+        f: int,
+        look: int = LOOK,
+        left: float = math.inf,
     ) -> list | None:
         """A shot at (x, y) at frame `f` from now (negative: before now) as
         it flies on: where it is at frames 1..look (None before it is fired
-        and after it hit a wall); None if it is never there."""
+        and after it hit a wall or flew the `left` px of its range); None if
+        it is never there."""
         tm = self.game.tilemap
         path: list = [None] * look
         for t in range(f + 1, look + 1):
             vy += grav
             x, y = x + vx, y + vy
-            if tm.solid_check((x, y)):
+            left -= math.hypot(vx, vy)
+            if left <= 0 or tm.solid_check((x, y)):
                 break
             if t >= 1:
                 path[t - 1] = (x, y, 4, 4, False)

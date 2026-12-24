@@ -320,6 +320,15 @@ def bullet_image(rifle: bool, left: bool, fade: float = 0.0) -> pygame.Surface:
     return img
 
 
+def enemy_bullet_image(img: pygame.Surface, fade: float) -> pygame.Surface:
+    """An enemy's bullet, dimmed by `fade` in [0, 1] near the end of its range.
+
+    It hurts up to the last pixel, so it never dims below 40 %.
+    """
+    step = int(fade * 4)
+    return _alpha(img, 255 - step * 38) if step else img
+
+
 def star_image(angle: int, ghost: bool = False) -> pygame.Surface:
     """The spinning shuriken; `ghost` is its faint after-image."""
     key = ("star", angle, ghost)

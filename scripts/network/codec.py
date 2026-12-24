@@ -286,6 +286,9 @@ _INTERN_STRINGS: Tuple[str, ...] = (
     # Protocol 11: the first wall kick (scripts/wall_kick.py)
     "kick_side",
     "kick_y",
+    # ... and a projectile's range
+    "max_range",
+    "traveled",
 )
 _INTERN_TO_ID: Dict[str, int] = {s: i for i, s in enumerate(_INTERN_STRINGS)}
 

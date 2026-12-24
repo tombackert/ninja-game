@@ -97,6 +97,8 @@ class ProjectileSnapshot:
     vy: float = 0.0  # vertical speed (arcing projectiles: thrown stars)
     gravity: float = 0.0
     kind: str = "bullet"  # "bullet" or "star" (drawn spinning)
+    max_range: float | None = None  # px it may fly (None: no limit) ...
+    traveled: float = 0.0  # ... and has flown
 
 
 @dataclass
@@ -262,6 +264,8 @@ class SnapshotService:
                     vy=p["vel"][1],
                     gravity=p.get("gravity", 0.0),
                     kind=p.get("kind", "bullet"),
+                    max_range=p.get("max_range"),
+                    traveled=p.get("traveled", 0.0),
                 )
                 projectiles.append(proj_snap)
 
@@ -386,6 +390,8 @@ class SnapshotService:
                         "owner_id": proj_snap.owner_id,
                         "gravity": proj_snap.gravity,
                         "kind": proj_snap.kind,
+                        "max_range": proj_snap.max_range,
+                        "traveled": proj_snap.traveled,
                     }
                     game.projectiles._projectiles.append(proj)
 
@@ -460,6 +466,8 @@ class SnapshotService:
                     "vy": p.vy,
                     "gravity": p.gravity,
                     "kind": p.kind,
+                    "max_range": p.max_range,
+                    "traveled": p.traveled,
                 }
                 for p in snapshot.projectiles
             ],

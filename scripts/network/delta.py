@@ -350,6 +350,8 @@ def copy_projectile(p: ProjectileSnapshot) -> ProjectileSnapshot:
         vy=p.vy,
         gravity=p.gravity,
         kind=p.kind,
+        max_range=p.max_range,
+        traveled=p.traveled,
     )
 
 
@@ -449,6 +451,10 @@ def diff_projectile(a: ProjectileSnapshot, b: ProjectileSnapshot) -> Dict[str, A
         d["owner_id"] = b.owner_id
     if a.vy != b.vy:
         d["vy"] = b.vy
+    if a.max_range != b.max_range:
+        d["max_range"] = b.max_range
+    if a.traveled != b.traveled:
+        d["traveled"] = b.traveled
     # owner, gravity and kind are constant
     return d
 

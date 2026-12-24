@@ -27,6 +27,7 @@ from scripts.multiplayer_state import (
 )
 from scripts.network.game_client import GameClient
 from scripts.network.interpolation import SnapshotBuffer
+from scripts.projectile_system import ProjectileSystem
 from scripts.snapshot import EntitySnapshot, ProjectileSnapshot
 from scripts.weapons.armory import Armory
 
@@ -352,6 +353,30 @@ class TestProjectileSyncAndPrediction:
         assert star["pos"][0] == pytest.approx(164.0 + PROJECTILE_SPEED * 0.65)
         assert star["vel"][1] == pytest.approx(0.1)
         assert star["age"] == 4
+
+    def test_client_ends_a_bullet_where_the_server_does(self):
+        st, g, _audio, _local = _make_mp_state(0)
+        g.tilemap.tilemap = {}  # open air
+        server = ProjectileSystem(g)
+        shot = server.spawn(140.0, 100.0, 2.2, "enemy", max_range=264.0)
+        for _ in range(40):
+            server.update(g.tilemap, [], [])
+        snap = ProjectileSnapshot(
+            id=shot["id"],
+            pos=list(shot["pos"]),
+            velocity=shot["vel"][0],
+            timer=shot["age"],
+            owner="enemy",
+            max_range=shot["max_range"],
+            traveled=shot["traveled"],
+        )
+        st._apply_projectile_snapshots([snap])
+        while len(server):  # no further snapshot arrives
+            assert [p["pos"] for p in g.projectiles] == [pytest.approx(shot["pos"])]
+            server.update(g.tilemap, [], [])
+            st._extrapolate_projectiles()
+        assert len(g.projectiles) == 0
+        assert shot["id"] in st._wall_sparked_proj_ids  # its end is not shown twice
 
     def test_sword_reflection_emits_parry_popup_and_sparks(self):
         st, g, audio, _local = _make_mp_state(0)

@@ -63,6 +63,7 @@ from scripts.net_hud import NetHUD
 from scripts.network.interpolation import SnapshotBuffer
 from scripts.network.netstats import NetStats, SessionLog
 from scripts.perf_hud import HITCH_MS
+from scripts.projectile_system import range_spent
 from scripts.snapshot import EntitySnapshot, SimulationSnapshot
 from scripts.state_manager import State
 from scripts.weapons import WEAPON_KEYS, equipped_weapon, get_weapon
@@ -2667,6 +2668,8 @@ class MultiplayerGameState(State):
                 "owner_id": p.owner_id,
                 "gravity": getattr(p, "gravity", 0.0),
                 "kind": getattr(p, "kind", "bullet"),
+                "max_range": p.max_range,
+                "traveled": p.traveled,
             }
             vo_active = self._proj_visual_offsets.get(p.id)
             if vo_active is not None:
@@ -2732,8 +2735,10 @@ class MultiplayerGameState(State):
             in_water = tilemap is not None and has_water and tilemap.water_at(proj["pos"]) is not None
             speed_scale = 0.65 if in_water else 1.0
             proj["vel"][1] += proj.get("gravity", 0.0) * (0.5 if in_water else 1.0)
-            proj["pos"][0] += proj["vel"][0] * speed_scale
-            proj["pos"][1] += proj["vel"][1] * speed_scale
+            dx, dy = proj["vel"][0] * speed_scale, proj["vel"][1] * speed_scale
+            proj["pos"][0] += dx
+            proj["pos"][1] += dy
+            proj["traveled"] = proj.get("traveled", 0.0) + math.hypot(dx, dy)
             proj["age"] = proj.get("age", 0) + 1
             if proj.get("predicted"):
                 proj["ttl"] = proj.get("ttl", 1) - 1
@@ -2741,7 +2746,7 @@ class MultiplayerGameState(State):
                     if proj in self._predicted_projectiles:
                         self._predicted_projectiles.remove(proj)
                     continue
-            if callable(solid_check) and solid_check(proj["pos"]):
+            if range_spent(proj) >= 1.0 or (callable(solid_check) and solid_check(proj["pos"])):
                 if has_sparks and self._earshot(proj["pos"]) > 0.0:
                     from scripts.effects_util import spawn_projectile_sparks
 
