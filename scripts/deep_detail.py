@@ -42,6 +42,7 @@ from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts import hd
 from scripts.dressing import dress_hash, gradient
 
 T = 16
@@ -148,6 +149,15 @@ def atlas_size(kind: str) -> Tuple[int, int]:
     return slot_x(kind, len(CATALOG[kind])) * T, VARIANTS * CATALOG_H * T
 
 
+def _slice(atlas: pygame.Surface, x: int, y: int) -> pygame.Surface:
+    """The tile at pixel (x, y) of `atlas`; cut from its HD picture too where it has one."""
+
+    def cut(img: pygame.Surface, k: int) -> pygame.Surface:
+        return img.subsurface((x * k, y * k, T * k, T * k)).copy()
+
+    return hd.derive(cut(atlas, 1), atlas, lambda img: cut(img, 2))
+
+
 def sprites_for(kind: str) -> Optional[tuple]:
     """(slices, strata) of `kind`, loaded lazily via AssetManager: slices[v][i][(tx, ty)]
     is tile (tx, ty) of variant v of feature i, strata the seamless strata texture. None where
@@ -172,11 +182,7 @@ def sprites_for(kind: str) -> Optional[tuple]:
                 for i, f in enumerate(CATALOG[kind]):
                     x0 = slot_x(kind, i) * T
                     row.append(
-                        {
-                            (tx, ty): atlas.subsurface((x0 + tx * T, y0 + ty * T, T, T)).copy()
-                            for tx in range(f.w)
-                            for ty in range(f.h)
-                        }
+                        {(tx, ty): _slice(atlas, x0 + tx * T, y0 + ty * T) for tx in range(f.w) for ty in range(f.h)}
                     )
                 slices.append(row)
             hit = (slices, strata)

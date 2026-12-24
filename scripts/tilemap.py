@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import decor, deep_detail, dressing, gpu_renderer, hd
+from scripts import decor, deep_detail, dressing, gpu_renderer, ground, hd
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -796,6 +796,17 @@ class Tilemap:
                 if csurf is None:
                     csurf = new_chunk()
                 at = (px * density, py * density)
+                if ttype in ground.KINDS:  # one big picture instead of the tile's own
+                    corners = d[0] if d is not None else None
+                    masks = ground.draw(csurf, at, tile_grid, x, y, ttype, density)
+                    deep_hit = deep_get(x, y, ttype) if variant == 8 and deep_get is not None else None
+                    if deep_hit is not None and deep_hit[1] is not None:
+                        csurf.blit(art(deep_hit[1]), at)
+                    if corners is not None:
+                        shade = dressing.gradient(corners, ts * density)
+                        csurf.blit(shade, at, special_flags=pygame.BLEND_RGB_MULT)
+                    ground.cut(csurf, at, masks)
+                    continue
                 if d is not None and d[0] is not None and iw == ts and ih == ts:
                     csurf.blit(shaded(art(image), d[0]), at)
                 else:

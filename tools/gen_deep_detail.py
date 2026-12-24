@@ -48,6 +48,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
 from scripts.deep_detail import CATALOG, CATALOG_H, STRATA_H, STRATA_W, VARIANTS, T, atlas_size, slot_x  # noqa: E402
+from scripts.ground import KINDS  # noqa: E402
 from tools.gen_tile_detail import PALETTES  # noqa: E402
 
 OUT_DIR = os.path.join(REPO, "data", "images", "deep")
@@ -1120,7 +1121,8 @@ def build_atlas(kind: str, seed: int) -> Image.Image:
 def generate() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     for n, kind in enumerate(CATALOG):
-        build_atlas(kind, 2000 + n).save(os.path.join(OUT_DIR, f"{kind}.png"))
+        if kind not in KINDS:  # theirs come from tools/gen_ground.py
+            build_atlas(kind, 2000 + n).save(os.path.join(OUT_DIR, f"{kind}.png"))
         strata(kind, random.Random(3000 + n)).save(os.path.join(OUT_DIR, f"{kind}-strata.png"))
     print(f"deep detail generated in {os.path.relpath(OUT_DIR, REPO)}")
 
