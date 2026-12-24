@@ -2,6 +2,10 @@
 
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
+## Completed on `add/hd-graphics`
+- [x] **HD graphics**: The world at twice the pixel density, scaled by the GPU from Scale2x twins, with an option to switch it off (`scripts/hd.py`, `docs/experiments/hd-graphics.md`).
+- [x] **GPU and web benchmark**: `python -m tools.bench --windows` measures the GPU renderer in a real window and the web build in Chromium, HD off and on (`tools/bench/gpu.py`, `tools/bench/web.py`). `--save` records both in `BENCHMARKS.md` and the dashboard.
+
 ## Completed on `add/checkpoints-coop-bubble`
 - [x] **Continue from the checkpoint after Game Over**: With a banner reached, the Game Over screen offers "Continue" (from the banner, full lives) before "Start Over". It is the same run going on: the clock and the coins carry on and the total time counts as a best time, but there is no no-death bonus and no replay or ghost is saved from it. A death after a banner now also keeps the clock running; before, the time restarted at the banner, so a best time could be measured from halfway.
 - [x] **One checkpoint banner halfway in every level**: Added to levels 1-25 and 41 where the planned route passes between 39 and 59 % of it; the finales 30, 35 and 40 went from two to one. `tests/test_mid_checkpoints.py` checks every level.

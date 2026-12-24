@@ -29,11 +29,35 @@ GROUPS = [
     ("water", "Water world (level 25 played to the finish, outside the campaign)"),
     ("worlds", "Other worlds (one level each, 1500 frames, outside the campaign)"),
     ("diagnostics", "Render breakdown and camera zoom (diagnostic)"),
+    ("gpu", "GPU renderer in a real window (CPU + GPU, HD graphics off and on)"),
+    ("web", "Web build in Chromium (CPU + GPU, HD graphics off and on)"),
     ("stalls", "Loading and stalls (what the player waits for)"),
     ("screens", "Screens"),
     ("features", "Features and tools"),
     ("caches", "Caches and memory"),
 ]
+
+# The slices both window benchmarks play (gpu.py, web.py)
+WINDOW_SCENES = [("sky", "Sky", 6), ("cave", "Cave", 9), ("water", "Water", 25)]
+HD_MODES = [("sd", "HD off"), ("hd", "HD on")]
+
+
+def _window_metrics(group: str, noise: float) -> list[Metric]:
+    """Frame p50 and p99 of each scene, HD graphics off and on."""
+    return [
+        Metric(
+            f"{group}.{scene}.{mode}_{stat}_ms",
+            f"{name} {stat}, {label}",
+            tolerance=noise if stat == "p50" else 2 * noise,
+            floor=0.2 if stat == "p50" else 1,
+            group=group,
+            help=f"Level {level}: update + render + the wait until the GPU is done" if stat == "p50" else "",
+        )
+        for scene, name, level in WINDOW_SCENES
+        for mode, label in HD_MODES
+        for stat in ("p50", "p99")
+    ]
+
 
 METRICS = [
     # --- gameplay ----------------------------------------------------------
@@ -196,6 +220,32 @@ METRICS = [
         floor=0.2,
         group="diagnostics",
         help="Worst-case gameplay frame p50 in classic 640x360 zoom on submerged Water L25",
+    ),
+    # --- real windows (python -m tools.bench --windows) ----------------------
+    *_window_metrics("gpu", 0.1),
+    *(
+        Metric(
+            f"gpu.first_frame.{mode}_ms",
+            f"First frame of a level, {label}",
+            tolerance=0.25,
+            floor=5,
+            group="gpu",
+            help="Slowest of the three levels, with empty caches: level built, images scaled and uploaded",
+        )
+        for mode, label in HD_MODES
+    ),
+    *_window_metrics("web", 0.15),
+    *(
+        Metric(
+            f"web.{mode}_hitch_pct",
+            f"Frames > 25 ms, {label}",
+            unit="%",
+            tolerance=0.5,
+            floor=1,
+            group="web",
+            help="Paced by the browser: visibly dropped frames, over the three levels",
+        )
+        for mode, label in HD_MODES
     ),
     # --- stalls -------------------------------------------------------------
     Metric(

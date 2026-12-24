@@ -227,11 +227,11 @@ def count_target_switches(s: ProbeSession) -> None:
     cls = type(ctx)
     orig = cls.bind_target
 
-    def bind_target(self, target):
+    def bind_target(self, target, density=1):
         if self._current_target is not target:
             SWITCHES["n"] += 1
             t = clock()
-            orig(self, target)
+            orig(self, target, density)
             SWITCHES["cost"] += clock() - t
 
     cls.bind_target = bind_target

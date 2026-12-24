@@ -29,6 +29,7 @@ Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by *
    ```
 2. **Refresh benchmarks (for `MINOR` / `MAJOR` or perf changes):**
    ```bash
+   python packaging/build_web.py  # the web build --save measures
    python -m tools.bench --save
    python -m tools.mp_netbench --save   # when multiplayer/netcode changed
    ```

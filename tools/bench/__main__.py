@@ -7,7 +7,9 @@ Usage (from the repo root):
     python -m tools.bench --full           # render every frame (disable stratified burst sampling)
     python -m tools.bench --check          # exit 1 if a metric got worse beyond noise
     python -m tools.bench --against main   # the working tree next to a commit, sessions interleaved
-    python -m tools.bench --save           # record as the new baseline + history point,
+    python -m tools.bench --windows        # + the GPU renderer and the web build in real windows,
+                                           # HD graphics off and on (gpu.py, web.py; ~4 min)
+    python -m tools.bench --save           # all of it, recorded as the new baseline + history point,
                                            # rebuild BENCHMARKS.md, its charts and the dashboard
     python -m tools.bench --save --reference   # ... and make it the score's 1000
     python -m tools.bench --profile [sky|cave|water|play|levels|full]
@@ -84,7 +86,8 @@ def compare(result: dict, baseline: dict | None, partial: bool = False) -> list[
             print(color("  measured on another machine: differences say little", "33"))
     print(f"{'':34}{'baseline':>16}{'now':>16}{'change':>10}")
     for group, title in GROUPS:
-        rows = [m for m in METRICS if m.group == group and (m.key in now or (not partial and m.key in before))]
+        optional = partial or group in ("gpu", "web")  # (measured with --windows only)
+        rows = [m for m in METRICS if m.group == group and (m.key in now or (not optional and m.key in before))]
         if not rows:
             continue
         print(f"\n{title}")
@@ -185,6 +188,29 @@ def save(result: dict, probe: dict, new_reference: bool = False) -> None:
         f"\nSaved: {os.path.relpath(BASELINE, ROOT)}, {os.path.relpath(HISTORY, ROOT)}, BENCHMARKS.md,"
         f" {os.path.relpath(report.HTML, ROOT)}"
     )
+
+
+def measure_windows(sessions: int) -> dict:
+    """What the headless sessions cannot see: the GPU renderer and the web build, each in a real window."""
+    runs = []
+    for i in range(sessions):
+        box = sandbox()
+        t0 = time.time()
+        try:
+            runs.append(spawn("gpu.py", box))
+        finally:
+            shutil.rmtree(box, ignore_errors=True)
+        failed = "".join(f", {name}: {err}" for name, err in runs[-1]["errors"].items())
+        print(f"  GPU window {i + 1}/{sessions}: {time.time() - t0:.1f} s{failed}")
+    from . import web
+
+    result = merge_sessions(runs)
+    t0 = time.time()
+    in_browser = web.measure()
+    if in_browser:
+        print(f"  web build in Chromium: {time.time() - t0:.1f} s")
+    result["metrics"].update(in_browser)
+    return result
 
 
 def checkout(rev: str) -> tuple[str, dict]:
@@ -318,6 +344,11 @@ def main() -> None:
     ap.add_argument("--only", metavar="SCENARIOS", help="comma-separated scenarios (e.g. water,levels,stages,zoom)")
     ap.add_argument("--check", action="store_true", help="exit 1 if a metric got worse than the baseline")
     ap.add_argument("--save", action="store_true", help="record as baseline + history point, rebuild BENCHMARKS.md")
+    ap.add_argument(
+        "--windows",
+        action="store_true",
+        help="also measure the GPU renderer and the web build in real windows (part of --save)",
+    )
     ap.add_argument("--reference", action="store_true", help="with --save: make this run the score's 1000")
     ap.add_argument(
         "--profile",
@@ -372,6 +403,11 @@ def main() -> None:
     else:
         result = run_sessions(sessions, args.quick, extra=extra)
         baseline = load(BASELINE, None)
+    if args.windows or args.save:
+        windows = measure_windows(sessions)
+        for part in ("metrics", "spread", "errors"):
+            result[part].update(windows[part])
+        result["detail"]["gpu"] = windows["detail"]
     probe = run_probes(3) if args.save else None
     print(f"done in {time.time() - t0:.1f} s")
     if args.json:

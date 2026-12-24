@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<!-- The page tools/bench/web.py opens: it plays the web build in a frame, as
+     itch.io embeds it, and sends the numbers of window.__ninjaLatency
+     (packaging/web.tmpl) back. Runs in any browser, one load per scene. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Ninja Game web benchmark</title>
+<style>
+    body { margin: 0; background: #0a0f1c; color: #9fb4cc; font: 13px system-ui, sans-serif; }
+    iframe { display: block; border: 0; width: 1280px; height: 720px; }
+    p { margin: 6px 10px; }
+</style>
+</head>
+<body>
+<iframe id="game" allow="autoplay"></iframe>
+<p id="note">starting</p>
+<script>
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const frame = document.getElementById("game");
+const note = (text) => { document.getElementById("note").textContent = text; };
+const post = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) });
+
+function key(type, code) {
+    const keyCode = { ArrowRight: 39, ArrowLeft: 37, ArrowUp: 38, ArrowDown: 40, Enter: 13 }[code];
+    const event = new frame.contentWindow.KeyboardEvent(type, {
+        key: code, code, keyCode, which: keyCode, bubbles: true, cancelable: true,
+    });
+    frame.contentDocument.getElementById("canvas").dispatchEvent(event);
+}
+
+// Runs right in short sprints, jumps and turns: the same keys at the same times in every run
+async function play(seconds) {
+    const start = performance.now();
+    let step = 0;
+    while (performance.now() - start < seconds * 1000) {
+        const run = step % 4 === 3 ? "ArrowLeft" : "ArrowRight";
+        key("keydown", run);
+        await wait(350);
+        key("keydown", "ArrowUp");
+        await wait(90);
+        key("keyup", "ArrowUp");
+        await wait(560);
+        key("keyup", run);
+        step++;
+    }
+}
+
+// After every presented frame: optionally wait for the GPU to finish it (a
+// one-pixel read-back), and hand out the picture while it is still there
+function hook(probe, state) {
+    const flip = probe.flip;
+    const canvas = frame.contentDocument.getElementById("canvas");
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    const pixel = new Uint8Array(4);
+    state.renderer = gl ? gl.getParameter((gl.getExtension("WEBGL_debug_renderer_info") || {}).UNMASKED_RENDERER_WEBGL
+        || gl.RENDERER) : "no WebGL (software renderer)";
+    state.canvas = [canvas.width, canvas.height];
+    probe.flip = function (update, render, present) {
+        if (state.sync && gl) {
+            const t = performance.now();
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            state.gpu.push(performance.now() - t);
+            state.whole.push(update + render + present + performance.now() - t);
+        }
+        if (state.shot) {
+            const done = state.shot;
+            state.shot = null;
+            done(canvas.toDataURL("image/png"));
+        }
+        flip.call(probe, update, render, present);
+    };
+}
+
+function stats(values) {
+    const s = values.slice().sort((a, b) => a - b);
+    const q = (p) => (s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null);
+    return { n: s.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1) };
+}
+
+async function scene(job) {
+    note(`${job.name}: loading`);
+    localStorage.setItem("ninja_game_v1:data/settings.json", JSON.stringify(job.settings));
+    localStorage.setItem("ninja_game_v1:latency", "1");
+    const loadStart = performance.now();
+    frame.src = `/game/index.html?latency&${job.name}`;
+    await new Promise((done) => { frame.onload = done; });
+    let probe = null;
+    for (;;) {
+        await wait(100);
+        probe = frame.contentWindow.__ninjaLatency;
+        if (probe && probe.flips.length > 30) break;
+        if (performance.now() - loadStart > 120000) throw new Error("the game did not start");
+    }
+    const state = { sync: false, gpu: [], whole: [], shot: null };
+    hook(probe, state);
+    const result = { name: job.name, load_ms: performance.now() - loadStart, renderer: state.renderer, canvas: state.canvas };
+
+    await wait(2000); // the menu's own start-up
+    note(`${job.name}: level start`);
+    probe.reset();
+    key("keydown", "Enter");
+    await wait(60);
+    key("keyup", "Enter");
+    await wait(3000);
+    result.start = { longest_frame_ms: Math.max(...probe.flips), render_max_ms: Math.max(...probe.render) };
+
+    // Paced by the browser: what the player gets
+    note(`${job.name}: playing`);
+    probe.reset();
+    await play(job.seconds);
+    const s = probe.summary();
+    result.paced = {
+        frame_interval_ms: s.frame_interval_ms, hitches: probe.flips.filter((ms) => ms > 25).length,
+        render_ms: stats(probe.render), update_ms: stats(probe.update), present_ms: stats(probe.present),
+        raf_interval_ms: s.raf_interval_ms,
+    };
+    result.shot = await new Promise((done) => { state.shot = done; });
+
+    // Waiting for the GPU every frame: what a frame costs in all
+    note(`${job.name}: playing, GPU timed`);
+    state.sync = true;
+    await play(job.seconds);
+    state.sync = false;
+    result.synced = { gpu_wait_ms: stats(state.gpu), frame_ms: stats(state.whole) };
+    result.hidden = document.hidden;
+    return result;
+}
+
+(async () => {
+    const jobs = await (await fetch("/jobs")).json();
+    for (const job of jobs) {
+        try {
+            await post("/result", await scene(job));
+        } catch (error) {
+            await post("/result", { name: job.name, error: String(error && error.stack || error) });
+        }
+    }
+    note("done, this window can be closed");
+    await post("/done", { agent: navigator.userAgent, dpr: devicePixelRatio });
+})();
+</script>
+</body>
+</html>
