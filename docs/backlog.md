@@ -30,9 +30,10 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 - Done when a downloaded Mac build opens with a double-click
 
 ### 3. Boss fights at the chapter finales
-The finales are long levels without a boss.
-- One scripted boss as a trial, in one finale: clear attack patterns, a health bar, its own music and a reward. The scripted fighters of the Shadow Duel (`scripts/duel/bots.py`) are a starting point
+The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). The other finales are long levels without a boss.
+- Let testers play him: how many tries, what kills them (`boss` and `shockwave` in the death log), whether the hint is enough. Tune `PHASES`
 - Then one per chapter, if the trial is fun; RL-trained bosses later
+- Online he is left out (`list_online_levels`); the server would have to run him
 - Done when the trial boss is beaten by testers and asked for again
 
 ### 4. One consistent look
@@ -64,7 +65,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - More moves to learn (basic roll and air flip are done)
 - Night sky level: vary times of day, not only biomes
 - More foliage layers in front of and behind the player
-- Expand the campaign to 50+ levels (currently 42)
+- Expand the campaign to 50+ levels (currently 43)
 - Online multiplayer in the browser build (browsers cannot open the UDP connections it uses)
 - A small invitation to star the repository or leave a review, only after a success
 
