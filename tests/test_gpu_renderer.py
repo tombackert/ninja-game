@@ -806,3 +806,32 @@ def test_duel_draws_its_world_dense_and_uploads_no_new_pictures(
     uploads = ren.from_surface_calls
     duel.render(ctx.screen)
     assert ren.from_surface_calls == uploads
+
+
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_pause_composes_its_backdrop_once_on_the_gpu(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
+    from scripts.states.game import GameState, PauseState
+
+    ctx, ren = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    sm = StateManager()
+    sm.set(GameState())
+    sm.push(PauseState())
+    sm.render(ctx.screen)
+    # Read back for the blur: a small copy only
+    assert [size for _, size in ren.reads] == [(1280 // 6, 720 // 6)]
+    # The large picture it was made from is not kept
+    assert {"pause", "soft_small"}.isdisjoint(key[0] for key in ctx._targets)
+    ren.reads.clear()
+    sm.render(ctx.screen)
+    assert ren.reads == []
+
+
+def test_draw_veil_darkens_toward_the_bottom() -> None:
+    from scripts.states.base import draw_veil
+
+    pic = pygame.Surface((40, 80))
+    pic.fill((200, 200, 200))
+    draw_veil(pic, (0, 0, 0), (100, 100))
+    assert 200 > pic.get_at((5, 0))[0] > pic.get_at((5, 79))[0]

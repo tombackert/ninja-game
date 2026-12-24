@@ -8,7 +8,7 @@ import pygame
 
 from scripts import gpu_renderer
 from scripts.input_devices import DEVICES, prompt
-from scripts.states.base import State
+from scripts.states.base import State, draw_veil, opaque_surface, soft_backdrop
 from scripts.states.level_complete import LevelCompleteState
 from scripts.states.results import GameOverState
 
@@ -597,11 +597,14 @@ class GameState(State):
             # The next screen's backdrop: the world as the run ended, or for
             # a cleared level as its celebration did
             if not self._game.endpoint or outro.done:
-                shot = pygame.Surface(surface.get_size())
+                if isinstance(surface, gpu_renderer.GPUSurface):
+                    shot = surface.ctx.picture_surface("run_end")
+                else:
+                    shot = pygame.Surface(surface.get_size())
                 self._renderer.render(self._game, shot, clean=True)
                 self.level_complete_capture = shot
                 if self._game.endpoint:  # that is this frame's picture, too
-                    surface.blit(shot, (0, 0))
+                    gpu_renderer.blit_picture(surface, shot)
                     outro.render_screen(surface)
                     return
         self._renderer.render(self._game, surface)
@@ -619,6 +622,7 @@ class PauseState(State):
     PANEL = (8, 12, 24, 208)
     MUTED = (150, 175, 200)
     VEIL = (6, 8, 18)
+    VEIL_ALPHA = (115, 65)
 
     def __init__(self) -> None:
         from scripts.localization import LocalizationService
@@ -632,11 +636,7 @@ class PauseState(State):
         self._underlying: State | None = None  # set in on_enter
         self._set_options(["menu.resume", "menu.restart", "level_complete.menu"])
         self.bg: pygame.Surface | None = None
-        # Darkening gradient veil, built once per size
-        self._veil: pygame.Surface | None = None
-        # The darkened game frame. A paused single-player game does not
-        # change, so it is composed once instead of re-rendered every frame.
-        self._backdrop: pygame.Surface | None = None
+        self._backdrop = None  # the darkened game frame (_render_backdrop)
         self._panel_cache: dict = {}
         self._bar_y: float | None = None
 
@@ -746,31 +746,7 @@ class PauseState(State):
         return cached
 
     def render(self, surface: pygame.Surface) -> None:
-        # Multiplayer keeps its world running underneath: redraw it every frame
-        live = hasattr(self._underlying, "network_idle_update")
-        if self._backdrop is None or self._backdrop.get_size() != surface.get_size():
-            # Composed in an opaque buffer: on the window surface (per-pixel
-            # alpha 0 on macOS) the overlay would replace the game picture
-            # instead of darkening it
-            self._backdrop = pygame.Surface(surface.get_size())
-            self._render_backdrop(self._backdrop, blur=not live)
-        elif live:
-            self._render_backdrop(self._backdrop, blur=False)
-        else:
-            # The game is not drawn, but a frame is shown: keep the perf HUD's
-            # frame intervals continuous (resuming is measured from here)
-            renderer = getattr(self._underlying, "_renderer", None)
-            if renderer is not None:
-                renderer.perf_hud.note_frame()
-        if live and isinstance(surface, gpu_renderer.GPUSurface):
-            surface.draw_streaming_rect(
-                "pause_live",
-                self._backdrop,
-                self._backdrop.get_rect(),
-                (0, 0, *self._backdrop.get_size()),
-            )
-        else:
-            surface.blit(self._backdrop, (0, 0))
+        self._render_backdrop(surface)
 
         from scripts.ui import UI
 
@@ -870,24 +846,45 @@ class PauseState(State):
             hint += "  /  R " + self.loc.translate("menu.restart")
         UI.render_menu_ui_element(surface, hint, 20, h - 40)
 
-    def _render_backdrop(self, surface: pygame.Surface, blur: bool = True) -> None:
-        """The underlying game frame, softly blurred (once) and veiled."""
-        if self._underlying and hasattr(self._underlying, "render"):
-            underlying = self._underlying
-            game_obj = getattr(underlying, "game", None)
-            if game_obj is not None:
-                game_obj._paused_freeze = True
-            underlying.render(surface)
-            if game_obj is not None:
-                game_obj._paused_freeze = False
+    def _render_backdrop(self, surface: pygame.Surface) -> None:
+        """The darkened game frame. A paused level does not change, so it is
+        composed once, softly blurred; a multiplayer world runs on underneath."""
         size = surface.get_size()
-        w, h = size
-        if blur and w >= 64 and h >= 64:
-            small = pygame.transform.smoothscale(surface, (max(1, w // 6), max(1, h // 6)))
-            surface.blit(pygame.transform.smoothscale(small, size), (0, 0))
-        if self._veil is None or self._veil.get_size() != size:
-            veil = pygame.Surface(size, pygame.SRCALPHA)
-            for y in range(0, h, 4):
-                veil.fill((*self.VEIL, int(115 + 65 * y / max(1, h))), (0, y, w, 4))
-            self._veil = veil
-        surface.blit(self._veil, (0, 0))
+        gpu = isinstance(surface, gpu_renderer.GPUSurface)
+        if hasattr(self._underlying, "network_idle_update"):
+            # (On the software window, with per-pixel alpha 0 on macOS, the veil
+            # would replace the game picture instead of darkening it)
+            picture = surface if gpu else opaque_surface(size)
+            self._render_underlying(picture)
+            draw_veil(picture, self.VEIL, self.VEIL_ALPHA)
+            if picture is not surface:
+                surface.blit(picture, (0, 0))
+            return
+        if self._backdrop is None or self._backdrop.get_size() != size:
+            if isinstance(surface, gpu_renderer.GPUSurface):
+                picture = surface.ctx.target_surface("pause", size, smooth=True)
+            else:
+                picture = opaque_surface(size)
+            self._render_underlying(picture)
+            small = gpu_renderer.small_copy(picture, (max(1, size[0] // 6), max(1, size[1] // 6)))
+            self._backdrop = soft_backdrop(surface, small, self.VEIL, self.VEIL_ALPHA)
+            if isinstance(surface, gpu_renderer.GPUSurface):
+                surface.ctx.release(("pause",))
+        else:
+            # The game is not drawn, but a frame is shown: keep the perf HUD's
+            # frame intervals continuous (resuming is measured from here)
+            renderer = getattr(self._underlying, "_renderer", None)
+            if renderer is not None:
+                renderer.perf_hud.note_frame()
+        gpu_renderer.blit_picture(surface, self._backdrop)
+
+    def _render_underlying(self, surface) -> None:
+        underlying = self._underlying
+        if not underlying or not hasattr(underlying, "render"):
+            return
+        game_obj = getattr(underlying, "game", None)
+        if game_obj is not None:
+            game_obj._paused_freeze = True
+        underlying.render(surface)
+        if game_obj is not None:
+            game_obj._paused_freeze = False

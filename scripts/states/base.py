@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import List, Sequence
+from functools import lru_cache
+from typing import Any, List, Sequence
 
 import pygame
 
@@ -246,6 +247,44 @@ class StateManager:
                 self.current.render(surface)
             if self.current.living_backdrop:
                 self._menu_rendered = True
+
+
+@lru_cache(maxsize=4)
+def _veil(size: tuple[int, int], color: tuple[int, int, int], alphas: tuple[int, int], row: int) -> pygame.Surface:
+    w, h = size
+    veil = pygame.Surface(size, pygame.SRCALPHA)
+    for y in range(0, h, row):
+        veil.fill((*color, int(alphas[0] + alphas[1] * y / h)), (0, y, w, row))
+    return veil
+
+
+def draw_veil(surface: Any, color: tuple[int, int, int], alphas: tuple[int, int]) -> None:
+    """Darken `surface` with `color`, more toward the bottom, where the text
+    stands: `alphas` are the veil's at the top and how much the bottom adds."""
+    w, h = surface.get_size()
+    if gpu_renderer.is_gpu_surface(surface):
+        strip = _veil((1, max(1, h // 4)), color, alphas, 1)
+        surface.draw_scaled(strip, (0, 0, w, h), blend_mode=gpu_renderer.BLEND_ALPHA)
+    else:
+        surface.blit(_veil((w, h), color, alphas, 4), (0, 0))
+
+
+def soft_backdrop(surface: Any, small: pygame.Surface, color: tuple[int, int, int], alphas: tuple[int, int]) -> Any:
+    """The small picture `small` enlarged softly to the size of `surface`,
+    veiled (draw_veil), to draw on it."""
+    size = surface.get_size()
+    if gpu_renderer.is_gpu_surface(surface):
+        ctx = surface.ctx
+        source = ctx.target_surface("soft_small", small.get_size(), smooth=True)
+        source.draw_scaled(small, (0, 0, *small.get_size()))
+        picture = ctx.target_surface("soft_backdrop", size)
+        picture.draw_scaled(source, (0, 0, *size))
+        ctx.release(("soft_small",))
+    else:
+        picture = opaque_surface(size)
+        picture.blit(pygame.transform.smoothscale(small, size), (0, 0))
+    draw_veil(picture, color, alphas)
+    return picture
 
 
 def opaque_surface(size: tuple[int, int]) -> pygame.Surface:
