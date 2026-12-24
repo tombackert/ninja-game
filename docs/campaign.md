@@ -21,6 +21,8 @@ Levels 1-10 and 41 are hand-drawn maps without a written story; their names and 
 
 ## The Story in Short
 
+The Wind Clan guarded the Dragon Scroll in a shrine over the clouds, until the Red Clan came with fire and took it. Only the youngest ninja is left and follows the trail across the Sky Islands to the last shrine, whose guardian, the Gatekeeper, the thieves have bent to their will with a seal. Freed from it, the oni opens the gate to the caves: the scroll was carried down there. The game tells this much itself, in pictures, on the level cards and in the fight (`scripts/story.py`); the later chapters do not tell their part yet.
+
 A ninja sets out from the floating islands over the clouds, finds the way down into the caves beneath them and, from there, travels to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. The road then leads under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie.
 
 | Chapter | Levels | World | Arc |
@@ -51,7 +53,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 6 | Cloud Gardens | Overgrown islands with stone towers | A long course mixing climbs, hops and enemies |
 | 7 | The Arch | A great arch of floating platforms | Platform arcs, a first small labyrinth |
 | 8 | Sky Labyrinths | The largest island course | Two labyrinths and a long drop to the END island |
-| 42 | The Gatekeeper | An oni guards the way underground | A short way to his hall, then the first boss fight (`scripts/boss.py`): six hits in three phases, one each time he runs into a wall. Single player only (`solo` in `data/levels.json`) |
+| 42 | The Last Shrine | An oni guards the way underground | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, one each time he runs into a wall. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 2: Underground (9-10)
 

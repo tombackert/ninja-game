@@ -3,7 +3,8 @@
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
 ## Completed on `add/boss-fight`
-- [x] **Trial boss at the end of chapter 1**: The Gatekeeper, an oni with an iron club, in a level of his own after level 8 (`scripts/boss.py`, level 42). Three phases of clear, announced attacks, a health bar, his own music and sounds, a shower of coins. `tests/boss_bot.py` beats him with run, jump and dash alone, in about 75 s, also when it reacts 18 frames late.
+- [x] **Trial boss at the end of chapter 1**: The Gatekeeper, an oni with an iron club, in a level of his own after level 8 (`scripts/boss.py`, level 42). Three phases of clear, announced attacks, a shrine hall at dusk, a conversation before and after, a health bar, his own music and sounds, a shower of coins. `tests/boss_bot.py` beats him with run, jump and dash alone, in about 75 s, also when it reacts 18 frames late.
+- [x] **The first chapter as a shrine land with a story**: new sky, shrine architecture instead of Greek ruins, opening and closing pictures, a line of story on every level card (`scripts/shrine.py`, `scripts/story.py`, `scripts/states/story.py`).
 
 ## Completed on `test/online-session`
 - [x] **Real network test in CI**: The crash of #195 (integer pairs came back as floats, fixed in #198) hit every online player and passed all tests, because the test client was no real game. Now `tools/mp_e2e.py` runs the real server and three real games as processes over UDP, on a level with a crumbling block that host and friend each bring down, through to the next level, and CI runs it in the `test` job (~50 s). With the fix of #198 taken out it fails with the crash of that time, with the crumbling blocks of #195 no longer synced it names the block and the ticks.
