@@ -387,7 +387,8 @@ class Boss:
             self._enter("turn")
             return
         self.game.hitstop = max(4, self.game.hitstop)
-        emit_popup(self.game, "NOW!", (self.x, self.rect().top - 16), GOLD, life=BIG_LIFE)
+        spot = min(max(self.x, self.arena.left + 26), self.arena.right - 26)  # clear of the wall
+        emit_popup(self.game, "NOW!", (spot, self.rect().top - 16), GOLD, life=BIG_LIFE)
         self._enter("dazed")
 
     def _turn(self, player, phase) -> None:
@@ -503,8 +504,8 @@ class Boss:
 
         for i in range(COINS):
             coin = Collectables(self.game, (self.x - 8, self.y - 30), self.game.assets["coin"])
-            spread = (i % 10 - 4.5) / 4.5
-            self.coins.append([coin, spread * 2.4, -2.2 - (i * 7 % COINS) / COINS * 2.0, BOUNCES])
+            spread = i * 0.618 % 1 * 2 - 1
+            self.coins.append([coin, spread * 2.4, -2.2 - i / COINS * 2.0, BOUNCES])
 
     def _drop_coins(self) -> None:
         """Move the coins of the shower: they fall and bounce until they lie."""
