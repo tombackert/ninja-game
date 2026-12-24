@@ -87,6 +87,7 @@ class Outro:
     FLASH_COLOR = (255, 250, 230)
     RIM: Optional[tuple] = None  # a coloured edge on the iris
     HERO = False  # the ninja is drawn in colour over a grey world (GameOverOutro)
+    hero: Optional[tuple] = None  # (scale and density, his picture), made once
     zoom = 1.0  # how far the camera has moved in
 
     def __init__(self) -> None:
@@ -313,6 +314,23 @@ def iris_radius(game, center) -> Optional[float]:
     return far * (1 - p)  # closing (a death): 1 .. 30
 
 
+def iris_closed(game) -> bool:
+    """Whether the iris covers the whole picture."""
+    radius = iris_radius(game, iris_center(game))
+    return radius is not None and radius < 1
+
+
+def iris_area(game) -> Optional[pygame.Rect]:
+    """The part of the picture (game px on screen) the iris leaves open, with
+    its rim; None while it shows the whole."""
+    center = iris_center(game)
+    radius = iris_radius(game, center)
+    if radius is None or radius >= far_radius(game, center):
+        return None
+    r = round(radius) + 3
+    return pygame.Rect(round(center[0]) - r, round(center[1]) - r, 2 * r + 1, 2 * r + 1)
+
+
 class Iris:
     """Draws the iris at game resolution (its edge in game pixels, like
     the art) and scales it to the window."""
@@ -358,6 +376,9 @@ class Iris:
         return True
 
 
+HERO_PAD = 28  # game px around the ninja's body: room for the weapon
+
+
 def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift, density: int = 1) -> None:
     """The ninja in colour over the grey world, outlined like the level art,
     as he stood when the last life went (the dead are not drawn in the level).
@@ -365,10 +386,21 @@ def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift, densit
     player = getattr(game, "player", None)
     if player is None:
         return
-    pad = 28  # room for the weapon around the body
+    r = player.rect()
+    outro = game.outro
+    if outro.hero is None or outro.hero[0] != (scale, density):  # (he does not move again)
+        outro.hero = ((scale, density), _hero_sprite(player, scale, density))
+    x = (r.x - HERO_PAD - render_scroll[0]) * scale[0] + shift[0]
+    y = (r.y - HERO_PAD - render_scroll[1]) * scale[1] + shift[1]
+    frame.blit(outro.hero[1], (round(x), round(y)))
+
+
+def _hero_sprite(player, scale, density: int) -> pygame.Surface:
+    """The ninja with his outline at window pixels, `HERO_PAD` around him."""
+    pad = HERO_PAD
     r = player.rect()
     blinking = player.invulnerable
-    player.invulnerable = 0  # (no blinking: he does not move again)
+    player.invulnerable = 0  # (no blinking)
     sprite = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
     player.render(sprite, offset=(r.x - pad, r.y - pad))
     player.invulnerable = blinking
@@ -389,9 +421,7 @@ def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift, densit
             body = pygame.transform.smoothscale(body, size)
         else:
             body = pygame.transform.scale(body, size)
-    x = (r.x - pad - render_scroll[0]) * sx + shift[0]
-    y = (r.y - pad - render_scroll[1]) * sy + shift[1]
-    frame.blit(body, (round(x), round(y)))
+    return body
 
 
 # The level card ------------------------------------------------------------

@@ -217,6 +217,17 @@ class GPUContext:
             log.warn("SDL2 GPU fullscreen switch failed", exc)
         return self.fullscreen
 
+    @property
+    def frame(self) -> int:
+        """Frames presented so far."""
+        return self._frame_id
+
+    @property
+    def native(self) -> bool:
+        """The window shows the picture pixel by pixel (not so in fullscreen, or
+        on a browser canvas of another size)."""
+        return tuple(self.window.size) == self.size
+
     def sync_canvas_size(self, *, force: bool = False) -> bool:
         """Fit SDL window and canvas CSS to the browser viewport at native 16:9.
 
@@ -323,6 +334,12 @@ class GPUContext:
         cache[sid] = entry
         return entry
 
+    def uploaded(self, surf: pygame.Surface) -> "GPUSurface":
+        """``surf`` (for dense targets) on the GPU alone, to draw from: its pixels
+        need no longer be kept in main memory."""
+        entry = self._tex_entry(surf, dense=True)
+        return GPUSurface(self, (entry[2], entry[3]), target=entry[1], density=entry[9])
+
     def circle_surface(self, color: Tuple[int, int, int, int], radius: int, width: int = 0) -> pygame.Surface:
         """Cached small circle sprite so GPU callers never allocate per frame."""
         r = max(1, int(radius))
@@ -364,6 +381,12 @@ class GPUContext:
             self.renderer.clear()
         self._frame_id += 1
         self.sync_canvas_size()
+
+    def trim(self, since: int) -> None:
+        """Release the textures that were not drawn since frame ``since`` (``frame``)."""
+        for cache in (self._tex_cache, self._dense_tex_cache):
+            for key in [k for k, entry in cache.items() if entry[8] < since]:
+                del cache[key]
 
     def clear_caches(self) -> None:
         self._tex_cache.clear()
@@ -660,8 +683,10 @@ class GPUSurface:
         *,
         blend_mode: int = BLEND_NONE,
         alpha: int = 255,
+        twin: bool = False,
     ) -> None:
-        """Hardware-scaled draw from a ``GPUSurface`` or ``pygame.Surface``."""
+        """Hardware-scaled draw from a ``GPUSurface`` or ``pygame.Surface`` (with
+        ``twin`` from its HD twin, as dense targets always do)."""
         ctx = self.ctx
         ctx.bind_target(self._target, self.density)
         if isinstance(source, GPUSurface):
@@ -675,7 +700,7 @@ class GPUSurface:
         else:
             if source.get_width() <= 0 or source.get_height() <= 0:
                 return
-            entry = ctx._tex_entry(source, self.density != 1)
+            entry = ctx._tex_entry(source, twin or self.density != 1)
             tex, k = entry[1], entry[9]
             if entry[5] != blend_mode:
                 tex.blend_mode = blend_mode
@@ -711,6 +736,8 @@ class GPUSurface:
         *,
         blend_mode: int = BLEND_ALPHA,
         alpha: int = 255,
+        color: Tuple[int, int, int] = _WHITE,
+        upload: bool = True,
     ) -> None:
         """Upload the tight union of ``items`` in one streaming update, then draw all rects.
 
@@ -721,6 +748,8 @@ class GPUSurface:
         ``union.topleft`` works identically across all pygame-ce / SDL2 versions,
         avoids mid-pass write-after-read stalls on Safari's ANGLE/Metal WebGL
         backend, and keeps the streaming texture fixed at ``surf.get_size()``.
+        ``color`` is multiplied into the picture; without ``upload`` the pixels of
+        the last call for ``tag`` are drawn again (same ``surf`` size and ``items``).
         """
         if not items or surf.get_width() <= 0 or surf.get_height() <= 0:
             return
@@ -735,10 +764,11 @@ class GPUSurface:
         union = valid[0][0].unionall([sr for sr, _ in valid[1:]])
         ctx = self.ctx
         tex = ctx.streaming_texture(tag, surf.get_size(), blend_mode=blend_mode)
-        tex.update(surf.subsurface(union), area=pygame.Rect(0, 0, union.w, union.h))
+        if upload:
+            tex.update(surf.subsurface(union), area=pygame.Rect(0, 0, union.w, union.h))
         ctx.bind_target(self._target, self.density)
         tex.alpha = alpha
-        tex.color = _WHITE
+        tex.color = color
         ux, uy = union.x, union.y
         for sr, dr in valid:
             tex.draw(srcrect=(sr.x - ux, sr.y - uy, sr.w, sr.h), dstrect=dr)
@@ -808,10 +838,17 @@ class GPUSurface:
         ren.draw_point((int(pos[0]), int(pos[1])))
         ren.draw_blend_mode = BLEND_NONE
 
-    def to_surface(self, surface: Optional[pygame.Surface] = None) -> pygame.Surface:
-        """Read back this target into a CPU ``pygame.Surface``: a new one, or ``surface``."""
+    def to_surface(self, surface: Optional[pygame.Surface] = None, area: Any = None) -> pygame.Surface:
+        """Read back this target's pixels, or its ``area`` (in them), into ``surface`` or a new one."""
+        ren = self.ctx.renderer
         self.ctx.bind_target(self._target, self.density)
-        return self.ctx.renderer.to_surface(surface)
+        if self.density == 1:
+            return ren.to_surface(surface, area)
+        ren.scale = (1, 1)  # (SDL reads as many pixels as the scaled viewport has units)
+        try:
+            return ren.to_surface(surface, area)
+        finally:
+            ren.scale = (self.density, self.density)
 
 
 # ---------------------------------------------------------------------------

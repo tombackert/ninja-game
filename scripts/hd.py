@@ -9,11 +9,12 @@ is uploaded, once:
 - art: Scale2x (EPX), which rounds staircase edges without blur or new colours;
 - light (drawn with a blend flag: glows, light pools, the vignette): as it is,
   filtered smoothly by the GPU;
-- lettering (`plain`): as it is, Scale2x would bend its strokes;
+- lettering (`plain`): as it is, Scale2x would bend its strokes; and rows of
+  one color, which it would only make four times as large;
 - images already drawn at that density (`DenseSurface`: render chunks).
 
-The picture is then scaled to the window from a target twice its size, which
-keeps pixels even at every camera zoom and fullscreen size.
+The picture is then enlarged by a whole number and filtered down to the
+window, which keeps pixels even at every camera zoom and fullscreen size.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ def twin(art: pygame.Surface) -> pygame.Surface:
 
 
 def plain(surf: pygame.Surface) -> pygame.Surface:
-    """Mark `surf` to keep its square pixels (lettering); returns it."""
+    """Mark `surf` to keep its square pixels (lettering, gradients); returns it."""
     _PLAIN.add(surf)
     return surf
 

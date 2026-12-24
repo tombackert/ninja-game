@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import decor, deep_detail, dressing, hd
+from scripts import decor, deep_detail, dressing, gpu_renderer, hd
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -840,6 +840,8 @@ class Tilemap:
                 csurf = new_chunk()
             csurf.blit(art(sprite), ((prop.x - wx0) * density, (prop.y - wy0) * density))
 
+        if density != 1 and csurf is not None and (ctx := gpu_renderer.context()) is not None:
+            csurf = ctx.uploaded(csurf)
         entry = (csurf, tuple(watch), has_anim)
         chunks = self._render_chunks
         key = (cx, cy) if density == 1 else (cx, cy, density)

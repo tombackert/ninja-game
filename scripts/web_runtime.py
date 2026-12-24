@@ -59,7 +59,6 @@ class RuntimeCapabilities:
     demo_realtime_catchup: bool
     mask_outline: bool
     gpu_renderer: bool
-    dense_gray: bool  # the game-over grey, made by the CPU, keeps HD graphics' pixels
     menu_preload_budget_ms: float
     default_music_volume: float
     default_sound_volume: float
@@ -86,7 +85,6 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     # SDL2 hardware GPU renderer (Metal/D3D/OpenGL on desktop; falls back to
     # software display cleanly on headless/dummy drivers or NINJA_GPU=0).
     gpu_renderer=True,
-    dense_gray=True,
     menu_preload_budget_ms=3.5,
     default_music_volume=0.0,
     default_sound_volume=0.0,
@@ -115,7 +113,6 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     # SDL2's opengles2 (WebGL) renderer runs blits, outlines, grade, lighting,
     # and upscaling on the GPU (~0.5 ms vs 6-14 ms software WASM loops).
     gpu_renderer=True,
-    dense_gray=False,  # 4x the readback and grey: 24 ms a frame in WASM
     menu_preload_budget_ms=2.0,
     default_music_volume=WEB_DEFAULT_MUSIC_VOLUME,
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,

@@ -32,6 +32,7 @@ from collections import Counter, deque
 
 import pygame
 
+from scripts import hd
 from scripts.constants import WATER_CURRENTS
 
 RIGHT, LEFT, UP, DOWN = 1, 2, 3, 4
@@ -1049,8 +1050,8 @@ class WaterRenderer:
         if cached is None:
             grad_h = GRADIENT_ROWS * ts
             total_h = grad_h + _DEEP_EXTRA_H
-            back = pygame.Surface((w, total_h), pygame.SRCALPHA)
-            body = pygame.Surface((w, total_h), pygame.SRCALPHA)
+            back = hd.plain(pygame.Surface((w, total_h), pygame.SRCALPHA))
+            body = hd.plain(pygame.Surface((w, total_h), pygame.SRCALPHA))
             for y in range(grad_h):
                 t = depth_shade(y, ts)
                 back.fill(_mix(SHALLOW_COLOR, DEEP_COLOR, t) + _mix(BACK_ALPHA[:1], BACK_ALPHA[1:], t), (0, y, w, 1))

@@ -1,6 +1,9 @@
 import random
+import weakref
 
-from scripts import gpu_renderer
+import pygame
+
+from scripts import gpu_renderer, hd
 
 
 class Cloud:
@@ -28,6 +31,8 @@ class Cloud:
 class Clouds:
     def __init__(self, cloud_images, count=16):
         self.clouds = []
+        # image -> it at window pixels (render_scaled)
+        self._sized: weakref.WeakKeyDictionary[pygame.Surface, pygame.Surface] = weakref.WeakKeyDictionary()
 
         for _i in range(count):
             self.clouds.append(
@@ -50,12 +55,29 @@ class Clouds:
         for cloud in self.clouds:
             cloud.render(surf, offset=offset)
 
-    def render_scaled(self, surf, offset, size, scale):
+    def render_scaled(self, surf, offset, size, scale, smooth=False):
         """Onto the GPU surface `surf` at window pixels: placed as on a game-sized
-        `size` picture, then scaled by `scale`, so they glide without sub-pixel jitter."""
+        `size` picture, then scaled by `scale`, so they glide without sub-pixel jitter.
+        `smooth`: from the images' HD twins, filtered to that size once."""
         sx, sy = scale
+        sw, sh = surf.get_size()
         for cloud in self.clouds:
             x, y = cloud.place(offset, size)
             w, h = cloud.img.get_size()
             dst = (round(x * sx), round(y * sy), round(w * sx), round(h * sy))
-            surf.draw_scaled(cloud.img, dst, blend_mode=gpu_renderer.BLEND_ALPHA)
+            if dst[0] >= sw or dst[1] >= sh or dst[0] + dst[2] <= 0 or dst[1] + dst[3] <= 0:
+                continue
+            if smooth:
+                surf.draw_scaled(self._filtered(cloud.img, dst[2:]), dst, blend_mode=surf.ctx.blend_premultiplied)
+            else:
+                surf.draw_scaled(cloud.img, dst, blend_mode=gpu_renderer.BLEND_ALPHA)
+
+    def _filtered(self, img, size):
+        """The HD twin of `img` filtered to `size` window pixels, premultiplied."""
+        hit = self._sized.get(img)
+        if hit is None or hit.get_size() != size:
+            rgba = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+            rgba.blit(img, (0, 0))  # the colorkey leaves the rest clear
+            big = pygame.transform.scale(hd.twin(rgba), (size[0] * 2, size[1] * 2))
+            hit = self._sized[img] = pygame.transform.smoothscale(big.premul_alpha(), size)
+        return hit

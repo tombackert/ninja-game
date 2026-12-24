@@ -284,7 +284,7 @@ def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, Li
 
 
 class _Layer:
-    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill")
+    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill", "rows", "part")
 
     def __init__(self, img: pygame.Surface, spec: dict) -> None:
         self.img = img
@@ -298,6 +298,13 @@ class _Layer:
             self.fill = img.get_at((img.get_width() // 2, img.get_height() - 1))
         elif self.anchor == "top":
             self.fill = img.get_at((img.get_width() // 2, 0))
+        # The rows it has pixels in (and one more: Scale2x looks at a pixel's
+        # neighbours). The GPU blends every row it is given, empty or not
+        w, h = img.get_size()
+        box = img.get_bounding_rect()
+        top, bottom = max(0, box.top - 1), min(h, box.bottom + 1)
+        self.rows = (top, bottom - top)
+        self.part = img.subsurface((0, top, w, bottom - top))
 
 
 # Particles live on a field a little larger than the view and wrap around it
@@ -448,15 +455,17 @@ class Atmosphere:
         return (-scroll[0] * layer.depth) % iw - iw, layer.y - dy
 
     @staticmethod
-    def _draw_strip(surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int, size=None) -> None:
-        """`size`: what one copy of `img` measures, when the GPU scales it."""
+    def _draw_strip(
+        surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int, layer: Optional[_Layer] = None
+    ) -> None:
+        """`img` repeated across `surf`; on the GPU only the rows of `layer` that have pixels."""
         sw, sh = surf.get_size()
-        iw, ih = size or img.get_size()
+        iw, ih = img.get_size()
+        top = 0
+        if layer is not None and gpu_renderer.is_gpu_surface(surf):
+            img, top = layer.part, layer.rows[0]
         while x < sw:
-            if size is None:
-                surf.blit(img, (x, y))
-            else:
-                surf.draw_scaled(img, (x, y, iw, ih), blend_mode=gpu_renderer.BLEND_ALPHA)  # type: ignore[attr-defined]
+            surf.blit(img, (x, y + top))
             x += iw
         if anchor == "bottom" and y + ih < sh:
             surf.fill(fill, (0, y + ih, sw, sh - y - ih))
@@ -511,20 +520,36 @@ class Atmosphere:
         for r in strips:
             surf.blit(vig, r, r, special_flags=pygame.BLEND_RGB_MULT)
 
-    def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
+    def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float], twins: bool = False) -> None:
         """Open worlds: the layers onto the window-sized `frame`, over its
-        background and under the upscaled level, at exact window pixels."""
+        background and under the upscaled level, at exact window pixels.
+        `twins`: from their HD twins (GPU only)."""
         if self.light is not None or not self._layers or self._ref_y is None:
             return
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
-        if getattr(frame, "density", 1) != 1:  # HD graphics: scaled by the GPU, from the layers' twins
+        if gpu_renderer.is_gpu_surface(frame):  # scaled there, no scaled copies to keep
+            fw, fh = size
             for layer in self._layers:
                 x, y = self._place(layer, scroll)
                 w, h = layer.img.get_size()
                 iw, ih = round(w * sx), round(h * sy)
-                wx = round(x * sx) % iw - iw
-                self._draw_strip(frame, layer.img, layer.fill, layer.anchor, wx, round(y * sy), (iw, ih))
+                wx, wy = round(x * sx) % iw - iw, round(y * sy)
+                top, rows = layer.rows
+                py, ph = wy + round(top * sy), round(rows * sy)
+                if py < fh and py + ph > 0:
+                    while wx < fw:
+                        if wx + iw > 0:
+                            frame.draw_scaled(  # type: ignore[attr-defined]
+                                layer.part, (wx, py, iw, ph), blend_mode=gpu_renderer.BLEND_ALPHA, twin=twins
+                            )
+                        wx += iw
+                if layer.fill is None:
+                    continue
+                if layer.anchor == "bottom" and wy + ih < fh:
+                    frame.fill(layer.fill, (0, wy + ih, fw, fh - wy - ih))
+                elif layer.anchor == "top" and wy > 0:
+                    frame.fill(layer.fill, (0, 0, fw, wy))
             return
         if self._scaled is None or self._scaled[0] != size:
             key = (self.world, size)
@@ -842,7 +867,7 @@ class Atmosphere:
             x, y = self._place(layer, scroll)
             if sh < VIEW_H:
                 y = y * sh / VIEW_H
-            self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy))
+            self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy), layer)
 
     def apply_lit_post(
         self,

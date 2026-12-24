@@ -159,7 +159,7 @@ def test_the_option_can_change_between_two_frames(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
         renderer.render(game, ctx.screen)
         # One density at a time: the other's targets give their memory back
-        found = {key[3] for key in ctx._targets if key[0] in ("world_display", "world_backdrop", "world_frame")}
+        found = {key[3] for key in ctx._targets if key[0] in ("world_display", "world_backdrop")}
         assert found == {hd.DENSITY if hd_graphics else 1}
 
 
