@@ -13,7 +13,7 @@ from typing import Any
 
 import pygame
 
-from scripts import gpu_renderer
+from scripts import gpu_renderer, hd
 
 FLASH_FRAMES = 3
 SHARD_WHITE_FRAMES = 2
@@ -43,10 +43,13 @@ def white_silhouette(img: pygame.Surface, flip: bool = False) -> pygame.Surface:
     if cached is not None:
         return cached
 
-    src = pygame.transform.flip(img, True, False) if flipped else img
-    rgba = pygame.Surface(src.get_size(), pygame.SRCALPHA)
-    rgba.blit(src, (0, 0))
-    out = pygame.transform.solid_overlay(rgba, (255, 255, 255, 255))
+    def white(picture: pygame.Surface) -> pygame.Surface:
+        src = pygame.transform.flip(picture, True, False) if flipped else picture
+        rgba = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+        rgba.blit(src, (0, 0))
+        return pygame.transform.solid_overlay(rgba, (255, 255, 255, 255))
+
+    out = hd.derive(white(img), img, white)
     _cache_put(_WHITE_SILHOUETTES, key, out)
     return out
 

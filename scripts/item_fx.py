@@ -16,6 +16,8 @@ import os
 
 import pygame
 
+from scripts import hd
+
 IMG_DIR = "data/images"
 
 # Weapon in the hand: sprite and the pixel of it the hand holds
@@ -353,6 +355,13 @@ def boots_overlay(frame: pygame.Surface) -> pygame.Surface:
     hit = _cache.get(key)
     if hit is not None:
         return hit[1]
+    out = hd.derive(_boots(frame, 1), frame, lambda fine: _boots(fine, hd.DENSITY))
+    _cache[key] = (frame, out)
+    return out
+
+
+def _boots(frame: pygame.Surface, k: int) -> pygame.Surface:
+    """The boots over `frame`, which has `k` pixels per game pixel."""
     w, h = frame.get_size()
     out = pygame.Surface((w, h), pygame.SRCALPHA)
     colorkey = frame.get_colorkey()
@@ -364,13 +373,12 @@ def boots_overlay(frame: pygame.Surface) -> pygame.Surface:
     bottoms = [max((y for y in range(h) if solid(x, y)), default=-1) for x in range(w)]
     low = max(bottoms)
     for x, bottom in enumerate(bottoms):
-        if bottom < low - 4:  # not a leg (hair, scarf, a tail end)
+        if bottom < low - 4 * k:  # not a leg (hair, scarf, a tail end)
             continue
-        for depth, part in ((0, "sole"), (1, "shaft"), (2, "cuff")):
+        for depth in range(3 * k):
             y = bottom - depth
             if y >= 0 and solid(x, y):
-                out.set_at((x, y), BOOT[part] + (255,))
-    _cache[key] = (frame, out)
+                out.set_at((x, y), BOOT[("sole", "shaft", "cuff")[depth // k]] + (255,))
     return out
 
 

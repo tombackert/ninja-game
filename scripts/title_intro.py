@@ -18,6 +18,7 @@ import pygame
 
 from scripts import gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
+from scripts.settings import settings
 from scripts.skin_preview import BOX, SkinPreview
 from scripts.transitions import ease_in_cubic, ease_out_cubic
 
@@ -50,7 +51,9 @@ def _part(t: float, span: Tuple[float, float]) -> float:
 def _draw(surface: pygame.Surface, img: pygame.Surface, rect: pygame.Rect, alpha: int = 255) -> None:
     """Draw `img` scaled to `rect` on a window of either kind."""
     if gpu_renderer.is_gpu_surface(surface):
-        surface.draw_scaled(img, tuple(rect), blend_mode=gpu_renderer.BLEND_ALPHA, alpha=alpha)  # type: ignore[attr-defined]
+        surface.draw_scaled(  # type: ignore[attr-defined]
+            img, tuple(rect), blend_mode=gpu_renderer.BLEND_ALPHA, alpha=alpha, twin=settings.hd_graphics
+        )
         return
     scaled = pygame.transform.scale(img, rect.size)
     if alpha < 255:

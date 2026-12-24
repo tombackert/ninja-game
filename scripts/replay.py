@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Any
 
 import pygame
 
+from scripts import hd
 from scripts.rng_service import RNGService
 from scripts.settings import settings as global_settings
 from scripts.snapshot import SnapshotService
@@ -303,13 +304,16 @@ class ReplayGhost:
 
         tinted = self._tint_cache.get(anim_key)
         if not tinted:
-            tinted = base_img.copy()
-            if self.entity.flip:
-                tinted = pygame.transform.flip(tinted, True, False)
+            flip = self.entity.flip
 
-            tint_surf = pygame.Surface(tinted.get_size(), pygame.SRCALPHA)
-            tint_surf.fill(self._TINT_COLOR)
-            tinted.blit(tint_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            def tint(picture: pygame.Surface) -> pygame.Surface:
+                out = pygame.transform.flip(picture, True, False) if flip else picture.copy()
+                tint_surf = pygame.Surface(out.get_size(), pygame.SRCALPHA)
+                tint_surf.fill(self._TINT_COLOR)
+                out.blit(tint_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+                return out
+
+            tinted = hd.derive(tint(base_img), base_img, tint)
             tinted.set_alpha(self._TINT_COLOR[3])
 
             self._tint_cache[anim_key] = tinted
