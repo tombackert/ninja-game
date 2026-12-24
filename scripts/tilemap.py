@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import decor, deep_detail, dressing
+from scripts import decor, deep_detail, dressing, hd
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -166,7 +166,7 @@ class Tilemap:
         self._spatial_tilemap_id: int = -1
         self._spatial_ts: int = -1
         # Chunked render cache (8x8-tile SRCALPHA surfaces, true LRU) & spatial offgrid index
-        self._render_chunks: OrderedDict[tuple[int, int], tuple] = OrderedDict()
+        self._render_chunks: OrderedDict[tuple[int, ...], tuple] = OrderedDict()
         self._chunk_dress = None
         self._chunk_ts: int = -1
         self._chunk_tilemap_id: int = -1
@@ -717,7 +717,9 @@ class Tilemap:
             self._offgrid_chunk_px = chunk_px
         return self._offgrid_chunks
 
-    def _build_render_chunk(self, cx: int, cy: int, dress) -> tuple:
+    def _build_render_chunk(self, cx: int, cy: int, dress, density: int = 1) -> tuple:
+        """Compose a chunk's still tiles and sprites into one image, `density`
+        pixels per game pixel (HD graphics: from the twins of the art)."""
         ts = self.tile_size
         chunk_px = 8 * ts
         x0 = cx * 8
@@ -735,6 +737,13 @@ class Tilemap:
         deep = self._deep
         deep_get = deep.get if deep is not None and deep.dresser is dress and deep.tile_grid is tile_grid else None
         deep_lit = deep_detail.lit
+
+        def art(img: pygame.Surface) -> pygame.Surface:
+            return img if density == 1 else hd.twin(img)
+
+        def new_chunk() -> pygame.Surface:
+            kind = pygame.Surface if density == 1 else hd.DenseSurface
+            return kind((chunk_px * density, chunk_px * density), pygame.SRCALPHA)
 
         for x in range(x0 - 2, x1):
             in_x = x >= x0
@@ -785,22 +794,23 @@ class Tilemap:
                 if isinstance(asset, Animation):
                     has_anim = True
                 if csurf is None:
-                    csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
+                    csurf = new_chunk()
+                at = (px * density, py * density)
                 if d is not None and d[0] is not None and iw == ts and ih == ts:
-                    csurf.blit(shaded(image, d[0]), (px, py))
+                    csurf.blit(shaded(art(image), d[0]), at)
                 else:
-                    csurf.blit(image, (px, py))
+                    csurf.blit(art(image), at)
                 if variant == 8 and ttype in autotiles:
                     corners = d[0] if d is not None else None
                     deep_hit = deep_get(x, y, ttype) if deep_get is not None else None
                     piece = None
                     if deep_hit is not None:
                         strata, piece = deep_hit
-                        strata = deep_lit(strata, corners, fade=True) if strata is not None else None
+                        strata = deep_lit(art(strata), corners, fade=True) if strata is not None else None
                         if strata is not None:
-                            csurf.blit(strata, (px, py))
+                            csurf.blit(strata, at)
                         if piece is not None:  # a feature replaces the tile's small detail
-                            csurf.blit(deep_lit(piece, corners), (px, py))
+                            csurf.blit(deep_lit(art(piece), corners), at)
                     pair = self.tile_detail_for(ttype) if piece is None else None
                     if pair is not None:
                         h = detail_hash(x, y)
@@ -809,7 +819,7 @@ class Tilemap:
                             pick = h >> 8
                             frames = rare if rare and pick < RARE_SHARE else common
                             frame = frames[pick % len(frames)]
-                            csurf.blit(shaded(frame, d[0] if d is not None else None), (px, py))
+                            csurf.blit(shaded(art(frame), d[0] if d is not None else None), at)
 
         # The small sprites standing on and hanging under the ground (scripts/decor.py);
         # trees, crystals, torches and lanterns live (scripts/living_decor.py).
@@ -827,12 +837,12 @@ class Tilemap:
             if sprite is None:
                 continue
             if csurf is None:
-                csurf = pygame.Surface((chunk_px, chunk_px), pygame.SRCALPHA)
-            csurf.blit(sprite, (prop.x - wx0, prop.y - wy0))
+                csurf = new_chunk()
+            csurf.blit(art(sprite), ((prop.x - wx0) * density, (prop.y - wy0) * density))
 
         entry = (csurf, tuple(watch), has_anim)
         chunks = self._render_chunks
-        key = (cx, cy)
+        key = (cx, cy) if density == 1 else (cx, cy, density)
         if key in chunks:
             chunks.move_to_end(key)
         elif len(chunks) >= 48:
@@ -846,6 +856,7 @@ class Tilemap:
         offgrid_chunk_px = 16 * ts
         ox, oy = offset[0], offset[1]
         sw, sh = surf.get_size()
+        density = getattr(surf, "density", 1)  # (gpu_renderer.GPUSurface)
 
         offgrid = self.offgrid_tiles
         if offgrid:
@@ -938,14 +949,14 @@ class Tilemap:
         for cx in range(cx0, cx1 + 1):
             dx = cx * chunk_px - ox
             for cy in range(cy0, cy1 + 1):
-                key = (cx, cy)
+                key = (cx, cy) if density == 1 else (cx, cy, density)
                 entry = chunks.get(key)
                 if entry is None:
-                    entry = build(cx, cy, dress)
+                    entry = build(cx, cy, dress, density)
                 else:
                     watch = entry[1]
                     if entry[2] or (watch and any(t["variant"] != v for t, v in watch)):
-                        entry = build(cx, cy, dress)
+                        entry = build(cx, cy, dress, density)
                     else:
                         move_to_end(key)
                 csurf = entry[0]

@@ -46,6 +46,8 @@
   "options.camera": "Camera: {}",
   "options.camera_zoom": "Camera Zoom: {}",
   "options.fullscreen": "Fullscreen: {}",
+  "options.hd_graphics": "HD Graphics: {}",
+  "options.needs_gpu": "NEEDS GPU",
   "options.controls": "Controls",
   "options.customize": "CUSTOMIZE",
   "options.hint": "Left/Right or Click to change",

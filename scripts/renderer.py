@@ -38,7 +38,8 @@ from typing import Any, List, Optional
 
 import pygame
 
-from scripts import gpu_renderer, web_runtime
+from scripts import gpu_renderer, hd, web_runtime
+from scripts.settings import settings
 from scripts.transitions import zoom_crop
 from scripts.upscale import row_scaler
 
@@ -125,6 +126,8 @@ class Renderer:
         # Background scaled to the window (rebuilt if the source or size changes)
         self._bg: Optional[pygame.Surface] = None
         self._bg_src: Optional[pygame.Surface] = None
+        self._bg_view: Optional[pygame.Surface] = None  # its game-sized part, unscaled (HD graphics)
+        self._bg_view_src: Optional[pygame.Surface] = None
         # Window-sized opaque buffer the final frame is composed in
         self._frame: Optional[pygame.Surface] = None
         # display_2 flattened to opaque, when the world drew the background into it
@@ -167,7 +170,8 @@ class Renderer:
         orig_display = game.display
         if gpu_target:
             gpu_ctx = target_surface.ctx  # type: ignore[attr-defined]
-            game.display = gpu_ctx.target_surface("world_display", orig_display.get_size())
+            density = hd.DENSITY if settings.hd_graphics else 1
+            game.display = gpu_ctx.target_surface("world_display", orig_display.get_size(), density)
         try:
             self._render_body(game, target_surface, seq, clean, view_w, view_h, gpu_target)
         finally:
@@ -208,7 +212,7 @@ class Renderer:
         gpu_sky = gpu_target and atmosphere is not None and atmosphere.light is None
         if gpu_target:
             gpu_ctx = target_surface.ctx  # type: ignore[attr-defined]
-            backdrop = gpu_ctx.target_surface("world_backdrop", game.display.get_size())
+            backdrop = gpu_ctx.target_surface("world_backdrop", game.display.get_size(), game.display.density)
             if atmosphere is not None:
                 player = getattr(game, "player", None)
                 home_y = player.rect().centery - view_h / 2 if player is not None else None
@@ -435,6 +439,19 @@ class Renderer:
             self._bg.blit(scaled, (0, 0))
             self._bg_src = src
         return self._bg
+
+    def _draw_background(self, game, frame) -> None:
+        """The background image over the whole of the GPU frame."""
+        if frame.density == 1:
+            frame.blit(self._background(game, frame.get_size()), (0, 0))
+            return
+        # HD: the image at game size, scaled by the GPU from its twin
+        src = game.assets["background"]
+        if self._bg_view is None or self._bg_view_src is not src:
+            view = src.subsurface((0, 0, min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H))).copy()
+            view.set_colorkey(None)
+            self._bg_view, self._bg_view_src = view, src
+        frame.draw_scaled(self._bg_view, (0, 0, *frame.get_size()))
 
     def _hud_layer(self, game) -> pygame.Surface:
         size = (game.BASE_W, game.BASE_H)
@@ -694,6 +711,10 @@ class Renderer:
         the transparent game-sized backdrop, then glows and vignette over it,
         as the software path does: inside the backdrop, which is shifted by
         the camera's sub-pixel remainder, they would jitter.
+
+        With HD graphics (scripts/hd.py) the frame has twice the window's
+        pixels each way and is filtered down to it, so the world's pixels stay
+        even although one of them rarely covers whole window pixels.
         """
         atmosphere = getattr(game, "atmosphere", None)
         # An open world's atmosphere (no light of its own): its sky is drawn here
@@ -701,9 +722,10 @@ class Renderer:
         lights = atmosphere.collect_lights(game) if atmosphere is not None else None
         if atmosphere is not None and sky is None:
             atmosphere.apply_lit_post(gpu_backdrop, game.scroll, self._light_at, lights=lights)
-        frame = target_surface.ctx.target_surface("world_frame", size)
+        density = gpu_backdrop.density
+        frame = target_surface.ctx.target_surface("world_frame", size, density, smooth=density != 1)
         if sky is not None:
-            frame.blit(self._background(game, size), (0, 0))
+            self._draw_background(game, frame)
             sky.render_layers(frame, game.scroll)
             if getattr(game, "show_clouds", True):
                 game.clouds.render_scaled(frame, game.scroll, gpu_backdrop.get_size(), (wsx, wsy))
@@ -738,9 +760,10 @@ class Renderer:
             if gray > 0:
                 # Read back the frame at game size: a window-sized readback and
                 # grey cost several times as much (glReadPixels and WASM loops)
-                view = (view_w, view_h)
+                k = density if web_runtime.capabilities().dense_gray else 1
+                view = (view_w * k, view_h * k)
                 small = target_surface.ctx.target_surface("outro_gray", view)
-                small.draw_scaled(frame, (0, 0, view_w, view_h))
+                small.draw_scaled(frame, (0, 0, *view))
                 if self._gray is None or self._gray.get_size() != view:
                     self._gray = pygame.Surface(view)
                 small.to_surface(self._gray)
@@ -757,7 +780,7 @@ class Renderer:
             if outro.HERO:
                 from scripts.transitions import render_hero
 
-                render_hero(target_surface, game, render_scroll, (wsx, wsy), (ox + sx_off, oy + sy_off))
+                render_hero(target_surface, game, render_scroll, (wsx, wsy), (ox + sx_off, oy + sy_off), density)
             alpha = outro.flash_alpha()
             if alpha:
                 target_surface.fill_blend((*outro.FLASH_COLOR, alpha))

@@ -65,7 +65,7 @@ _SPRITES: Dict[str, Tuple[list, list, list]] = {}
 _SHADED: Dict[tuple, Tuple[pygame.Surface, pygame.Surface]] = {}
 # Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
 _CORNERS: Dict[int, Optional[tuple]] = {}
-# Shade gradients (multiply surfaces) by corners
+# Shade gradients (multiply surfaces) by corners and size
 _GRADIENTS: Dict[tuple, pygame.Surface] = {}
 
 
@@ -371,7 +371,7 @@ def under_sprite(kind: str, pick: int) -> Optional[pygame.Surface]:
 def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
     """A gray `size` square shading smoothly between its four corner shades
     (hundredths: top-left, top-right, bottom-left, bottom-right)."""
-    grad = _GRADIENTS.get(corners)
+    grad = _GRADIENTS.get((corners, size))
     if grad is None:
         tl, tr, bl, br = (min(255, round(255 * c / 100)) for c in corners)
         seed = pygame.Surface((2, 2))
@@ -382,7 +382,7 @@ def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
         # smoothscale puts the seed's pixel centers at a quarter and three
         # quarters of the way: the middle half runs from corner to corner
         big = pygame.transform.smoothscale(seed, (size * 2, size * 2))
-        grad = _GRADIENTS[corners] = big.subsurface((size // 2, size // 2, size, size)).copy()
+        grad = _GRADIENTS[(corners, size)] = big.subsurface((size // 2, size // 2, size, size)).copy()
     return grad
 
 

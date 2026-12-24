@@ -1,4 +1,4 @@
-"""Options menu state (audio, ghosts, camera, fullscreen; the way to the Controls screen)."""
+"""Options menu state (audio, ghosts, camera, fullscreen, HD graphics; the way to the Controls screen)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class OptionsState(State):
     PILL_ON_BG = (36, 120, 148, 210)
     PILL_OFF_BG = (28, 36, 56, 210)
     ROW_SPACING = 52
-    CONTROLS_ROW = 7
+    CONTROLS_ROW = 8
 
     def __init__(self) -> None:
         from scripts.displayManager import DisplayManager
@@ -42,7 +42,7 @@ class OptionsState(State):
         self.bg = pygame.image.load("data/images/background-big.png")
         self._ui = UI
         self.settings = settings
-        self.widget = ScrollableListWidget([], visible_rows=8, spacing=self.ROW_SPACING, font_size=26)
+        self.widget = ScrollableListWidget([], visible_rows=9, spacing=self.ROW_SPACING, font_size=26)
         self.back: BackButton = BackButton()
         self.request_back = False
         self.request_controls = False  # app.py opens ControlsState
@@ -100,6 +100,9 @@ class OptionsState(State):
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_ZOOMS.index(self.settings.camera_zoom)
                     self.settings.camera_zoom = CAMERA_ZOOMS[(i + step) % len(CAMERA_ZOOMS)]
+                elif idx == 7:
+                    if gpu_renderer.active():  # (the software renderer has no HD)
+                        self.settings.hd_graphics = not self.settings.hd_graphics
                 elif idx == self.CONTROLS_ROW and a == "options_right":
                     self.request_controls = True
 
@@ -121,6 +124,14 @@ class OptionsState(State):
         label = self.loc.translate(key)
         return (label.strip() if strip else label, bool(self.settings.fullscreen))
 
+    def _hd_display(self, *, strip: bool = False) -> tuple[str, bool]:
+        """Return ``(label_text, is_active)`` for the HD Graphics option row."""
+        if not gpu_renderer.active():
+            return (self.loc.translate("options.needs_gpu"), False)
+        on = bool(self.settings.hd_graphics)
+        label = self.loc.translate("options.on" if on else "options.off")
+        return (label.strip() if strip else label, on)
+
     def _refresh_options(self) -> None:
         ghosts_status = (
             self.loc.translate("options.on") if self.settings.ghost_enabled else self.loc.translate("options.off")
@@ -134,6 +145,7 @@ class OptionsState(State):
             self.loc.translate("options.camera", self.settings.camera_style.upper()),
             self.loc.translate("options.fullscreen", fs_label),
             self.loc.translate("options.camera_zoom", self.settings.camera_zoom.upper()),
+            self.loc.translate("options.hd_graphics", self._hd_display()[0]),
             self.loc.translate("options.controls"),
         ]
 
@@ -155,6 +167,7 @@ class OptionsState(State):
         on_txt = self.loc.translate("options.on").strip()
         off_txt = self.loc.translate("options.off").strip()
         fs_label, fs_active = self._fullscreen_display(strip=True)
+        hd_label, hd_active = self._hd_display(strip=True)
         return [
             {"label": "Music Volume", "kind": "slider", "value": float(self.settings.music_volume)},
             {"label": "Sound Volume", "kind": "slider", "value": float(self.settings.sound_volume)},
@@ -187,6 +200,12 @@ class OptionsState(State):
                 "kind": "pill",
                 "text": self.settings.camera_zoom.upper(),
                 "active": True,
+            },
+            {
+                "label": "HD Graphics",
+                "kind": "pill",
+                "text": hd_label,
+                "active": hd_active,
             },
             {
                 "label": self.loc.translate("options.controls"),

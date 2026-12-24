@@ -23,7 +23,7 @@ from typing import Optional
 
 import pygame
 
-from scripts import gpu_renderer
+from scripts import gpu_renderer, hd
 from scripts.constants import TRANSITION_MAX
 
 IRIS_SPOT = 30  # game px: the spotlight the outro holds on the ninja
@@ -358,9 +358,10 @@ class Iris:
         return True
 
 
-def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift) -> None:
+def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift, density: int = 1) -> None:
     """The ninja in colour over the grey world, outlined like the level art,
-    as he stood when the last life went (the dead are not drawn in the level)."""
+    as he stood when the last life went (the dead are not drawn in the level).
+    `density`: the world's pixels per game pixel (scripts/hd.py)."""
     player = getattr(game, "player", None)
     if player is None:
         return
@@ -371,16 +372,23 @@ def render_hero(frame: pygame.Surface, game, render_scroll, scale, shift) -> Non
     sprite = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
     player.render(sprite, offset=(r.x - pad, r.y - pad))
     player.invulnerable = blinking
+    if density != 1:
+        sprite = hd.twin(sprite)
     outline = sprite.copy()
     outline.fill((0, 0, 0, 127), special_flags=pygame.BLEND_RGBA_SUB)
     outline = pygame.transform.solid_overlay(outline, (0, 0, 0, 180))
     body = pygame.Surface(sprite.get_size(), pygame.SRCALPHA)
-    for o in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-        body.blit(outline, o)
+    for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        body.blit(outline, (ox * density, oy * density))
     body.blit(sprite, (0, 0))
     sx, sy = scale
-    if (sx, sy) != (1, 1):
-        body = pygame.transform.scale(body, (round(body.get_width() * sx), round(body.get_height() * sy)))
+    if (sx, sy) != (density, density):
+        size = (round(body.get_width() * sx / density), round(body.get_height() * sy / density))
+        if density != 1:  # filtered down from twice the size, as the world around him
+            body = pygame.transform.scale(body, (size[0] * density, size[1] * density))
+            body = pygame.transform.smoothscale(body, size)
+        else:
+            body = pygame.transform.scale(body, size)
     x = (r.x - pad - render_scroll[0]) * sx + shift[0]
     y = (r.y - pad - render_scroll[1]) * sy + shift[1]
     frame.blit(body, (round(x), round(y)))

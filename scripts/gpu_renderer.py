@@ -18,17 +18,24 @@ by the surface object, weakref-backed). Such a surface must not change after
 it was first drawn: the cache never sees the change. Surfaces that are redrawn
 in place are drawn with ``draw_streaming_rect(s)`` (uploaded on every call) or
 ``draw_ephemeral_scaled`` instead.
+
+A render target can hold several pixels per game pixel (``density``, HD
+graphics: ``scripts/hd.py``). Its size and everything drawn onto it stay in
+game pixels: SDL scales the positions, and surfaces are uploaded as their
+dense twins, cached apart from the textures of ordinary targets.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import math
 import os
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 import weakref
 
 import pygame
 
+from scripts import hd
 from scripts.logger import get_logger
 
 log = get_logger("gpu_renderer")
@@ -58,6 +65,27 @@ _CTX: Optional["GPUContext"] = None
 # [weakref, tex, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
 _TexEntry = List[Any]
 _WHITE = (255, 255, 255)
+
+
+# SDL reads this hint whenever it creates a texture
+_FILTER_HINT = "SDL_RENDER_SCALE_QUALITY"
+
+
+@contextmanager
+def _filtered(smooth: bool) -> Iterator[None]:
+    """Textures created inside are scaled smoothly (linear) if `smooth`, else nearest."""
+    if not smooth:
+        yield
+        return
+    before = os.environ.get(_FILTER_HINT)
+    os.environ[_FILTER_HINT] = "linear"
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ[_FILTER_HINT]
+        else:
+            os.environ[_FILTER_HINT] = before
 
 
 def _norm_color(color: Any, default_alpha: int = 255) -> Tuple[int, int, int, int]:
@@ -108,12 +136,14 @@ class GPUContext:
         self.fullscreen = bool(fullscreen)
         self._current_target: Any = None
         self._frame_id: int = 0
-        # id(Surface) -> [weakref, Texture, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame]
+        # id(Surface) -> [weakref, Texture, sw, sh, has_trans, cur_blend, cur_alpha, cur_color, last_frame,
+        # texture pixels per game pixel]
         self._tex_cache: Dict[int, _TexEntry] = {}
+        self._dense_tex_cache: Dict[int, _TexEntry] = {}  # the same, for dense targets (scripts/hd.py)
         # Reusable streaming textures keyed by (tag, width, height)
         self._streaming: Dict[Tuple[str, int, int], Any] = {}
-        # Reusable render-target GPUSurfaces keyed by (tag, width, height)
-        self._targets: Dict[Tuple[str, int, int], "GPUSurface"] = {}
+        # Reusable render-target GPUSurfaces keyed by (tag, width, height, density, smooth)
+        self._targets: Dict[Tuple[str, int, int, int, bool], "GPUSurface"] = {}
         # Cached 1x1 white texture for GPU multiply fills (grade / tint)
         w1 = pygame.Surface((1, 1))
         w1.fill(_WHITE)
@@ -206,15 +236,20 @@ class GPUContext:
             return False
         return True
 
-    def bind_target(self, target: Any) -> None:
+    def bind_target(self, target: Any, density: int = 1) -> None:
         if self._current_target is not target:
             self.renderer.target = target
             self._current_target = target
+            if density != 1:  # (SDL puts every newly bound texture target at scale 1)
+                self.renderer.scale = (density, density)
 
-    def target_surface(self, tag: str, size: Tuple[int, int]) -> "GPUSurface":
-        """Return a cached GPU render-target surface of ``size`` for ``tag``."""
+    def target_surface(
+        self, tag: str, size: Tuple[int, int], density: int = 1, *, smooth: bool = False
+    ) -> "GPUSurface":
+        """Return a cached GPU render-target surface of ``size`` for ``tag``, with
+        ``density`` pixels per unit of ``size``; drawn scaled, it is filtered if ``smooth``."""
         w, h = int(size[0]), int(size[1])
-        key = (tag, w, h)
+        key = (tag, w, h, density, smooth)
         hit = self._targets.get(key)
         if hit is not None:
             return hit
@@ -223,9 +258,10 @@ class GPUContext:
             old_rt = self._targets.pop(old_key, None)
             if old_rt is not None and self._current_target is old_rt._target:
                 self.bind_target(None)
-        tex = self._sdl2v.Texture(self.renderer, (w, h), target=True)
+        with _filtered(smooth):
+            tex = self._sdl2v.Texture(self.renderer, (w * density, h * density), target=True)
         tex.blend_mode = BLEND_ALPHA
-        surf = GPUSurface(self, (w, h), target=tex)
+        surf = GPUSurface(self, (w, h), target=tex, density=density)
         self._targets[key] = surf
         return surf
 
@@ -242,10 +278,14 @@ class GPUContext:
         tex.blend_mode = blend_mode
         return tex
 
-    def _tex_entry(self, surf: pygame.Surface) -> _TexEntry:
-        """Return cached texture metadata list for ``surf`` (weakref-backed, LRU)."""
+    def _tex_entry(self, surf: pygame.Surface, dense: bool = False, light: bool = False) -> _TexEntry:
+        """Return cached texture metadata list for ``surf`` (weakref-backed, LRU).
+
+        For a ``dense`` target it is the texture of the surface's twin, or for
+        ``light`` (drawn with a blend flag) the surface itself, filtered.
+        """
         sid = id(surf)
-        cache = self._tex_cache
+        cache = self._dense_tex_cache if dense else self._tex_cache
         entry = cache.get(sid)
         if entry is not None:
             if entry[0]() is surf:
@@ -254,7 +294,11 @@ class GPUContext:
             cache.pop(sid, None)
 
         has_trans = bool(surf.get_flags() & pygame.SRCALPHA) or (surf.get_colorkey() is not None)
-        tex = self._sdl2v.Texture.from_surface(self.renderer, surf)
+        pixels, density = surf, 1
+        if isinstance(surf, hd.DenseSurface) or (dense and not light):
+            pixels, density = hd.texture_source(surf)
+        with _filtered(dense and light):
+            tex = self._sdl2v.Texture.from_surface(self.renderer, pixels)
         init_blend = BLEND_ALPHA if has_trans else BLEND_NONE
         tex.blend_mode = init_blend
         src_alpha = surf.get_alpha()
@@ -262,6 +306,8 @@ class GPUContext:
         if init_alpha != 255:
             tex.alpha = init_alpha
         sw, sh = surf.get_size()
+        if isinstance(surf, hd.DenseSurface):
+            sw, sh = sw // density, sh // density
 
         def _evict(dead_ref: Any, key: int = sid) -> None:
             cur = cache.get(key)
@@ -273,7 +319,7 @@ class GPUContext:
             oldest = sorted(cache.items(), key=lambda kv: kv[1][8])[:_EVICT_BATCH]
             for old_key, _ in oldest:
                 cache.pop(old_key, None)
-        entry = [ref, tex, sw, sh, has_trans, init_blend, init_alpha, _WHITE, self._frame_id]
+        entry = [ref, tex, sw, sh, has_trans, init_blend, init_alpha, _WHITE, self._frame_id, density]
         cache[sid] = entry
         return entry
 
@@ -321,6 +367,7 @@ class GPUContext:
 
     def clear_caches(self) -> None:
         self._tex_cache.clear()
+        self._dense_tex_cache.clear()
         self._streaming.clear()
         self._targets.clear()
         self._circles.clear()
@@ -344,12 +391,13 @@ class GPUContext:
 class GPUSurface:
     """``pygame.Surface``-like wrapper backed by an SDL2 GPU render target or backbuffer."""
 
-    __slots__ = ("ctx", "_size", "_target")
+    __slots__ = ("ctx", "_size", "_target", "density")
 
-    def __init__(self, ctx: GPUContext, size: Tuple[int, int], target: Any = None) -> None:
+    def __init__(self, ctx: GPUContext, size: Tuple[int, int], target: Any = None, density: int = 1) -> None:
         self.ctx = ctx
         self._size = (int(size[0]), int(size[1]))
         self._target = target
+        self.density = density  # texture pixels per pixel of ``size``, each way
 
     # Surface-compatible geometry / metadata -----------------------------
     def get_size(self) -> Tuple[int, int]:
@@ -387,7 +435,7 @@ class GPUSurface:
         if not supported:
             raise ValueError(f"GPUSurface.fill does not support special_flags={special_flags}")
         ren = ctx.renderer
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         rgba = _norm_color(color)
         w, h = self._size
 
@@ -433,7 +481,7 @@ class GPUSurface:
         """Alpha-blended solid fill (fast GPU replacement for translucent scrim/veil blits)."""
         ctx = self.ctx
         ren = ctx.renderer
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         rgba = _norm_color(color)
         if rect is None:
             rx, ry, rw, rh = 0, 0, self._size[0], self._size[1]
@@ -458,6 +506,7 @@ class GPUSurface:
         blend_mode: int,
         alpha: int,
         color: Tuple[int, int, int] = (255, 255, 255),
+        density: int = 1,
     ) -> pygame.Rect:
         if area is not None:
             ax, ay, aw, ah = _rect_tuple(area)
@@ -475,7 +524,7 @@ class GPUSurface:
                 ah = sh - ay
             if aw <= 0 or ah <= 0:
                 return pygame.Rect(dx, dy, 0, 0)
-            srcrect: Optional[Tuple[int, int, int, int]] = (ax, ay, aw, ah)
+            srcrect: Optional[Tuple[int, int, int, int]] = (ax * density, ay * density, aw * density, ah * density)
             rw, rh = aw, ah
         else:
             srcrect = None
@@ -489,7 +538,7 @@ class GPUSurface:
     def blit(self, source: Any, dest: Any, area: Any = None, special_flags: int = 0) -> pygame.Rect:
         """GPU-accelerated equivalent of ``pygame.Surface.blit``."""
         ctx = self.ctx
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         dx, dy = _rect_xy(dest)
 
         if isinstance(source, GPUSurface):
@@ -503,12 +552,12 @@ class GPUSurface:
                 mode = BLEND_MOD
             else:
                 mode = BLEND_ALPHA
-            return self._draw_texture(tex, sw, sh, dx, dy, area, mode, 255)
+            return self._draw_texture(tex, sw, sh, dx, dy, area, mode, 255, density=source.density)
 
         if source.get_width() <= 0 or source.get_height() <= 0:
             return pygame.Rect(dx, dy, 0, 0)
 
-        entry = ctx._tex_entry(source)
+        entry = ctx._tex_entry(source, self.density != 1, special_flags != 0)
         tex, sw, sh, has_trans = entry[1], entry[2], entry[3], entry[4]
         src_alpha = source.get_alpha()
         alpha = 255 if src_alpha is None else int(src_alpha)
@@ -547,7 +596,8 @@ class GPUSurface:
                 ah = sh - ay
             if aw <= 0 or ah <= 0:
                 return pygame.Rect(dx, dy, 0, 0)
-            tex.draw(srcrect=(ax, ay, aw, ah), dstrect=(dx, dy, aw, ah))
+            k = entry[9]
+            tex.draw(srcrect=(ax * k, ay * k, aw * k, ah * k), dstrect=(dx, dy, aw, ah))
             return pygame.Rect(dx, dy, aw, ah)
         tex.draw(dstrect=(dx, dy, sw, sh))
         return pygame.Rect(dx, dy, sw, sh)
@@ -555,10 +605,12 @@ class GPUSurface:
     def fblits(self, blit_sequence: Iterable[Tuple[Any, Any]], special_flags: int = 0) -> None:
         """Batch GPU blits onto this target (binds target once)."""
         ctx = self.ctx
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         is_add = special_flags in (pygame.BLEND_RGB_ADD, pygame.BLEND_ADD)
         is_mult = special_flags in (pygame.BLEND_RGB_MULT, pygame.BLEND_MULT)
         tex_entry = ctx._tex_entry
+        dense = self.density != 1
+        light = special_flags != 0
         for src, dest in blit_sequence:
             if type(dest) is tuple:
                 dx, dy = int(dest[0]), int(dest[1])
@@ -577,7 +629,7 @@ class GPUSurface:
                 continue
             if src.get_width() <= 0 or src.get_height() <= 0:
                 continue
-            entry = tex_entry(src)
+            entry = tex_entry(src, dense, light)
             tex, sw, sh, has_trans = entry[1], entry[2], entry[3], entry[4]
             src_alpha = src.get_alpha()
             alpha = 255 if src_alpha is None else int(src_alpha)
@@ -611,7 +663,7 @@ class GPUSurface:
     ) -> None:
         """Hardware-scaled draw from a ``GPUSurface`` or ``pygame.Surface``."""
         ctx = self.ctx
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         if isinstance(source, GPUSurface):
             tex = source._target
             if tex is None:
@@ -619,11 +671,12 @@ class GPUSurface:
             tex.blend_mode = blend_mode
             tex.alpha = alpha
             tex.color = _WHITE
+            k = source.density
         else:
             if source.get_width() <= 0 or source.get_height() <= 0:
                 return
-            entry = ctx._tex_entry(source)
-            tex = entry[1]
+            entry = ctx._tex_entry(source, self.density != 1)
+            tex, k = entry[1], entry[9]
             if entry[5] != blend_mode:
                 tex.blend_mode = blend_mode
                 entry[5] = blend_mode
@@ -633,6 +686,8 @@ class GPUSurface:
             if entry[7] != _WHITE:
                 tex.color = _WHITE
                 entry[7] = _WHITE
+        if srcrect is not None and k != 1:
+            srcrect = (srcrect[0] * k, srcrect[1] * k, srcrect[2] * k, srcrect[3] * k)
         tex.draw(srcrect=srcrect, dstrect=dstrect)
 
     def draw_streaming_rect(
@@ -681,7 +736,7 @@ class GPUSurface:
         ctx = self.ctx
         tex = ctx.streaming_texture(tag, surf.get_size(), blend_mode=blend_mode)
         tex.update(surf.subsurface(union), area=pygame.Rect(0, 0, union.w, union.h))
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         tex.alpha = alpha
         tex.color = _WHITE
         ux, uy = union.x, union.y
@@ -704,7 +759,7 @@ class GPUSurface:
         tex.blend_mode = blend_mode
         tex.alpha = alpha
         tex.color = (255, 255, 255)
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         tex.draw(dstrect=dstrect)
 
     def draw_outline_from(self, src: "GPUSurface", alpha: int = 180) -> None:
@@ -719,8 +774,8 @@ class GPUSurface:
             return
         ctx = self.ctx
         sw, sh = src._size
-        out_rt = ctx.target_surface("world_outline", (sw, sh))
-        ctx.bind_target(out_rt._target)
+        out_rt = ctx.target_surface("world_outline", (sw, sh), src.density)
+        ctx.bind_target(out_rt._target, out_rt.density)
         ren = ctx.renderer
         ren.draw_blend_mode = BLEND_NONE
         ren.draw_color = (0, 0, 0, 0)
@@ -735,7 +790,7 @@ class GPUSurface:
         src_tex.draw(dstrect=(0, 1, sw, sh))
         src_tex.color = (255, 255, 255)
 
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         out_tex = out_rt._target
         out_tex.blend_mode = BLEND_ALPHA
         out_tex.color = (255, 255, 255)
@@ -746,7 +801,7 @@ class GPUSurface:
         """Draw a single pixel onto this GPU target (e.g. falling leaves)."""
         ctx = self.ctx
         ren = ctx.renderer
-        ctx.bind_target(self._target)
+        ctx.bind_target(self._target, self.density)
         rgba = _norm_color(color)
         ren.draw_blend_mode = BLEND_ALPHA if rgba[3] < 255 else BLEND_NONE
         ren.draw_color = rgba
@@ -755,7 +810,7 @@ class GPUSurface:
 
     def to_surface(self, surface: Optional[pygame.Surface] = None) -> pygame.Surface:
         """Read back this target into a CPU ``pygame.Surface``: a new one, or ``surface``."""
-        self.ctx.bind_target(self._target)
+        self.ctx.bind_target(self._target, self.density)
         return self.ctx.renderer.to_surface(surface)
 
 
@@ -782,7 +837,7 @@ def draw_rect(
         return pygame.Rect(rx, ry, 0, 0)
     ctx = surf.ctx
     ren = ctx.renderer
-    ctx.bind_target(surf._target)
+    ctx.bind_target(surf._target, surf.density)
     rgba = _norm_color(color)
     ren.draw_blend_mode = BLEND_ALPHA if rgba[3] < 255 else BLEND_NONE
     ren.draw_color = rgba
@@ -810,7 +865,7 @@ def draw_line(
     x1, y1 = float(end_pos[0]), float(end_pos[1])
     ctx = surf.ctx
     ren = ctx.renderer
-    ctx.bind_target(surf._target)
+    ctx.bind_target(surf._target, surf.density)
     rgba = _norm_color(color)
     ren.draw_blend_mode = BLEND_ALPHA if rgba[3] < 255 else BLEND_NONE
     ren.draw_color = rgba
@@ -863,7 +918,7 @@ def draw_polygon(surf: Any, color: Any, points: Sequence[Sequence[float]]) -> py
         return pygame.Rect(0, 0, 0, 0)
     ctx = surf.ctx
     ren = ctx.renderer
-    ctx.bind_target(surf._target)
+    ctx.bind_target(surf._target, surf.density)
     rgba = _norm_color(color)
     ren.draw_blend_mode = BLEND_ALPHA if rgba[3] < 255 else BLEND_NONE
     ren.draw_color = rgba

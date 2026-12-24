@@ -448,11 +448,15 @@ class Atmosphere:
         return (-scroll[0] * layer.depth) % iw - iw, layer.y - dy
 
     @staticmethod
-    def _draw_strip(surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int) -> None:
+    def _draw_strip(surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int, size=None) -> None:
+        """`size`: what one copy of `img` measures, when the GPU scales it."""
         sw, sh = surf.get_size()
-        iw, ih = img.get_size()
+        iw, ih = size or img.get_size()
         while x < sw:
-            surf.blit(img, (x, y))
+            if size is None:
+                surf.blit(img, (x, y))
+            else:
+                surf.draw_scaled(img, (x, y, iw, ih), blend_mode=gpu_renderer.BLEND_ALPHA)  # type: ignore[attr-defined]
             x += iw
         if anchor == "bottom" and y + ih < sh:
             surf.fill(fill, (0, y + ih, sw, sh - y - ih))
@@ -514,6 +518,14 @@ class Atmosphere:
             return
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        if getattr(frame, "density", 1) != 1:  # HD graphics: scaled by the GPU, from the layers' twins
+            for layer in self._layers:
+                x, y = self._place(layer, scroll)
+                w, h = layer.img.get_size()
+                iw, ih = round(w * sx), round(h * sy)
+                wx = round(x * sx) % iw - iw
+                self._draw_strip(frame, layer.img, layer.fill, layer.anchor, wx, round(y * sy), (iw, ih))
+            return
         if self._scaled is None or self._scaled[0] != size:
             key = (self.world, size)
             scaled = Atmosphere._scaled_cache.get(key)
@@ -736,9 +748,11 @@ class Atmosphere:
             w = x1 - x0
             h = y1 - y0
             if gpu_target and target.ctx._min_blend_mode is not None:  # type: ignore[attr-defined]
-                gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+                smooth = target.density != 1  # type: ignore[attr-defined]
+                gbuf = target.ctx.target_surface("world_addmap", (tw, th), smooth=smooth)  # type: ignore[attr-defined]
                 rect = (x0, y0, w, h)
-                gbuf.fill((0, 0, 0, 255), rect)
+                # Filtered, a cluster's edge also reads the pixels next to it
+                gbuf.fill((0, 0, 0, 255), (x0 - 1, y0 - 1, w + 2, h + 2) if smooth else rect)
                 gbuf.fblits(items, pygame.BLEND_RGB_ADD)
                 gbuf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect, special_flags=pygame.BLEND_RGB_MIN)
                 gpu_min_rects.append(rect)
@@ -773,7 +787,8 @@ class Atmosphere:
                 target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
 
         if gpu_min_rects:
-            gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+            smooth = target.density != 1  # type: ignore[attr-defined]
+            gbuf = target.ctx.target_surface("world_addmap", (tw, th), smooth=smooth)  # type: ignore[attr-defined]
             for rect in gpu_min_rects:
                 target.blit(gbuf, (rect[0], rect[1]), rect, special_flags=pygame.BLEND_RGB_ADD)
         if gpu_stream_items and gpu_buf is not None:
@@ -907,7 +922,7 @@ class Atmosphere:
 
         if mul_blits:
             if gpu_renderer.is_gpu_surface(out):
-                lmap = out.ctx.target_surface("world_lightmap", (sw, sh))  # type: ignore[attr-defined]
+                lmap = out.ctx.target_surface("world_lightmap", (sw, sh), smooth=out.density != 1)  # type: ignore[attr-defined]
                 lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
                 lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
                 out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
