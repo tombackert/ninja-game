@@ -217,13 +217,14 @@ class LevelCompleteState(ResultScreen):
         from scripts.states.game import GameState, fresh_game_state
         from scripts.states.levels import LevelsState
         from scripts.states.menu import MenuState
+        from scripts.states.story import next_level_state
 
         manager = self.manager
         if manager is None:
             return
         if choice == NEXT:
             settings.selected_level = self.next_level
-            manager.set(GameState())
+            manager.set(next_level_state(self.current_level, GameState))
         elif choice == REPLAY:
             manager.set(fresh_game_state(self.current_level))
         elif choice == LEVELS:

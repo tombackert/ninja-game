@@ -135,6 +135,7 @@ class InputRouter:
                 "MultiplayerMenuState": menu_rules,
                 "WebMultiplayerInfoState": menu_rules,
                 "UpdateState": menu_rules,
+                "StoryState": menu_rules,
                 "DuelSetupState": menu_rules,
                 "HostSetupState": menu_rules,
                 "JoinGameState": join_rules,
