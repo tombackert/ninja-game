@@ -30,7 +30,7 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 
 - **`data/images_hd/`** mirrors `data/images/` at twice the size. Where a file is there, it is the twin of the plain image (`hd.drawn`), everything else keeps its Scale2x twin. Images made from others at run time (mirrored, dash ghosts, white flashes, boots) make their twin from the drawn one (`hd.derive`).
 - **Figures** (`tools/gen_figures.py`): a posed skeleton per frame, drawn as shaded shapes at 40x44, and from the same poses at 20x22 for HD off and the software renderer. The frames grew by 3 px on each side and 4 px at the top for the headband; the hitbox did not change. The other skins are still made from the old ninja, now in `tools/art/ninja/`.
-- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles, looked up by position, and edges laid over it wherever a tile meets the air. It is drawn into the render chunks, so a finished chunk costs what it did before. Boulders, roots, fossils and crystals (`deep/`) are redrawn too.
+- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles, looked up by position, and edges laid over it wherever a tile meets the air. Detail belongs to the edges: the inside is kept to a few half tones, with clods or open joints only in places, so figures and edges stand out. Where an edge runs into a wall it tapers off. The ground is drawn into the render chunks, so a finished chunk costs what it did before. Boulders, roots, fossils and crystals (`deep/`) are redrawn too.
 - All of it is drawn by these scripts; no art from elsewhere.
 
 ## Limits

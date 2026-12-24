@@ -6,11 +6,11 @@ pixel) and, shrunk onto the same colors, in data/images/ground/:
 
 - `<kind>.png`: the inside, one seamless picture of FILL_W x FILL_H tiles that
   the level's tiles look up by their position, so nothing repeats from tile to
-  tile: packed clods with embedded stones, or fitted blocks with cracks.
+  tile: packed earth or rock, quiet, so the edges and the figures stand out.
 - `<kind>-edges.png`: what lies over it where a tile meets the air: strips of
-  PERIOD tiles for each side (rows TOP, BOTTOM, LEFT, RIGHT), then the caps over
-  the upper corners, the pieces for inner corners and the masks that round the
-  outer corners off (row CORNERS).
+  PERIOD tiles for each side (rows TOP, BOTTOM, LEFT, RIGHT), then the masks that
+  round the outer corners off and the pieces for inner corners (row CORNERS), then
+  how the strips taper off where they run into a wall (rows from RUN_ON).
 
 Also what lies buried in the ground, `deep/<kind>.png` (scripts/deep_detail.py:
 boulders, roots, bones, crystals), and the single tiles the editor and the menus
@@ -34,7 +34,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
 from scripts.deep_detail import CATALOG, CATALOG_H, VARIANTS, slot_x  # noqa: E402
-from scripts.ground import CORNERS, EDGE_ROWS, FILL_H, FILL_W, PERIOD  # noqa: E402
+from scripts.ground import BOTTOM, CORNERS, EDGE_ROWS, FILL_H, FILL_W, LEFT, PERIOD, RIGHT, RUN_ON, TOP  # noqa: E402
 
 LOW = os.path.join(REPO, "data", "images")
 HIGH = os.path.join(REPO, "data", "images_hd")
@@ -168,66 +168,72 @@ def lump_stones(rng, img, tone_at, count, sizes, ramp, base, where) -> None:
         img[inside] = paint(tone, ramp)[inside]
 
 
+def between(ramp: np.ndarray) -> np.ndarray:
+    """The ramp with a color between each two: half steps, for surfaces that must stay quiet."""
+    out = np.repeat(ramp, 2, axis=0)[:-1]
+    out[1::2] = (ramp[:-1].astype(int) + ramp[1:]) // 2
+    return out
+
+
+def broad_tones(rng: rng_t, w: int, h: int, cell: int) -> np.ndarray:
+    """Wide soft light and dark, -0.25..0.25, with crooked outlines."""
+    field = periodic(rng, w, h, cell) * 0.65 + periodic(rng, w, h, cell * 2 // 5) * 0.35
+    ys, xs = np.mgrid[0:h, 0:w]
+    xs = xs + (periodic(rng, w, h, 40) * 50 + periodic(rng, w, h, 11) * 9).astype(int)
+    ys = ys + (periodic(rng, w, h, 40) * 50 + periodic(rng, w, h, 11) * 9).astype(int)
+    return np.clip(field[ys % h, xs % w] - 0.5, -0.25, 0.25)
+
+
+def patches(rng: rng_t, w: int, h: int, cell: int, share: float) -> np.ndarray:
+    """0..1: how much structure the ground shows: on `share` of it some, on the rest none."""
+    near = periodic(rng, w, h, cell) * 0.75 + periodic(rng, w, h, cell // 3) * 0.25
+    least = np.quantile(near, 1 - share)
+    return np.clip((near - least) / (np.quantile(near, 1 - share * 0.35) - least), 0, 1)
+
+
 def earth_fill(rng: rng_t) -> np.ndarray:
+    """Quiet packed earth: big soft lumps half a tone apart. Only here and there a few
+    clods stand out, or a pebble."""
     w, h = FILL_W * S, FILL_H * S
-    big = Cells(rng, w, h, 17, 1.45, 9)
-    small = Cells(rng, w, h, 9.5, 1.35, 5)
-    broad = periodic(rng, w, h, 90) * 0.65 + periodic(rng, w, h, 38) * 0.35
-    crumbly = periodic(rng, w, h, 70)
-    own = rng.random(big.n)[big.id]
-    grain = rng.random(small.n)[small.id]
-
-    def lump(c: Cells, depth: float, width: float) -> np.ndarray:
-        bevel = np.clip(1 - c.edge / width, 0, 1)
-        return -(0.42 * c.dx + 0.9 * c.dy) * bevel * depth
-
-    tone = 2.55 + (broad - 0.5) * 1.9 + (own - 0.5) * 1.0 + lump(big, 1.15, 4.5)
-    # Where the earth crumbles, the clods break into small ones
-    mix = crumbly > 0.68
-    tone = np.where(mix, tone * 0.55 + 1.05 + (grain - 0.5) * 1.0 + lump(small, 0.9, 2.8), tone)
-    seam = np.where(mix, np.minimum(big.edge, small.edge * 1.25), big.edge)
-    tone = np.where(seam < 0.85, tone - 1.2, tone)
-    tone = np.clip(soften(tone), 0, 5.4)
-    img = paint(tone, EARTH)
-    lump_stones(rng, img, tone, 46, (2.6, 8.5), PEBBLE, 2.2, periodic(rng, w, h, 60))
+    lumps = Cells(rng, w, h, 44, 1.8, 18)
+    clods = Cells(rng, w, h, 17, 1.6, 9)
+    broad = broad_tones(rng, w, h, 120)
+    own = rng.random(lumps.n)[lumps.id]
+    show = patches(rng, w, h, 60, 0.2)
+    tone = 2.3 + broad * 1.8 + (own - 0.5) * 0.75
+    tone += -(0.42 * lumps.dx + 0.9 * lumps.dy) * np.clip(1 - lumps.edge / 6, 0, 1) * 0.4
+    bevel = np.clip(1 - clods.edge / 4.5, 0, 1)
+    tone += -(0.42 * clods.dx + 0.9 * clods.dy) * bevel * 0.95 * show
+    tone -= np.where((clods.edge < 0.8) & (show > 0.55), 0.5, 0)
+    tone = np.clip(soften(tone * 2), 2, 7.4)
+    img = paint(tone, between(EARTH))
+    lump_stones(rng, img, tone, 15, (2.4, 5.5), PEBBLE, 1.6, periodic(rng, w, h, 60))
     return img
 
 
 def stone_fill(rng: rng_t) -> np.ndarray:
+    """Quiet rock: big blocks half a tone apart, fitted without a gap. Only here and there
+    a joint opens and catches the light."""
     w, h = FILL_W * S, FILL_H * S
-    big = Cells(rng, w, h, 25, 1.55, 5)
-    broad = periodic(rng, w, h, 110) * 0.6 + periodic(rng, w, h, 45) * 0.4
-    own = rng.random(big.n)[big.id]
-    split = rng.random(big.n)[big.id]
-    slope = (rng.random(big.n)[big.id] - 0.5) * 2
+    blocks = Cells(rng, w, h, 50, 1.7, 9)
+    broad = broad_tones(rng, w, h, 130)
+    own = rng.random(blocks.n)[blocks.id]
+    show = patches(rng, w, h, 80, 0.3)
     rough = periodic(rng, w, h, 6)
-    lit = -(0.45 * big.dx + 0.89 * big.dy)
-    tone = 2.3 + (broad - 0.5) * 1.5 + (own - 0.5) * 1.1
-    # A face of each block is tilted: one long soft edge across it
-    ys, xs = np.mgrid[0:h, 0:w]
-    facet = np.sin((xs * (0.10 + 0.05 * slope) + ys * 0.16) + own * 40)
-    tone += np.where((split > 0.45) & (facet > 0.35), 0.5, 0.0)
-    # Chiselled rim: a bright line along the upper edges, a dark one below
-    rim = (big.edge > 1.1) & (big.edge < 2.7 + 1.2 * rough)
-    tone += np.where(rim, lit * 1.35, 0) + np.where((big.edge >= 2.7) & (big.edge < 5.5), lit * 0.4, 0)
-    # Pits
-    tone -= np.where((rough > 0.83) & (big.edge > 3), 0.8, 0)
-    tone = np.where(big.edge < 1.1, 0.4, tone)
-    tone = np.clip(soften(tone), 0, 5.6)
-    img = paint(tone, ROCK)
-    # Hairline cracks running down from a seam
-    for _ in range(26):
-        x, y = rng.random() * w, rng.random() * h
-        for _step in range(int(8 + rng.random() * 16)):
-            xi, yi = int(x) % w, int(y) % h
-            img[yi, xi] = ROCK[0]
-            img[yi, (xi + 1) % w] = ROCK[min(5, 1 + int(tone[yi, (xi + 1) % w]))]
-            x += rng.choice((-1, 0, 0, 1, 1))
-            y += 1
-    # Moss in the seams, in a few damp places
+    lit = -(0.45 * blocks.dx + 0.89 * blocks.dy)
+    tone = 2.2 + broad * 1.6 + (own - 0.5) * 0.7
+    tone += lit * np.clip(1 - blocks.edge / 5, 0, 1) * 0.35
+    rim = (blocks.edge > 0.9) & (blocks.edge < 2.2 + 1.2 * rough)
+    tone += np.where(rim, lit * 0.8 * show, 0)
+    tone -= np.where((blocks.edge <= 0.9) & (show > 0.1), 0.3 + 0.8 * show, 0)
+    # A few pits
+    tone -= np.where((rough > 0.88) & (blocks.edge > 5) & (show > 0.3), 0.5, 0)
+    tone = np.clip(soften(tone * 2), 1, 7.4)
+    img = paint(tone, between(ROCK))
+    # Moss in the open joints, in a few damp places
     damp = periodic(rng, w, h, 80)
-    grow = (damp > 0.7) & (big.edge < 0.9 + 14 * (damp - 0.7) * rough) & (big.dy > -0.2)
-    img[grow] = paint(0.2 + rough * 1.7 + lit * 0.4, MOSS)[grow]
+    grow = (damp > 0.74) & (show > 0.2) & (blocks.edge < 0.9 + 9 * (damp - 0.74) * rough) & (blocks.dy > -0.2)
+    img[grow] = paint(0.2 + rough * 1.5 + lit * 0.4, MOSS)[grow]
     return img
 
 
@@ -398,9 +404,24 @@ def inner_corner(rng: rng_t, ramp: np.ndarray, base: float) -> np.ndarray:
     return img
 
 
+def run_on(rng: rng_t, tile: np.ndarray, dark: np.ndarray, sideways: bool, fx: int, fy: int) -> np.ndarray:
+    """The end of an edge where it runs into a wall: the edge's next tile, tapering off
+    within a few pixels instead of being cut at the wall. `sideways`: a top or bottom edge;
+    fx, fy: -1 where the corner it comes from is right or below."""
+    tile = tile[::fy, ::fx]
+    ys, xs = np.mgrid[0:S, 0:S].astype(float)
+    along, deep = (xs, ys) if sideways else (ys, xs)
+    ragged = periodic(rng, S, S, 5) * 0.45 + 0.75
+    left = np.hypot(along / 13, deep / 30) / ragged
+    out = tile.copy()
+    out[(left > 0.84) & (tile[..., 3] > 0)] = (*dark.tolist(), 255)
+    out[left > 1] = 0
+    return out[::fy, ::fx]
+
+
 def edges(kind: str, rng: rng_t) -> np.ndarray:
     n = PERIOD * S
-    out = np.zeros(((CORNERS + 1) * S, n, 4), np.uint8)
+    out = np.zeros(((RUN_ON + 8) * S, n, 4), np.uint8)
     ramp = EARTH if kind == "grass" else ROCK
     sizes = (3.0, 6.0) if kind == "grass" else (4.0, 9.0)
     base = 4.6 if kind == "grass" else 4.2
@@ -423,10 +444,19 @@ def edges(kind: str, rng: rng_t) -> np.ndarray:
             out[i * S : (i + 1) * S, x : x + depth] = side[t * S : (t + 1) * S]
     # Corners: masks (upper left, upper right, lower left, lower right), then the inner ones
     for t, (size, fx, fy) in enumerate(((7, 1, 1), (7, -1, 1), (6, 1, -1), (6, -1, -1))):
-        out[CORNERS * S :, t * S : (t + 1) * S] = cut_mask(rng, size)[::fy, ::fx]
-        out[CORNERS * S :, (t + 4) * S : (t + 5) * S] = inner_corner(rng, ramp, base - (0.4 if fy > 0 else 1.6))[
-            ::fy, ::fx
-        ]
+        out[CORNERS * S : RUN_ON * S, t * S : (t + 1) * S] = cut_mask(rng, size)[::fy, ::fx]
+        out[CORNERS * S : RUN_ON * S, (t + 4) * S : (t + 5) * S] = inner_corner(
+            rng, ramp, base - (0.4 if fy > 0 else 1.6)
+        )[::fy, ::fx]
+    # At an inner corner two edges run into the wall: the level one, then the upright one
+    for c, (fx, fy) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1))):
+        for sideways, side in ((True, TOP if fy > 0 else BOTTOM), (False, LEFT if fx > 0 else RIGHT)):
+            y = (RUN_ON + 2 * c + (not sideways)) * S
+            for t in range(0, n, S):
+                strip = out[side * S : (side + 1) * S, t : t + S].copy()
+                if kind == "grass" and side == TOP:  # the mat stops at the wall, only its shadow goes on
+                    strip[strip[..., 3] > 0, :3] = ramp[1]
+                out[y : y + S, t : t + S] = run_on(rng, strip, ramp[0], sideways, fx, fy)
     return out
 
 
@@ -657,7 +687,7 @@ def tiles(fill: np.ndarray, over: np.ndarray) -> list[np.ndarray]:
                 tile = np.where(edge[..., 3:] > 0, edge, tile)
         for corner, both in enumerate(("TL", "TR", "BL", "BR")):
             if sides == both:
-                tile[over[CORNERS * S :, corner * S : (corner + 1) * S, 3] == 0] = 0
+                tile[over[CORNERS * S : RUN_ON * S, corner * S : (corner + 1) * S, 3] == 0] = 0
         out.append(tile)
     return out
 
@@ -707,10 +737,19 @@ def shrink(img: np.ndarray) -> np.ndarray:
 SEEDS = {"grass": 3, "stone": 5}
 
 
+# Where the edges start in their kind's random numbers (draws to skip, half a draw left over),
+# so they stay as they are whatever the insides use
+EDGES_FROM = {"grass": (44680, None), "stone": (16249, 2236635722)}
+
+
 def build(kind: str) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(SEEDS[kind])
     fill = earth_fill(rng) if kind == "grass" else stone_fill(rng)
-    return fill, edges(kind, rng)
+    skip, left_over = EDGES_FROM[kind]
+    bits = np.random.PCG64(SEEDS[kind]).advance(skip)
+    if left_over is not None:
+        bits.state = {**bits.state, "has_uint32": 1, "uinteger": left_over}
+    return fill, edges(kind, np.random.Generator(bits))
 
 
 def save(img: np.ndarray, root: str, rel: str) -> None:

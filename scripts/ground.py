@@ -3,7 +3,7 @@
 A tileset in KINDS has no picture per autotile variant. Its inside is one
 seamless picture of FILL_W x FILL_H tiles, looked up by a tile's position, and
 wherever a tile meets the air an edge is laid over it: strips of PERIOD tiles
-for the sides, caps and rounded corners. So a wall reads as one piece of rock
+for the sides, which taper off where they run into a wall, and rounded corners. So a wall reads as one piece of rock
 or earth, and every neighbourhood of a tile (thin walls and inner corners too,
 which have no autotile variant of their own) gets the right edges.
 
@@ -25,6 +25,7 @@ PERIOD = 8  # tiles until an edge repeats
 EDGE_ROWS = TOP, BOTTOM, LEFT, RIGHT = 0, 1, 2, 3
 CORNERS = 4  # the row of corners: four masks for outer ones, from INNER on the inner ones
 INNER = 4
+RUN_ON = 5  # from here two rows per inner corner: how its level and its upright edge end in the wall
 KINDS = frozenset(("grass", "stone"))
 
 # kind and density -> (inside, edges), once loaded
@@ -73,6 +74,8 @@ def draw(
     ):
         if v and h:
             if not same(dx, dy):
+                blit(edges, at, (along, (RUN_ON + 2 * i) * s, s, s))
+                blit(edges, at, (upright, (RUN_ON + 2 * i + 1) * s, s, s))
                 blit(edges, at, ((INNER + i) * s, CORNERS * s, s, s))
         elif not v and not h:
             masks.append(edges.subsurface((i * s, CORNERS * s, s, s)))
