@@ -430,6 +430,8 @@ class Session:
         want = "level_complete.replay" if replay else "level_complete.next_level"
         keys = getattr(cur, "options_keys", [])
         if want in keys and (replay or getattr(cur, "next_level", None) == level):
+            if not getattr(cur, "intro_done", True):  # the first key only ends its entrance
+                self.step(["menu_select"], kind="complete", level=level)
             for _ in range(keys.index(want)):
                 self.step(["menu_down"], kind="complete", level=level)
             # The screen may fade out before the level starts: the frame that
