@@ -23,7 +23,7 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 - **Game over** makes its grey picture on the CPU. At 2x that cost 24 ms a frame in the browser (about 37 FPS). Now only the part that still shows is read back: 10 ms with HD, 9 ms without; on the desktop 2.6 ms.
 - **Start of a level or a duel**: building it and uploading its art happen in two frames instead of one. In Chromium the longest frame is 61-93 ms with HD (99-151 ms before HD graphics) and 53-80 ms for a duel (85 ms).
 - **WebKit** (a `WKWebView`, the engine of Safari) draws it correctly, 6-7 ms a frame off and on; its clock only counts whole milliseconds.
-- **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. When a level starts, images the one before did not draw leave the GPU (`GPUContext.trim`).
+- **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. Shortly after a level starts, images it has not drawn leave the GPU (`GPUContext.trim`).
 
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.

@@ -1093,7 +1093,8 @@ class DuelGameState(State):
             alive = idx < fighter.hp
             col = accent if alive else (28, 36, 54)
             rim = (220, 235, 250) if alive else (54, 66, 92)
-            surface.blit(_heart_segment((seg_w, 12), col, rim), (sx, sy))
+            if seg_w > 0:  # (a tiny surface has no room for them)
+                surface.blit(_heart_segment((seg_w, 12), col, rim), (sx, sy))
 
         # Cooldown mini-indicators (DASH / KATANA / STAR)
         cd_y = rect.y + 50
