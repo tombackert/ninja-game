@@ -34,6 +34,11 @@ from scripts.network import netstats as _netstats  # noqa: E402
 
 _netstats.NETLOG_DIR = os.path.join(_SAVE_DIR, "netlogs")
 
+# ... and what a run writes in case it crashes
+from scripts import crash_report as _crash_report  # noqa: E402
+
+_crash_report.DIR = os.path.join(_SAVE_DIR, "crashes")
+
 # Online identity and friends (data/online.json) as well
 from scripts.network import online as _online  # noqa: E402
 

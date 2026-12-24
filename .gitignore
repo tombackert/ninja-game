@@ -28,6 +28,7 @@ data/saves/
 data/replays/
 data/netlogs/
 data/deaths/
+logs/
 
 # Tool output (level checks, their caches)
 out/

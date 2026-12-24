@@ -23,10 +23,12 @@ CHANGELOG_URL = "https://tombackert.github.io/ninja-game/"
 ITCH_URL = "https://tombackert.itch.io/ninja-game"
 
 STORAGE_PREFIX = "ninja_game_v1:"
+CRASH_FILE = "logs/crashes/crash-browser.txt"  # the last crash in the browser (scripts/crash_report.py)
 PERSISTED_FILES = (
     "data/settings.json",
     "data/best_times.json",
     "data/collectables.json",
+    CRASH_FILE,
 )
 
 # Audible first-launch defaults in the browser when no saved settings exist yet.
@@ -260,6 +262,26 @@ def hide_loading_screen() -> None:
         pass
 
 
+def show_crash_screen() -> None:
+    """Cover the picture, which stands still, with a button that reloads the page (web only)."""
+    win = _browser_window()
+    if win is None:
+        return
+    try:
+        win.__ninjaCrashed()
+    except Exception:
+        pass
+
+
+def user_agent() -> str:
+    """Browser and system as the browser names them; empty outside of one."""
+    win = _browser_window()
+    try:
+        return str(win.navigator.userAgent) if win is not None else ""
+    except Exception:
+        return ""
+
+
 def feedback_url() -> str:
     """Best available URL for player reviews & feedback."""
     if ITCH_URL:
@@ -467,6 +489,7 @@ __all__ = [
     "AsyncFramePacer",
     "DISCUSSIONS_URL",
     "CHANGELOG_URL",
+    "CRASH_FILE",
     "GITHUB_URL",
     "ITCH_URL",
     "PERSISTED_FILES",
@@ -487,5 +510,7 @@ __all__ = [
     "open_url",
     "poll_web_gamepads",
     "restore_web_storage",
+    "show_crash_screen",
     "sync_web_file",
+    "user_agent",
 ]

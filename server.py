@@ -27,6 +27,7 @@ import time
 
 import pygame
 
+from scripts import crash_report
 from scripts.frame_pacer import FramePacer
 from scripts.network.game_server import GameServer
 from scripts.duel.net_game import MODE_DUEL, DuelNetGame
@@ -45,6 +46,11 @@ CATCH_UP_LIMIT = 1.0
 
 
 def main() -> None:
+    with crash_report.watch("server"):
+        _serve()
+
+
+def _serve() -> None:
     parser = argparse.ArgumentParser(description="Ninja Game Multiplayer Server")
     parser.add_argument("--port", type=int, default=7777, help="Server port")
     parser.add_argument("--level", type=int, default=0, help="Level to load (in a duel: the arena)")
@@ -181,6 +187,7 @@ def main() -> None:
             if now - last_report >= 1.0:
                 _leave_background(server, game)
                 _report(server, game, ticks_this_second, log)
+                crash_report.at(f"level {game.level}, mode {args.mode}, {len(game.players)} players")
                 ticks_this_second = 0
                 last_report = now
                 if args.parent_pid and os.getppid() != args.parent_pid:

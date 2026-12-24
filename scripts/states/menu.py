@@ -76,7 +76,18 @@ class MenuState(State):
             paths = CollectableManager.SKIN_PATHS
             self.intro = TitleIntro(paths[skin] if 0 <= skin < len(paths) else "default")
         self.card: CornerCard | None = None
+        self._offer_crash_report()
         self._offer_update()
+
+    def _offer_crash_report(self) -> None:
+        """Show the card for a crash that was not offered yet; an update waits until it is closed."""
+        from scripts import crash_report
+
+        report = crash_report.pending()
+        if report is not None:
+            from scripts.crash_card import CrashCard
+
+            self.card = CrashCard(report)
 
     def _offer_update(self) -> None:
         """Show the update card once a newer release is known (scripts/updater.py)."""
@@ -150,6 +161,8 @@ class MenuState(State):
                 self.quit_requested = True
 
     def update(self, dt: float) -> None:
+        if self.card is not None and self.card.gone:
+            self.card = None
         self._offer_update()
         if self.intro is not None:
             self.intro.update(dt)
