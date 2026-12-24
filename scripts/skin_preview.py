@@ -18,6 +18,8 @@ import os
 
 import pygame
 
+from scripts import hd
+
 PLAYER_DIR = "data/images/entities/player"
 BOX = (20, 22)
 TICKS_PER_SECOND = 60
@@ -45,9 +47,15 @@ def _load_frames(path: str, anim: str) -> list[pygame.Surface]:
     for name in sorted(n for n in os.listdir(d) if n.endswith(".png")):
         img = pygame.image.load(os.path.join(d, name))
         img.set_colorkey((0, 0, 0))
-        box = pygame.Surface(BOX, pygame.SRCALPHA)
-        box.blit(img, ((BOX[0] - img.get_width()) // 2, BOX[1] - img.get_height()))
-        frames.append(box)
+        hd.drawn(img, os.path.relpath(os.path.join(d, name), "data/images"))
+        at = ((BOX[0] - img.get_width()) // 2, BOX[1] - img.get_height())
+
+        def boxed(picture: pygame.Surface, k: int = hd.DENSITY, at: tuple[int, int] = at) -> pygame.Surface:
+            box = pygame.Surface((BOX[0] * k, BOX[1] * k), pygame.SRCALPHA)
+            box.blit(picture, (at[0] * k, at[1] * k))
+            return box
+
+        frames.append(hd.derive(boxed(img, 1), img, boxed))
     return frames
 
 

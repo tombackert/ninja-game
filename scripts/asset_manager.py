@@ -31,6 +31,7 @@ from typing import Any, Callable, Deque, Dict, Iterator, List, Set, Tuple
 
 import pygame
 
+from scripts import hd
 from scripts.utils import BASE_IMG_PATH, Animation, frame_order
 
 IMG_ROOT = BASE_IMG_PATH  # 'data/images/'
@@ -140,6 +141,7 @@ class AssetManager:
                 raw = opaque
             raw.set_colorkey((0, 0, 0))
             surf = raw
+            hd.drawn(surf, rel_path)
             self._images[rel_path] = surf
         return surf
 
@@ -154,6 +156,7 @@ class AssetManager:
                 raw.set_colorkey((0, 0, 0))
             rgba.blit(raw, (0, 0))
             surf = rgba
+            hd.drawn(surf, rel_path)
             self._images_alpha[rel_path] = surf
         return surf
 

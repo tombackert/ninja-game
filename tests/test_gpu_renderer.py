@@ -675,7 +675,11 @@ def test_gpu_grey_outro_reads_back_only_what_shows(monkeypatch: pytest.MonkeyPat
 
     view = (g.view_w, g.view_h)
     g.hitstop = 0
-    (open_size,) = read_at(GameOverOutro.HOLD - 2)
+    first, *hero = read_at(GameOverOutro.HOLD - 2)
+    # With HD graphics the ninja in colour is drawn by the GPU too: read back once, a small picture
+    assert len(hero) == hd_graphics and all(w * h < view[0] * view[1] / 5 for w, h in hero)
+    (open_size,) = read_at(GameOverOutro.HOLD - 1)
+    assert first == open_size
     assert open_size == view
     (small,) = read_at(GameOverOutro.HOLD + GameOverOutro.CLOSE * 3 // 4)
     full = (view[0] * hd.DENSITY, view[1] * hd.DENSITY) if hd_graphics else view
@@ -714,7 +718,7 @@ def test_cached_textures_still_match_their_surfaces_after_frames(
         for ref, tex, *_, density in cache.values():
             if (surf := ref()) is not None:
                 if density != 1 and not isinstance(surf, hd.DenseSurface):
-                    pixels = pygame.transform.scale2x(surf)
+                    pixels = hd.twin(surf)
                 else:
                     pixels = surf
                 if pygame.image.tobytes(pixels, "RGBA") != tex.source:
