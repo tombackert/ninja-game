@@ -505,6 +505,29 @@ class TestSpeedAndRobustnessUpgrades:
         assert decoded[4].payload["b"] == large_tenth
         assert decoded[4].payload["c"] == arbitrary_f64
 
+    @pytest.mark.parametrize(
+        "pair, size",
+        [
+            ([0, 0], 5),
+            ([3, 120], 5),
+            ([-32768, 32767], 5),
+            ([3, 32768], 9),  # past int16: a plain list
+            ([-32769, 2**40], 16),
+            ([2**70, 1], None),
+        ],
+    )
+    def test_codec_keeps_integer_pairs_integers(self, pair, size):
+        from scripts.network.codec import _encode_value
+
+        buf = bytearray()
+        _encode_value(pair, buf)
+        assert size is None or len(buf) == size
+
+        decoded = decode_packet(encode_packet(1, 0, 0, 1.0, Message("snapshot", {"pair": pair, "nested": [[pair]]})))
+        assert decoded is not None
+        for got in (decoded[4].payload["pair"], decoded[4].payload["nested"][0][0]):
+            assert got == pair and [type(n) for n in got] == [int, int]
+
     def test_o1_reconciliation_fast_path_and_mismatch_fallback(self):
         from game import Game
         from scripts.multiplayer_state import MPPlayer, MultiplayerGameState

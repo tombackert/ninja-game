@@ -46,6 +46,7 @@ _F64 = struct.Struct("!d")
 _PAIR_F64 = struct.Struct("!dd")
 _PAIR_DEC16 = struct.Struct("!hh")
 _PAIR_DEC32 = struct.Struct("!ii")
+_PAIR_I16 = struct.Struct("!hh")
 
 _PACK_U16 = _U16.pack
 _PACK_I16 = _I16.pack
@@ -55,6 +56,7 @@ _PACK_F64 = _F64.pack
 _PACK_PAIR_F64 = _PAIR_F64.pack
 _PACK_PAIR_DEC16 = _PAIR_DEC16.pack
 _PACK_PAIR_DEC32 = _PAIR_DEC32.pack
+_PACK_PAIR_I16 = _PAIR_I16.pack
 
 _UNPACK_U16 = _U16.unpack_from
 _UNPACK_I8 = _I8.unpack_from
@@ -65,6 +67,7 @@ _UNPACK_F64 = _F64.unpack_from
 _UNPACK_PAIR_F64 = _PAIR_F64.unpack_from
 _UNPACK_PAIR_DEC16 = _PAIR_DEC16.unpack_from
 _UNPACK_PAIR_DEC32 = _PAIR_DEC32.unpack_from
+_UNPACK_PAIR_I16 = _PAIR_I16.unpack_from
 
 # Known message types -> 1-byte ID
 _MSG_TYPES: Tuple[str, ...] = (
@@ -116,6 +119,7 @@ _T_PAIR_F64 = 13
 _T_BIGINT = 14
 _T_PAIR_DEC16 = 15  # 2x int16 fixed-point tenths (-3276.8..3276.7), 5B vs 17B
 _T_PAIR_DEC32 = 16  # 2x int32 fixed-point tenths, 9B vs 17B
+_T_PAIR_I16 = 17  # 2x int16 that stay ints (tile positions, indices, ticks), 5B
 
 # Frequently used dictionary keys and enum strings -> 1-byte intern ID (max 255)
 _INTERN_STRINGS: Tuple[str, ...] = (
@@ -454,6 +458,7 @@ def _encode_value(
     _pack_pair_f64=_PACK_PAIR_F64,
     _pack_pair_dec16=_PACK_PAIR_DEC16,
     _pack_pair_dec32=_PACK_PAIR_DEC32,
+    _pack_pair_i16=_PACK_PAIR_I16,
     _round=round,
 ) -> None:
     if val is None:
@@ -518,14 +523,20 @@ def _encode_value(
             _encode_value(v, buf)
     elif t is list or t is tuple:
         n = len(val)
-        # Fast path for 2D position/velocity vectors [x, y]
+        # Fast path for pairs. Two ints stay ints (a client indexes lists with them);
+        # a 2D position/velocity vector [x, y] with a float in it decodes to floats
         if n == 2:
             v0, v1 = val[0], val[1]
             t0, t1 = type(v0), type(v1)
-            if (t0 is float or t0 is int) and (t1 is float or t1 is int):
+            if t0 is int and t1 is int:
+                if -32768 <= v0 <= 32767 and -32768 <= v1 <= 32767:
+                    buf.append(_T_PAIR_I16)
+                    buf.extend(_pack_pair_i16(v0, v1))
+                    return
+            elif (t0 is float or t0 is int) and (t1 is float or t1 is int):
                 f0 = float(v0)
                 f1 = float(v1)
-                # Lossless fixed-point tenths for quantized vectors (enemies, projectiles, integers)
+                # Lossless fixed-point tenths for quantized vectors (enemies, projectiles)
                 if -214748364.0 <= f0 <= 214748364.0 and -214748364.0 <= f1 <= 214748364.0:
                     i0 = _round(f0 * 10.0)
                     i1 = _round(f1 * 10.0)
@@ -580,6 +591,7 @@ def _decode_value(
     _unpack_pair_f64=_UNPACK_PAIR_F64,
     _unpack_pair_dec16=_UNPACK_PAIR_DEC16,
     _unpack_pair_dec32=_UNPACK_PAIR_DEC32,
+    _unpack_pair_i16=_UNPACK_PAIR_I16,
 ) -> Tuple[Any, int]:
     tag = data[pos]
     pos += 1
@@ -615,6 +627,8 @@ def _decode_value(
     if tag == _T_PAIR_DEC16:
         i0, i1 = _unpack_pair_dec16(data, pos)
         return [i0 / 10.0, i1 / 10.0], pos + 4
+    if tag == _T_PAIR_I16:
+        return list(_unpack_pair_i16(data, pos)), pos + 4
     if tag == _T_PAIR_F64:
         x, y = _unpack_pair_f64(data, pos)
         return [x, y], pos + 16

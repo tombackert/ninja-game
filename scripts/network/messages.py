@@ -24,7 +24,8 @@ import json
 #     simulate it, player snapshots carry ``kick_side`` and ``kick_y``;
 #     projectile snapshots carry ``max_range`` and ``traveled``
 # 12: snapshots carry the crumbling blocks stepped on (``crumbles``), so every
-#    client shows them as the server has them
+#    client shows them as the server has them; pairs of ints stay ints in the
+#    binary codec (``_T_PAIR_I16``)
 PROTOCOL_VERSION = 12
 
 
