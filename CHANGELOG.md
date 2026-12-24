@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.6.7](docs/release-notes/v3.6.7.md) — 2026-12-24
+
 - **A checkpoint halfway through every level:** All 42 levels now have exactly one checkpoint banner around the middle, where every route passes. The finales of the last three worlds had two and now have one as well.
 - **Continue after Game Over:** If you reached the checkpoint, the Game Over screen lets you continue from there with full lives, or start over. Your clock and coins carry on; only the no-death bonus is gone.
 - **Honest best times:** Dying after a checkpoint no longer sets the clock back to zero, so a best time is always the time from the start to the flag.
@@ -16,6 +18,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **No more shots from nowhere:** Enemy bullets now fly only as far as the enemy sees, a little over half a screen, and dim before they fizzle out. They used to cross almost two screens.
 - **Parries count online:** In multiplayer, a bullet you knock back with an upgraded sword now looks like yours to everyone, with the sparks and the "PARRY!" that were missing.
 - **Crumbling blocks are the same for everybody online:** In multiplayer, a crumbling block now cracks, falls away and comes back at the same moment for every player, whoever stood on it. Before, you only saw the blocks you had stepped on crumble and could stand on one your friend had already broken. Host and guests need this version to play together.
+
+[Full release notes](docs/release-notes/v3.6.7.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.6.7)
 
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 
