@@ -79,14 +79,18 @@ def _dispatch_state_transitions(
     # Shadow Duel state transitions (setup -> live arena -> setup/menu)
     cur_name = getattr(cur, "name", None)
     if cur_name == "DuelSetupState":
-        if getattr(cur, "start_request", None):
+        if getattr(cur, "ready", None) is not None:
+            sm.set(cur.ready)
+            cur = sm.current
+            cur_name = getattr(cur, "name", None)
+        elif getattr(cur, "start_request", None):
             profile, arena_id, showcase = cur.start_request
             cur.start_request = None
             from scripts.duel.duel_state import DuelGameState
 
-            sm.set(DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase))
-            cur = sm.current
-            cur_name = getattr(cur, "name", None)
+            # Shown from the next frame on: building it and uploading its art
+            # to the GPU in one frame would stutter
+            cur.ready = DuelGameState(profile=profile, arena_id=arena_id, showcase=showcase)
         elif getattr(cur, "request_back", False):
             sm.set(MenuState())
             cur = sm.current

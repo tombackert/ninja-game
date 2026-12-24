@@ -275,6 +275,7 @@ class DuelSetupState(State):
         self.row = 0  # 0: Opponent, 1: Arena, 2: Mode, 3: Start
         self.request_back = False
         self.start_request: Optional[Tuple[DifficultyProfile, int, bool]] = None
+        self.ready: Optional[DuelGameState] = None  # the duel it asked for, built
         self._tick = 0
         self._am = AssetManager.get()
         self._skin_cache: Dict[int, Any] = {}
