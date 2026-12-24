@@ -1,4 +1,5 @@
-"""The default ninja's air, dash and roll poses, drawn as pixel grids.
+"""Air, dash and roll poses of the plain ninja the skins are drawn over
+(tools/art/ninja/), drawn as pixel grids.
 
 - `fall`: coming down after the top of a jump: arms out for balance, legs
   reaching for the ground, the headband's tails blown up over the head
@@ -27,6 +28,8 @@ from PIL import Image
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER_DIR = os.path.join(REPO, "data", "images", "entities", "player")
+
+TEMPLATE_DIR = os.path.join(REPO, "tools", "art", "ninja")
 
 NINJA = {
     "B": (38, 36, 58),  # suit
@@ -204,7 +207,11 @@ def roll_frames(tuck: Image.Image) -> list[Image.Image]:
 
 
 def write_roll() -> None:
-    skins = sorted(d for d in os.listdir(PLAYER_DIR) if os.path.isdir(os.path.join(PLAYER_DIR, d, "tuck")))
+    skins = sorted(
+        d
+        for d in os.listdir(PLAYER_DIR)
+        if d != "default" and os.path.isdir(os.path.join(PLAYER_DIR, d, "tuck"))  # (default: tools/gen_figures.py)
+    )
     for skin in skins:
         out = os.path.join(PLAYER_DIR, skin, "roll")
         os.makedirs(out, exist_ok=True)
@@ -233,19 +240,19 @@ def grid_image(grid: list[str]) -> Image.Image:
 
 def write_poses() -> None:
     for anim, frames in POSES.items():
-        out = os.path.join(PLAYER_DIR, "default", anim)
+        out = os.path.join(TEMPLATE_DIR, anim)
         os.makedirs(out, exist_ok=True)
         for i, grid in enumerate(frames):
             grid_image(grid).save(os.path.join(out, f"{i}.png"))
-        print(f"default {anim}: {len(frames)} frames")
+        print(f"template {anim}: {len(frames)} frames")
 
 
 def preview(path: str, scale: int = 10) -> None:
     """The existing jump and wall slide beside the new poses, scaled up on sky blue."""
-    names = [("jump", "0"), ("fall", "0"), ("dash", "0"), ("tuck", "0"), ("roll", "04"), ("roll", "08"), ("roll", "12")]
+    names = [("jump", "0"), ("fall", "0"), ("dash", "0"), ("tuck", "0")]
     sheet = Image.new("RGB", (len(names) * 16 * scale, 20 * scale), (92, 170, 220))
     for k, (anim, name) in enumerate(names):
-        img = Image.open(os.path.join(PLAYER_DIR, "default", anim, f"{name}.png")).convert("RGBA")
+        img = Image.open(os.path.join(TEMPLATE_DIR, anim, f"{name}.png")).convert("RGBA")
         clear = Image.new("RGBA", img.size, (0, 0, 0, 0))
         clear.paste(img, mask=Image.eval(img.convert("L"), lambda v: 255 if v else 0))
         big = clear.resize((img.width * scale, img.height * scale), Image.NEAREST)

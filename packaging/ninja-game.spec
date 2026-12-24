@@ -81,7 +81,7 @@ try:
     os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
     import pygame
 
-    frame = pygame.image.load(str(ROOT / "data/images/entities/player/default/idle/00.png"))
+    frame = pygame.image.load(str(ROOT / "data/images_hd/entities/player/default/idle/00.png"))
     w, h = frame.get_size()
     scale = 900 // max(w, h)
     canvas = pygame.Surface((1024, 1024), pygame.SRCALPHA)

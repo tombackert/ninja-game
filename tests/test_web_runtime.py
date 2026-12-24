@@ -609,9 +609,9 @@ def test_web_loading_screen_assets_match_the_template() -> None:
     assert set(re.findall(r"loading_\w+\.\w+", tmpl)) == set(build_web.LOADING_ASSETS)
     assert all(src.is_file() for src in build_web.LOADING_ASSETS.values())
 
-    # The strip shows the game's run frames, with their black color key transparent
+    # The strip shows the game's run frames
     strip = pygame.image.load(build_web.LOADING_ASSETS["loading_ninja.png"])
-    run_dir = root / "data" / "images" / "entities" / "player" / "default" / "run"
+    run_dir = root / "data" / "images_hd" / "entities" / "player" / "default" / "run"
     frames = [pygame.image.load(run_dir / f"{i}.png") for i in range(len(list(run_dir.glob("*.png"))))]
     w, h = frames[0].get_size()
     assert strip.get_size() == (w * len(frames), h)
@@ -620,7 +620,7 @@ def test_web_loading_screen_assets_match_the_template() -> None:
         for x in range(w):
             for y in range(h):
                 color, got = frame.get_at((x, y)), strip.get_at((i * w + x, y))
-                if color[:3] == (0, 0, 0) or color.a == 0:
+                if color.a == 0:
                     assert got.a == 0
                 else:
                     assert got == color

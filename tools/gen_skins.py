@@ -15,8 +15,9 @@ Frames are 20x22: the original 14x18 box sits at (3, 4), leaving room for
 horns, crests, capes and hats. The renderer centers wider frames on the
 14-wide box and aligns them at its bottom.
 
-The `default` skin is the template and is not touched. Its swim cycle
-comes from tools/gen_water_world.py and its fall, dash and tuck poses from
+The template is the plain ninja in tools/art/ninja/ (the game shows the
+default ninja drawn by tools/gen_figures.py instead). Its swim cycle comes
+from tools/gen_water_world.py and its fall, dash and tuck poses from
 tools/gen_player_poses.py, so after changing those, run this again to
 carry the change over to every skin. Last it turns every skin's tuck into
 its roll (gen_player_poses.write_roll).
@@ -35,6 +36,8 @@ from PIL import Image
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER_DIR = os.path.join(REPO, "data", "images", "entities", "player")
+
+TEMPLATE_DIR = os.path.join(REPO, "tools", "art", "ninja")  # the plain ninja the skins are drawn over
 
 ACTIONS = ["idle", "run", "jump", "fall", "dash", "tuck", "slide", "wall_slide", "swim"]
 W, H = 20, 22
@@ -688,7 +691,7 @@ def oni(f: Frame) -> Canvas:
 # =============================================================================
 def template_frames():
     for anim in ACTIONS:
-        d = os.path.join(PLAYER_DIR, "default", anim)
+        d = os.path.join(TEMPLATE_DIR, anim)
         names = sorted(n for n in os.listdir(d) if n.endswith(".png"))
         for i, name in enumerate(names):
             yield anim, name, Frame(load_grid(os.path.join(d, name)), anim, i, len(names))

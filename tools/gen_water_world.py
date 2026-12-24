@@ -14,7 +14,7 @@ reproduces the same files):
 - `particles/bubble`: the bubbles a swimmer breathes out, which also rise
   in up-currents
 - `breath.png`, `breath-low.png`: the breath meter's bubble icons
-- `entities/player/default/swim`: the default ninja's 4-frame swim cycle
+- `tools/art/ninja/swim`: the skins' template's 4-frame swim cycle
   (tools/gen_skins.py draws every other skin's from it)
 - sea decor appended to `tiles/decor` and `tiles/large_decor`
 - `background-lagoon.png` (above the sea) and `background-deep.png`
@@ -37,7 +37,7 @@ from PIL import Image
 
 from gen_world_tiles import IMG_DIR, TILE_DIR, TRANSPARENT, T, _disc, _lerp, _sky, build_tile
 
-PLAYER_DIR = os.path.join(IMG_DIR, "entities", "player")
+TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "art", "ninja")
 WATER_DIR = os.path.join(IMG_DIR, "water")
 
 # --- Tile sets ------------------------------------------------------------------
@@ -568,8 +568,8 @@ SWIM = [
 
 
 def generate_swim() -> None:
-    """The default skin's swim cycle; run tools/gen_skins.py after it for the others."""
-    out = os.path.join(PLAYER_DIR, "default", "swim")
+    """The swim cycle of the skins' template; run tools/gen_skins.py after it for the others."""
+    out = os.path.join(TEMPLATE_DIR, "swim")
     os.makedirs(out, exist_ok=True)
     for i, grid in enumerate(SWIM):
         img = Image.new("RGBA", (14, 18), (0, 0, 0, 255))
@@ -579,7 +579,7 @@ def generate_swim() -> None:
                 if ch in NINJA:
                     px[x, y] = NINJA[ch] + (255,)
         img.save(os.path.join(out, f"{i}.png"))
-    print("default swim cycle generated (4 frames)")
+    print("template swim cycle generated (4 frames)")
 
 
 # --- Backgrounds -------------------------------------------------------------------------
@@ -678,7 +678,7 @@ def make_preview(path: str, scale: int = 6) -> None:
     parts.append(Image.open(os.path.join(IMG_DIR, "breath.png")))
     parts.append(Image.open(os.path.join(IMG_DIR, "breath-low.png")))
     for i in range(4):
-        parts.append(Image.open(os.path.join(PLAYER_DIR, "default", "swim", f"{i}.png")).convert("RGB"))
+        parts.append(Image.open(os.path.join(TEMPLATE_DIR, "swim", f"{i}.png")).convert("RGB"))
     w = 0
     rows, row, x = [], [], 0
     for p in parts:
