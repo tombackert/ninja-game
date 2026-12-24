@@ -209,6 +209,8 @@ The `Renderer` (`scripts/renderer.py`) ensures consistent draw order:
 8.  **Effects (Post):** Screenshake.
 9.  **Present:** Blit to window.
 
+**HD graphics** (`scripts/hd.py`, Options → HD Graphics, GPU renderer only): the world targets hold 2x2 pixels per game pixel. Drawing code keeps using game pixels; `GPUSurface.density` scales positions on the GPU, and each image is uploaded once as its Scale2x twin (light and lettering as they are). Where game pixels do not fit whole window pixels, the world is enlarged by a whole number and filtered down last (`GPUSurface.draw_even`). Every screen is drawn on the GPU (`gpu_native`), multiplayer and Shadow Duel included. Measurements: `docs/experiments/hd-graphics.md`.
+
 ---
 ## 10. Directory Structure
 ```
@@ -227,6 +229,7 @@ ninja-game/
 │   ├── input_glyphs.py       # Pixel pictures of keys and buttons (hints, Controls screen)
 │   ├── move_showcase.py      # The ninja showing a move on the Controls screen
 │   ├── renderer.py           # Unified rendering pipeline
+│   ├── hd.py                 # HD graphics: 2x twins of the art for the GPU renderer
 │   ├── banners.py            # The checkpoint and the flag at the end, drawn alive
 │   ├── transitions.py        # Level start, level end (camera, bars, rings), game over
 │   ├── confetti.py           # Confetti from the level end into the level-complete screen

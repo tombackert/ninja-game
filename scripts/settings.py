@@ -62,6 +62,7 @@ class Settings:
         self._ghost_mode = "best"  # "best" or "last"
         self._camera_style = "classic"  # one of CAMERA_STYLES
         self._camera_zoom = "close"  # one of CAMERA_ZOOMS
+        self._hd_graphics = True  # the world at twice the pixel density (scripts/hd.py)
         self._fullscreen = False  # GPU-scaled fullscreen (scripts/displayManager.apply_window_mode)
         # The version whose "What's new" the player has seen; a new player starts up to date
         self._whats_new_seen = VERSION
@@ -232,6 +233,18 @@ class Settings:
             self.flush()
 
     @property
+    def hd_graphics(self) -> bool:
+        return self._hd_graphics
+
+    @hd_graphics.setter
+    def hd_graphics(self, value: bool) -> None:
+        new_val = bool(value)
+        if new_val != self._hd_graphics:
+            self._hd_graphics = new_val
+            self._dirty = True
+            self.flush()
+
+    @property
     def whats_new_unseen(self) -> bool:
         """True after an update until the player opens "What's new"."""
         return self._whats_new_seen != VERSION
@@ -359,6 +372,7 @@ class Settings:
             self._camera_style = data["camera_style"]
         if data.get("camera_zoom") in CAMERA_ZOOMS:
             self._camera_zoom = data["camera_zoom"]
+        self._hd_graphics = bool(data.get("hd_graphics", self._hd_graphics))
         self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
         # Saves from before "What's new" existed count as an update
         self._whats_new_seen = str(data.get("whats_new_seen", ""))
@@ -410,6 +424,7 @@ class Settings:
             "ghost_mode": self._ghost_mode,
             "camera_style": self._camera_style,
             "camera_zoom": self._camera_zoom,
+            "hd_graphics": self._hd_graphics,
             "fullscreen": self._fullscreen,
             "whats_new_seen": self._whats_new_seen,
             "update_dismissed": self._update_dismissed,

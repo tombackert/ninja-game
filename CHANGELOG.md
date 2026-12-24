@@ -4,6 +4,9 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **HD Graphics:** The world is now drawn with twice as many pixels in each direction: edges of the ninja, enemies, plants and stones look rounder, and light fades more smoothly. It is on by default, on the desktop and in the browser, and can be switched off under Options → HD Graphics if your device struggles.
+- **Smoother multiplayer and Shadow Duel:** Both are now drawn by the graphics card like the rest of the game, so each picture takes less work, on the desktop and for Shadow Duel in the browser too. Starting a level, pausing and reaching the flag stutter less as well.
+
 ## [v3.6.7](docs/release-notes/v3.6.7.md) — 2026-12-24
 
 - **A checkpoint halfway through every level:** All 42 levels now have exactly one checkpoint banner around the middle, where every route passes. The finales of the last three worlds had two and now have one as well.

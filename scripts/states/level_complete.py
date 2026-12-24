@@ -295,7 +295,7 @@ class LevelCompleteState(ResultScreen):
         self._scale = min(w / 1280, h / 720)
         self._origin = ((w - 1280 * self._scale) / 2, (h - 720 * self._scale) / 2)
 
-        self._render_backdrop(surface, size)
+        self._render_backdrop(surface)
         self.confetti.render(surface)  # behind the title and the cards: nothing falls over what is to be read
         self._render_title(surface)
 
@@ -316,22 +316,17 @@ class LevelCompleteState(ResultScreen):
         if self._leaving is not None:
             self._render_wipe(surface, w, h)
 
-    def _render_backdrop(self, surface, size) -> None:
+    def _render_backdrop(self, surface) -> None:
         """The level's last picture, blurring."""
         from scripts.transitions import ease_in_out_cubic
 
-        blurred = self._backdrop_for(size)
+        blurred = self._backdrop_for(surface)
         k = ease_in_out_cubic(self._phase(0, self.BLUR))
         if k >= 1 or self.backdrop is None:
-            blurred.set_alpha(None)  # an alpha of 255 would still be blended, at 15 times the cost
-            surface.blit(blurred, (0, 0))
+            gpu_renderer.blit_picture(surface, blurred)
             return
-        sharp = self.backdrop
-        if sharp.get_size() != size:
-            sharp = pygame.transform.scale(sharp, size)
-        surface.blit(sharp, (0, 0))
-        blurred.set_alpha(round(255 * k))
-        surface.blit(blurred, (0, 0))
+        gpu_renderer.blit_picture(surface, self.backdrop)
+        gpu_renderer.blit_picture(surface, blurred, round(255 * k))
 
     # The title
     def _render_title(self, surface) -> None:
@@ -704,6 +699,8 @@ class LevelCompleteState(ResultScreen):
                 src = self.backdrop or self.bg
             if src is None:
                 src = pygame.Surface(size)
+            elif isinstance(src, gpu_renderer.GPUSurface):
+                src = src.to_surface()
             img = self._cache[key] = src if src.get_size() == size else pygame.transform.scale(src, size)
         return img
 

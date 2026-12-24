@@ -15,10 +15,11 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame
 import pytest
 
-from scripts import menu_demo, gpu_renderer, web_runtime
+from scripts import gpu_renderer, hd, menu_demo, web_runtime
 from scripts.asset_manager import AssetManager
 from scripts.atmosphere import ADD_CAP, Atmosphere
 from scripts.lighting import radial_glow
+from scripts.settings import settings
 from scripts.states.base import State, StateManager
 
 
@@ -142,8 +143,10 @@ class _FakeRenderer:
     def fill_quad(self, p1: Any, p2: Any, p3: Any, p4: Any) -> None:
         self.ops.append(("fill_quad", self.target, p1, p2, p3, p4, self.draw_color, self._draw_blend_mode))
 
-    def to_surface(self, surface: Optional[pygame.Surface] = None) -> pygame.Surface:
+    def to_surface(self, surface: Optional[pygame.Surface] = None, area: Any = None) -> pygame.Surface:
         size = self.target.size if self.target is not None else (1280, 720)
+        if area is not None:
+            size = pygame.Rect(area).size
         self.reads.append((self.target, size))
         return surface if surface is not None else pygame.Surface(size)
 
@@ -317,23 +320,32 @@ def test_add_capped_numeric_peaks_and_gpu_fallback() -> None:
     assert not any(op[0] == "update" for op in ren_gl.ops)
 
 
-def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
     from game import Game
     from scripts.renderer import Renderer
 
     ctx, ren = _make_ctx((1280, 720), support_min_blend=False)
     monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
     monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    density = hd.DENSITY if hd_graphics else 1
 
     # 1. Renderer renders through GPU render targets and restores game.display
     g = Game(fullscreen=False, level=0)
     orig_display = g.display
     r = Renderer(show_perf=False)
+    # The frame that loads a level stays black (the iris is still closed)
+    ren.ops.clear()
+    r.render(g, ctx.screen)
+    assert not [key for key in ctx._targets if key[0] == "world_backdrop"]
+    assert ("clear", None, (0, 0, 0, 255)) in ren.ops
+    g.transition = -15
     r.render(g, ctx.screen)
     assert g.display is orig_display
     disp_w, disp_h = orig_display.get_size()
-    assert ("world_display", disp_w, disp_h) in ctx._targets
-    assert ("world_backdrop", disp_w, disp_h) in ctx._targets
+    assert ("world_display", disp_w, disp_h, density, False) in ctx._targets
+    assert ("world_backdrop", disp_w, disp_h, density, False) in ctx._targets
 
     # 2. StateManager routes gpu_native directly and non-native through fallback_surface
     seen: list[tuple[str, bool]] = []
@@ -363,7 +375,7 @@ def test_renderer_state_manager_and_menu_demo_gpu_routing(monkeypatch: pytest.Mo
     clips = list(menu_demo.load_clips())[:1]
     demo = menu_demo.MenuDemo(clips)
     demo.render(ctx.screen)
-    assert not any(tag == "menu_demo" for tag, _, _ in ctx._targets)
+    assert not any(tag == "menu_demo" for tag, *_ in ctx._targets)
     menu_demo.reset()
 
 
@@ -577,16 +589,17 @@ def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.
         gpu_renderer.shutdown()
 
 
-def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_gpu_subpixel_present_and_software_fallback(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
     """GPU present glides smoothly by sub-pixel scroll remainder, and non-native desktop states render via fallback."""
     from game import Game
-    from scripts.duel.duel_state import DuelSetupState
-    from scripts.multiplayer_menu import MultiplayerMenuState
     from scripts.renderer import Renderer
 
     ctx, ren = _make_ctx((1280, 720), support_min_blend=True)
     monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
     monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    density = hd.DENSITY if hd_graphics else 1
 
     # 1. Sub-pixel glide shifts the +1 spare-pixel world target by (-ox, -oy)
     #    inside the window-sized frame, which goes onto the window unshifted
@@ -596,8 +609,14 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     r = Renderer(show_perf=False)
     ren.ops.clear()
     r.render(g, ctx.screen, clean=True)
-    frame_tex = ctx.target_surface("world_frame", (1280, 720))._target
-    backdrop_tex = ctx.target_surface("world_backdrop", g.display.get_size())._target
+    frame_tex = ctx.target_surface("world_frame", (1280, 720), smooth=hd_graphics)._target
+    backdrop_tex = ctx.target_surface("world_backdrop", g.display.get_size(), density)._target
+    if hd_graphics:  # enlarged by a whole number first: its pixels stay even
+        k = 4
+        large_tex = ctx.target_surface("enlarged", g.display.get_size(), k, smooth=True)._target
+        enlarge = [op for op in ren.ops if op[0] == "draw" and op[2] is backdrop_tex]
+        assert [(op[1], op[4]) for op in enlarge] == [(large_tex, (0, 0, *g.display.get_size()))]
+        density, backdrop_tex = k, large_tex
     backbuffer_draws = [op for op in ren.ops if op[0] == "draw" and op[1] is None]
     assert [(op[2], op[4]) for op in backbuffer_draws] == [(frame_tex, (0, 0, 1280, 720))]
     world_draws = [op for op in ren.ops if op[0] == "draw" and op[2] is backdrop_tex]
@@ -606,54 +625,71 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     wsx = 1280 / g.view_w
     wsy = 720 / g.view_h
     assert target is frame_tex
-    assert srcrect == (0, 0, g.view_w + 1, g.view_h + 1)
+    assert srcrect == (0, 0, (g.view_w + 1) * density, (g.view_h + 1) * density)
     assert dstrect[0] == -round(0.5 * wsx)
     assert dstrect[1] == -round(0.25 * wsy)
     # Transparent where the sky shows: background and layers lie under it
     assert blend == ctx.blend_premultiplied
 
-    # 2. Desktop-only non-native states render cleanly via software fallback upload
+    # 2. A state that is not gpu_native renders in software and is uploaded
+    class Plain(State):
+        def render(self, surface: pygame.Surface) -> None:
+            assert isinstance(surface, pygame.Surface)
+
     sm = StateManager()
-    for state_cls in (MultiplayerMenuState, DuelSetupState):
-        st = state_cls()
-        assert st.gpu_native is False
-        sm.set(st)
-        sm.render(ctx.screen)
+    sm.set(Plain())
+    sm.render(ctx.screen)
     assert ("fallback_screen", 1280, 720) in ctx._streaming
 
     # 3. Open worlds draw their parallax layers at window pixels onto the frame,
     #    before (under) the world, not into the sub-pixel-shifted backdrop
     world_at = ren.ops.index(world_draws[0])
-    layer_texs = {id(ctx._tex_entry(img)[1]) for img in g.atmosphere._scaled[1]}
+    images = [layer.part for layer in g.atmosphere._layers]
+    layer_texs = {id(ctx._tex_entry(img, hd_graphics)[1]) for img in images}
     layer_draws = [i for i, op in enumerate(ren.ops) if op[0] == "draw" and id(op[2]) in layer_texs]
     assert layer_draws and all(ren.ops[i][1] is frame_tex and i < world_at for i in layer_draws)
 
 
-def test_gpu_grey_outro_reads_back_only_the_view(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_gpu_grey_outro_reads_back_only_what_shows(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
     """The game-over grey reads the frame back at game size, not window size
-    (a window-sized readback and grey stutter in the browser), and covers the window."""
+    (that stutters in the browser), only inside the iris, and once while the
+    picture is held; it covers the window."""
     from game import Game
     from scripts.renderer import Renderer
     from scripts.transitions import GameOverOutro
 
     ctx, ren = _make_ctx((1280, 720))
     monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
-    monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
     g = Game(fullscreen=False, level=0)
+    g.transition = 0
     g.outro = GameOverOutro()
-    g.outro.age = 60  # past the fade: full grey
     r = Renderer(show_perf=False)
-    for _ in range(2):
-        ren.ops.clear()
+
+    def read_at(age: int) -> list[tuple[int, int]]:
+        g.outro.age = age
         ren.reads.clear()
         r.render(g, ctx.screen)
-        view = (g.view_w, g.view_h)
-        assert ren.reads == [(ctx.target_surface("outro_gray", view)._target, view)]
-        grey = ctx._streaming[("outro_gray", *view)]
-        assert [op[4] for op in ren.ops if op[0] == "draw" and op[1] is None and op[2] is grey] == [(0, 0, 1280, 720)]
+        return [size for _, size in ren.reads]
+
+    view = (g.view_w, g.view_h)
+    g.hitstop = 0
+    (open_size,) = read_at(GameOverOutro.HOLD - 2)
+    assert open_size == view
+    (small,) = read_at(GameOverOutro.HOLD + GameOverOutro.CLOSE * 3 // 4)
+    full = (view[0] * hd.DENSITY, view[1] * hd.DENSITY) if hd_graphics else view
+    assert small[0] * small[1] < full[0] * full[1] / 3
+    # Held: the same picture is not read back again
+    g.hitstop = 5
+    read_at(GameOverOutro.HOLD - 2)
+    assert read_at(GameOverOutro.HOLD - 2) == []
 
 
-def test_cached_textures_still_match_their_surfaces_after_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_cached_textures_still_match_their_surfaces_after_frames(
+    monkeypatch: pytest.MonkeyPatch, hd_graphics: bool
+) -> None:
     """The texture cache's contract: a surface drawn through it never changes
     afterwards (surfaces redrawn in place go through the streaming/ephemeral draws)."""
     from game import Game
@@ -662,26 +698,36 @@ def test_cached_textures_still_match_their_surfaces_after_frames(monkeypatch: py
     ctx, _ = _make_ctx((1280, 720))
     monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
     monkeypatch.setattr(web_runtime, "is_web", lambda: False)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
     g = Game(fullscreen=False, level=0)
+    g.transition = 0
     r = Renderer(show_perf=True)
     for i in range(30):
         g.scroll = [10.0 + 1.7 * i, 20.0 + 0.3 * i]
         r.render(g, ctx.screen)
 
-    def changed() -> list[tuple[int, int]]:
-        return [
-            surf.get_size()
-            for ref, tex, *_ in ctx._tex_cache.values()
-            if (surf := ref()) is not None and pygame.image.tobytes(surf, "RGBA") != tex.source
-        ]
+    entries = {**ctx._tex_cache, **ctx._dense_tex_cache}
+    assert bool(ctx._dense_tex_cache) is hd_graphics
 
-    assert len(ctx._tex_cache) > 10
-    assert changed() == []
+    def changed(cache: dict[int, list[Any]]) -> list[tuple[int, int]]:
+        found = []
+        for ref, tex, *_, density in cache.values():
+            if (surf := ref()) is not None:
+                if density != 1 and not isinstance(surf, hd.DenseSurface):
+                    pixels = pygame.transform.scale2x(surf)
+                else:
+                    pixels = surf
+                if pygame.image.tobytes(pixels, "RGBA") != tex.source:
+                    found.append(surf.get_size())
+        return found
+
+    assert len(entries) > 10
+    assert changed(entries) == []
     # The check does see a surface changed in place after its first draw
     probe = pygame.Surface((3, 5))
     ctx.screen.blit(probe, (0, 0))
     probe.fill((255, 0, 0))
-    assert changed() == [(3, 5)]
+    assert changed(ctx._tex_cache) == [(3, 5)]
 
 
 def test_gpu_fill_rejects_blend_flags_it_cannot_do() -> None:
@@ -716,3 +762,76 @@ def test_fullscreen_present_clears_the_letterbox_bars() -> None:
     ren.ops.clear()
     ctx.present()
     assert ren.ops == [("present",), ("clear", None, (0, 0, 0, 255))]
+
+
+def test_every_screen_draws_on_the_gpu() -> None:
+    """HD graphics need it, and a software-drawn screen uploads the whole window every frame."""
+    import scripts.duel.net_state  # noqa: F401 (defines states)
+    import scripts.multiplayer_menu
+    import scripts.multiplayer_state
+    import scripts.states.armory
+    import scripts.states.controls
+    import scripts.states.level_complete
+    import scripts.states.levels
+    import scripts.states.menu
+    import scripts.states.options
+    import scripts.states.update  # noqa: F401
+
+    def subclasses(cls: type) -> list[type]:
+        return [cls, *(c for sub in cls.__subclasses__() for c in subclasses(sub))]
+
+    states = [c for c in subclasses(State)[1:] if c.__module__.startswith("scripts.")]
+    assert len(states) > 15
+    assert [c.__name__ for c in states if not c.gpu_native] == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_duel_draws_its_world_dense_and_uploads_no_new_pictures(
+    monkeypatch: pytest.MonkeyPatch, hd_graphics: bool
+) -> None:
+    from scripts.duel.duel_state import VIEW_H, VIEW_W, DuelGameState
+
+    ctx, ren = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    duel = DuelGameState(arena_id=2, showcase=True)
+    duel.render(ctx.screen)
+    density = hd.DENSITY if hd_graphics else 1
+    world = [key for key in ctx._targets if key[0] == "duel_world"]
+    assert len(world) == 1
+    target = ctx.target_surface("duel_world", (VIEW_W, VIEW_H), density)
+    assert target.density == density and target._target.size == (VIEW_W * density, VIEW_H * density)
+    assert any(key[0] == "enlarged" for key in ctx._targets) == hd_graphics
+    # The same moment again: everything it draws is on the GPU already
+    uploads = ren.from_surface_calls
+    duel.render(ctx.screen)
+    assert ren.from_surface_calls == uploads
+
+
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_pause_composes_its_backdrop_once_on_the_gpu(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
+    from scripts.states.game import GameState, PauseState
+
+    ctx, ren = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    sm = StateManager()
+    sm.set(GameState())
+    sm.push(PauseState())
+    sm.render(ctx.screen)
+    # Read back for the blur: a small copy only
+    assert [size for _, size in ren.reads] == [(1280 // 6, 720 // 6)]
+    # The large picture it was made from is not kept
+    assert {"pause", "soft_small"}.isdisjoint(key[0] for key in ctx._targets)
+    ren.reads.clear()
+    sm.render(ctx.screen)
+    assert ren.reads == []
+
+
+def test_draw_veil_darkens_toward_the_bottom() -> None:
+    from scripts.states.base import draw_veil
+
+    pic = pygame.Surface((40, 80))
+    pic.fill((200, 200, 200))
+    draw_veil(pic, (0, 0, 0), (100, 100))
+    assert 200 > pic.get_at((5, 0))[0] > pic.get_at((5, 79))[0]

@@ -254,7 +254,7 @@ class PhysicsEntity:
         pos, flip, scale and angle default to the entity's own."""
         x, y = self.sprite_pos(img, offset, pos)
         if self.flip if flip is None else flip:
-            img = _flip_x(img)
+            img = flip_x(img)
         angle = self.sprite_angle() if angle is None else angle
         if angle:
             # Turn the drawn pixels about their own middle, not the frame's
@@ -282,7 +282,7 @@ _CONTENT_BOTTOMS: dict = {}
 _FLIPPED_X: dict = {}
 
 
-def _flip_x(img: pygame.Surface) -> pygame.Surface:
+def flip_x(img: pygame.Surface) -> pygame.Surface:
     """Horizontally flipped copy of `img` (cached; holds `img` to keep its id alive)."""
     key = id(img)
     hit = _FLIPPED_X.get(key)
@@ -578,7 +578,7 @@ class Enemy(PhysicsEntity):
         r = self.rect()
         if self.flip:
             surf.blit(
-                _flip_x(gun),
+                flip_x(gun),
                 (
                     r.centerx - 4 - gun.get_width() - offset[0],
                     r.centery - offset[1],

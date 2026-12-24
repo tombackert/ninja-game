@@ -92,6 +92,7 @@ def parse_address(text: str) -> Tuple[str, int]:
 class MultiplayerMenuState(State):
     """Submenu: Host Game / Join Friend / Join by IP / Back."""
 
+    gpu_native = True
     living_backdrop = True
     name = "MultiplayerMenuState"
 
@@ -264,6 +265,7 @@ class MultiplayerMenuState(State):
 class JoinGameState(State):
     """Text entry for the host address inside a styled card, then connect."""
 
+    gpu_native = True
     living_backdrop = True
     name = "JoinGameState"
 
@@ -390,6 +392,7 @@ class JoinGameState(State):
 class _MenuScreen(State):
     """Background, header and footer shared by the online menu screens."""
 
+    gpu_native = True
     living_backdrop = True
 
     def __init__(self) -> None:

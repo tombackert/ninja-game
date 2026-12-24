@@ -167,7 +167,7 @@ def test_options_row_6_toggles_zoom_and_pause_menu_omits_it(monkeypatch):
     opts = OptionsState()
     opts.update(0.0)
     opts.render(screen)
-    assert len(opts.widget.hit_rects) == 8
+    assert len(opts.widget.hit_rects) == 9
     assert settings.camera_zoom == "classic"
 
     opts.widget.selected_index = 6

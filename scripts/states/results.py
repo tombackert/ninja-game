@@ -7,7 +7,7 @@ from typing import Sequence
 import pygame
 
 from scripts import gpu_renderer
-from scripts.states.base import State, opaque_surface
+from scripts.states.base import State, soft_backdrop
 from scripts.ui_widgets import ScrollableListWidget
 
 
@@ -196,29 +196,20 @@ class ResultScreen(State):
         """The backdrop's look (a game over drains it to grey)."""
         return picture
 
-    def _backdrop_for(self, size) -> pygame.Surface:
+    def _backdrop_for(self, surface) -> pygame.Surface:
         """The world as the run ended, graded, blurred and veiled (built once per size)."""
+        size = surface.get_size()
         if self._backdrop is not None and self._backdrop.get_size() == size:
             return self._backdrop
         w, h = size
         src = self.backdrop
         if src is None:
             src = pygame.transform.scale(self.bg, size) if self.bg is not None else pygame.Surface(size)
-        elif src.get_size() != size:
-            src = pygame.transform.scale(src, size)
-        src = self._grade(src)
         # A soft blur: down to a small picture and back up, smoothly
-        small = pygame.transform.smoothscale(src, (max(1, w // 6), max(1, h // 6)))
+        small = self._grade(gpu_renderer.small_copy(src, (max(1, w // 6), max(1, h // 6))))
         small = pygame.transform.smoothscale(small, (max(1, w // 14), max(1, h // 14)))
-        out = opaque_surface(size)
-        out.blit(pygame.transform.smoothscale(small, size), (0, 0))
-        # Darker toward the bottom, where the text stands
-        veil = pygame.Surface(size, pygame.SRCALPHA)
-        for y in range(0, h, 4):
-            veil.fill((*self.VEIL, int(self.VEIL_ALPHA[0] + self.VEIL_ALPHA[1] * y / h)), (0, y, w, 4))
-        out.blit(veil, (0, 0))
-        self._backdrop = out
-        return out
+        self._backdrop = soft_backdrop(surface, small, self.VEIL, self.VEIL_ALPHA)
+        return self._backdrop
 
     def _panel(self, size) -> tuple[pygame.Surface, pygame.Surface]:
         """The panel and its shadow (cached)."""
@@ -280,7 +271,7 @@ class ResultScreen(State):
         w, h = size
         cx, cy = w // 2, h // 2
 
-        surface.blit(self._backdrop_for(size), (0, 0))
+        gpu_renderer.blit_picture(surface, self._backdrop_for(surface))
         self._render_header(surface, cx, cy)
 
         # The panel rises

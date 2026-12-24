@@ -11,11 +11,12 @@ import math
 import os
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import bindings
+from scripts import bindings, gpu_renderer, hd
 from scripts.asset_manager import AssetManager
 from scripts.audio_service import AudioService
 from scripts.collectableManager import CollectableManager
@@ -46,7 +47,7 @@ from scripts.duel.sim import (
     DUEL_STAR_COOLDOWN,
     FighterState,
 )
-from scripts.entities import afterimage
+from scripts.entities import afterimage, flip_x
 from scripts.input_devices import (
     DEVICES,
     action_inputs,
@@ -167,10 +168,57 @@ def _render_text(text: str, size: int, color: Tuple[int, int, int]) -> pygame.Su
         out = pygame.Surface((fg.get_width() + 2, fg.get_height() + 2), pygame.SRCALPHA)
         out.blit(bg, (2, 2))
         out.blit(fg, (0, 0))
+    hd.plain(out)
     if len(_TEXT_CACHE) >= _TEXT_CACHE_MAX:
         _TEXT_CACHE.pop(next(iter(_TEXT_CACHE)))
     _TEXT_CACHE[key] = out
     return out
+
+
+@lru_cache(maxsize=128)
+def _enlarged(img: pygame.Surface, factor: int) -> pygame.Surface:
+    return pygame.transform.scale_by(img, factor)
+
+
+@lru_cache(maxsize=512)
+def _silhouette(img: pygame.Surface, color: Tuple[int, int, int, int]) -> pygame.Surface:
+    """The shape of `img` in one colour."""
+    return pygame.mask.from_surface(img).to_surface(setcolor=color, unsetcolor=(0, 0, 0, 0))
+
+
+@lru_cache(maxsize=128)
+def _slash_arc(size: Tuple[int, int], color: Tuple[int, int, int], alpha: int, flip: bool) -> pygame.Surface:
+    """The katana's luminous crescent."""
+    w, h = size
+    arc = pygame.Surface(size, pygame.SRCALPHA)
+    rect = pygame.Rect(0, 1, w, h - 2)
+    middle = math.pi if flip else 0.0
+    pygame.draw.arc(arc, (*color, alpha), rect, middle - math.pi * 0.45, middle + math.pi * 0.45, 3)
+    inner = rect.inflate(-3, -3)
+    pygame.draw.arc(arc, (255, 255, 255, alpha), inner, middle - math.pi * 0.4, middle + math.pi * 0.4, 2)
+    return arc
+
+
+@lru_cache(maxsize=32)
+def _turned(img: pygame.Surface, angle: int) -> pygame.Surface:
+    return pygame.transform.rotate(img, angle)
+
+
+@lru_cache(maxsize=8)
+def _marker(color: Tuple[int, int, int]) -> pygame.Surface:
+    """The tiny triangle over a fighter's head."""
+    surf = pygame.Surface((7, 4), pygame.SRCALPHA)
+    pygame.draw.polygon(surf, color, [(0, 0), (6, 0), (3, 3)])
+    return surf
+
+
+@lru_cache(maxsize=32)
+def _heart_segment(size: Tuple[int, int], fill: Tuple[int, int, int], rim: Tuple[int, int, int]) -> pygame.Surface:
+    """One segment of a health bar."""
+    surf = pygame.Surface(size, pygame.SRCALPHA)
+    pygame.draw.rect(surf, fill, surf.get_rect(), border_radius=2)
+    pygame.draw.rect(surf, rim, surf.get_rect(), width=1, border_radius=2)
+    return surf
 
 
 @dataclass
@@ -217,6 +265,7 @@ class DuelSetupState(State):
     """Pre-match selection card: pick RL Rival difficulty, Arena, and Play vs Showcase mode."""
 
     living_backdrop = True
+    gpu_native = True
     name = "DuelSetupState"
 
     def __init__(self, initial_diff: int = 1, initial_arena: int = 0) -> None:
@@ -226,6 +275,7 @@ class DuelSetupState(State):
         self.row = 0  # 0: Opponent, 1: Arena, 2: Mode, 3: Start
         self.request_back = False
         self.start_request: Optional[Tuple[DifficultyProfile, int, bool]] = None
+        self.ready: Optional[DuelGameState] = None  # the duel it asked for, built
         self._tick = 0
         self._am = AssetManager.get()
         self._skin_cache: Dict[int, Any] = {}
@@ -242,6 +292,12 @@ class DuelSetupState(State):
             scrim.fill((8, 12, 24))
             scrim.set_alpha(175)
         return scrim
+
+    def _draw_scrim(self, picture: pygame.Surface) -> None:
+        if gpu_renderer.is_gpu_surface(picture):
+            gpu_renderer.fill_blend(picture, (8, 12, 24, 175))
+        else:
+            picture.blit(self._scrim(picture.get_size()), (0, 0))
 
     def _skin_frame(self, skin_idx: int) -> Optional[pygame.Surface]:
         if skin_idx not in self._skin_cache:
@@ -315,13 +371,13 @@ class DuelSetupState(State):
             demo = menu_demo.menu_demo()
             if demo is not None:
                 # Subtle dark scrim, over the picture before the browser upscales it
-                demo.render(surface, overlay=lambda pic: pic.blit(self._scrim(pic.get_size()), (0, 0)))
+                demo.render(surface, overlay=self._draw_scrim)
             else:
                 surface.fill((12, 16, 30))
-                surface.blit(self._scrim((w, h)), (0, 0))
+                self._draw_scrim(surface)
         except Exception:
             surface.fill((12, 16, 30))
-            surface.blit(self._scrim((w, h)), (0, 0))
+            self._draw_scrim(surface)
 
         card_w = min(900, w - 48)
         card_h = min(560, h - 48)
@@ -351,7 +407,7 @@ class DuelSetupState(State):
         draw_card(surface, preview_rect, bg=PANEL_BG, rim=(*prof.accent_rgb, 140), shadow_offset=4)
         frame = self._skin_frame(prof.skin_index)
         if frame is not None:
-            scaled = pygame.transform.scale_by(frame, 4)
+            scaled = _enlarged(frame, 4)
             surface.blit(scaled, scaled.get_rect(center=(preview_rect.centerx, preview_rect.centery - 22)))
         pname = _render_text(prof.label, 14, prof.accent_rgb)
         surface.blit(pname, pname.get_rect(centerx=preview_rect.centerx, y=preview_rect.bottom - 50))
@@ -365,7 +421,7 @@ class DuelSetupState(State):
         thumb_h = 96
         thumb = get_arena_thumbnail(self.arena_idx, self._am, (thumb_w, thumb_h))
         surface.blit(thumb, (arena_card.x + 8, arena_card.y + 8))
-        pygame.draw.rect(surface, (*ACCENT_RIM[:3], 120), (arena_card.x + 8, arena_card.y + 8, thumb_w, thumb_h), 1)
+        gpu_renderer.draw_rect(surface, ACCENT_RIM[:3], (arena_card.x + 8, arena_card.y + 8, thumb_w, thumb_h), 1)
         aname = _render_text(arena.name.upper(), 10, READY_CYAN)
         surface.blit(aname, aname.get_rect(centerx=arena_card.centerx, y=arena_card.bottom - 22))
 
@@ -438,6 +494,7 @@ class DuelSetupState(State):
 class DuelGameState(State):
     """Live 60 Hz 1v1 Shadow Duel running on DuelSim with Ninja Game visuals & RL Brain HUD."""
 
+    gpu_native = True
     name = "DuelGameState"
 
     def __init__(
@@ -471,7 +528,6 @@ class DuelGameState(State):
             self._slash_imgs: List[pygame.Surface] = list(self.am.get_image_frames("weapons/slash"))
         except Exception:
             self._slash_imgs = []
-        self._outline_cache: Dict[Tuple[int, bool], pygame.Surface] = {}
 
         # Fighter skin animations
         self._set_skins(5 if showcase else settings.selected_skin, 2 if showcase else self.profile.skin_index)
@@ -867,30 +923,20 @@ class DuelGameState(State):
                 continue
             alpha = max(1, min(255, round(DASH_TRAIL_ALPHA * (1.0 - age / DASH_TRAIL_TICKS))))
             ghost = afterimage(img, alpha)
-            g_draw = pygame.transform.flip(ghost, fl, False)
-            surf.blit(g_draw, (round(tx - ox - 3), round(ty - oy - 3)))
+            surf.blit(flip_x(ghost) if fl else ghost, (round(tx - ox - 3), round(ty - oy - 3)))
 
         img = self.cur_anim[idx].img()
-        flipped = pygame.transform.flip(img, f.flip, False)
+        flipped = flip_x(img) if f.flip else img
         draw_x = round(f.x - ox - 3 - (img.get_width() - 14) // 2)
         draw_y = round(f.y - oy - 3 - (img.get_height() - 18))
 
         # Crisp 1px silhouette outline for clear figure-ground readability against any backdrop
-        okey = (id(img), bool(f.flip))
-        outline = self._outline_cache.get(okey)
-        if outline is None:
-            m = pygame.mask.from_surface(flipped)
-            outline = m.to_surface(setcolor=(8, 10, 18, 220), unsetcolor=(0, 0, 0, 0))
-            if len(self._outline_cache) > 256:
-                self._outline_cache.clear()
-            self._outline_cache[okey] = outline
+        outline = _silhouette(flipped, (8, 10, 18, 220))
         for odx, ody in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             surf.blit(outline, (draw_x + odx, draw_y + ody))
 
         if self.hit_flash[idx] > 0:
-            mask = pygame.mask.from_surface(flipped)
-            white = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
-            surf.blit(white, (draw_x, draw_y))
+            surf.blit(_silhouette(flipped, (255, 255, 255, 255)), (draw_x, draw_y))
         else:
             surf.blit(flipped, (draw_x, draw_y))
 
@@ -898,36 +944,32 @@ class DuelGameState(State):
         if f.slash_vfx > 0:
             sx, sy, sw, sh = f.slash_box()
             alpha = max(0, min(255, int(220 * (f.slash_vfx / 7.0))))
-            arc_surf = pygame.Surface((int(sw), int(sh)), pygame.SRCALPHA)
-            col = (140, 232, 255, alpha) if idx == 0 else (*self.profile.accent_rgb, alpha)
-            arc_rect = pygame.Rect(0, 1, int(sw), int(sh) - 2)
-            if f.flip:
-                pygame.draw.arc(arc_surf, col, arc_rect, math.pi * 0.55, math.pi * 1.45, 3)
-                pygame.draw.arc(
-                    arc_surf, (255, 255, 255, alpha), arc_rect.inflate(-3, -3), math.pi * 0.6, math.pi * 1.4, 2
-                )
-            else:
-                pygame.draw.arc(arc_surf, col, arc_rect, -math.pi * 0.45, math.pi * 0.45, 3)
-                pygame.draw.arc(
-                    arc_surf, (255, 255, 255, alpha), arc_rect.inflate(-3, -3), -math.pi * 0.4, math.pi * 0.4, 2
-                )
+            arc_surf = _slash_arc(
+                (int(sw), int(sh)), (140, 232, 255) if idx == 0 else self.profile.accent_rgb, alpha, bool(f.flip)
+            )
             surf.blit(arc_surf, (round(sx - ox), round(sy - oy)))
             if self._slash_imgs:
                 s_idx = min(len(self._slash_imgs) - 1, max(0, (7 - f.slash_vfx) * len(self._slash_imgs) // 7))
-                s_img = pygame.transform.flip(self._slash_imgs[s_idx], f.flip, False)
+                s_img = self._slash_imgs[s_idx]
+                if f.flip:
+                    s_img = flip_x(s_img)
                 surf.blit(s_img, s_img.get_rect(center=(round(sx + sw * 0.5 - ox), round(sy + sh * 0.5 - oy))))
 
         # Crisp tiny indicator triangle above player 0 ("YOU")
         tri_x = round(f.cx - ox)
         tri_y = round(f.y - oy - 7)
         tri_col = READY_CYAN if idx == 0 else self.profile.accent_rgb
-        pygame.draw.polygon(surf, tri_col, [(tri_x - 3, tri_y - 3), (tri_x + 3, tri_y - 3), (tri_x, tri_y)])
+        surf.blit(_marker(tri_col), (tri_x - 3, tri_y - 3))
 
     def render(self, surface: pygame.Surface) -> None:
         w, h = surface.get_size()
 
         # 1. Bespoke pixel-art stage backdrop, architecture, animated props & background atmosphere
-        ws = self._world_surf
+        gpu = surface if isinstance(surface, gpu_renderer.GPUSurface) else None
+        ws: Any = self._world_surf
+        if gpu is not None:
+            density = hd.DENSITY if settings.hd_graphics else 1
+            ws = gpu.ctx.target_surface("duel_world", (VIEW_W, VIEW_H), density)
         ox = (ARENA_W_PX - VIEW_W) // 2
         oy = (ARENA_H_PX - VIEW_H) // 2
         self.stage.render_background(ws)
@@ -939,14 +981,14 @@ class DuelGameState(State):
         for proj in self.sim.projectiles:
             px, py = round(proj.x - ox), round(proj.y - oy)
             if proj.parried:
-                pygame.draw.circle(ws, COIN_GOLD, (px, py), 5)
-                pygame.draw.circle(ws, (255, 255, 255), (px, py), 2)
+                gpu_renderer.draw_circle(ws, COIN_GOLD, (px, py), 5)
+                gpu_renderer.draw_circle(ws, (255, 255, 255), (px, py), 2)
             elif self.star_img is not None:
-                rot = pygame.transform.rotate(self.star_img, (self.fx_tick * 24) % 360)
+                rot = _turned(self.star_img, (self.fx_tick * 24) % 360)
                 ws.blit(rot, rot.get_rect(center=(px, py)))
             else:
                 col = READY_CYAN if proj.owner == 0 else self.profile.accent_rgb
-                pygame.draw.circle(ws, col, (px, py), 3)
+                gpu_renderer.draw_circle(ws, col, (px, py), 3)
 
         # 4. Fighters & Sparks
         self._draw_fighter(ws, 0, ox, oy)
@@ -955,7 +997,7 @@ class DuelGameState(State):
         for sp in self.sparks:
             sx, sy = round(sp.x - ox), round(sp.y - oy)
             rad = max(1, int(2.5 * sp.life / sp.max_life))
-            pygame.draw.circle(ws, sp.color, (sx, sy), rad)
+            gpu_renderer.draw_circle(ws, sp.color, (sx, sy), rad)
 
         # 5. Dynamic stage lighting (lanterns, braziers, crystals, combat auras), fg particles & vignette
         self.stage.render_foreground_fx(
@@ -973,7 +1015,11 @@ class DuelGameState(State):
         # 7. Upscale crisp pixel art to window with screenshake (reuse buffer: zero per-frame alloc)
         shake_x = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
         shake_y = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
-        if (
+        if gpu is not None:
+            if shake_x or shake_y:
+                gpu.fill((8, 10, 18))
+            gpu.draw_even(ws, (shake_x, shake_y, w, h))
+        elif (
             shake_x == 0
             and shake_y == 0
             and surface.get_bitsize() == ws.get_bitsize()
@@ -1036,7 +1082,7 @@ class DuelGameState(State):
             px = (rect.x + 14 + r * 16) if right_align else (rect.right - 14 - (self.wins_needed - r) * 16)
             py = rect.y + 12
             filled = r < score
-            pygame.draw.circle(surface, COIN_GOLD if filled else (52, 62, 84), (px + 5, py + 5), 5)
+            gpu_renderer.draw_circle(surface, COIN_GOLD if filled else (52, 62, 84), (px + 5, py + 5), 5)
 
         # HP Hearts bar (5 segments)
         seg_w = (rect.w - 28 - (DUEL_MAX_HP - 1) * 5) // DUEL_MAX_HP
@@ -1046,10 +1092,9 @@ class DuelGameState(State):
             sy = rect.y + 32
             alive = idx < fighter.hp
             col = accent if alive else (28, 36, 54)
-            pygame.draw.rect(surface, col, (sx, sy, seg_w, 12), border_radius=2)
-            pygame.draw.rect(
-                surface, (220, 235, 250) if alive else (54, 66, 92), (sx, sy, seg_w, 12), width=1, border_radius=2
-            )
+            rim = (220, 235, 250) if alive else (54, 66, 92)
+            if seg_w > 0:  # (a tiny surface has no room for them)
+                surface.blit(_heart_segment((seg_w, 12), col, rim), (sx, sy))
 
         # Cooldown mini-indicators (DASH / KATANA / STAR)
         cd_y = rect.y + 50
@@ -1136,9 +1181,7 @@ class DuelGameState(State):
 
     def _render_match_end_card(self, surface: pygame.Surface) -> None:
         w, h = surface.get_size()
-        scrim = pygame.Surface((w, h), pygame.SRCALPHA)
-        scrim.fill((6, 10, 20, 150))
-        surface.blit(scrim, (0, 0))
+        gpu_renderer.fill_blend(surface, (6, 10, 20, 150))
 
         card = pygame.Rect(w // 2 - 230, h // 2 - 145, 460, 290)
         winner = 0 if self.scores[0] > self.scores[1] else 1

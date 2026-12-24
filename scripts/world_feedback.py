@@ -13,6 +13,8 @@ from typing import Dict, List, Tuple
 
 import pygame
 
+from scripts import hd
+
 Color = Tuple[int, int, int]
 
 # Palette aligned with ResultScreen & item_fx
@@ -146,7 +148,7 @@ class PopupSystem:
                 draw = draw.copy()
                 draw.set_alpha(a)
             rect = draw.get_rect(center=(sx, sy))
-            surf.blit(draw, rect)
+            surf.blit(hd.plain(draw), rect)
 
 
 def emit_popup(

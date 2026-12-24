@@ -91,8 +91,6 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Editor: usage documentation (`editor.py`), route planner from inside the editor, map hot reload
 
 ### Performance and code
-- **GPU benchmark mode**: `tools/bench` measures only the software fallback, never the SDL2 GPU renderer. Play the sessions in a real window, with GPU metrics in `BENCHMARKS.md` and the dashboard. Build it before the 2x art below
-- **Web benchmark history**: a repeatable browser capture in `docs/benchmarks/dashboard.html`, next to the desktop numbers
 - Software renderer (`NINJA_GPU=0`): composing open worlds at game resolution, as the web build does, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1), but clouds, parallax and camera move in whole game pixels (`docs/experiments/python-overhead.md`, "Software renderer")
 - Load settings deterministically from memory (remaining singleton and file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py` and `scripts/hud.py`
@@ -102,11 +100,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Profiling panel in the game
 
 ## Open Experiments
-- **2x pixel-density art (to be continued)**: The world drawn at twice the pixel density (e.g. the 14x18 ninja at 28x36, 16x16 tiles at 32x32, same size on screen) with machine-made 2x twins of all art, behind `NINJA_HD=1`. Spike, frame-time measurements and screenshots on branch `chore/hd-art-spike` (`docs/experiments/hd-art-spike.md`; the branch is not on GitHub yet, push it first): about 2x today's frame time (close camera 4.8–6.1 ms p50, under 9 ms p99 on an M1), finer stone, grass, characters and smooth light. Next steps:
-	- Measure the web build's frame time at 2x
-	- Hand-drawn 2x art file by file via `data/images_hd/`, starting with the player and one world's tiles
-	- Make twins at build time instead of in the menu preload
-	- Cut the remaining per-pixel cost (silhouette outline pass, render chunk builds when the camera reaches a new row)
+- **Hand-drawn 2x art**: HD graphics (`docs/experiments/hd-graphics.md`) draws the world at twice the pixel density from machine-made twins, which round edges but add no detail. Next: art drawn at 2x (the 14x18 ninja at 28x36, tiles at 32x32), file by file via `data/images_hd/`, starting with the player and one world's tiles. The spike with hue-shifted twins is on branch `chore/hd-art-spike` (not on GitHub)
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`

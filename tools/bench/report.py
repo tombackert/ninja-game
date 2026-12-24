@@ -715,7 +715,10 @@ def write() -> None:
         " picture) must match between sessions; a difference against the reference means gameplay changed.",
         "- **History** (`python -m tools.bench history`): older commits in a throwaway clone, measured with the"
         " black-box probe and, where the replays still finish, the campaign. Results: `docs/benchmarks/history.json`.",
-        "- **Real window**: the benchmark measures CPU cost. Frame pacing and vsync in a real window are"
+        "- **GPU and web** (`--windows`, part of `--save`): the GPU renderer in a real window (`tools/bench/gpu.py`)"
+        " and the web build in a Chromium window (`tools/bench/web.py`), HD graphics off and on. A frame counts"
+        " until the GPU has finished it. The GPU plays recorded runs, the browser a fixed row of key presses.",
+        "- **Real window**: the headless suite measures CPU cost. Frame pacing and vsync in a real window are"
         " `tools/frame_pacing.py`'s job; the F1 HUD shows the same quantities live (Render = its *full* time,"
         " Interval, Hitches > 25 ms).",
         "",

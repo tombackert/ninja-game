@@ -20,10 +20,12 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
+from scripts import gpu_renderer, hd
 from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX, TILE_SIZE, get_arena
 from scripts.lighting import DASH_GLOW_COLORS, radial_glow
 
@@ -158,7 +160,7 @@ def _get_vignette(alpha: int) -> pygame.Surface:
     hit = _VIGNETTE_CACHE.get(alpha)
     if hit is not None:
         return hit
-    surf = pygame.Surface((STAGE_W, STAGE_H), pygame.SRCALPHA)
+    surf = hd.plain(pygame.Surface((STAGE_W, STAGE_H), pygame.SRCALPHA))
     # Build smooth frame darkening via concentric border strips (fast, zero numpy dependency)
     border_x = 58
     border_y = 40
@@ -762,6 +764,62 @@ def _bake_sky_pagoda(am: object) -> Tuple[pygame.Surface, List[_LightAnchor]]:
 
 
 # ---------------------------------------------------------------------------
+# Moving props: every picture they take is drawn once
+# ---------------------------------------------------------------------------
+
+_FLAME_H = 10  # room above a flame's foot
+_BANNER_PAD = 8  # room beside a banner's middle for its waves
+_BANNER_FRAMES = 70  # of one wave, about a frame each
+
+
+@lru_cache(maxsize=None)
+def _lantern() -> pygame.Surface:
+    """The red-gold paper lantern's body (Chōchin)."""
+    surf = pygame.Surface((9, 11), pygame.SRCALPHA)
+    lx, ly = 4, 5
+    pygame.draw.rect(surf, (44, 28, 30), (lx - 3, ly - 5, 6, 2))
+    pygame.draw.ellipse(surf, (214, 78, 52), pygame.Rect(lx - 4, ly - 4, 8, 9))
+    pygame.draw.ellipse(surf, (255, 198, 102), pygame.Rect(lx - 2, ly - 2, 4, 5))
+    pygame.draw.rect(surf, (255, 246, 208), (lx - 1, ly - 1, 2, 3))
+    pygame.draw.rect(surf, (44, 28, 30), (lx - 3, ly + 4, 6, 2))
+    return surf
+
+
+@lru_cache(maxsize=None)
+def _flame(h: int, dx: int) -> pygame.Surface:
+    """A brazier's flame, `h` high, its tip `dx` beside its foot."""
+    surf = pygame.Surface((9, _FLAME_H + 1), pygame.SRCALPHA)
+    cx, cy = 4, _FLAME_H
+    pygame.draw.polygon(surf, (232, 96, 36), [(cx - 4, cy), (cx + dx, cy - h), (cx + 4, cy)])
+    pygame.draw.polygon(surf, (254, 198, 76), [(cx - 2, cy), (cx + dx, cy - max(3, h - 2)), (cx + 2, cy)])
+    pygame.draw.rect(surf, (255, 248, 214), (cx - 1, cy - 3, 2, 3))
+    return surf
+
+
+@lru_cache(maxsize=None)
+def _banner(length: int, frame: int) -> pygame.Surface:
+    """A crimson & gold dojo banner gently rippling in the sunset wind."""
+    surf = pygame.Surface((2 * _BANNER_PAD + 1, length + 2), pygame.SRCALPHA)
+    x, phase = _BANNER_PAD, math.tau * frame / _BANNER_FRAMES
+    pygame.draw.rect(surf, (218, 174, 82), (x - 4, 0, 8, 2))
+    for seg in range(length):
+        sx = x + round(math.sin(phase + seg * 0.26) * (0.4 + seg * 0.08))
+        sy = 2 + seg
+        # Tapered fork at bottom tip
+        if seg >= length - 4:
+            pygame.draw.line(surf, (164, 34, 44), (sx - 3, sy), (sx - 1, sy))
+            pygame.draw.line(surf, (164, 34, 44), (sx + 1, sy), (sx + 3, sy))
+        else:
+            pygame.draw.line(surf, (176, 38, 46), (sx - 3, sy), (sx + 3, sy))
+            surf.set_at((sx - 3, sy), (226, 176, 84))
+            surf.set_at((sx + 3, sy), (226, 176, 84))
+            # Gold crest mark in middle
+            if length // 3 <= seg <= length // 3 + 4 and (seg % 2 == 0):
+                surf.set_at((sx, sy), (244, 206, 118))
+    return surf
+
+
+# ---------------------------------------------------------------------------
 # Live ArenaStage (owns backdrop, animated props, ambient particles & lights)
 # ---------------------------------------------------------------------------
 
@@ -970,42 +1028,20 @@ class ArenaStage:
         lx = round(anchor_x + sway)
         ly = anchor_y + 10
         # Suspension cord
-        pygame.draw.line(surf, (44, 34, 42), (anchor_x, anchor_y), (lx, ly - 5))
-        # Red-gold paper lantern body (Chōchin)
-        pygame.draw.rect(surf, (44, 28, 30), (lx - 3, ly - 5, 6, 2))
-        pygame.draw.ellipse(surf, (214, 78, 52), pygame.Rect(lx - 4, ly - 4, 8, 9))
-        pygame.draw.ellipse(surf, (255, 198, 102), pygame.Rect(lx - 2, ly - 2, 4, 5))
-        pygame.draw.rect(surf, (255, 246, 208), (lx - 1, ly - 1, 2, 3))
-        pygame.draw.rect(surf, (44, 28, 30), (lx - 3, ly + 4, 6, 2))
+        gpu_renderer.draw_line(surf, (44, 34, 42), (anchor_x, anchor_y), (lx, ly - 5))
+        surf.blit(_lantern(), (lx - 4, ly - 5))
         # Tiny tassel
-        pygame.draw.line(surf, (186, 56, 48), (lx, ly + 6), (round(lx + sway * 0.4), ly + 9))
+        gpu_renderer.draw_line(surf, (186, 56, 48), (lx, ly + 6), (round(lx + sway * 0.4), ly + 9))
 
     def _draw_flame_at(self, surf: pygame.Surface, cx: int, cy: int, phase: float) -> None:
         t = self._tick * 0.24 + phase
         h = 6 + round(math.sin(t) * 1.6 + math.cos(t * 1.7) * 0.9)
         dx = round(math.sin(t * 1.3) * 1.2)
-        pygame.draw.polygon(surf, (232, 96, 36), [(cx - 4, cy), (cx + dx, cy - h), (cx + 4, cy)])
-        pygame.draw.polygon(surf, (254, 198, 76), [(cx - 2, cy), (cx + dx, cy - max(3, h - 2)), (cx + 2, cy)])
-        pygame.draw.rect(surf, (255, 248, 214), (cx - 1, cy - 3, 2, 3))
+        surf.blit(_flame(h, dx), (cx - 4, cy - _FLAME_H))
 
     def _draw_pagoda_banner(self, surf: pygame.Surface, x: int, y_top: int, length: int, phase: float) -> None:
-        """Draw a crimson & gold dojo banner gently rippling in the sunset wind."""
-        pygame.draw.rect(surf, (218, 174, 82), (x - 4, y_top, 8, 2))
-        for seg in range(length):
-            wave = round(math.sin(self._tick * 0.09 + phase + seg * 0.26) * (0.4 + seg * 0.08))
-            sx = x + wave
-            sy = y_top + 2 + seg
-            # Tapered fork at bottom tip
-            if seg >= length - 4:
-                pygame.draw.line(surf, (164, 34, 44), (sx - 3, sy), (sx - 1, sy))
-                pygame.draw.line(surf, (164, 34, 44), (sx + 1, sy), (sx + 3, sy))
-            else:
-                pygame.draw.line(surf, (176, 38, 46), (sx - 3, sy), (sx + 3, sy))
-                pygame.draw.line(surf, (226, 176, 84), (sx - 3, sy), (sx - 3, sy))
-                pygame.draw.line(surf, (226, 176, 84), (sx + 3, sy), (sx + 3, sy))
-                # Gold crest mark in middle
-                if length // 3 <= seg <= length // 3 + 4 and (seg % 2 == 0):
-                    surf.set_at((sx, sy), (244, 206, 118))
+        turn = (self._tick * 0.09 + phase) / math.tau
+        surf.blit(_banner(length, round(turn * _BANNER_FRAMES) % _BANNER_FRAMES), (x - _BANNER_PAD, y_top))
 
     def _draw_particles(self, surf: pygame.Surface, fg: bool) -> None:
         for p in self._particles:
@@ -1026,13 +1062,13 @@ class ArenaStage:
                         if glow is not None:
                             surf.blit(glow, (ix - 6, iy - 6), special_flags=pygame.BLEND_RGB_ADD)
             elif p.kind == "streak":
-                pygame.draw.line(surf, p.color, (ix, iy), (ix + 7, iy), 1)
+                gpu_renderer.draw_line(surf, p.color, (ix, iy), (ix + 7, iy), 1)
             elif p.kind in ("petal", "leaf"):
                 # Tiny fluttering diamond/pixel petal
                 w_p = 2 if math.sin(p.phase * 1.8) > 0 else 1
-                pygame.draw.rect(surf, p.color, (ix, iy, w_p, 2))
+                gpu_renderer.draw_rect(surf, p.color, (ix, iy, w_p, 2))
             else:
-                pygame.draw.rect(surf, p.color, (ix, iy, p.size, p.size))
+                gpu_renderer.draw_rect(surf, p.color, (ix, iy, p.size, p.size))
 
     def render_background(self, surf: pygame.Surface) -> None:
         """Draw the pre-baked arena backdrop, drifting clouds, animated props & background particles."""

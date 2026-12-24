@@ -284,7 +284,7 @@ def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, Li
 
 
 class _Layer:
-    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill")
+    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill", "rows", "part")
 
     def __init__(self, img: pygame.Surface, spec: dict) -> None:
         self.img = img
@@ -298,6 +298,13 @@ class _Layer:
             self.fill = img.get_at((img.get_width() // 2, img.get_height() - 1))
         elif self.anchor == "top":
             self.fill = img.get_at((img.get_width() // 2, 0))
+        # The rows it has pixels in (and one more: Scale2x looks at a pixel's
+        # neighbours). The GPU blends every row it is given, empty or not
+        w, h = img.get_size()
+        box = img.get_bounding_rect()
+        top, bottom = max(0, box.top - 1), min(h, box.bottom + 1)
+        self.rows = (top, bottom - top)
+        self.part = img.subsurface((0, top, w, bottom - top))
 
 
 # Particles live on a field a little larger than the view and wrap around it
@@ -448,11 +455,17 @@ class Atmosphere:
         return (-scroll[0] * layer.depth) % iw - iw, layer.y - dy
 
     @staticmethod
-    def _draw_strip(surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int) -> None:
+    def _draw_strip(
+        surf: pygame.Surface, img: pygame.Surface, fill, anchor: str, x: int, y: int, layer: Optional[_Layer] = None
+    ) -> None:
+        """`img` repeated across `surf`; on the GPU only the rows of `layer` that have pixels."""
         sw, sh = surf.get_size()
         iw, ih = img.get_size()
+        top = 0
+        if layer is not None and gpu_renderer.is_gpu_surface(surf):
+            img, top = layer.part, layer.rows[0]
         while x < sw:
-            surf.blit(img, (x, y))
+            surf.blit(img, (x, y + top))
             x += iw
         if anchor == "bottom" and y + ih < sh:
             surf.fill(fill, (0, y + ih, sw, sh - y - ih))
@@ -507,13 +520,37 @@ class Atmosphere:
         for r in strips:
             surf.blit(vig, r, r, special_flags=pygame.BLEND_RGB_MULT)
 
-    def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float]) -> None:
+    def render_layers(self, frame: pygame.Surface, scroll: Tuple[float, float], twins: bool = False) -> None:
         """Open worlds: the layers onto the window-sized `frame`, over its
-        background and under the upscaled level, at exact window pixels."""
+        background and under the upscaled level, at exact window pixels.
+        `twins`: from their HD twins (GPU only)."""
         if self.light is not None or not self._layers or self._ref_y is None:
             return
         size = frame.get_size()
         sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        if gpu_renderer.is_gpu_surface(frame):  # scaled there, no scaled copies to keep
+            fw, fh = size
+            for layer in self._layers:
+                x, y = self._place(layer, scroll)
+                w, h = layer.img.get_size()
+                iw, ih = round(w * sx), round(h * sy)
+                wx, wy = round(x * sx) % iw - iw, round(y * sy)
+                top, rows = layer.rows
+                py, ph = wy + round(top * sy), round(rows * sy)
+                if py < fh and py + ph > 0:
+                    while wx < fw:
+                        if wx + iw > 0:
+                            frame.draw_scaled(  # type: ignore[attr-defined]
+                                layer.part, (wx, py, iw, ph), blend_mode=gpu_renderer.BLEND_ALPHA, twin=twins
+                            )
+                        wx += iw
+                if layer.fill is None:
+                    continue
+                if layer.anchor == "bottom" and wy + ih < fh:
+                    frame.fill(layer.fill, (0, wy + ih, fw, fh - wy - ih))
+                elif layer.anchor == "top" and wy > 0:
+                    frame.fill(layer.fill, (0, 0, fw, wy))
+            return
         if self._scaled is None or self._scaled[0] != size:
             key = (self.world, size)
             scaled = Atmosphere._scaled_cache.get(key)
@@ -736,9 +773,11 @@ class Atmosphere:
             w = x1 - x0
             h = y1 - y0
             if gpu_target and target.ctx._min_blend_mode is not None:  # type: ignore[attr-defined]
-                gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+                smooth = target.density != 1  # type: ignore[attr-defined]
+                gbuf = target.ctx.target_surface("world_addmap", (tw, th), smooth=smooth)  # type: ignore[attr-defined]
                 rect = (x0, y0, w, h)
-                gbuf.fill((0, 0, 0, 255), rect)
+                # Filtered, a cluster's edge also reads the pixels next to it
+                gbuf.fill((0, 0, 0, 255), (x0 - 1, y0 - 1, w + 2, h + 2) if smooth else rect)
                 gbuf.fblits(items, pygame.BLEND_RGB_ADD)
                 gbuf.fill((ADD_CAP, ADD_CAP, ADD_CAP), rect, special_flags=pygame.BLEND_RGB_MIN)
                 gpu_min_rects.append(rect)
@@ -773,7 +812,8 @@ class Atmosphere:
                 target.blit(buf, (x0, y0), sub, special_flags=pygame.BLEND_RGB_ADD)
 
         if gpu_min_rects:
-            gbuf = target.ctx.target_surface("world_addmap", (tw, th))  # type: ignore[attr-defined]
+            smooth = target.density != 1  # type: ignore[attr-defined]
+            gbuf = target.ctx.target_surface("world_addmap", (tw, th), smooth=smooth)  # type: ignore[attr-defined]
             for rect in gpu_min_rects:
                 target.blit(gbuf, (rect[0], rect[1]), rect, special_flags=pygame.BLEND_RGB_ADD)
         if gpu_stream_items and gpu_buf is not None:
@@ -827,7 +867,7 @@ class Atmosphere:
             x, y = self._place(layer, scroll)
             if sh < VIEW_H:
                 y = y * sh / VIEW_H
-            self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy))
+            self._draw_strip(out, layer.img, layer.fill, layer.anchor, round(x + fx), round(y + fy), layer)
 
     def apply_lit_post(
         self,
@@ -907,7 +947,7 @@ class Atmosphere:
 
         if mul_blits:
             if gpu_renderer.is_gpu_surface(out):
-                lmap = out.ctx.target_surface("world_lightmap", (sw, sh))  # type: ignore[attr-defined]
+                lmap = out.ctx.target_surface("world_lightmap", (sw, sh), smooth=out.density != 1)  # type: ignore[attr-defined]
                 lmap.blit(overlay, (0, 0), (ox, oy, sw, sh))
                 lmap.fblits(mul_blits, pygame.BLEND_RGB_ADD)
                 out.blit(lmap, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
