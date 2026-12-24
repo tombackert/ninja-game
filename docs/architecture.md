@@ -244,6 +244,7 @@ ninja-game/
 │   ├── localization.py       # i18n support
 │   ├── updater.py            # Desktop updater: check, download (section 18)
 │   ├── update_apply.py       # Desktop updater: helper that swaps the app
+│   ├── crash_report.py       # What a crash leaves behind, and the issue to report it (section 19)
 │   ├── projectile_system.py  # Centralized projectile logic
 │   ├── particle_system.py    # Particle & spark management
 │   ├── replay.py             # Ghost/replay recording
@@ -415,3 +416,15 @@ On Windows only `Ninja Game.exe` and `_internal` are replaced, never the folder 
 **Trust:** the updater trusts HTTPS to GitHub and the account that publishes there, like a download by hand. The checksum comes from the same place, so it finds damaged downloads, not a hijacked account; that would take a signature whose key is kept outside GitHub.
 
 **Tests:** `tests/test_updater.py`, `tests/test_update_card.py`, `tests/test_update_apply.py`, and `tools/updater_e2e.py` with real builds.
+
+---
+## 19. Crash Reports
+
+A crash leaves a text file in `logs/crashes/` next to the player's saves: version, system, the last screens and levels, and the calls that led to it (`scripts/crash_report.py`). The last 10 are kept. The next title menu offers the newest one on a card (`scripts/crash_card.py`): "Report" opens a filled-in GitHub issue in the browser, which the player reads and sends there. The game itself sends nothing, and the player's home folder is cut out of every report.
+
+- **Python exceptions** that end the game or a hosted server are written down on their way out (`crash_report.watch` around `app.run_async` and `server.main`).
+- **Crashes below Python** (SDL, a graphics driver) end the process at once. While it runs, the game keeps `running-*.txt` open for `faulthandler`; the next start turns one that ends in a crash into a report. A run that was killed leaves none.
+- **In the browser** the picture only stops. The page then shows a "Reload" button, and the report waits in `localStorage` for the next start. A crash of the browser's WebAssembly itself is not seen.
+- **Not covered:** a hang, an error the game catches and goes on from, and a crash before the game loop starts (the desktop build's smoke test finds that).
+
+**Tests:** `tests/test_crash_report.py`, and `tools/crash_e2e.py`, which crashes a real build both ways (`NINJA_GAME_TEST_CRASH=python` or `native`); the desktop build runs it on Windows and macOS.
