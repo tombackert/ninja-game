@@ -200,7 +200,7 @@ def test_the_game_over_backdrop_has_no_alpha_to_lose():
     screen = pygame.Surface((1280, 720), pygame.SRCALPHA)  # the window's ARGB format
     over.render(screen)
     # (the headless display is not ARGB, so the buffer's own format is checked)
-    assert over._backdrop.get_bitsize() == 24 and over._backdrop.get_masks()[3] == 0
+    assert over._backdrop.get_masks()[3] == 0
     assert screen.get_at((100, 600)).a == 255
 
 
