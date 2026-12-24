@@ -293,6 +293,7 @@ def opaque_surface(size: tuple[int, int]) -> pygame.Surface:
     A plain `pygame.Surface(size)` takes the window's format, which on macOS
     is ARGB: blending a translucent overlay onto it leaves the alpha below
     255, and outlined text blitted over such pixels shows its whole box
-    (the window ignores the alpha). 24 bits have no alpha to lose.
+    (the window ignores the alpha). This one has no alpha to lose (and four
+    bytes per pixel like the window, which 24 bits are slow to copy to).
     """
-    return pygame.Surface(size, 0, 24)
+    return pygame.Surface(size, 0, 32)
