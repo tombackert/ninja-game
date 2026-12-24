@@ -742,6 +742,43 @@ def boss_sfx() -> dict[str, np.ndarray]:
     bang = osc("triangle", sweep(170, 60, 0.25, R, 0.5), 0.25, R) * decay(0.25, R, 0.07)
     iron = osc("sine", 740, 0.3, R) * decay(0.3, R, 0.05) * 0.25
     out["gate"] = mix(*(x * 0.35 for x in links), seq(silence(0.23, R), mix(bang, iron)))
+
+    # A taiko: the skin drops in pitch, the stick clicks, the barrel hums on
+    rng = np.random.default_rng(68)
+    d = 0.75
+    skin = osc("sine", sweep(132, 66, d, R, 0.22), d, R) * decay(d, R, 0.17)
+    hum = osc("sine", 99, d, R) * decay(d, R, 0.09) * 0.35
+    stick = lowpass(noise(rng, 0.04), 3) * decay(0.04, R, 0.008)
+    out["taiko"] = mix(skin * 1.1, hum, stick * 0.5)
+
+    # A temple bell: partials that are no harmonics, each beating with a twin
+    d = 2.4
+    parts = ((220, 0.5, 0.9), (331, 0.42, 0.7), (467, 0.3, 0.5), (741, 0.2, 0.28), (1103, 0.1, 0.16))
+    ring = sum(
+        g * (osc("sine", f, d, R) + 0.8 * osc("sine", f * 1.004, d, R)) * decay(d, R, tau, attack=0.004)
+        for f, g, tau in parts
+    )
+    out["bell"] = fade_edges(ring + pad_to(lowpass(noise(np.random.default_rng(69), 0.03), 5) * 0.3, len(ring)), R, 40)
+
+    # Ghost fire shoots up: a breath of air with a hollow whistle in it
+    rng = np.random.default_rng(70)
+    d = 0.6
+    air = highpass(lowpass(noise(rng, d), 9), 60) * gate(d, R, 0.03, 0.45)
+    whistle = osc("sine", sweep(240, 620, d, R, 0.5), d, R) * gate(d, R, 0.05, 0.4)
+    out["ghost_fire"] = mix(air * 1.4, whistle * 0.22)
+
+    # A blade: a hiss that rises and is cut off by its own ring
+    rng = np.random.default_rng(71)
+    d = 0.34
+    hiss = highpass(noise(rng, 0.16), 5) * np.linspace(0, 1, samples(0.16, R)) ** 2
+    ring = sum(g * osc("sine", f, d, R) for f, g in ((2960, 0.4), (4430, 0.28), (5870, 0.16))) * decay(d, R, 0.08)
+    out["blade"] = mix(hiss * 0.7, seq(silence(0.09, R), ring))
+
+    # A puff of smoke, and wood that falls on wood
+    rng = np.random.default_rng(72)
+    puff = lowpass(noise(rng, 0.3), 12) * decay(0.3, R, 0.07, attack=0.01)
+    knock = osc("triangle", sweep(520, 400, 0.09, R), 0.09, R) * decay(0.09, R, 0.02)
+    out["smoke"] = mix(puff * 1.2, seq(silence(0.07, R), knock * 0.6), seq(silence(0.3, R), knock * 0.35))
     return out
 
 
@@ -2021,6 +2058,11 @@ TARGET_DB = {
     "boss_hurt": 4.0,
     "boss_defeat": 2.8,
     "gate": 1.0,
+    "taiko": 1.5,
+    "bell": -1.0,
+    "ghost_fire": 0.0,
+    "blade": 1.0,
+    "smoke": -1.0,
 }
 REFERENCE = "jump"
 REFERENCE_VOLUME = 0.7

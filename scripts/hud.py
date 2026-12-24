@@ -387,6 +387,7 @@ class GameHUD:
 
     def render(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
         """Draw the complete HUD onto `surface` (640x360) and return the dirty rect."""
+        from scripts import story
         from scripts.transitions import render_card
 
         player = getattr(game, "player", None)
@@ -398,12 +399,18 @@ class GameHUD:
         if not getattr(game, "_paused_freeze", False):
             self._sync_animations(game, lives, coins, dashing)
 
+        if getattr(game, "boss", None) is not None and game.boss.finishing:
+            self.last_rects = []
+            return None
         card_r = render_card(surface, game)
         left_r = self._render_left_stack(game, surface, player, lives)
         level_r = self._render_level_pill(game, surface)
         timer_r = self._render_timer_card(game, surface)
         boss_r = self._render_boss_bar(game, surface)
-        self.last_rects: list[pygame.Rect] = [r for r in (card_r, left_r, level_r, timer_r, boss_r) if r is not None]
+        title_r = story.render_title(surface, game)
+        talk_r = story.render_talk(surface, game)
+        drawn = (card_r, left_r, level_r, timer_r, boss_r, title_r, talk_r)
+        self.last_rects = [r for r in drawn if r is not None]
         dirty: Optional[pygame.Rect] = None
         for r in self.last_rects:
             dirty = _union(dirty, r)
@@ -718,7 +725,7 @@ class GameHUD:
         """Bottom center during a boss fight (scripts/boss.py): his name over one
         pip per hit he takes, a wider gap between his phases."""
         boss = getattr(game, "boss", None)
-        if boss is None or not (boss.fighting or boss.state == "defeat"):
+        if boss is None or not (boss.awake or boss.state == "defeat"):
             self._boss_hits = None
             return None
         from scripts.boss import HITS, HITS_PER_PHASE

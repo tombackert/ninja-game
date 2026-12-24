@@ -6,7 +6,7 @@ import pygame
 from scripts.asset_manager import AssetManager, LazyAssetMap
 from scripts.audio_service import AudioService
 from scripts.atmosphere import Atmosphere
-from scripts.boss import LOOKS, POSES, make_boss
+from scripts.boss import EFFECTS, LOOKS, POSES, make_boss
 from scripts.clouds import Clouds
 from scripts.checkpoints import celebrate as celebrate_checkpoint
 from scripts.checkpoints import find_checkpoints
@@ -104,8 +104,10 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
     for look in LOOKS:
         for pose in POSES:
             loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
-    for name in ("gate", "wave", "marker", "daze"):
+    for name in EFFECTS:
         loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
+    for name in ("back", "front"):
+        loaders[f"boss/hall/{name}"] = partial(am.get_image, f"entities/boss/hall/{name}.png")
     # Register every store skin's animation set lazily (only equipped / used skins decode)
     for skin_path in CollectableManager.SKIN_PATHS:
         base = f"entities/player/{skin_path}"
@@ -290,6 +292,7 @@ class Game:
         if not respawn:
             self.boss_beaten = self.boss_met = False
         self.boss = make_boss(self)
+        self.talk = None
 
         # Checkpoints (their banners stay hoisted through a respawn: the tiles are kept)
         self.checkpoints = find_checkpoints(self.tilemap)
@@ -554,6 +557,7 @@ class Game:
         return True
 
     boss = None  # the level's boss fight (scripts/boss.py)
+    talk = None  # a conversation that holds the game (scripts/story.py)
 
     # Whom the camera follows instead of the player (co-op bubble: the teammate)
     camera_target = None

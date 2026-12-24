@@ -1,24 +1,24 @@
-"""Pixel art of the bosses and their halls (scripts/boss.py).
+"""Pixel art of the bosses and their attacks (scripts/boss.py).
 
-The Gatekeeper, an oni with an iron club: a paper doll of a few parts (mane,
-head, trunk, limbs, club), each a mask drawn at game resolution, shaded with a
-light and a dark edge and framed in ink. A pose names where the head, hands and
-feet are and how the club lies, so every frame is a line in POSES:
+The Gatekeeper is an oni with an iron club who once kept a shrine's gate. The
+Red Clan bound him with the paper seal on his brow. He is a doll: a pose names
+where the head, hands and feet are and how the club lies, and this file puts
+mane, horns, armor, beads and cloth on it, so every frame is a line in `poses`:
 
     guard    before the fight: planted behind his club, eyes shut
     idle     breathing, club on the shoulder        roar    arms wide, jaws open
     crouch   gathers for the leap                   rise, fall  in the air
     slam     the club in the floor                  aim, throw  a handful of stars
-    wind_up  paws the ground                        charge  storms ahead
-    turn     brakes at the wall                     dazed   slumped, head swaying
-    hurt     thrown back                            defeat  on his knees
+    call     the club held up, for the ghost fire   wind_up  paws the ground
+    charge   storms ahead                           turn    brakes at the wall
+    dazed    slumped, head swaying                  hurt    thrown back
+    defeat   on his knees, the seal torn off        bow     thanks the one who freed him
 
 Frames are 104x80, facing right, the feet on the bottom row and the hitbox's
-middle in the middle. `gatekeeper_rage` is the last phase: brighter skin and
-burning eyes. Also drawn here: the gate, the shockwave, the mark on the floor
-where he will land and the stars over a dazed head.
-
-Pure black (0, 0, 0) is the transparency colorkey (AssetManager).
+middle in the middle, each drawn at two densities (tools/art_canvas.py).
+`gatekeeper_rage` is the last phase: skin like embers, the mane in ghost fire.
+Also drawn here: the shockwave, the mark on the floor where he will land, the
+ghost fire, the stars over a dazed head, and the log a ninja leaves behind.
 
 Usage:
     python tools/gen_boss_art.py [--preview /path/to/montage.png]
@@ -30,86 +30,40 @@ import argparse
 import math
 import os
 import shutil
+import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOSS_DIR = os.path.join(REPO, "data", "images", "entities", "boss")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tools.art_canvas import HIGH, LOW, NIGHT, Canvas, noise, rgb, save  # noqa: E402
 
 W, H = 104, 80
-CX, GROUND = W // 2, H - 1  # the feet's middle; the last row
+CX, GROUND = W / 2, H  # the feet's middle; the floor
 
-INK = (20, 16, 32)
-IVORY = ((250, 240, 214), (222, 204, 168), (164, 138, 110))
-MANE = ((255, 255, 255), (219, 224, 231), (150, 160, 186))
-IRON = ((132, 140, 166), (78, 84, 110), (44, 46, 70))
-GOLD = ((255, 232, 136), (232, 176, 62), (156, 98, 36))
-TIGER = ((255, 206, 96), (232, 158, 52), (166, 96, 34))
-ROPE = ((255, 250, 232), (226, 214, 186), (168, 150, 122))
-SKIN = ((236, 104, 84), (196, 44, 54), (122, 28, 46))
-SKIN_RAGE = ((255, 158, 86), (232, 62, 44), (150, 26, 40))
-EYE, EYE_RAGE = (255, 226, 92), (255, 255, 220)
-MOUTH = (74, 14, 30)
-STUD = (206, 214, 230)
+SKIN = rgb("5a1230", "921f3a", "c8343e", "ea5e4c", "ff9a74")
+SKIN_FAR = rgb("3c0c28", "621632", "8c2138", "a83040", "c4443f")
+EMBER = rgb("7a1026", "b8242c", "ee4a32", "ff8242", "ffd47c")
+EMBER_FAR = rgb("4c0c22", "7e1828", "b0302e", "d04c34", "f07840")
+MANE = rgb("7884aa", "aab4cc", "d8dee8", "f4f6f8", "ffffff")
+GHOST = rgb("2446a8", "2e84dc", "56c4f6", "a6f0ff", "ffffff")
+IVORY = rgb("7c5a50", "b0906c", "dec898", "f6e8c0", "fffbe8")
+IRON = rgb("20203a", "36385a", "545a80", "7c86a8", "bcc6d8")
+PLATE = rgb("1c1a34", "2c2a50", "40427a", "5e66a0", "8c98c8")
+LACE = rgb("8a2030", "c03038", "ec5a48", "ff8e70", "ffc0a0")
+GOLD = rgb("7a4a24", "b87a2c", "eeb440", "ffdc74", "fff4c0")
+TIGER = rgb("8a4a20", "bc7426", "eca238", "ffc85c", "ffe49a")
+ROPE = rgb("7a6048", "a88c60", "d2b87e", "ecd8a4", "fff2cc")
+WRAP = rgb("4a4468", "716c90", "a09cb8", "cac8d8", "ececf4")
+BEAD = rgb("30142c", "54203c", "82304a", "b4505c", "f0a090")
+PAPER = rgb("b8b0b8", "dcd6d4", "f6f2ea", "ffffff", "ffffff")
+MOUTH = rgb("2c0818", "4c0f24", "7a1c30")
+EYE, EYE_RAGE = (255, 226, 92), (190, 250, 255)
+INK = (24, 14, 34)
 
 
 # --- parts ---------------------------------------------------------------------
-def shape(draw) -> np.ndarray:
-    """The mask of what `draw(ImageDraw)` draws."""
-    img = Image.new("1", (W, H))
-    draw(ImageDraw.Draw(img))
-    return np.array(img, bool)
-
-
-def moved(mask: np.ndarray, dx: int, dy: int) -> np.ndarray:
-    out = np.zeros_like(mask)
-    h, w = mask.shape
-    out[max(0, dy) : h + min(0, dy), max(0, dx) : w + min(0, dx)] = mask[
-        max(0, -dy) : h + min(0, -dy), max(0, -dx) : w + min(0, -dx)
-    ]
-    return out
-
-
-class Canvas:
-    def __init__(self) -> None:
-        self.px = np.zeros((H, W, 3), np.uint8)
-
-    def part(self, mask: np.ndarray, ramp, light: int = 2, dark: int = 3, ink: bool = True) -> None:
-        """A shaded part: `light` rows of its upper edge in the ramp's light
-        tone, `dark` of its lower edge in the dark one, an ink line around it."""
-        if ink:
-            around = mask.copy()
-            for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                around |= moved(mask, *d)
-            self.px[around] = INK
-        self.px[mask] = ramp[1]
-        self.px[mask & ~moved(mask, -1, -dark)] = ramp[2]
-        self.px[mask & ~moved(mask, 1, light)] = ramp[0]
-
-    def dots(self, points, color) -> None:
-        for x, y in points:
-            x, y = round(x), round(y)
-            if 0 <= x < W and 0 <= y < H:
-                self.px[y, x] = color
-
-    def image(self) -> Image.Image:
-        return Image.fromarray(self.px)
-
-
-def limb(a, b, c, width: int):
-    """A bent arm or leg from `a` over the joint `b` to `c`, round at the ends."""
-
-    def draw(d) -> None:
-        r = width / 2
-        for p, q in ((a, b), (b, c)):
-            d.line([p, q], fill=1, width=width)
-        for x, y in (a, b, c):
-            d.ellipse([x - r + 0.5, y - r + 0.5, x + r - 0.5, y + r - 0.5], fill=1)
-
-    return shape(draw)
-
-
 def joint(a, c, bend: float):
     """The elbow or knee between `a` and `c`, off the straight line by `bend` px."""
     mx, my = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
@@ -118,76 +72,175 @@ def joint(a, c, bend: float):
     return mx - dy / n * bend, my + dx / n * bend
 
 
-def club(cv: Canvas, hand, angle: float, length: int = 30) -> None:
-    """The iron club, held at `hand`, pointing `angle` degrees (0 right, -90 up)."""
+def bar(cv: Canvas, a, b, r0: float, r1: float, ramp, contact: float = 0.6, bias: float = 0.0) -> np.ndarray:
+    """A straight piece with flat ends, lit across; returns its mask."""
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(vx, vy)
+    ux, uy = vx / n, vy / n
+    along = (cv.x - a[0]) * ux + (cv.y - a[1]) * uy
+    across = -(cv.x - a[0]) * uy + (cv.y - a[1]) * ux
+    r = r0 + (r1 - r0) * np.clip(along / n, 0, 1)
+    light = -uy * 0.42 + ux * -0.91  # how the light meets the side that `across` points to
+    return cv.put(
+        (along >= 0) & (along < n) & (np.abs(across) <= r), ramp, 0.5 + 0.42 * across / r * light + bias, contact
+    )
+
+
+def club(cv: Canvas, hand, angle: float, length: float = 31) -> None:
+    """The kanabo, held at `hand`, pointing `angle` degrees (0 right, -90 up)."""
     a = math.radians(angle)
     ux, uy = math.cos(a), math.sin(a)
 
-    def at(along: float, across: float):
+    def at(along: float, across: float = 0.0):
         return hand[0] + ux * along - uy * across, hand[1] + uy * along + ux * across
 
-    cv.part(shape(lambda d: d.polygon([at(-6, -1), at(-6, 1), at(9, 1), at(9, -1)], fill=1)), TIGER, 1, 1)
-    body = [at(8, -2.4), at(8, 2.4), at(length - 3, 5), at(length, 3), at(length, -3), at(length - 3, -5)]
-    cv.part(shape(lambda d: d.polygon(body, fill=1)), IRON, 2, 3)
-    cv.part(shape(lambda d: d.polygon([at(7, -3), at(7, 3), at(10, 3), at(10, -3)], fill=1)), GOLD, 1, 1, ink=False)
-    cv.dots([at(k, s) for k, s in ((14, 0), (18, -2.6), (18, 2.6), (22, 0), (26, -3), (26, 3))], STUD)
+    bar(cv, at(-7), at(9), 1.3, 1.3, LACE, 0.6)
+    if cv.fine:
+        for k in range(-6, 9, 2):  # the wrapping
+            bar(cv, at(k), at(k + 0.7), 1.3, 1.3, LACE, 0.0, -0.3)
+    bar(cv, at(-8.4), at(-6.6), 1.9, 1.9, GOLD)
+    bar(cv, at(10), at(length), 2.6, 5.2, IRON, 0.7)
+    bar(cv, at(length - 0.4), at(length + 1.4), 4.8, 3.2, IRON, 0.0, 0.1)
+    bar(cv, at(8), at(10.4), 3.1, 3.3, GOLD, 0.5)
+    for row, k in enumerate(np.arange(13, length, 3.6)):
+        r = 2.6 + 2.6 * (k - 10) / (length - 10)
+        for s in (-0.5, 0.5) if row % 2 else (-0.92, 0.0, 0.92):
+            x, y = at(k, r * s)
+            cv.ball(x, y, 0.95, 0.95, rgb("5a6284", "9aa4be", "dfe6ee"), 0.6)
 
 
-# --- the doll ------------------------------------------------------------------
-def head(cv: Canvas, x: float, y: float, skin, eye, look: str, tilt: float = 0) -> None:
-    """His head with its middle at (x, y). `look`: open, shut, roar, dazed, pain."""
-    x, y = round(x), round(y)
-    t = round(tilt)
-    # The mane, blown back
-    spikes = [
-        (x + 4, y - 9),
-        (x - 3, y - 11),
-        (x - 9, y - 12 + t),
-        (x - 8, y - 7),
-        (x - 15, y - 6 + t),
-        (x - 10, y - 2),
+def strand(cv: Canvas, points, r: float, ramp, bias: float = 0.0) -> None:
+    cv.limb(points, [r, r * 0.72, 0.12][: len(points)], ramp, 0.4, bias)
+
+
+def seal(cv: Canvas, x: float, y: float, sway: float) -> None:
+    """The Red Clan's paper on his brow, with its marks in black ink."""
+    m = cv.poly([(x - 1.9, y), (x + 1.9, y), (x + 1.9 + sway, y + 8.2), (x - 1.9 + sway, y + 8.2)])
+    cv.put(m, PAPER, 0.75 - 0.05 * (cv.y - y), 0.75)
+    cv.flat(cv.box(x - 1.1, y + 1, 2.2, 0.8), INK)
+    cv.flat(cv.box(x - 0.45 + sway * 0.4, y + 1, 0.95, 5.6), INK)
+    if cv.fine:
+        cv.flat(cv.box(x - 1 + sway * 0.4, y + 3.5, 2, 0.5), INK)
+        cv.flat(cv.box(x - 1 + sway * 0.7, y + 5.5, 2, 0.5), INK)
+
+
+def head(cv: Canvas, x: float, y: float, skin, mane, eye, look: str, tilt: float, sealed: bool) -> None:
+    """His head with its middle at (x, y). `look`: open, shut, roar, dazed, pain, calm."""
+    t = tilt
+    # The mane, blown back in locks
+    locks = [
+        ((x + 3, y - 6), (x - 3, y - 11), (x - 10, y - 14 + t), 3.0, 0.12),
+        ((x - 1, y - 5), (x - 9, y - 9), (x - 16, y - 9 + t), 3.4, 0.05),
+        ((x - 3, y - 2), (x - 11, y - 3), (x - 19, y - 2 + t), 3.6, 0.0),
+        ((x - 3, y + 1), (x - 11, y + 3), (x - 18, y + 6 + t), 3.4, -0.05),
+        ((x - 3, y + 4), (x - 9, y + 8), (x - 14, y + 13 + t), 3.2, -0.1),
+        ((x, y + 5), (x - 4, y + 10), (x - 7, y + 15 + t), 2.6, -0.14),
     ]
-    spikes += [(x - 17, y + 3 + t), (x - 10, y + 4), (x - 14, y + 11 + t), (x - 6, y + 8), (x + 2, y + 8)]
-    cv.part(shape(lambda d: d.polygon(spikes, fill=1)), MANE, 2, 3)
-    cv.part(shape(lambda d: d.rounded_rectangle([x - 7, y - 7, x + 7, y + 6], 4, fill=1)), skin, 2, 2)
-    # Horns
-    for hx, lean in ((x - 3, -2), (x + 5, 3)):
-        horn = [(hx - 2, y - 7), (hx + 2, y - 7), (hx + lean, y - 15)]
-        cv.part(shape(lambda d, horn=horn: d.polygon(horn, fill=1)), IVORY, 2, 1)
-    # Brow, eyes, nose
-    cv.dots([(x - 1, y - 3), (x, y - 2), (x + 1, y - 2), (x + 5, y - 2), (x + 6, y - 2), (x + 7, y - 3)], INK)
-    if look in ("open", "roar"):
-        cv.dots([(x, y - 1), (x + 1, y - 1), (x + 5, y - 1), (x + 6, y - 1)], eye)
-        cv.dots([(x + 1, y), (x + 6, y)], INK)
-    elif look == "shut":
-        cv.dots([(x, y - 1), (x + 1, y - 1), (x + 5, y - 1), (x + 6, y - 1)], INK)
-    else:  # crosses
-        for ex in (x, x + 5):
-            cv.dots([(ex - 1, y - 1), (ex + 1, y - 1), (ex, y), (ex - 1, y + 1), (ex + 1, y + 1)], INK)
-    cv.dots([(x + 3, y), (x + 4, y + 1), (x + 3, y + 1)], skin[2])
-    # Mouth and tusks
-    if look == "roar" or look == "pain":
-        depth = 5 if look == "roar" else 3
-        cv.part(shape(lambda d: d.rectangle([x - 2, y + 3, x + 7, y + 2 + depth], fill=1)), (MOUTH,) * 3)
-        cv.dots([(x + k, y + 3) for k in range(-1, 8, 2)], IVORY[0])
-        tusks = [(x - 1, y + 2 + depth), (x + 6, y + 2 + depth), (x - 1, y + 1 + depth), (x + 6, y + 1 + depth)]
+    for a, b, c, r, bias in reversed(locks):
+        strand(cv, (a, b, c), r, mane, bias)
+    # Skull, cheeks and jaw
+    cv.ball(x + 0.4, y - 1.2, 7.4, 6.8, skin, 0.7)
+    cv.ball(x + 1.6, y + 3.2, 6.6, 4.4, skin, 0.0, -0.04)
+    cv.ball(x - 4.6, y + 0.6, 1.7, 2.2, skin, 0.5, 0.05)  # ear, with a ring
+    cv.ball(x - 4.8, y + 3.2, 1.0, 1.0, GOLD, 0.5, 0.2)
+    # Horns, ringed at the root
+    for pts in (
+        ((x - 2.6, y - 6), (x - 4.6, y - 11), (x - 2.6, y - 16.5)),
+        ((x + 5.4, y - 6), (x + 8.6, y - 10.5), (x + 8.0, y - 16)),
+    ):
+        cv.limb(pts, (2.2, 1.5, 0.2), IVORY, 0.7, 0.06)
+        cv.limb((pts[0], (pts[0][0] - 0.2, pts[0][1] - 0.6)), (2.2, 2.0), GOLD, 0.3)
+    # Brows
+    down = 0.0 if look in ("shut", "calm") else 1.4
+    for a, b in (((x - 3.4, y - 3.4 - down), (x + 1.6, y - 2.2)), ((x + 8.2, y - 3.2 - down), (x + 4.4, y - 2.2))):
+        cv.limb((a, b), (0.9, 1.3), mane, 0.6, 0.05)
+    # Eyes
+    for ex in (x - 0.1, x + 5.7):
+        if look in ("open", "roar"):
+            cv.flat(cv.box(ex - 1.5, y - 1.5, 3, 2.2), INK)
+            cv.flat(cv.box(ex - 1, y - 1, 2, 1.2), eye)
+            if cv.fine:
+                cv.flat(cv.box(ex + 0.2, y - 1, 0.5, 1.2), INK)
+        elif look in ("shut", "calm"):
+            cv.flat(cv.box(ex - 1.5, y - 0.4, 3, 0.8), INK)
+        else:
+            for k in np.arange(-1.5, 1.6, 0.5):
+                cv.flat(cv.box(ex + k - 0.3, y - 0.6 + k * 0.8, 0.8, 0.8), INK)
+                cv.flat(cv.box(ex + k - 0.3, y - 0.6 - k * 0.8, 0.8, 0.8), INK)
+    cv.ball(x + 3.3, y + 1.4, 1.9, 1.4, skin, 0.5, 0.16)
+    # Mouth, teeth and tusks
+    if look in ("roar", "pain"):
+        deep = 3.0 if look == "roar" else 1.9
+        my = y + 3.2 + deep
+        cv.put(cv.disc(x + 2.6, my, 4.8, deep), MOUTH, 0.2 + 0.2 * (cv.y - my + deep), 0.8)
+        for k in range(5):
+            tx = x - 0.6 + k * 1.7
+            cv.flat(cv.box(tx - 0.5, my - deep + 0.2, 1, 1), IVORY[4])
+        for tx in (x - 1.1, x + 6.3):
+            cv.limb(((tx, my + deep * 0.6), (tx - 0.1, my - deep * 0.7)), (0.9, 0.2), IVORY, 0.4, 0.3)
     else:
-        cv.dots([(x + k, y + 4) for k in range(-1, 7)], INK)
-        tusks = [(x - 1, y + 3), (x - 1, y + 2), (x + 6, y + 3), (x + 6, y + 2)]
-    cv.dots(tusks, IVORY[0])
+        up = 0.6 if look == "calm" else 0.0
+        cv.flat(
+            (np.abs(cv.y - (y + 5 - up * np.abs(cv.x - x - 2.6) * 0.3)) < 0.5) & (np.abs(cv.x - x - 2.6) < 4.4), INK
+        )
+        for tx in (x - 1.0, x + 6.2):
+            cv.limb(((tx, y + 5), (tx - 0.1, y + 2.2)), (0.95, 0.25), IVORY, 0.4, 0.3)
+    for dx, lean in ((-0.6, -1.6), (1.6, -0.6), (3.8, 0.4)):  # beard
+        strand(cv, ((x + dx, y + 7), (x + dx + lean * 0.4, y + 9), (x + dx + lean, y + 11.4)), 1.3, mane, -0.05)
+    if sealed:
+        seal(cv, x + 2.9, y - 8.6, -0.5 - t * 0.35)
 
 
-def oni(pose: dict, rage: bool = False) -> Image.Image:
+def plates(cv: Canvas, x: float, y: float, s: float = 1.0) -> None:
+    """A samurai's shoulder guard: three laced rows of lacquered scales."""
+    for row in range(3):
+        w = (4.6 + row * 0.7) * s
+        top = y - 4.6 * s + row * 3 * s
+        m = cv.put(cv.box(x - w, top, 2 * w, 3.1 * s), PLATE, 0.82 - (cv.y - top) * 0.2 / s, 0.6)
+        cv.put(m & (cv.y >= top + 2.2 * s), LACE, 0.62 - 0.2 * ((cv.x * 1.0) % 2 < 1))
+    cv.put(cv.box(x - 4.8 * s, y - 5.4 * s, 9.6 * s, 1.2 * s), GOLD, 0.7, 0.4)
+
+
+def arm(cv: Canvas, shoulder, hand, bend: float, skin) -> None:
+    elbow = joint(shoulder, hand, bend)
+    cv.limb((shoulder, elbow, hand), (3.9, 3.2, 2.7), skin, 0.6)
+    wrist = (elbow[0] + (hand[0] - elbow[0]) * 0.72, elbow[1] + (hand[1] - elbow[1]) * 0.72)
+    mid = (elbow[0] + (hand[0] - elbow[0]) * 0.22, elbow[1] + (hand[1] - elbow[1]) * 0.22)
+    if math.dist(mid, wrist) > 0.5:
+        bar(cv, mid, wrist, 3.5, 3.2, PLATE, 0.5)
+        bar(cv, mid, (mid[0] + (wrist[0] - mid[0]) * 0.2, mid[1] + (wrist[1] - mid[1]) * 0.2), 3.7, 3.7, GOLD, 0.2)
+
+
+def fist(cv: Canvas, hand, skin) -> None:
+    cv.ball(hand[0], hand[1], 3.8, 3.6, skin, 0.65, 0.04)
+    if cv.fine:
+        for k in (-1.6, 0.0, 1.6):
+            cv.blend(cv.box(hand[0] + k - 0.2, hand[1] - 0.4, 0.5, 2.8), NIGHT, 0.4)
+
+
+def leg(cv: Canvas, thigh, foot, bend: float, skin) -> None:
+    knee = joint(thigh, foot, bend)
+    cv.limb((thigh, knee, foot), (4.8, 3.9, 3.0), skin, 0.6)
+    top = (knee[0] + (foot[0] - knee[0]) * 0.3, knee[1] + (foot[1] - knee[1]) * 0.3)
+    if math.dist(top, foot) > 0.6:
+        shin = bar(cv, top, foot, 3.6, 3.2, WRAP, 0.5)
+        cv.blend(shin & ((cv.x * 0.5 + cv.y) % 2.4 < 0.7), NIGHT, 0.3)
+    m = cv.ball(foot[0] + 1.4, foot[1] + 0.6, 5.8, 2.6, skin, 0.6)
+    cv.put(m & (cv.y > foot[1] + 2.4), skin, 0.1)
+    for k in (3.4, 5.2, 6.6):
+        cv.flat(cv.box(foot[0] + k, foot[1] + 0.8, 0.9, 1), IVORY[3])
+
+
+def oni(cv: Canvas, pose: dict, rage: bool = False) -> None:
     """One frame. A pose gives (px from the feet's middle, up is negative):
     `body` the trunk's middle, `head`, `back` / `front` the hands, `feet` the two
     feet, `club` its angle and hand ("back" or "front"), `look`, `behind` True
-    for a club behind the body."""
-    skin = SKIN_RAGE if rage else SKIN
-    eye = EYE_RAGE if rage else EYE
-    cv = Canvas()
+    for a club behind the body, `sealed` False once the seal is gone."""
+    skin, far = (EMBER, EMBER_FAR) if rage else (SKIN, SKIN_FAR)
+    mane, eye = (GHOST, EYE_RAGE) if rage else (MANE, EYE)
 
     def at(p):
-        return CX + p[0], GROUND + p[1]
+        return CX + p[0] + 0.5, GROUND + p[1] - 0.5
 
     bx, by = at(pose["body"])
     lean = pose.get("lean", 0)
@@ -198,55 +251,59 @@ def oni(pose: dict, rage: bool = False) -> Image.Image:
     held = back_hand if holder == "back" else front_hand
     if angle is not None and pose.get("behind"):
         club(cv, held, angle)
-    # Far arm and leg, a shade darker
-    far = (skin[1], skin[2], skin[2])
-    shoulder = (neck[0] - 9, neck[1] + 4)
-    cv.part(limb(shoulder, joint(shoulder, back_hand, pose.get("bend_back", 3)), back_hand, 7), far)
-    feet = pose["feet"]
-    for i, fx in enumerate(feet):
-        foot = (CX + fx[0], GROUND - 2 + fx[1])
-        thigh = (bx + (-5 if i == 0 else 5), hip)
-        cv.part(limb(thigh, joint(thigh, foot, -2 if i else 2), foot, 8), skin if i else far)
-        sole = [foot[0] - 4, foot[1] - 2, foot[0] + 7, foot[1] + 2]
-        cv.part(shape(lambda d, sole=sole: d.rounded_rectangle(sole, 2, fill=1)), skin if i else far, 1, 1)
-        cv.dots([(foot[0] + 6, foot[1] + 1), (foot[0] + 3, foot[1] + 1)], IVORY[1])
-    # Trunk: chest over belly, chest muscles, then the tiger skin and the rope
-    trunk = [(neck[0] - 12, neck[1] + 2), (neck[0] - 6, neck[1] - 3), (neck[0] + 7, neck[1] - 3)]
-    trunk += [(neck[0] + 12, neck[1] + 3), (bx + 10, by + 4), (bx + 9, hip + 1), (bx - 9, hip + 1), (bx - 11, by + 3)]
-    cv.part(shape(lambda d: d.polygon(trunk, fill=1)), skin, 2, 3)
-    mx, my = round((neck[0] + bx) / 2), round((neck[1] + by) / 2)
-    cv.dots([(mx + 2, my + k) for k in range(-2, 9)], skin[2])
-    cv.dots([(mx + k, my + 2) for k in (-6, -5, -4, -3, -2, -1, 0, 1, 3, 4, 5, 6, 7)], skin[2])
-    cloth = [(bx - 10, hip - 1), (bx + 10, hip - 1), (bx + 12, hip + 5), (bx + 6, hip + 4), (bx + 3, hip + 8)]
-    cloth += [(bx - 2, hip + 4), (bx - 7, hip + 7), (bx - 11, hip + 4)]
-    cv.part(shape(lambda d: d.polygon(cloth, fill=1)), TIGER, 1, 2)
-    cv.dots(
-        [(bx + k, hip + 2 + j) for k, j in ((-7, 0), (-6, 1), (-2, 0), (-2, 1), (3, 1), (3, 2), (7, 0), (8, 1))], INK
-    )
-    cv.part(shape(lambda d: d.rectangle([bx - 10, hip - 3, bx + 10, hip - 1], fill=1)), ROPE, 1, 1)
-    cv.dots([(bx + k, hip - 2) for k in range(-9, 11, 3)], ROPE[2])
+    arm(cv, (neck[0] - 9, neck[1] + 4), back_hand, pose.get("bend_back", 3), far)
+    plates(cv, neck[0] - 10, neck[1] + 2.4, 0.7)
+    if holder != "back" or pose.get("behind"):
+        fist(cv, back_hand, far)
+    for i, fx in enumerate(pose["feet"]):
+        foot = (CX + fx[0] + 0.5, GROUND - 3.4 + fx[1])
+        leg(cv, (bx + (-5 if i == 0 else 5), hip), foot, -2 if i else 2, skin if i else far)
+    # Trunk: back, chest, belly
+    cv.limb(((neck[0] - 1, neck[1] + 4), (bx, by + 5)), (11.2, 9.6), skin, 0.6, -0.04)
+    cv.ball(neck[0] - 4.6, neck[1] + 5.4, 5.8, 4.4, skin, 0.35, 0.05)
+    cv.ball(neck[0] + 5.6, neck[1] + 5.6, 5.4, 4.4, skin, 0.35, 0.08)
+    cv.ball(bx + 1.4, by + 4.6, 7.2, 5.0, skin, 0.2, 0.05)
+    if cv.fine:
+        cv.blend(cv.box(bx + 1.6, by + 6.4, 1, 1), NIGHT, 0.6)
+    # Prayer beads
+    for k in np.linspace(-1, 1, 9 if cv.fine else 7):
+        cv.ball(neck[0] + 0.6 + k * 8.6, neck[1] + 1.4 + 7.6 * (1 - k * k), 1.45, 1.45, BEAD, 0.55, 0.1)
+    cv.ball(neck[0] + 0.6, neck[1] + 10.8, 1.9, 1.9, GOLD, 0.55)
+    # Tiger skin and rope
+    hem = [(bx - 10.5, hip - 1), (bx + 10.5, hip - 1), (bx + 12.5, hip + 5), (bx + 8, hip + 4.6), (bx + 5, hip + 8.4)]
+    hem += [(bx + 1.6, hip + 5), (bx - 2.6, hip + 8), (bx - 6, hip + 5), (bx - 9, hip + 7.4), (bx - 12, hip + 4)]
+    skirt = cv.put(cv.poly(hem), TIGER, 0.86 - (cv.y - hip) * 0.075 + 0.1 * np.sin(cv.x * 0.8), 0.7)
+    for k in range(-3, 4):
+        sx = bx + k * 3.4 + 0.6
+        cv.blend(skirt & (np.abs(cv.x - sx - 1.2 * np.sin(cv.y * 0.9 + k)) < 0.75 - 0.08 * (cv.y - hip)), INK, 0.85)
+    belt = cv.put(cv.box(bx - 10.8, hip - 3.4, 21.6, 3.4), ROPE, 0.9 - 0.6 * (((cv.x + cv.y * 0.9) % 3) / 3), 0.7)
+    cv.blend(belt & ((cv.x + cv.y * 0.9) % 3 < 0.6), NIGHT, 0.35)
+    for k in (-6.5, 6.0):
+        for i, dx in enumerate((0, 1.1, 0)):  # folded paper
+            cv.put(cv.box(bx + k + dx, hip + i * 1.7, 2.1, 1.8), PAPER, 0.7 - 0.2 * (i % 2), 0.3)
     # Head, then the near arm with the club over everything
     hx, hy = at(pose["head"])
-    head(cv, hx, hy - 2, skin, eye, pose.get("look", "open"), pose.get("tilt", 0))
+    head(cv, hx, hy - 1.6, skin, mane, eye, pose.get("look", "open"), pose.get("tilt", 0), pose.get("sealed", True))
     if angle is not None and not pose.get("behind"):
         club(cv, held, angle)
-    shoulder = (neck[0] + 9, neck[1] + 7)
     if holder == "back" and not pose.get("behind"):
-        cv.part(shape(lambda d: d.ellipse([held[0] - 4, held[1] - 4, held[0] + 4, held[1] + 4], fill=1)), far, 1, 2)
-    cv.part(limb(shoulder, joint(shoulder, front_hand, pose.get("bend", -3)), front_hand, 7), skin)
-    fist = [front_hand[0] - 4, front_hand[1] - 4, front_hand[0] + 4, front_hand[1] + 4]
-    cv.part(shape(lambda d: d.ellipse(fist, fill=1)), skin, 1, 2)
-    pad = [shoulder[0] - 5, shoulder[1] - 5, shoulder[0] + 5, shoulder[1] + 5]
-    cv.part(shape(lambda d: d.pieslice(pad, 180, 360, fill=1)), IRON, 1, 1)
-    cv.dots(
-        [(shoulder[0] - 3, shoulder[1] - 2), (shoulder[0], shoulder[1] - 2), (shoulder[0] + 3, shoulder[1] - 2)],
-        GOLD[0],
-    )
+        fist(cv, held, far)
+    shoulder = (neck[0] + 9, neck[1] + 7)
+    arm(cv, shoulder, front_hand, pose.get("bend", -3), skin)
+    fist(cv, front_hand, skin)
+    plates(cv, shoulder[0] + 2.0, shoulder[1] - 0.8, 0.74)
     if pose.get("stars"):
-        for k, (sx, sy) in enumerate(((0, -7), (4, -5), (-4, -5))):
-            x, y = front_hand[0] + sx, front_hand[1] + sy
-            cv.dots([(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], STUD if k else (255, 255, 255))
-    return cv.image()
+        for sx, sy in ((0, -7.5), (4.6, -5), (-4.6, -5)):
+            star(cv, front_hand[0] + sx, front_hand[1] + sy, 3.2, 0.3)
+    cv.rim(NIGHT, 0.62)
+
+
+def star(cv: Canvas, x: float, y: float, r: float, turn: float) -> None:
+    pts = []
+    for n in range(8):
+        k, a = (r if n % 2 == 0 else r * 0.4), turn + n * math.pi / 4
+        pts.append((x + k * math.cos(a), y + k * math.sin(a)))
+    cv.put(cv.poly(pts), rgb("6c7698", "aab4cc", "e4eaf2", "ffffff"), 0.6 - (cv.y - y) / r * 0.4, 0.7)
 
 
 STAND = ((-8, 0), (7, 0))
@@ -404,6 +461,19 @@ def poses() -> dict:
             bend=-2,
         ),
     ]
+    p["call"] = [  # the club held up to the lanterns
+        dict(
+            body=(-2, -19),
+            head=(2, -36),
+            back=(-13, -19),
+            front=(8, -45 - b),
+            feet=((-10, 0), (9, 0)),
+            club=(-92 + 4 * b, "front"),
+            look="roar",
+            bend=5,
+        )
+        for b in (0, 1)
+    ]
     p["wind_up"] = [
         dict(
             body=(-4, -15),
@@ -493,95 +563,118 @@ def poses() -> dict:
             lean=5,
             look="pain" if b else "dazed",
             bend=-4,
+            sealed=False,
+        )
+        for b in (0, 1)
+    ]
+    p["bow"] = [  # both hands on the ground before him
+        dict(
+            body=(-4, -11 + b),
+            head=(9, -17 + b),
+            back=(6, -3),
+            front=(17, -3),
+            feet=((-15, 0), (3, 0)),
+            lean=8,
+            look="calm",
+            bend=-3,
+            sealed=False,
         )
         for b in (0, 1)
     ]
     return p
 
 
-# --- the hall --------------------------------------------------------------------
-def gate() -> Image.Image:
-    """An iron-bound gate, 16x48."""
-    img = Image.new("RGB", (16, 48), INK)
-    d = ImageDraw.Draw(img)
-    wood = ((146, 92, 58), (112, 66, 46), (74, 42, 38))
-    for x0 in (1, 6, 11):
-        d.rectangle([x0, 1, x0 + 3, 46], fill=wood[1])
-        d.line([(x0, 1), (x0, 46)], fill=wood[0])
-        d.line([(x0 + 3, 1), (x0 + 3, 46)], fill=wood[2])
-    for y0 in (4, 21, 38):
-        d.rectangle([0, y0, 15, y0 + 5], fill=INK)
-        d.rectangle([0, y0 + 1, 15, y0 + 4], fill=IRON[1])
-        d.line([(0, y0 + 1), (15, y0 + 1)], fill=IRON[0])
-        d.line([(0, y0 + 4), (15, y0 + 4)], fill=IRON[2])
-        for x in (3, 8, 12):
-            img.putpixel((x, y0 + 2), GOLD[0])
-            img.putpixel((x, y0 + 3), GOLD[2])
-    return img
+# --- attacks and effects ---------------------------------------------------------
+FIRE = rgb("a02828", "e0502c", "ff9038", "ffcc60", "fff6d0")
+GHOST_FIRE = rgb("1c2a8c", "2c62d8", "42b0f8", "9cecff", "ffffff")
 
 
-def waves() -> list:
-    """The shockwave's crest, running right, 18x18."""
-    out = []
-    light, mid, dark = (255, 250, 230), (244, 196, 110), (190, 112, 62)
-    for k in range(4):
-        img = Image.new("RGB", (18, 18))
-        d = ImageDraw.Draw(img)
-        tip = (15, 3) if k % 2 == 0 else (16, 5)
-        d.polygon([(0, 17), (4, 13), (8, 7 - k % 2), tip, (12, 9), (13, 13), (17, 17)], fill=dark)
-        d.polygon([(3, 17), (6, 13), (9, 8), (14, 5), (11, 10), (12, 14), (15, 17)], fill=mid)
-        d.polygon([(6, 17), (8, 13), (11, 8), (10, 12), (11, 17)], fill=light)
-        for x, y in ((1 + k, 11 - k), (4, 6 - k % 3), (16, 11 + k % 3)):
-            img.putpixel((x, max(0, y)), light)
-        out.append(img)
-    return out
+def flame(cv: Canvas, cx: float, foot: float, half: float, height: float, step: int, ramp, seed: int = 0) -> None:
+    """A tongue of fire, wide at its foot, its tip swaying from frame to frame."""
+    up = np.clip((foot - cv.y) / height, 0, 1)
+    sway = np.sin(up * 4.6 - step * 1.57 + seed) * up * half * 0.55
+    n = noise(np.floor((cv.x - sway) / 1.5), np.floor((cv.y + step * 5) / 3), seed + 3)
+    wide = half * (1 - up) ** 0.62 * (0.8 + 0.32 * n) * np.where(up < 0.12, 0.7 + up * 2.5, 1)
+    d = np.abs(cv.x - cx - sway) / np.maximum(wide, 0.01)
+    m = (d <= 1) & (cv.y < foot) & (up < 1)
+    cv.put(m, ramp, 1.06 - 0.62 * d - 0.5 * up)
 
 
-def markers() -> list:
-    """Where he will land: a red bracket on the floor, 36x7."""
-    out = []
-    for color in ((255, 92, 72), (255, 206, 120)):
-        img = Image.new("RGB", (36, 7))
-        d = ImageDraw.Draw(img)
-        d.line([(0, 6), (35, 6)], fill=color)
-        d.line([(3, 5), (32, 5)], fill=(150, 34, 44))
-        for x, s in ((0, 1), (35, -1)):
-            d.line([(x, 0), (x, 6)], fill=color)
-            d.line([(x, 0), (x + 3 * s, 0)], fill=color)
-        d.polygon([(15, 0), (20, 0), (17.5, 3)], fill=color)
-        out.append(img)
-    return out
+def wave(cv: Canvas, step: int, ramp) -> None:
+    """The shockwave: a curl of fire that breaks like a printed wave, running right; 26x24."""
+    for k, (x, half, tall) in enumerate(((5, 4.5, 9), (10, 5.5, 15), (16, 6, 20))):
+        flame(cv, x, 24, half, tall + (step + k) % 2 * 1.5, step + k, ramp, k * 2)
+    crest = np.hypot(cv.x - 17, (cv.y - 9) * 1.1)
+    hook = (crest <= 7) & (crest >= 4) & ((cv.x > 15) | (cv.y < 7)) & (cv.y < 14)
+    cv.put(hook, ramp, 1.0 - (crest - 4) * 0.16)
+    for i in range(4):  # drops of fire off the crest
+        a = 0.5 * i - 0.9 + step * 0.35
+        cv.flat(cv.disc(17 + 8.4 * math.cos(a), 9 + 7 * math.sin(a), 0.8), ramp[4 - i % 2])
+    cv.put(cv.box(1, 22.6, 23, 1.4) & (cv.alpha > 0), ramp, 0.95)
 
 
-def daze_stars() -> list:
-    out = []
-    for grid in (("..#..", ".###.", "#####", ".###.", ".#.#."), (".#.#.", ".###.", "#####", ".###.", "..#..")):
-        img = Image.new("RGB", (7, 7))
-        for y, row in enumerate(grid):
-            for x, ch in enumerate(row):
-                if ch == "#":
-                    img.putpixel((x + 1, y + 1), GOLD[0] if y < 3 else GOLD[1])
-        out.append(img)
-    return out
+def marker(cv: Canvas, step: int) -> None:
+    """Where he will land: a ring of red ink on the floor, 48x12."""
+    red = rgb("a01c34", "e03a40", "ff7a58")
+    for r, thick in ((1.0, 0.2), (0.62 - 0.1 * step, 0.16)):
+        d = np.hypot((cv.x - 24) / 23, (cv.y - 8) / 3.8) / r
+        cv.put((d <= 1) & (d > 1 - thick / r), red, 0.9 if step else 0.5)
+    for s in (-1, 1):
+        y = 1.5 + step
+        cv.put(cv.poly([(24 + s * 4, y - 1), (24 + s * 1, y + 3), (24, y + 2)]), red, 0.9)
 
 
-def montage(rows: list, scale: int = 3) -> Image.Image:
-    cols = max(len(r) for r in rows)
-    out = Image.new("RGB", (cols * (W + 2) * scale, len(rows) * (H + 2) * scale), (108, 168, 214))
+def ghost(cv: Canvas, step: int) -> None:
+    """A pillar of ghost fire, 24x64."""
+    flame(cv, 12, 64, 9.5, 60, step, GHOST_FIRE, 1)
+    flame(cv, 7, 64, 5, 30 + 5 * (step % 2), step + 1, GHOST_FIRE, 4)
+    flame(cv, 17.4, 64, 5, 35 - 5 * (step % 2), step + 2, GHOST_FIRE, 7)
+
+
+def spark(cv: Canvas, step: int) -> None:
+    """Where ghost fire will rise: a small blue flame on the floor, 16x16."""
+    flame(cv, 8, 16, 4.4, 10 + 3 * (step % 2), step, GHOST_FIRE, 2)
+
+
+def daze(cv: Canvas, step: int) -> None:
+    star(cv, 4.5, 4.5, 4.2 if step else 3.6, 0.2 + step * 0.6)
+
+
+def log(cv: Canvas) -> None:
+    """The log a ninja leaves in their place, 12x22."""
+    wood = rgb("35222e", "5c3c40", "865a48", "aa7c58", "d2a878")
+    body = cv.post(1, 2, 10, 19, wood, 0.02)
+    cv.grain(body, "y", 0.3, 4, 6)
+    cv.put(cv.disc(6, 3, 5, 2.4), wood, 0.9, 0.4)
+    ring = np.hypot((cv.x - 6) / 5, (cv.y - 3) / 2.4)
+    cv.blend((ring > 0.4) & (ring < 0.62), wood[1], 0.7)
+    cv.put(cv.box(1, 9, 10, 2.6), rgb("8a2030", "c83840", "f06858"), 0.8 - (cv.y - 9) * 0.25, 0.3)
+    cv.limb(((10, 14), (12, 12)), (1.4, 1), wood, 0.4)
+    cv.rim(NIGHT, 0.5)
+
+
+EXTRA = {
+    "wave": (26, 24, 4, lambda cv, i: wave(cv, i, FIRE)),
+    "wave_rage": (26, 24, 4, lambda cv, i: wave(cv, i, GHOST_FIRE)),
+    "marker": (48, 12, 2, marker),
+    "ghost": (24, 64, 4, ghost),
+    "spark": (16, 16, 4, spark),
+    "daze": (9, 9, 2, daze),
+    "log": (12, 22, 1, lambda cv, i: log(cv)),
+}
+
+
+def montage(path: str, rows: list) -> None:
+    """Everything as HD shows it, on a dusky ground."""
+    out = Image.new("RGB", (8 * (W + 2) * 2, len(rows) * (H + 2) * 2), (126, 62, 98))
     for y, row in enumerate(rows):
-        for x, img in enumerate(row):
-            big = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
-            mask = Image.fromarray((np.array(big).any(axis=2) * 255).astype(np.uint8))
-            out.paste(big, (x * (W + 2) * scale, y * (H + 2) * scale), mask)
-    return out
-
-
-def save(images: list, *path: str) -> None:
-    folder = os.path.join(BOSS_DIR, *path)
-    shutil.rmtree(folder, ignore_errors=True)
-    os.makedirs(folder)
-    for i, img in enumerate(images):
-        img.save(os.path.join(folder, f"{i}.png"), optimize=True)
+        x = 0
+        for root, rel in row:
+            img = Image.open(os.path.join(root, rel))
+            img = img.resize((img.width * 2, img.height * 2), 0) if root == LOW else img
+            out.paste(img, (x, y * (H + 2) * 2 + (H * 2 - img.height)), img)
+            x += img.width + 4
+    out.save(path)
 
 
 def main() -> None:
@@ -589,17 +682,26 @@ def main() -> None:
     ap.add_argument("--preview", help="also write a montage of every frame")
     args = ap.parse_args()
     rows = []
+    for root in (LOW, HIGH):
+        for name in ("gatekeeper", "gatekeeper_rage", *EXTRA):
+            shutil.rmtree(os.path.join(root, "entities", "boss", name), ignore_errors=True)
     for name, frames in poses().items():
-        calm = [oni(pose) for pose in frames]
-        rage = [oni(pose, rage=True) for pose in frames]
-        save(calm, "gatekeeper", name)
-        save(rage, "gatekeeper_rage", name)
-        rows.append(calm + rage[:1])
-    extra = {"gate": [gate()], "wave": waves(), "marker": markers(), "daze": daze_stars()}
-    for name, images in extra.items():
-        save(images, name)
+        row = []
+        for look in ("gatekeeper", "gatekeeper_rage"):
+            for i, pose in enumerate(frames):
+                path = f"entities/boss/{look}/{name}/{i}.png"
+                save(path, W, H, lambda cv, p=pose, r=look.endswith("rage"): oni(cv, p, r))
+                row.append((HIGH, path))
+        rows.append([*row[:7], (LOW, f"entities/boss/gatekeeper/{name}/0.png")])
+    row = []
+    for name, (w, h, count, draw) in EXTRA.items():
+        for i in range(count):
+            save(f"entities/boss/{name}/{i}.png", w, h, lambda cv, i=i, d=draw: d(cv, i))
+            row.append((HIGH, f"entities/boss/{name}/{i}.png"))
+    rows.append(row)
     if args.preview:
-        montage(rows + [[i for images in extra.values() for i in images]]).save(args.preview)
+        montage(args.preview, rows)
+    print("frames:", sum(len(f) for f in poses().values()) * 2)
 
 
 if __name__ == "__main__":

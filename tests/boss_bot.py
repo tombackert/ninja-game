@@ -15,7 +15,8 @@ class BossBot:
     def _look(self) -> dict:
         b = self.game.boss
         waves = [(w.x, w.direction) for w in b.waves]
-        return {"state": b.state, "x": b.x, "to": b.jump[1], "flip": b.flip, "waves": waves}
+        fires = [f.x for f in b.flames]
+        return {"state": b.state, "x": b.x, "to": b.jump[1], "flip": b.flip, "waves": waves, "fires": fires}
 
     def act(self) -> None:
         """Set this frame's input."""
@@ -44,6 +45,14 @@ class BossBot:
             if state == "charge" and 0 < gap < 74 and not p.dashing:
                 p.flip = side > 0  # through him
                 p.dash()
+        elif state == "call" or old["fires"]:  # to the nearest spot between the sparks
+            free = [
+                spot
+                for spot in range(b.arena.left + 10, b.arena.right - 10, 2)
+                if all(abs(spot - f) >= 14 for f in old["fires"]) and abs(spot - old["x"]) > 28
+            ]
+            spot = min(free, key=lambda s: abs(s - x), default=x)
+            go = 0 if abs(spot - x) < 2 else 1 if spot > x else -1
         elif state in ("rest", "recover", "aim", "crouch", "hop") and abs(x - mid) > 40:
             go = 1 if x < mid else -1
         for wx, direction in now["waves"]:

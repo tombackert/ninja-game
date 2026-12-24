@@ -50,6 +50,7 @@ class GameState(State):
         # The world as it stood at the flag (or the last death), without
         # HUD: the backdrop of the screen that follows (taken by render())
         self.level_complete_capture: pygame.Surface | None = None
+        self._game.talks = True  # somebody is here to read them (scripts/story.py)
         self._coins_at_start = self._game.cm.coins
         self._deaths_in_run = 0
         self._accum = 0.0  # placeholder for future fixed timestep accumulator
@@ -182,12 +183,16 @@ class GameState(State):
         # Reset per-frame toggles
         self.request_pause = False
         for act in actions:
-            if act == "pause_toggle":
+            if act == "pause_toggle" and self._game.talk is not None:
+                self._game.talk.skip()
+            elif act == "pause_toggle":
                 self.request_pause = True
             elif act == "debug_toggle":
                 self.perf_enabled = not self.perf_enabled
                 self.debug_overlay = self.perf_enabled  # keep alias in sync
 
+        if self._game.talk is not None:  # (`handle` turns its pages)
+            return
         # After the flag the ninja takes no more input (the run is over)
         if self._game.endpoint:
             actions = []
@@ -242,6 +247,9 @@ class GameState(State):
             if pressed and outro is not None and hasattr(outro, "hurry"):
                 outro.hurry()
             return
+        if self._game.talk is not None:
+            self._talk_keys(events)
+            return
         if self._holding():
             self._held_events.extend(events)
             return
@@ -254,6 +262,29 @@ class GameState(State):
                 km.process_events(events, on_jump=self._on_jump_press, on_dash=self._on_dash_press)
             except Exception:
                 pass
+
+    def _talk_keys(self, events) -> None:
+        """Keys during a conversation: a menu or action key goes on, and the ninja
+        keeps track of the run keys (held or let go for when it ends)."""
+        from scripts.bindings import as_key, is_key
+
+        g = self._game
+        self._input_buffer.reset()
+        for event in map(as_key, events):
+            if event.type in (pygame.KEYDOWN, pygame.KEYUP):
+                down = event.type == pygame.KEYDOWN
+                for index, side in enumerate(("left", "right")):
+                    if is_key(event.key, side):
+                        g.movement[index] = down
+                if not down:
+                    continue
+                go = event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+                if not go and not any(is_key(event.key, act) for act in ("jump", "dash", "shoot")):
+                    continue
+            elif event.type != pygame.MOUSEBUTTONDOWN:
+                continue
+            if g.talk.next() or g.talk.done:
+                g.audio.play("menu_move")
 
     def update(self, dt: float) -> None:
         """Full simulation step (logic-only; rendering handled in render()).
@@ -482,14 +513,19 @@ class GameState(State):
                 set_ws(False, 0.0)
 
     def _boss_music(self, g) -> None:
-        """A boss has his own track, from the shut gate to his last hit."""
+        """A boss has his own track, from the moment he wakes to his last hit; before that, silence."""
         boss = getattr(g, "boss", None)
         if boss is None or g.dead or not self._initialized_audio:
             return
-        if boss.fighting != self._boss_playing:
+        if boss.fighting and not boss.awake:
+            if boss.t == 1:
+                g.audio.dim_music(0.0, 30)
+            return
+        if boss.awake != self._boss_playing:
             from scripts.audio_service import BOSS_MUSIC, music_for
 
-            fighting = self._boss_playing = boss.fighting
+            fighting = self._boss_playing = boss.awake
+            g.audio.dim_music(1.0, 4)
             track = BOSS_MUSIC if fighting else music_for(g.tilemap.meta_data, level=g.level)
             g.audio.play_music(track, loops=-1, fade_ms=250 if fighting else 1500)
 
@@ -570,14 +606,19 @@ class GameState(State):
             g.sparks.append(Spark(center, k * math.pi / 7 + 0.2, 1.6 + (k % 3) * 0.8))
 
     def _hold_frame(self, g) -> bool:
-        """True while a hit-stop holds this frame (Game.hitstop counts down)."""
+        """True while a hit-stop (Game.hitstop counts down) or a conversation holds this frame."""
         now = pygame.time.get_ticks()
         if self._hold_ticks is not None:
             g.timer.adjust_for_pause(now - self._hold_ticks)
             self._hold_ticks = None
-        if getattr(g, "hitstop", 0) <= 0:
+        if g.talk is not None:
+            g.talk.update()
+            if g.talk.done:
+                g.talk = None
+        elif getattr(g, "hitstop", 0) > 0:
+            g.hitstop -= 1
+        else:
             return False
-        g.hitstop -= 1
         self._hold_ticks = now
         return True
 

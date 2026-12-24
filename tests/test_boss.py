@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 
 from game import Game  # noqa: E402
 from scripts import boss as bossfight  # noqa: E402
-from scripts.boss import HITS, HITS_PER_PHASE, INTRO, LOOKS, POSES, SOUNDS  # noqa: E402
+from scripts.boss import EFFECTS, HITS, HITS_PER_PHASE, INTRO, LOOKS, POSES, SOUNDS  # noqa: E402
 from scripts.training_env import TrainingEnv, _SilentAudio, _SilentReplay  # noqa: E402
 from tests.boss_bot import BossBot, fight  # noqa: E402
 
@@ -199,6 +199,72 @@ def test_a_training_episode_starts_before_the_fight():
     assert env.game.boss.state == "wait" and not env.game.boss_met
 
 
+def _call_fire(game):
+    """The third phase, a row of sparks on the floor."""
+    _enter_hall(game)
+    b = game.boss
+    b.hp = HITS - 2 * HITS_PER_PHASE
+    b.x = float(b.arena.right - 20)
+    b._enter("call")
+    _hold(game, 2)
+    assert b.flames
+    return b
+
+
+def test_ghost_fire_warns_first_and_leaves_room_between(game):
+    b, p = _call_fire(game), game.player
+    p.pos[0] = b.flames[0].x - p.rect().w / 2  # on a spark
+    _hold(game, bossfight.FLAME_WARN - 6)
+    assert p.lives == 3 and not any(f.burning for f in b.flames)
+    _hold(game, 14)
+    assert p.lives == 2
+
+    game.load_level(LEVEL, lives=3)
+    b, p = _call_fire(game), game.player
+    xs = sorted(f.x for f in b.flames)
+    assert all(right - left == bossfight.FLAME_GAP for left, right in zip(xs, xs[1:]))
+    p.pos[0] = (xs[0] + xs[1]) / 2 - p.rect().w / 2
+    for _ in range(bossfight.FLAME_WARN + bossfight.FLAME_BURN - 4):  # one row
+        assert len(b.flames) and p.lives == 3
+        _hold(game, 1)
+
+
+def test_a_dash_through_his_charge_leaves_a_log(game):
+    _enter_hall(game)
+    _hold(game, INTRO + 2)
+    b, p = game.boss, game.player
+    p.lives = 3
+    b.x, b.flip = float(b.arena.centerx), True
+    p.pos[0] = b.x - 60
+    b._start_charge()
+    p.flip = False
+    p.dash()
+    for _ in range(30):
+        game.step()
+        if b.log:
+            break
+    assert b.log and p.lives == 3 and "smoke" in game.audio.played
+
+
+def test_nobody_leaves_the_hall_over_its_roof(game):
+    """A ninja who wall-jumps up the hall's front does not get past him."""
+    b, p = game.boss, game.player
+    p.pos[:] = [b.arena.left - 60.0, b.arena.bottom - 15.0]
+    top = p.pos[1]
+    for frame in range(1500):
+        game.movement = [frame % 40 > 32, frame % 40 <= 32]
+        if frame % 9 == 0:
+            p.jump()
+        if frame % 50 == 0:
+            p.flip = False
+            p.dash()
+        game.step()
+        top = min(top, p.pos[1])
+        if b.fighting:
+            break
+        assert p.pos[0] < b.arena.right, "over the roof"
+
+
 def test_touching_him_costs_a_life_after_a_moment_to_step_aside(game):
     _enter_hall(game)
     b, p = game.boss, game.player
@@ -217,7 +283,7 @@ def test_every_picture_and_sound_exists(game):
     for look in LOOKS:
         for pose in POSES:
             assert game.assets[f"boss/{look}/{pose}"], (look, pose)
-    for name in ("gate", "wave", "marker", "daze"):
+    for name in EFFECTS:
         assert game.assets[f"boss/{name}"]
     for name in SOUNDS:
         assert name in SFX_NAMES and name in BASE_VOLUME
@@ -243,13 +309,36 @@ def test_he_is_drawn_in_every_state_without_touching_the_fight(game):
         if (b.state, b.phase) not in seen:
             seen.add((b.state, b.phase))
             before = dict(vars(b))
-            b.render_gates(surface, offset)
+            b.render_back(surface, offset)
+            b.render_hall(surface, offset)
             b.render(surface, offset)
+            b.render_over(surface, offset)
+            b.lights()
             hud.render(game, screen)
             assert vars(b) == before
         if b.state == "gone":
             break
     assert {s for s, _ in seen} >= {"intro", "leap", "charge", "turn", "dazed", "hurt", "roar", "defeat", "gone"}
+
+
+def test_the_picture_of_the_last_blow_does_not_shake(game, monkeypatch):
+    """A shaken still picture would show black strips at the window's edges."""
+    from scripts.renderer import Renderer
+
+    renderer, shakes = Renderer(), []
+    monkeypatch.setattr(renderer, "_present", lambda *a, **kw: shakes.append(a[6]) or False)
+    b = game.boss
+    _daze(game)
+    b._enter("defeat")
+    b.t, game.hitstop, game.screenshake = 0, 10, 16
+    assert b.finishing
+    for _ in range(5):
+        renderer.render(game, pygame.Surface((640, 360)))
+    assert shakes == [(0, 0)] * 5
+    game.hitstop = 0
+    for _ in range(5):
+        renderer.render(game, pygame.Surface((640, 360)))
+    assert any(s != (0, 0) for s in shakes)
 
 
 def test_boss_levels_stay_offline():

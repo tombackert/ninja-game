@@ -288,6 +288,8 @@ class Renderer:
         # in a row do not keep the picture jittering at full strength
         screenshake_offset = (0, 0)
         shake = getattr(game, "screenshake", 0)
+        if getattr(game, "boss", None) is not None and game.boss.finishing:
+            shake = 0  # the last blow is a still picture: a shake would bare the window's edges
         if shake:
             amp = SHAKE_PX * min(1.0, shake / 16) ** 2 * target_surface.get_width() / view_w
             screenshake_offset = (
@@ -441,7 +443,8 @@ class Renderer:
             atmosphere.grade_level(backdrop)
         # Dash afterimages: half-transparent, so after the grade (it would
         # wash them out), straight onto the level layer
-        for player in getattr(game, "players", None) or ():
+        held = getattr(game, "boss", None) is not None and game.boss.finishing  # the last blow fills the picture
+        for player in () if held else getattr(game, "players", None) or ():
             if getattr(player, "lives", 0) > 0 and hasattr(player, "render_trail"):
                 player.render_trail(backdrop, render_scroll)
         # World-space feedback popups (+1, CHECKPOINT!, BLOCKED): kept sharp above the grade

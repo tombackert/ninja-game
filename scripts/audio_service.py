@@ -61,6 +61,7 @@ SFX_NAMES = [
     "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
     # boss fights
     "boss_roar", "boss_slam", "boss_charge", "boss_guard", "boss_hurt", "boss_defeat", "gate",
+    "taiko", "bell", "ghost_fire", "blade", "smoke",
 ]  # fmt: skip
 
 # Loudness of each effect relative to the sound volume setting. Measured via
@@ -103,6 +104,11 @@ BASE_VOLUME = {
     "boss_hurt": 0.511,
     "boss_defeat": 0.994,
     "gate": 0.583,
+    "taiko": 0.84,
+    "bell": 0.177,
+    "ghost_fire": 0.201,
+    "blade": 0.239,
+    "smoke": 0.397,
 }
 
 # Ambient loop base levels relative to sound_volume
@@ -160,6 +166,7 @@ BOSS_MUSIC = "data/music/music_boss.ogg"  # while a boss fight lasts (GameState.
 WORLD_MUSIC = {
     "background-big.png": "data/music/music_sky.ogg",
     "background.png": "data/music/music_sky.ogg",
+    "background-dusk.png": "data/music/music_sky.ogg",
     "background-cave.png": "data/music/music_cave.ogg",
     "background-desert.png": "data/music/music_desert.ogg",
     "background-mars.png": "data/music/music_mars.ogg",
@@ -170,6 +177,7 @@ WORLD_MUSIC = {
 WORLD_AMBIENCE = {
     "background-big.png": "ambience_sky",
     "background.png": "ambience_sky",
+    "background-dusk.png": "ambience_sky",
     "background-cave.png": "ambience_cave",
     "background-desert.png": "ambience_desert",
     "background-mars.png": "ambience_mars",

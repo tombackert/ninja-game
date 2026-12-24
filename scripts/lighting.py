@@ -517,6 +517,9 @@ def collect_lights(
     y1 = scroll[1] + VIEW_H + CULL_MARGIN
     frame = atmosphere.frame if atmosphere is not None else getattr(game, "tick", 0)
     world = atmosphere.world if atmosphere is not None else "sky"
+    boss = getattr(game, "boss", None)
+    if boss is not None and boss.finishing:  # his picture alone fills the screen
+        return list(boss.lights())
 
     lights: List[Light] = []
 
@@ -646,6 +649,11 @@ def collect_lights(
             pulse = 0.90 + 0.10 * math.sin(frame * 0.07 + cx * 0.1)
             strength = (0.72 + 0.2 * raised) * pulse
             lights.append((cx, cy, round(radius), (255, 232, 148), strength, (0.24 + 0.16 * raised) * pulse))
+
+    # The lanterns, shots of ghost fire and blows of a boss fight
+    boss = getattr(game, "boss", None)
+    if boss is not None:
+        lights += [light for light in boss.lights() if x0 <= light[0] <= x1 and y0 <= light[1] <= y1]
 
     # 5. Coins & hearts
     cm = getattr(game, "cm", None)
