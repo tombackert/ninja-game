@@ -23,7 +23,9 @@ import json
 # 11: a wall lifts for one full kick only (scripts/wall_kick.py): both sides must
 #     simulate it, player snapshots carry ``kick_side`` and ``kick_y``;
 #     projectile snapshots carry ``max_range`` and ``traveled``
-PROTOCOL_VERSION = 11
+# 12: snapshots carry the crumbling blocks stepped on (``crumbles``), so every
+#    client shows them as the server has them
+PROTOCOL_VERSION = 12
 
 
 @dataclass

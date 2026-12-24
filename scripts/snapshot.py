@@ -127,6 +127,8 @@ class SimulationSnapshot:
     host_id: int | None = None  # authoritative player ID of the session host
     session_wins: Dict[str, int] = field(default_factory=dict)  # str(player_id) -> wins/clears
     hazard_clock: int = 0  # deterministic clock of HazardSystem (flames, moving platforms, saws)
+    # Crumbling blocks stepped on: [index into HazardSystem.crumble_keys, tick it cracked]
+    crumbles: List[List[int]] = field(default_factory=list)
 
 
 class SnapshotService:
@@ -294,6 +296,8 @@ class SnapshotService:
 
         hazards_obj = getattr(game, "hazards", None)
         hazard_clock_val = _int_attr(hazards_obj, "clock", 0) if hazards_obj is not None else 0
+        crumble_state = getattr(hazards_obj, "crumble_state", None)
+        crumbles_val = crumble_state() if callable(crumble_state) else []
 
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
@@ -318,6 +322,7 @@ class SnapshotService:
             host_id=host_id_val,
             session_wins=session_wins_val,
             hazard_clock=hazard_clock_val,
+            crumbles=crumbles_val,
         )
 
     @staticmethod
@@ -332,6 +337,9 @@ class SnapshotService:
         hazards = getattr(game, "hazards", None)
         if hazards is not None and hasattr(hazards, "sync_clock"):
             hazards.sync_clock(snapshot.hazard_clock)
+        if hazards is not None and hasattr(hazards, "load_crumble_state"):
+            hazards.load_crumble_state(snapshot.crumbles)
+            hazards.settle_crumbles()
 
         # Restore Globals
         game.dead = snapshot.dead_count
@@ -488,6 +496,7 @@ class SnapshotService:
             "host_id": snapshot.host_id,
             "session_wins": dict(snapshot.session_wins),
             "hazard_clock": snapshot.hazard_clock,
+            "crumbles": [list(c) for c in snapshot.crumbles],
         }
 
     @staticmethod
@@ -534,4 +543,5 @@ class SnapshotService:
             host_id=data.get("host_id"),
             session_wins={str(k): int(v) for k, v in data.get("session_wins", {}).items()},
             hazard_clock=data.get("hazard_clock", data.get("round_elapsed", 0)),
+            crumbles=[list(c) for c in data.get("crumbles", [])],
         )

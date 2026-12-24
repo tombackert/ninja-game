@@ -15,6 +15,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **Walls can no longer be climbed forever:** Kicking off the same wall again and again with a dash in between used to carry you up any height. Now a wall gives one full kick; the next ones from higher up lift you less, until you land, slide on a wall on the other side or jump in the air. Everything else moves as before, and every level can still be finished.
 - **No more shots from nowhere:** Enemy bullets now fly only as far as the enemy sees, a little over half a screen, and dim before they fizzle out. They used to cross almost two screens.
 - **Parries count online:** In multiplayer, a bullet you knock back with an upgraded sword now looks like yours to everyone, with the sparks and the "PARRY!" that were missing.
+- **Crumbling blocks are the same for everybody online:** In multiplayer, a crumbling block now cracks, falls away and comes back at the same moment for every player, whoever stood on it. Before, you only saw the blocks you had stepped on crumble and could stand on one your friend had already broken. Host and guests need this version to play together.
 
 ## [v3.6.6](docs/release-notes/v3.6.6.md) — 2026-12-23
 
