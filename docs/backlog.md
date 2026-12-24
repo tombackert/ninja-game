@@ -93,7 +93,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Profiling panel in the game
 
 ## Open Experiments
-- **Hand-drawn 2x art**: HD graphics (`docs/experiments/hd-graphics.md`) draws the world at twice the pixel density from machine-made twins, which round edges but add no detail. Next: art drawn at 2x (the 14x18 ninja at 28x36, tiles at 32x32), file by file via `data/images_hd/`, starting with the player and one world's tiles. The spike with hue-shifted twins is on branch `chore/hd-art-spike` (not on GitHub)
+- **Hand-drawn 2x art**: HD graphics (`docs/experiments/hd-graphics.md`) draws the world at twice the pixel density. The default ninja, the red gunner and the `grass` and `stone` ground are drawn at 2x (`data/images_hd/`); the rest are machine-made twins, which round edges but add no detail. Next: the other skins and enemies, the other worlds' ground, plants, ruins, spikes and items, then new thumbnails. The spike with hue-shifted twins is on branch `chore/hd-art-spike` (not on GitHub)
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`

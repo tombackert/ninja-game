@@ -25,7 +25,16 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 - **WebKit** (a `WKWebView`, the engine of Safari) draws it correctly, 6-7 ms a frame off and on; its clock only counts whole milliseconds.
 - **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. Shortly after a level starts, images it has not drawn leave the GPU (`GPUContext.trim`).
 
+## Art drawn at 2x
+**Branch:** `add/hd-art`. A trial: the default ninja, the red gunner, the gun, and the ground of the sky islands and caves (`grass`, `stone`).
+
+- **`data/images_hd/`** mirrors `data/images/` at twice the size. Where a file is there, it is the twin of the plain image (`hd.drawn`), everything else keeps its Scale2x twin. Images made from others at run time (mirrored, dash ghosts, white flashes, boots) make their twin from the drawn one (`hd.derive`).
+- **Figures** (`tools/gen_figures.py`): a posed skeleton per frame, drawn as shaded shapes at 40x44, and from the same poses at 20x22 for HD off and the software renderer. The frames grew by 3 px on each side and 4 px at the top for the headband; the hitbox did not change. The other skins are still made from the old ninja, now in `tools/art/ninja/`.
+- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles, looked up by position, and edges laid over it wherever a tile meets the air. It is drawn into the render chunks, so a finished chunk costs what it did before. Boulders, roots, fossils and crystals (`deep/`) are redrawn too.
+- All of it is drawn by these scripts; no art from elsewhere.
+
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
 - Lettering, menus and the figures in them stay as they were.
+- Not redrawn yet: the other skins and enemies, the other worlds' ground, pillars, ruins, plants, spikes and items. Level thumbnails and the trailer show the old art.
 - Measured on one Apple M1 only. Windows, Linux, Firefox, phones and integrated Intel graphics are open.
