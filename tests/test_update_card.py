@@ -14,7 +14,8 @@ from scripts import update_card, updater, web_runtime  # noqa: E402
 from scripts.settings import Settings, settings  # noqa: E402
 from scripts.state_manager import MenuState, StateManager  # noqa: E402
 from scripts.states.menu import WHATS_NEW_URL  # noqa: E402
-from scripts.update_card import CLOSE, NEWS, UPDATE  # noqa: E402
+from scripts.corner_card import CLOSE, PAD, WIDTH  # noqa: E402
+from scripts.update_card import NEWS, UPDATE  # noqa: E402
 from scripts.updater import Release  # noqa: E402
 
 RELEASE = Release("99.0.0", "", 100, "", "New Mars world")
@@ -171,5 +172,5 @@ def test_any_headline_fits(monkeypatch, headline) -> None:
     monkeypatch.setattr(updater, "_available", Release("99.0.0", "", 100, "", headline))
     _, menu = _shown()
     lines = menu.card._lines
-    assert 1 <= len(lines) <= update_card.MAX_LINES
-    assert all(UI.get_font(12).size(line)[0] <= update_card.WIDTH - 2 * update_card.PAD for line in lines)
+    assert 1 <= len(lines) <= update_card.UpdateCard.max_lines
+    assert all(UI.get_font(12).size(line)[0] <= WIDTH - 2 * PAD for line in lines)
