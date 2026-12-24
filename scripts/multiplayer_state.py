@@ -410,6 +410,9 @@ class MultiplayerGameState(State):
         self._local_stomped_enemies: Dict[int, int] = {}
         # Local tick -> (pos, size) of enemies the prediction stomped then (replayed as _StompGhost)
         self._predicted_stomps: Dict[int, List[Tuple[Tuple[float, float], Tuple[int, int]]]] = {}
+        # Local tick -> (tile key, hazard clock) of the crumbling blocks the prediction
+        # cracked then: put back on top of each snapshot's cracks until the server ran that input
+        self._predicted_cracks: Dict[int, List[Tuple[str, int]]] = {}
         self._enemy_prev_vy: Dict[int, float] = {}
         self._remote_prev_state: Dict[int, Tuple[int, int, int, bool]] = {}
         self._removed_collectables: set[int] = set()
@@ -795,6 +798,7 @@ class MultiplayerGameState(State):
         self._input_buffer.reset()
         self._predicted_states.clear()
         self._predicted_stomps.clear()
+        self._predicted_cracks.clear()
         # Start world music & stereo ambient soundscape for multiplayer level
         if os.environ.get("NINJA_GAME_TESTING") != "1" and hasattr(g, "audio"):
             try:
@@ -891,7 +895,7 @@ class MultiplayerGameState(State):
                     g.audio.play("swim")
                 hazards = getattr(g, "hazards", None)
                 if hazards is not None:
-                    hazards.update([], g)
+                    hazards.update([], g, occupants=self._block_occupants())
             else:
                 self._predict_local(move, actions)
                 if isinstance(local, MPPlayer) and local.pop_fx > 0:
@@ -901,6 +905,7 @@ class MultiplayerGameState(State):
             self._input_buffer.reset()
             self._predicted_states.clear()
             self._predicted_stomps.clear()
+            self._predicted_cracks.clear()
             self._predicted_projectiles.clear()
             self._client.send_input_state((False, False), [])
 
@@ -1292,10 +1297,14 @@ class MultiplayerGameState(State):
 
         movement = (int(move[1]) - int(move[0]), 0)
         # Hazards & moving platforms advance 1 tick per predicted frame for the local
-        # player only (re-synced to snapshot.round_elapsed on every authoritative snapshot)
+        # player only (re-synced to snapshot.round_elapsed on every authoritative snapshot).
+        # Only the local player cracks crumbling blocks here (the others' cracks come
+        # with the snapshots), but no block comes back into anybody.
         hazards = getattr(g, "hazards", None)
         if hazards is not None:
-            hazards.update([player], g)
+            cracked = hazards.update([player], g, occupants=self._block_occupants())
+            if cracked and self._client is not None:
+                self._record_predicted_cracks(self._client.local_tick, cracked, hazards.clock)
         was_wall_slide = bool(getattr(player, "wall_slide", False))
         # Super Star also marks touched enemies stomped (no bounce): only plain stomps are replayed
         star_before = getattr(player, "star_timer", 0)
@@ -1364,6 +1373,33 @@ class MultiplayerGameState(State):
             if reached is not None:
                 self._celebrate_checkpoint(reached)
                 self._share_checkpoint(reached)
+
+    def _block_occupants(self) -> List[Any]:
+        """Who keeps a fallen crumbling block from coming back: everybody but the
+        players in a bubble, as on the server."""
+        return [p for p in self._game.players if getattr(p, "bubble", False) is not True]
+
+    def _record_predicted_cracks(self, tick: int, keys: Sequence[str], clock: int) -> None:
+        """Remember the crumbling blocks the prediction of input `tick` cracked at hazard `clock`."""
+        if keys:
+            self._predicted_cracks[tick] = [(key, clock) for key in keys]
+        else:
+            self._predicted_cracks.pop(tick, None)
+        for old_t in [t for t in self._predicted_cracks if t < tick - 128]:
+            del self._predicted_cracks[old_t]
+
+    def _repredict_cracks(self, ack_tick: int) -> None:
+        """Put the cracks of the inputs the server has not run yet (after `ack_tick`)
+        on top of the snapshot's cracks; forget those of the inputs it has run
+        (the snapshot has them, or the server saw no step there)."""
+        hazards = getattr(self._game, "hazards", None)
+        for tick in [t for t in self._predicted_cracks if t <= ack_tick]:
+            del self._predicted_cracks[tick]
+        if hazards is None:
+            return
+        for cracks in self._predicted_cracks.values():
+            for key, start in cracks:
+                hazards.predict_crack(key, start)
 
     def _celebrate_checkpoint(self, cp: Any) -> None:
         """Sparks, chime, and popup when the local player reaches a checkpoint."""
@@ -1707,6 +1743,9 @@ class MultiplayerGameState(State):
         hazards_sync = getattr(g, "hazards", None)
         if hazards_sync is not None and hasattr(hazards_sync, "sync_clock"):
             hazards_sync.sync_clock(snapshot.hazard_clock)
+            # The server's crumbling blocks; reconciling the local player puts the
+            # cracks of its unacked inputs on top
+            hazards_sync.load_crumble_state(snapshot.crumbles, server_clock=snapshot.hazard_clock)
 
         # --- Players ---
         fresh = level_changed or not had_snapshot
@@ -1804,6 +1843,10 @@ class MultiplayerGameState(State):
             player.mp_coins = p_snap.coins
             new_players.append(player)
         g.players = new_players
+
+        # Show the crumbling blocks as they stand now (the predicted clock while playing)
+        if hazards_sync is not None and hasattr(hazards_sync, "settle_crumbles"):
+            hazards_sync.settle_crumbles(g, occupants=self._block_occupants())
 
         # Bind local player reference (camera, HUD)
         local = self._find_local_player()
@@ -1992,6 +2035,7 @@ class MultiplayerGameState(State):
                 getattr(hazards_obj, "platforms", None)
                 or getattr(hazards_obj, "saws", None)
                 or getattr(hazards_obj, "jets", None)
+                or getattr(hazards_obj, "crumble_count", 0)
             )
         )
         if (
@@ -2014,6 +2058,7 @@ class MultiplayerGameState(State):
             hazards = getattr(g, "hazards", None)
             if latest_pred is not None and hazards is not None and hasattr(hazards, "sync_clock"):
                 hazards.sync_clock(latest_pred[22])
+            self._repredict_cracks(ack_tick)
             self._stats["reconcile_error_px"] = 0.0
             self._netstats.add("reconcile_ms", (time.perf_counter() - started) * 1000.0)
             self._netstats.add("reconcile_px", 0.0)
@@ -2057,6 +2102,11 @@ class MultiplayerGameState(State):
             grapple = equipped_weapon(player) == "Grapple Hook"
             hazards = getattr(g, "hazards", None)
             use_grace = isinstance(player, Player)
+            if hazards is not None and hazards.crumble_count:
+                # Replay from the snapshot's crumbling blocks: the replay cracks the
+                # blocks of the unacked inputs again
+                self._predicted_cracks.clear()
+                hazards.settle_crumbles()
             replay_ib = InputBuffer()
             if use_grace and isinstance(ack_tick, int) and ack_tick in self._predicted_states:
                 saved_at_ack = self._predicted_states[ack_tick]
@@ -2086,6 +2136,9 @@ class MultiplayerGameState(State):
                         if getattr(hazards, "saws", None):
                             for saw in hazards.saws:
                                 saw.sync(hazards.clock)
+                        if getattr(hazards, "crumble_count", 0):
+                            cracked = hazards.step_crumbles([player], occupants=self._block_occupants())
+                            self._record_predicted_cracks(tick, cracked, hazards.clock)
                     movement = (int(move[1]) - int(move[0]), 0)
                     was_wall_slide = bool(getattr(player, "wall_slide", False))
                     if isinstance(real_enemies, list):
@@ -2134,6 +2187,7 @@ class MultiplayerGameState(State):
             self._input_buffer.reset()
             self._predicted_states.clear()
             self._predicted_stomps.clear()
+            self._predicted_cracks.clear()
             self._predicted_projectiles.clear()
             player.rolling = False
             player.roll_angle = 0.0
@@ -2231,6 +2285,7 @@ class MultiplayerGameState(State):
             self._input_buffer.reset()
             self._predicted_states.clear()
             self._predicted_stomps.clear()
+            self._predicted_cracks.clear()
             self._predicted_projectiles.clear()
             self._remote_player_buffers.pop(p_snap.id, None)
         player.bubble = p_snap.bubble

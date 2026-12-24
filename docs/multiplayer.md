@@ -245,6 +245,18 @@ Protocol decisions:
   newest snapshot by an adaptive `INTERP_DELAY` (settling down to 2 ticks ≈
   33 ms on clean 60 Hz links, growing on gaps and snapping cleanly across
   remote respawns).
+- **Crumbling blocks sync as cracks.** Snapshots carry every block stepped
+  on as `[index, tick it cracked]` (`crumbles`, index into the level's
+  crumbling blocks in position order); the fall and the return follow from
+  that tick, so a delta carries them only when a block cracks or is back.
+  The client takes the server's cracks, adds the ones its own unacked
+  inputs cracked (re-simulated in the replay), and shows the blocks at its
+  predicted hazard clock: every block falls and comes back on the same tick
+  as on the server. Only the local player cracks blocks in the prediction;
+  the others' cracks arrive with the snapshots a round trip late, which
+  shows their crack a little late but, under 500 ms ping, still before the
+  block falls (30 ticks). A block the server keeps away past
+  its time (somebody stood inside) comes back when the server says so.
 - **Collectables sync by stable ID** — extraction order from the level JSON
   (coins, then ammo) is identical on client and server.
 - **Packet sequence numbers are per peer**, so a receiver counts loss from

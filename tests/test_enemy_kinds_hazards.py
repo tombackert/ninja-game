@@ -594,6 +594,60 @@ def test_respawn_restores_fallen_blocks(game):
     assert g.tilemap.tilemap[f"5;{FLOOR}"]["variant"] == 0
 
 
+def test_crumbling_blocks_restore_from_a_snapshot(game):
+    """The cracks are world state: a snapshot taken mid-fall brings back the
+    same blocks cracked and fallen, and they come back on the same tick."""
+    from scripts.snapshot import SnapshotService
+
+    g = arena(game, {(5, FLOOR): {"type": "crumble", "variant": 0}, (6, FLOOR): {"type": "crumble", "variant": 0}})
+    hz = g.hazards
+    g.player.pos[0] = 5 * 16 + 12  # on both blocks
+    hz.update([g.player])
+    g.player.pos[0] = 0
+    for _ in range(CRUMBLE_DELAY + 5):
+        hz.update([g.player])
+    snap = SnapshotService.capture(g)
+    assert len(snap.crumbles) == 2 and set(hz.fallen) == {f"5;{FLOOR}", f"6;{FLOOR}"}
+
+    hz.restore()
+    hz.sync_clock(0)
+    assert not hz.fallen and f"5;{FLOOR}" in g.tilemap.tilemap
+
+    SnapshotService.restore(g, snap)
+    assert set(hz.fallen) == {f"5;{FLOOR}", f"6;{FLOOR}"} and f"5;{FLOOR}" not in g.tilemap.tilemap
+    back = hz.cracks[f"5;{FLOOR}"].back
+    while hz.clock < back - 1:
+        hz.update([g.player])
+    assert f"5;{FLOOR}" not in g.tilemap.tilemap
+    hz.update([g.player])
+    assert g.tilemap.tilemap[f"5;{FLOOR}"]["variant"] == 0 and not hz.cracks
+
+
+def test_client_keeps_a_block_away_while_the_server_does(game):
+    """A multiplayer client takes the server's cracks; a block the server kept
+    away past its time (somebody was inside) waits for the server to put it back."""
+    g = arena(game, {(5, FLOOR): {"type": "crumble", "variant": 0}})
+    hz = g.hazards
+    index = hz.crumble_keys.index(f"5;{FLOOR}")
+    g.player.pos[1] = 0  # nobody near the block
+
+    hz.load_crumble_state([[index, 100]], server_clock=110)
+    hz.sync_clock(140)
+    hz.settle_crumbles(occupants=[g.player])
+    assert f"5;{FLOOR}" in hz.fallen
+    hz.sync_clock(hz.cracks[f"5;{FLOOR}"].back)
+    hz.settle_crumbles(occupants=[g.player])
+    assert f"5;{FLOOR}" in g.tilemap.tilemap  # due and free: back as on the server
+
+    hz.load_crumble_state([[index, 100]], server_clock=400)  # the server still keeps it away
+    hz.sync_clock(410)
+    hz.settle_crumbles(occupants=[g.player])
+    assert f"5;{FLOOR}" in hz.fallen
+    hz.load_crumble_state([], server_clock=411)  # ... until it puts it back
+    hz.settle_crumbles(occupants=[g.player])
+    assert g.tilemap.tilemap[f"5;{FLOOR}"]["variant"] == 0
+
+
 def test_hazard_tiles_are_solid_where_they_should_be():
     tm = Tilemap(None)
     for i, t in enumerate(("crumble", "flamejet", "spikes")):

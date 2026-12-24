@@ -2033,7 +2033,7 @@ class SegmentEnv:
                 if y0 <= y < y0 + GRID_H and x0 <= x < x0 + GRID_W:
                     level = FLAME_LEVEL[jet.state(hz.clock)]
                     grid[2, y - y0, x - x0] = max(grid[2, y - y0, x - x0], level)
-            for tile, _left in hz.fallen.values():
+            for tile in hz.fallen.values():
                 x, y = tile["pos"][0] - self._ox - x0, tile["pos"][1] - self._oy - y0
                 if 0 <= y < GRID_H and 0 <= x < GRID_W:
                     grid[0, y, x] = 0.0
@@ -2093,7 +2093,7 @@ class SegmentEnv:
                             grid[2, y - y0, x - x0] = level
             if hz.fallen:
                 ox, oy = self._ox, self._oy
-                for tile, _left in hz.fallen.values():
+                for tile in hz.fallen.values():
                     x = tile["pos"][0] - ox - x0
                     y = tile["pos"][1] - oy - y0
                     if 0 <= y < GRID_H and 0 <= x < GRID_W:
