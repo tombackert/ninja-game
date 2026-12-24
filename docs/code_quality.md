@@ -49,6 +49,7 @@ Every Push and Pull Request triggers the `CI` workflow (`.github/workflows/ci.ym
 2.  **Format Check:** `black --check .`
 3.  **Type Check:** `mypy scripts`
 4.  **Test:** `pytest -q`
+5.  **Online:** `python tools/mp_e2e.py --lenient`, a real server and real games playing a level (part of the `test` check)
 
 **Policy:**
 - The main branch is protected

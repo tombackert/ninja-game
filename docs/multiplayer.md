@@ -293,13 +293,30 @@ Protocol decisions:
 ## E2E testing
 
 ```bash
-python tools/mp_e2e.py --duration 10   # real processes: server + 2 bots
+python tools/mp_e2e.py                                  # as CI runs it, but strict about speed (~50 s)
+python tools/mp_e2e.py --level 29 --mode race --seconds 40   # any other level, that long
 ```
 
-Asserts cross-client state identity per tick (delta-chain integrity), input
-application, enemy/projectile sync, 60 ticks/s server, ~60 fps clients,
-snapshot rate, RTT and ack lag, no packet loss in either direction, and
-that client reports reach the server log. `--keep-logs` retains the logs.
+A real server and real games (`app.py`, without a window) play as separate
+processes over UDP: host and friend run a level's planned route in co-op to
+the flag and begin the next level, a guest drops in halfway and leaves. Level
+23 has a crumbling block on the way; the friend follows far enough behind that
+it is back and falls once more. The test fails when
+
+- a process crashes, hangs or drops a message it could not handle,
+- a snapshot does not arrive as the server sent it (codec, delta chain),
+- a player's world differs from the server's for half a second or longer:
+  crumbling blocks, Item Blocks, banners, pickups, enemies, shots and whose
+  they are, positions, lives, coins, weapons and gear,
+- the round does not get to its end, or
+- the speed is off: 60 ticks/s, ~60 fps, RTT, ack lag, packet loss. CI only
+  shows these (`--lenient`), its runners share their processors.
+
+**New state in the world belongs into this test**: add it to `_world` in
+`tools/mp_e2e_bot.py`, and the players must agree with the server on it.
+Something that each client simulates only for itself (as crumbling blocks and
+parried bullets once were) then shows up as a difference. `--keep-logs`
+retains the logs.
 
 Windowed instances can run scripted too:
 
@@ -308,8 +325,8 @@ NINJA_MP_AUTOPILOT=runner NINJA_MP_METRICS=/tmp/a.jsonl python app.py --multipla
 ```
 
 Patterns: `runner` (moves/jumps/dashes), `shooter` (jumps/shoots), `combat` (moves/jumps/dashes/rolls/shoots).
-`mp_e2e.py` starts its server with `--start-weapon Gun` so the shooter bot
-has a weapon without finding one first (a tool option, not a game rule).
+A server started with `--start-weapon Gun` gives everybody a weapon without
+finding one first (a tool option, not a game rule).
 `NINJA_MP_METRICS` writes the client's session log to that file.
 
 To test against an emulated bad network, put `tools/mp_netem.py` between a

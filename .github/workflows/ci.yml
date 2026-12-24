@@ -47,3 +47,8 @@ jobs:
 
       - name: Run ${{ matrix.job }}
         run: tools/ci.sh ${{ matrix.job }}
+
+      # Not a job of its own: main requires `test`, so a broken online game blocks a merge
+      - name: Run online
+        if: matrix.job == 'test'
+        run: tools/ci.sh online
