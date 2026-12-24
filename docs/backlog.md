@@ -33,7 +33,7 @@
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
 
 ## Campaign, Enemies & Level Pipeline
-- Ease the difficulty jump at Root Caves, rest: level 9 is re-cast (48 -> 32 enemies, 29 -> 8 shooters, `tests/test_root_caves.py`), "Continue" after a game over and a banner halfway are in. Look at the local death log again after some play, for level 9 and for Deep Labyrinth (level 10: 34 enemies), which is now the harder of the two. Later levels only unlock by clearing them
+- Ease the difficulty jump at Root Caves, rest: level 9 is re-cast (48 -> 41 enemies, 29 -> 4 shooters, `tests/test_root_caves.py`), "Continue" after a game over and a banner halfway are in. Look at the local death log again after some play, for level 9 and for Deep Labyrinth (level 10: 34 enemies), which is now the harder of the two. Later levels only unlock by clearing them
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
 - Re-cast hand-placed finale enemies intentionally by kind (`Level.enemy(x, y, "turret")`, etc.)
 - Record human replays for hand levels 8–10 (currently untested by human replay)
