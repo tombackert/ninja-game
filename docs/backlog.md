@@ -32,6 +32,12 @@
 - Online multiplayer in the browser build; today it is desktop only, because browsers cannot open the UDP connections it uses
 - More foliage layers: add layers in front/behind the player that also sway/move but are occluded by the player/occlude the player and the level
 
+## Multiplayer
+- **Faster and smoother online play**: Find and fix what still feels laggy or jumpy on real links (prediction errors, snaps, view age, latency), measured with `tools/mp_netbench.py`. The large steps are done, see `perf/multiplayer-robustness` below
+- **World state that differs between players**: Look for more state that each client simulates only for itself, as crumbling blocks and parried bullets were
+- **Item Blocks for every player**: A Mystery Item Block opens once per round for everybody and only its opener gets a drop (`PlayerItemBlocks` in `scripts/item_blocks.py`), so the others come away empty. Let every player open each block once, with a drop from their own Armory
+- **Rework the online Shadow Duel**: Make it much better than now; settle the scope at the start
+
 ## Campaign, Enemies & Level Pipeline
 - Ease the difficulty jump at Root Caves, rest: level 9 is re-cast (48 -> 41 enemies, 29 -> 4 shooters, `tests/test_root_caves.py`), "Continue" after a game over and a banner halfway are in. Deep Labyrinth (level 10) is re-cast as well (34 -> 49 enemies, 20 -> 6 that attack from a distance) and is still the harder of the two. Look at the local death log again after some play, for both levels. Later levels only unlock by clearing them
 - Difficulty model (`tools/worlds/assess`): add an analytical exposure term for enemies and bullets alongside `tools.worlds.check --combat`
