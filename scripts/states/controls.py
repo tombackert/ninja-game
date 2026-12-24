@@ -74,6 +74,7 @@ CLICK_GUARD = 0.3
 
 
 class ControlsState(State):
+    gpu_native = True
     living_backdrop = True
     name = "ControlsState"
 

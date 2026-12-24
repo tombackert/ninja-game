@@ -37,6 +37,7 @@ import pygame
 
 from scripts import hd
 from scripts.logger import get_logger
+from scripts.settings import settings
 
 log = get_logger("gpu_renderer")
 
@@ -276,6 +277,11 @@ class GPUContext:
         self._targets[key] = surf
         return surf
 
+    def picture_surface(self, tag: str) -> "GPUSurface":
+        """A target for a picture of the whole window, as sharp as the window shows it."""
+        density = hd.DENSITY if settings.hd_graphics and not self.native else 1
+        return self.target_surface(tag, self.size, density, smooth=True)
+
     def streaming_texture(self, tag: str, size: Tuple[int, int], *, blend_mode: int = BLEND_ALPHA) -> Any:
         """Return a cached streaming ``Texture`` of ``size`` for ``tag``."""
         w, h = int(size[0]), int(size[1])
@@ -381,6 +387,12 @@ class GPUContext:
             self.renderer.clear()
         self._frame_id += 1
         self.sync_canvas_size()
+
+    def release(self, tags: Iterable[str]) -> None:
+        """Give back the render targets of ``tags``."""
+        self.bind_target(None)
+        for key in [k for k in self._targets if k[0] in tags]:
+            del self._targets[key]
 
     def trim(self, since: int) -> None:
         """Release the textures that were not drawn since frame ``since`` (``frame``)."""
@@ -715,6 +727,29 @@ class GPUSurface:
             srcrect = (srcrect[0] * k, srcrect[1] * k, srcrect[2] * k, srcrect[3] * k)
         tex.draw(srcrect=srcrect, dstrect=dstrect)
 
+    def draw_even(
+        self,
+        source: "GPUSurface",
+        dstrect: Tuple[int, int, int, int],
+        srcrect: Optional[Tuple[int, int, int, int]] = None,
+        *,
+        blend_mode: int = BLEND_NONE,
+    ) -> None:
+        """``draw_scaled`` for a picture of pixel art. A dense one whose pixels do
+        not fit whole window pixels is enlarged by a whole number first and then
+        filtered down, which keeps them even and sharp."""
+        ctx, k = self.ctx, source.density
+        size = source._size
+        src = srcrect or (0, 0, *size)
+        scale = max(dstrect[2] / src[2], dstrect[3] / src[3])
+        if self._target is None:
+            scale *= max(1.0, ctx.window.size[0] / ctx.size[0])
+        if k != 1 and scale != k:
+            large = ctx.target_surface("enlarged", size, k * math.ceil(scale / k), smooth=True)
+            large.draw_scaled(source, (0, 0, *size))
+            source = large
+        self.draw_scaled(source, dstrect, srcrect=srcrect, blend_mode=blend_mode)
+
     def draw_streaming_rect(
         self,
         tag: str,
@@ -860,6 +895,26 @@ def is_gpu_surface(surf: Any) -> bool:
     return isinstance(surf, GPUSurface)
 
 
+def small_copy(picture: Any, size: Tuple[int, int]) -> pygame.Surface:
+    """``picture`` shrunk smoothly to ``size``, in main memory (to blur it). On the
+    GPU it must be a ``smooth`` target."""
+    if not isinstance(picture, GPUSurface):
+        return pygame.transform.smoothscale(picture, size)
+    ctx, k = picture.ctx, picture.density
+    w, h = picture.get_width() * k, picture.get_height() * k
+    tags: List[str] = []
+    while not tags or (w, h) != size:
+        # Halving averages every pixel; a larger step would skip some
+        w, h = max(size[0], w // 2), max(size[1], h // 2)
+        tags.append(f"small_{w}x{h}")
+        smaller = ctx.target_surface(tags[-1], (w, h), smooth=True)
+        smaller.draw_scaled(picture, (0, 0, w, h))
+        picture = smaller
+    copy = picture.to_surface()
+    ctx.release(tags)
+    return copy
+
+
 def draw_rect(
     surf: Any,
     color: Any,
@@ -887,6 +942,29 @@ def draw_rect(
             ren.draw_rect((rx + i, ry + i, rw - 2 * i, rh - 2 * i))
     ren.draw_blend_mode = BLEND_NONE
     return pygame.Rect(rx, ry, rw, rh)
+
+
+def blit_picture(surf: Any, picture: Any, alpha: int = 255) -> None:
+    """``picture`` over all of ``surf``."""
+    if isinstance(surf, GPUSurface):
+        mode = BLEND_NONE if alpha == 255 else BLEND_ALPHA
+        surf.draw_scaled(picture, (0, 0, *surf.get_size()), blend_mode=mode, alpha=alpha)
+        return
+    picture.set_alpha(None if alpha == 255 else alpha)  # (an alpha of 255 would still be blended, at 15 times the cost)
+    if picture.get_size() == surf.get_size():
+        surf.blit(picture, (0, 0))
+    else:
+        surf.blit(pygame.transform.scale(picture, surf.get_size()), (0, 0))
+
+
+def fill_blend(surf: Any, color: Tuple[int, int, int, int]) -> None:
+    """A translucent veil of one colour over all of ``surf``."""
+    if isinstance(surf, GPUSurface):
+        surf.fill_blend(color)
+        return
+    veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+    veil.fill(color)
+    surf.blit(veil, (0, 0))
 
 
 def draw_line(

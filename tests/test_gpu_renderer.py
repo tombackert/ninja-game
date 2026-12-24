@@ -590,11 +590,9 @@ def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.
 
 
 @pytest.mark.parametrize("hd_graphics", [False, True])
-def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
+def test_gpu_subpixel_present_and_software_fallback(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
     """GPU present glides smoothly by sub-pixel scroll remainder, and non-native desktop states render via fallback."""
     from game import Game
-    from scripts.duel.duel_state import DuelSetupState
-    from scripts.multiplayer_menu import MultiplayerMenuState
     from scripts.renderer import Renderer
 
     ctx, ren = _make_ctx((1280, 720), support_min_blend=True)
@@ -615,7 +613,7 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     backdrop_tex = ctx.target_surface("world_backdrop", g.display.get_size(), density)._target
     if hd_graphics:  # enlarged by a whole number first: its pixels stay even
         k = 4
-        large_tex = ctx.target_surface("world_large", g.display.get_size(), k, smooth=True)._target
+        large_tex = ctx.target_surface("enlarged", g.display.get_size(), k, smooth=True)._target
         enlarge = [op for op in ren.ops if op[0] == "draw" and op[2] is backdrop_tex]
         assert [(op[1], op[4]) for op in enlarge] == [(large_tex, (0, 0, *g.display.get_size()))]
         density, backdrop_tex = k, large_tex
@@ -633,13 +631,14 @@ def test_gpu_subpixel_present_and_desktop_fallback_states(monkeypatch: pytest.Mo
     # Transparent where the sky shows: background and layers lie under it
     assert blend == ctx.blend_premultiplied
 
-    # 2. Desktop-only non-native states render cleanly via software fallback upload
+    # 2. A state that is not gpu_native renders in software and is uploaded
+    class Plain(State):
+        def render(self, surface: pygame.Surface) -> None:
+            assert isinstance(surface, pygame.Surface)
+
     sm = StateManager()
-    for state_cls in (MultiplayerMenuState, DuelSetupState):
-        st = state_cls()
-        assert st.gpu_native is False
-        sm.set(st)
-        sm.render(ctx.screen)
+    sm.set(Plain())
+    sm.render(ctx.screen)
     assert ("fallback_screen", 1280, 720) in ctx._streaming
 
     # 3. Open worlds draw their parallax layers at window pixels onto the frame,
@@ -763,3 +762,47 @@ def test_fullscreen_present_clears_the_letterbox_bars() -> None:
     ren.ops.clear()
     ctx.present()
     assert ren.ops == [("present",), ("clear", None, (0, 0, 0, 255))]
+
+
+def test_every_screen_draws_on_the_gpu() -> None:
+    """HD graphics need it, and a software-drawn screen uploads the whole window every frame."""
+    import scripts.duel.net_state  # noqa: F401 (defines states)
+    import scripts.multiplayer_menu
+    import scripts.multiplayer_state
+    import scripts.states.armory
+    import scripts.states.controls
+    import scripts.states.level_complete
+    import scripts.states.levels
+    import scripts.states.menu
+    import scripts.states.options
+    import scripts.states.update  # noqa: F401
+
+    def subclasses(cls: type) -> list[type]:
+        return [cls, *(c for sub in cls.__subclasses__() for c in subclasses(sub))]
+
+    states = [c for c in subclasses(State)[1:] if c.__module__.startswith("scripts.")]
+    assert len(states) > 15
+    assert [c.__name__ for c in states if not c.gpu_native] == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_duel_draws_its_world_dense_and_uploads_no_new_pictures(
+    monkeypatch: pytest.MonkeyPatch, hd_graphics: bool
+) -> None:
+    from scripts.duel.duel_state import VIEW_H, VIEW_W, DuelGameState
+
+    ctx, ren = _make_ctx((1280, 720))
+    monkeypatch.setattr(gpu_renderer, "_CTX", ctx)
+    monkeypatch.setattr(settings, "_hd_graphics", hd_graphics)
+    duel = DuelGameState(arena_id=2, showcase=True)
+    duel.render(ctx.screen)
+    density = hd.DENSITY if hd_graphics else 1
+    world = [key for key in ctx._targets if key[0] == "duel_world"]
+    assert len(world) == 1
+    target = ctx.target_surface("duel_world", (VIEW_W, VIEW_H), density)
+    assert target.density == density and target._target.size == (VIEW_W * density, VIEW_H * density)
+    assert any(key[0] == "enlarged" for key in ctx._targets) == hd_graphics
+    # The same moment again: everything it draws is on the GPU already
+    uploads = ren.from_surface_calls
+    duel.render(ctx.screen)
+    assert ren.from_surface_calls == uploads

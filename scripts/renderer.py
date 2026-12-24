@@ -816,15 +816,10 @@ class Renderer:
             src_w, src_h = min(view_w, bw), min(view_h, bh)
             dst_rect = (0, 0, size[0], size[1])
         srcrect = (0, 0, src_w, src_h)
-        world = gpu_backdrop
-        if hires and not fine and (wsx, wsy) != (density, density):
-            # The world's pixels do not fit whole window pixels: enlarged by a
-            # whole number first, then filtered down, they stay even and sharp
-            k = density * math.ceil(max(wsx, wsy) / density)
-            world = ctx.target_surface("world_large", (bw, bh), k, smooth=True)
-            world.draw_scaled(gpu_backdrop, (0, 0, bw, bh))
         blend = gpu_renderer.BLEND_NONE if sky is None else ctx.blend_premultiplied
-        frame.draw_scaled(world, dst_rect, srcrect=srcrect, blend_mode=blend)
+        # (a fine frame has twice the pixels and is itself filtered down)
+        draw = frame.draw_scaled if fine else frame.draw_even
+        draw(gpu_backdrop, dst_rect, srcrect=srcrect, blend_mode=blend)
         if sky is not None:
             sky.render_glows(frame, game.scroll, lights, view_size=(view_w, view_h))
             sky.apply_vignette(frame)

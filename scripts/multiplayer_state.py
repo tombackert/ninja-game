@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import bindings, bubble
+from scripts import bindings, bubble, gpu_renderer
 from scripts.constants import (
     AIR_TIME_FATAL,
     DASH_MIN_ACTIVE_ABS,
@@ -336,6 +336,7 @@ class _SilentAudio:
 class MultiplayerGameState(State):
     """State subclass for multiplayer client experience."""
 
+    gpu_native = True
     name = "MultiplayerGameState"
 
     def __init__(
@@ -2924,9 +2925,7 @@ class MultiplayerGameState(State):
 
         loc = LocalizationService.get()
         W, H = surface.get_size()
-        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
-        scrim.fill((8, 12, 24, 155))
-        surface.blit(scrim, (0, 0))
+        gpu_renderer.fill_blend(surface, (8, 12, 24, 155))
 
         card_w = min(460, max(280, W - 80))
         card_h = 136
@@ -3021,7 +3020,7 @@ class MultiplayerGameState(State):
         bar_r = pygame.Rect(W // 2 - bar_w // 2, 70, bar_w, bar_h)
         draw_pill(surface, bar_r, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=3, outer_border=False)
         # Goal marker on the right end
-        pygame.draw.rect(surface, COIN_GOLD, (bar_r.right - 5, bar_r.top + 2, 3, bar_h - 4))
+        gpu_renderer.draw_rect(surface, COIN_GOLD, (bar_r.right - 5, bar_r.top + 2, 3, bar_h - 4))
         # Draw remote players first, then local player on top
         ordered = sorted(g.players, key=lambda p: 1 if p.id == self._my_player_id else 0)
         inner_left = bar_r.left + 5
@@ -3033,11 +3032,11 @@ class MultiplayerGameState(State):
             col = _player_color(p.id)
             is_me = p.id == self._my_player_id
             if is_me:
-                pygame.draw.circle(surface, (255, 255, 255), (dx, dy), 5)
-                pygame.draw.circle(surface, col, (dx, dy), 3)
+                gpu_renderer.draw_circle(surface, (255, 255, 255), (dx, dy), 5)
+                gpu_renderer.draw_circle(surface, col, (dx, dy), 3)
             else:
-                pygame.draw.circle(surface, (10, 12, 20), (dx, dy), 4)
-                pygame.draw.circle(surface, col, (dx, dy), 3)
+                gpu_renderer.draw_circle(surface, (10, 12, 20), (dx, dy), 4)
+                gpu_renderer.draw_circle(surface, col, (dx, dy), 3)
 
     def _render_round_overlays(self, surface: pygame.Surface) -> None:
         """Render mode badge, lobby card, countdown, in-play host button, and results screen."""
@@ -3119,9 +3118,7 @@ class MultiplayerGameState(State):
         loc = LocalizationService.get()
         W, H = surface.get_size()
 
-        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
-        scrim.fill((8, 12, 24, 145))
-        surface.blit(scrim, (0, 0))
+        gpu_renderer.fill_blend(surface, (8, 12, 24, 145))
 
         players = list(getattr(self._game, "players", []))
         has_invite = bool(self.is_host and (self._host_code or self._host_ip))
@@ -3419,9 +3416,7 @@ class MultiplayerGameState(State):
         loc = LocalizationService.get()
         W, H = surface.get_size()
 
-        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
-        scrim.fill((10, 14, 26, 110))
-        surface.blit(scrim, (0, 0))
+        gpu_renderer.fill_blend(surface, (10, 14, 26, 110))
         lvl_label = level_name(self._game.level) if self._game else ""
         UI.draw_text_with_outline(
             surface, UI.get_font(20), f"{mode_text}  -  {lvl_label}", W // 2, H // 2 - 90, center=True, scale=2
@@ -3528,9 +3523,7 @@ class MultiplayerGameState(State):
         loc = LocalizationService.get()
         W, H = surface.get_size()
 
-        scrim = pygame.Surface((W, H), pygame.SRCALPHA)
-        scrim.fill((8, 12, 24, 165))
-        surface.blit(scrim, (0, 0))
+        gpu_renderer.fill_blend(surface, (8, 12, 24, 165))
 
         players = list(getattr(self._game, "players", []))
         visible_players = min(max(1, len(players)), 6)
@@ -3769,8 +3762,8 @@ class MultiplayerGameState(State):
             for i in range(4):
                 bh = 4 + i * 3
                 col = bar_col if i < bars else (65, 72, 88)
-                pygame.draw.rect(surface, (10, 12, 20), (bx + i * 5 - 1, base_y - bh - 1, 5, bh + 2))
-                pygame.draw.rect(surface, col, (bx + i * 5, base_y - bh, 3, bh))
+                gpu_renderer.draw_rect(surface, (10, 12, 20), (bx + i * 5 - 1, base_y - bh - 1, 5, bh + 2))
+                gpu_renderer.draw_rect(surface, col, (bx + i * 5, base_y - bh, 3, bh))
             status_x = 34
         UI.draw_text_with_outline(
             surface=surface,
