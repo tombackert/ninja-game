@@ -3,6 +3,7 @@
 import json
 import os
 
+import pygame
 import pytest
 
 from scripts import collectableManager, save_file, timer, web_runtime
@@ -164,6 +165,7 @@ class TestSettings:
 class TestBestTimes:
     @pytest.fixture(autouse=True)
     def _file(self, path, monkeypatch):
+        pygame.font.init()  # Timer loads a font; another test may not have started pygame yet
         monkeypatch.setattr(timer, "BEST_TIMES_FILE", path)
         self.path = path
 

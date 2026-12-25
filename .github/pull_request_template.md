@@ -8,6 +8,6 @@
 
 ## Checklist
 
-- [ ] `tools/ci.sh` passes locally (lint + test)
+- [ ] `tools/ci.sh` passes locally (lint + test + online)
 - [ ] New behaviour is covered by a test, or the PR says why not
 - [ ] User-facing changes have an entry under `## [Unreleased]` in `CHANGELOG.md`

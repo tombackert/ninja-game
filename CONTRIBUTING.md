@@ -22,10 +22,10 @@ ninja-game                  # play; ninja-editor opens the level editor
 ## Before you open a pull request
 
 ```bash
-tools/ci.sh                 # lint (ruff, black, mypy) + test (pytest), exactly as CI runs them
+tools/ci.sh                 # lint (ruff, black, mypy) + test (pytest) + online (a real session), exactly as CI runs them
 ```
 
-Green locally means green on GitHub. `tools/ci.sh lint` or `tools/ci.sh test` runs one job.
+Green locally means green on GitHub. `tools/ci.sh lint`, `test` or `online` runs one job.
 
 ## Pull requests
 

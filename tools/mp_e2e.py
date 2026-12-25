@@ -1,244 +1,280 @@
-"""Multiplayer end-to-end test orchestrator (real processes).
+"""The online test: a real server and real games play a level together.
 
-Spawns the dedicated server (server.py) and two headless bot clients
-(tools/mp_e2e_bot.py) as separate OS processes, lets them play a
-scripted session, then verifies correctness and performance:
+Runs the server (server.py) and the games (app.py) as processes of their own
+that talk over UDP, as in a real session (tools/mp_e2e_bot.py). In co-op, the
+host starts the round, host and friend run a level's planned route to the
+flag, the friend a few seconds behind, and they begin the next level. A guest
+drops in halfway and leaves again. The default level has a crumbling block on
+the route: each of them brings it down in turn. Fails when
 
-- Both clients connect and see each other (2 players in snapshots)
-- Cross-client consistency: for every tick both clients observed, the
-  authoritative state digests must be identical (catches delta-chain
-  corruption)
-- Movement actually happens (inputs are applied server-side)
-- Enemies are simulated and synced
-- Server holds ~60 ticks/s; clients hold ~60 fps; snapshot rate ~20/s
-- RTT stays low on loopback, no packets are lost in either direction,
-  and the per-client netcode reports reach the server's session log
+- a process crashes, hangs or drops a message it could not handle,
+- a snapshot does not arrive as the server sent it (codec, deltas),
+- a player's world is not the server's, from crumbling blocks to enemies
+  (`_world` in tools/mp_e2e_bot.py), for half a second or longer,
+- the players do not get to the next level, or no block fell on the way,
+- it does not run smoothly. With --lenient that is only shown: CI runners
+  share their processors.
+
+CI runs it (tools/ci.sh online, about a minute).
 
 Usage:
-    python tools/mp_e2e.py [--duration 10] [--port 21777] [--keep-logs]
+    python tools/mp_e2e.py
+    python tools/mp_e2e.py --level 4 --seconds 30   # any other level, that long
+    python tools/mp_e2e.py --mode race --keep-logs
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
-import os
+from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from typing import Any, Callable
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = Path(__file__).resolve().parent.parent
+BOT = ROOT / "tools" / "mp_e2e_bot.py"
+
+LEVEL = 23
+PLAYERS = ("host", "friend", "guest")
+FRIEND_BEHIND = 270  # ticks: a crumbling block is back after 209
+GUEST_JOINS, GUEST_LEAVES = 1100, 1500  # ticks into the round; the banner is up at 1035
+
+# A picture shows the own player ahead of the server (predicted) and the teammates
+# behind it (interpolated). It must match the server's worlds of that time, `since`
+# to `clock`, give or take MARGIN; a wrong guess is put right long before LASTS
+MARGIN = 10
+LASTS = 30
+NEAR_PX = 8.0  # as far as anybody gets in one tick
+WARMUP_S = 3  # samples not held against the speed: the level loads
+
+Worlds = dict[tuple[int, int], dict[int, dict[str, Any]]]  # (level, round) -> hazard clock -> the note
 
 
-def run(duration: float, port: int, keep_logs: bool, level: int = 3) -> int:
-    tmp = tempfile.mkdtemp(prefix="mp_e2e_")
-    server_metrics = os.path.join(tmp, "server_metrics.jsonl")
-    report_a = os.path.join(tmp, "botA.json")
-    report_b = os.path.join(tmp, "botB.json")
-    server_log = open(os.path.join(tmp, "server.log"), "w")
+# --- Playing ---------------------------------------------------------------------------
 
-    print(f"[e2e] logs in {tmp}")
 
-    server = subprocess.Popen(
-        [
-            sys.executable,
-            "server.py",
-            "--port",
-            str(port),
-            "--level",
-            str(level),
-            "--countdown",
-            "0",
-            "--auto-start",
-            # Weapons come from Item Blocks; the shooter bot needs one at once
-            "--start-weapon",
-            "Gun",
-            "--metrics-file",
-            server_metrics,
-        ],
-        cwd=REPO,
-        stdout=server_log,
-        stderr=subprocess.STDOUT,
-    )
+class Stopped(Exception):
+    """The session could not be played to its end."""
+
+
+def play(logs: Path, args: argparse.Namespace) -> str:
+    """Run the session. Returns what stopped it, "" if nothing did."""
+    procs: dict[str, subprocess.Popen] = {}
+
+    def start(name: str, *command: str) -> None:
+        with open(logs / f"{name}.out", "w") as out:
+            role = "server" if name == "server" else "player"
+            command = (sys.executable, str(BOT), role, "--log", str(logs / f"{name}.jsonl"), *command)
+            procs[name] = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
+
+    def said(text: str) -> bool:
+        return text in (logs / "server.out").read_text()
+
+    def wait_for(done: Callable[[], bool], what: str) -> None:
+        while not done():
+            for name, proc in procs.items():
+                if proc.poll() or (name == "server" and proc.poll() is not None):
+                    raise Stopped(f"{name} crashed (exit code {proc.poll()})")
+            if time.monotonic() > deadline:
+                raise Stopped(f"timed out waiting for {what}")
+            time.sleep(0.05)
+
+    port = ("--port", str(args.port))
+    metrics = {name: ("--metrics-file", str(logs / f"{name}-net.jsonl")) for name in ("server", *PLAYERS)}
+    deadline = time.monotonic() + 60 + (args.seconds or 90)
     try:
-        time.sleep(1.0)  # server boot
-        if server.poll() is not None:
-            print("[e2e] FAIL: server exited early")
-            return 1
-
-        bots = []
-        for name, pattern, report in (
-            ("BotA", "runner", report_a),
-            ("BotB", "shooter", report_b),
-        ):
-            bots.append(
-                subprocess.Popen(
-                    [
-                        sys.executable,
-                        "tools/mp_e2e_bot.py",
-                        "--port",
-                        str(port),
-                        "--name",
-                        name,
-                        "--pattern",
-                        pattern,
-                        "--duration",
-                        str(duration),
-                        "--report",
-                        report,
-                    ],
-                    cwd=REPO,
-                )
-            )
-
-        for b in bots:
-            b.wait(timeout=duration + 30)
+        game = ("--level", str(args.level), "--mode", args.mode, "--countdown", "1", "--start-weapon", "Gun")
+        start("server", "--", *port, *game, *metrics["server"])
+        wait_for(lambda: said("Server started"), "the server")
+        for name in PLAYERS:
+            behind, leave = 0, args.seconds * 60
+            if name == "friend":
+                behind = FRIEND_BEHIND
+            elif name == "guest":
+                leave = GUEST_LEAVES
+                wait_for(lambda: _clock(logs / "server.jsonl") >= GUEST_JOINS, "the round to get going")
+            user = ("--name", name.capitalize(), "--user-dir", str(logs / f"{name}-user"))
+            start(name, *port, *user, *metrics[name], "--behind", str(behind), "--leave-at", str(leave))
+            wait_for(lambda: said(f"'{name.capitalize()}' (ID"), f"the {name} to join")  # the first is the host
+        for name in PLAYERS:
+            wait_for(lambda: procs[name].poll() == 0, f"the {name} to finish")
+        procs["server"].terminate()
+        if code := procs["server"].wait(timeout=10):
+            raise Stopped(f"server crashed on the way out (exit code {code})")
+    except Stopped as problem:
+        return str(problem)
     finally:
-        server.terminate()
+        for proc in procs.values():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    return ""
+
+
+# --- Comparing the worlds ----------------------------------------------------------------
+
+
+def same(a: Any, b: Any) -> bool:
+    if isinstance(a, dict) and isinstance(b, dict):  # positions
+        return abs(a["x"] - b["x"]) <= NEAR_PX and abs(a["y"] - b["y"]) <= NEAR_PX
+    return a == b
+
+
+def differences(server: Worlds, player: Worlds) -> list[str]:
+    """What the player's world showed for LASTS ticks that the server's did not
+    have at that time, or the other way round."""
+    found = {}
+    for (level, round_number), moments in player.items():
+        truth = server.get((level, round_number), {})
+        wrong_since: dict[str, int] = {}
+        for clock, moment in sorted(moments.items()):
+            shown = moment["state"]
+            times = range(moment["since"] - MARGIN, clock + MARGIN + 1)
+            near = [truth[t]["state"] for t in times if t in truth]
+            if not near:
+                continue
+            wrong_since = {
+                name: wrong_since.get(name, clock)
+                for name in shown.keys() | near[-1].keys()
+                if not any(same(shown.get(name), world.get(name)) for world in near)
+            }
+            for name, start in wrong_since.items():
+                if clock - start >= LASTS:
+                    what = f"{name}: {shown.get(name)} instead of {near[-1].get(name)}"
+                    found[level, name, start] = f"level {level}, {what} from tick {start} to {clock}"
+    return list(found.values())
+
+
+def _lines(path: Path) -> list[dict[str, Any]]:
+    """A process's notes; the last line may be cut off when it was ended."""
+    lines = []
+    for line in path.read_text().splitlines() if path.exists() else []:
         try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-        server_log.close()
+            lines.append(json.loads(line))
+        except ValueError:
+            break
+    return lines
 
-    # ---------------- Analysis ----------------
-    with open(report_a) as f:
-        a = json.load(f)
-    with open(report_b) as f:
-        b = json.load(f)
-    server_records = []
-    if os.path.exists(server_metrics):
-        with open(server_metrics) as f:
-            server_records = [json.loads(line) for line in f if line.strip()]
-    server_samples = [r for r in server_records if r.get("type") == "sample"]
 
-    failures: list[str] = []
+def _clock(path: Path) -> int:
+    """How far the round is, from the end of the server's notes (they grow fast)."""
+    if not path.exists():
+        return 0
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - 20_000))
+        clocks = re.findall(rb'"clock":(\d+)', f.read())
+    return int(clocks[-1]) if clocks else 0
 
-    def check(cond: bool, label: str, detail: str = "") -> None:
-        status = "ok" if cond else "FAIL"
-        print(f"[e2e] {status:4} {label} {detail}")
-        if not cond:
-            failures.append(label)
 
-    # Connectivity
-    check(a["connected"] and b["connected"], "both clients connected", f"(ids {a['player_id']}, {b['player_id']})")
+def _notes(path: Path) -> tuple[Worlds, dict[int, int]]:
+    """(worlds, fingerprints of the snapshots by server tick)"""
+    worlds: Worlds = defaultdict(dict)
+    snapshots = {}
+    for line in _lines(path):
+        if line["type"] == "world":
+            worlds[line["level"], line["round"]][line["clock"]] = line
+        else:
+            snapshots[line["tick"]] = line["crc"]
+    return worlds, snapshots
 
-    # Both see two players in their final snapshots
-    def last_snap(r):
-        return r["snapshots"][-1] if r["snapshots"] else {"players": {}, "enemies": {}}
 
-    check(len(last_snap(a)["players"]) == 2, "client A sees 2 players")
-    check(len(last_snap(b)["players"]) == 2, "client B sees 2 players")
+# --- The verdict --------------------------------------------------------------------------
 
-    # Cross-client consistency at common ticks (delta-chain integrity)
-    digests_a = {s["tick"]: s for s in a["snapshots"]}
-    digests_b = {s["tick"]: s for s in b["snapshots"]}
-    common = sorted(set(digests_a) & set(digests_b))
-    mismatches = [t for t in common if digests_a[t] != digests_b[t]]
-    check(len(common) >= 20, "enough common snapshot ticks", f"({len(common)})")
-    check(
-        not mismatches,
-        "cross-client state identical at common ticks",
-        f"({len(mismatches)} mismatches of {len(common)})" if mismatches else f"({len(common)} ticks)",
-    )
 
-    # Movement: BotA (runner) must move horizontally over the session
-    pid_a = str(a["player_id"])
-    xs = [s["players"][pid_a][0] for s in a["snapshots"] if pid_a in s["players"]]
-    check(
-        len(xs) > 10 and (max(xs) - min(xs)) > 30,
-        "runner bot moved via networked inputs",
-        f"(x range {min(xs):.0f}..{max(xs):.0f})" if xs else "(no data)",
-    )
+class Report:
+    def __init__(self) -> None:
+        self.failed = 0
 
-    # Enemies simulated and synced
-    enemy_counts = [len(s["enemies"]) for s in a["snapshots"]]
-    check(
-        enemy_counts and max(enemy_counts) > 0,
-        "enemies present in snapshots",
-        f"(max {max(enemy_counts) if enemy_counts else 0})",
-    )
+    def check(self, ok: bool, what: str, detail: str = "", counts: bool = True) -> None:
+        print(f"  {'ok  ' if ok else 'FAIL' if counts else 'slow'} {what}{f' ({detail})' if detail else ''}")
+        self.failed += counts and not ok
 
-    # Projectiles appeared (BotB shoots)
-    proj_max = max((s["projectiles"] for s in b["snapshots"]), default=0)
-    check(proj_max > 0, "projectiles synced", f"(max {proj_max})")
 
-    # Performance: snapshot rate, client fps, rtt, ack lag
-    check(a["snapshot_rate"] >= 15, "client A snapshot rate >= 15/s", f"({a['snapshot_rate']}/s)")
-    check(b["snapshot_rate"] >= 15, "client B snapshot rate >= 15/s", f"({b['snapshot_rate']}/s)")
-    check(a["fps"] >= 55, "bot A frame rate >= 55", f"({a['fps']})")
-    rtts = [r for r in a["rtt_samples"] + b["rtt_samples"] if r > 0]
-    check(
-        bool(rtts) and max(rtts) < 50, "RTT < 50ms on loopback", f"(max {max(rtts):.1f}ms)" if rtts else "(no samples)"
-    )
-    ack_lags = a["ack_lag_samples"] + b["ack_lag_samples"]
-    check(
-        bool(ack_lags) and max(ack_lags) <= 30,
-        "input ack lag <= 30 ticks",
-        f"(max {max(ack_lags) if ack_lags else '?'} ticks)",
-    )
+def judge(logs: Path, args: argparse.Namespace, report: Report) -> None:
+    server, sent = _notes(logs / "server.jsonl")
+    for name in PLAYERS:
+        worlds, received = _notes(logs / f"{name}.jsonl")
+        broken = [tick for tick, crc in received.items() if tick in sent and crc != sent[tick]]
+        detail = f"{len(received)} snapshots" + (f", {len(broken)} differ, first at tick {broken[0]}" if broken else "")
+        report.check(bool(received) and not broken, f"{name}: snapshots arrive as they were sent", detail)
+        wrong = differences(server, worlds)
+        samples = sum(map(len, worlds.values()))
+        report.check(samples > 0 and not wrong, f"{name}: sees the server's world", f"{samples} moments compared")
+        for line in wrong[:20]:
+            print(f"         {line}")
+        if len(wrong) > 20:
+            print(f"         ... and {len(wrong) - 20} more")
 
-    # Netcode health (netstats): per-snapshot RTT, loss in both directions
-    net = a["net_samples"] + b["net_samples"]
-    rtt_p95 = [s["rtt_ms_p95"] for s in net if "rtt_ms_p95" in s]
-    check(
-        bool(rtt_p95) and max(rtt_p95) < 50,
-        "per-snapshot RTT p95 < 50ms on loopback",
-        f"(max {max(rtt_p95):.2f}ms)" if rtt_p95 else "(no samples)",
-    )
-    s2c_lost = a["link_totals"]["lost"] + b["link_totals"]["lost"]
-    check(s2c_lost == 0, "no server->client packet loss on loopback", f"({s2c_lost} lost)")
+    if not args.seconds:  # the session is only worth something if it went as planned
+        first = [
+            note["state"] for (level, _), notes in server.items() if level == args.level for note in notes.values()
+        ]
+        fell = {
+            name for state in first for name, value in state.items() if name.startswith("crumble") and value == "gone"
+        }
+        report.check(bool(fell), "a crumbling block fell", ", ".join(sorted(fell)))
+        report.check(any(state["finished"] == [1, 2] for state in first), "host and friend reached the flag")
+        report.check(len(server) == 2, "the next level began", ", ".join(f"level {level}" for level, _ in server))
 
-    # Server performance
-    if server_samples:
-        rates = [s["tick_rate"] for s in server_samples[1:]] or [0]
-        p95s = [s["tick_ms_p95"] for s in server_samples]
-        sizes = [s["snapshot_bytes_last"] for s in server_samples if s.get("snapshot_bytes_last")]
-        check(min(rates) >= 58, "server tick rate >= 58/s", f"(min {min(rates)})")
-        check(max(p95s) < 12, "server tick p95 < 12ms", f"(max {max(p95s):.2f}ms)")
-        if sizes:
-            print(f"[e2e] info full-snapshot size ~{max(sizes)} bytes")
+    logs_net = {name: _lines(logs / f"{name}-net.jsonl") for name in ("server", *PLAYERS)}
+    for name, lines in logs_net.items():
+        dropped = sum(line["counts"].get("bad_messages", 0) for line in lines if line["type"] == "summary")
+        report.check(not dropped, f"{name}: understood every message", f"{dropped} dropped" if dropped else "")
 
-        peers = [p for s in server_samples for p in s.get("peers", {}).values()]
-        c2s_lost = sum(p["link"]["lost"] for p in peers)
-        check(c2s_lost == 0, "no client->server packet loss on loopback", f"({c2s_lost} lost)")
-        check(
-            any(p.get("client") for p in peers),
-            "client netcode reports reach the server log",
-        )
-        if peers:
-            starved = max(p["starved_pct"] for p in peers)
-            burst = max(p["burst_pct"] for p in peers)
-            print(f"[e2e] info server ticks without a new input: max {starved}%, with 2+ inputs: max {burst}%")
-        rtt_p50 = [s["rtt_ms_p50"] for s in net if "rtt_ms_p50" in s]
-        jitter = [s["link_jitter_ms"] for s in net]
-        if rtt_p50:
-            print(
-                f"[e2e] info RTT p50 {sorted(rtt_p50)[len(rtt_p50) // 2]:.2f}ms, " f"s2c jitter max {max(jitter):.2f}ms"
-            )
-        delta_p95 = [s["delta_bytes_p95"] for s in server_samples if "delta_bytes_p95" in s]
-        if delta_p95:
-            print(f"[e2e] info delta snapshot p95 up to {max(delta_p95):.0f} bytes")
-    else:
-        check(False, "server metrics recorded")
+    def speed(ok: bool, what: str, detail: str) -> None:
+        report.check(ok, what, detail, counts=not args.lenient)
 
-    print(f"[e2e] {'PASS' if not failures else 'FAIL'} ({len(failures)} failures)")
-    if not keep_logs and not failures:
-        import shutil
-
-        shutil.rmtree(tmp, ignore_errors=True)
-    return 0 if not failures else 1
+    ticking = [line for line in logs_net["server"] if line["type"] == "sample"][WARMUP_S:]
+    if ticking:
+        rate, tick_ms = min(s["tick_rate"] for s in ticking), max(s["tick_ms_p95"] for s in ticking)
+        speed(rate >= 58 and tick_ms < 12, "server: 60 ticks a second", f"at least {rate}, p95 up to {tick_ms:.1f} ms")
+    for name in PLAYERS:
+        samples = [line for line in logs_net[name] if line["type"] == "sample"][WARMUP_S:]
+        if not samples:
+            continue
+        fps = sorted(s["fps"] for s in samples)[len(samples) // 2]
+        speed(fps >= 55, f"{name}: 60 pictures a second", f"{fps:.0f}")
+        rtt = max(s.get("rtt_ms_p95", 0.0) for s in samples)
+        speed(rtt < 50, f"{name}: answers within 50 ms", f"p95 up to {rtt:.1f} ms")
+        behind = max(s["ack_lag"] for s in samples)
+        speed(behind <= 30, f"{name}: the server keeps up with the inputs", f"at most {behind} ticks behind")
+        lost = sum(s["link_lost"] for s in samples)
+        speed(lost == 0, f"{name}: no packet lost", f"{lost} lost")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--duration", type=float, default=10.0)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--level", type=int, default=LEVEL)
+    parser.add_argument("--mode", choices=("coop", "race"), default="coop")
+    parser.add_argument("--seconds", type=int, default=0, help="play that long (default: to the next level)")
     parser.add_argument("--port", type=int, default=21777)
-    parser.add_argument("--level", type=int, default=3)
+    parser.add_argument("--lenient", action="store_true", help="show the speed, but do not fail on it")
     parser.add_argument("--keep-logs", action="store_true")
     args = parser.parse_args()
-    return run(args.duration, args.port, args.keep_logs, level=args.level)
+
+    logs = Path(tempfile.mkdtemp(prefix="mp_e2e_"))
+    print(f"Online test: level {args.level}, {args.mode}, logs in {logs}")
+    report = Report()
+    problem = play(logs, args)
+    report.check(not problem, "server and players run without a crash", problem)
+    if problem:
+        for name in ("server", *PLAYERS):
+            out = logs / f"{name}.out"
+            text = out.read_text() if out.exists() else ""
+            if "Traceback" in text or problem.startswith(name):
+                print(f"--- the end of {out.name}\n{chr(10).join(text.splitlines()[-40:])}\n---")
+    if "crashed" not in problem:
+        judge(logs, args, report)
+    print(f"Online test: {f'{report.failed} checks failed' if report.failed else 'passed'}")
+    if not args.keep_logs and not report.failed:
+        shutil.rmtree(logs, ignore_errors=True)
+    return 1 if report.failed else 0
 
 
 if __name__ == "__main__":
