@@ -9,6 +9,7 @@ is uploaded, once:
 - art drawn at that density (data/images_hd/, the same path as in data/images/,
   twice the size; AssetManager hands it to `drawn`): that picture, turned,
   flipped or tinted like the art (`derive`);
+- pictures drawn in code (`painted`): drawn again, at that density;
 - other art: Scale2x (EPX), which rounds staircase edges without blur or new
   colours;
 - light (drawn with a blend flag: glows, light pools, the vignette): as it is,
@@ -72,6 +73,14 @@ def derive(
     return out
 
 
+def painted(paint: Callable[..., pygame.Surface], *args) -> pygame.Surface:
+    """A picture drawn in code: `paint(k, *args)` draws it at `k` pixels per game
+    pixel, now at 1 and at `DENSITY` when it is first shown with HD graphics."""
+    out = paint(1, *args)
+    _DRAWN[out] = lambda: paint(DENSITY, *args)
+    return out
+
+
 def drawn_twin(art: pygame.Surface) -> Optional[pygame.Surface]:
     """The twin of `art` if it was drawn, None if it is machine-made."""
     return twin(art) if art in _DRAWN else None
@@ -105,4 +114,4 @@ def texture_source(surf: pygame.Surface) -> Tuple[pygame.Surface, int]:
     return _TWINS.get(surf) or _make(surf), DENSITY
 
 
-__all__ = ["DENSITY", "DenseSurface", "derive", "drawn", "drawn_twin", "plain", "texture_source", "twin"]
+__all__ = ["DENSITY", "DenseSurface", "derive", "drawn", "drawn_twin", "painted", "plain", "texture_source", "twin"]

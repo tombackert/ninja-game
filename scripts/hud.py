@@ -127,7 +127,7 @@ def preload_hud_assets(weapon_idx: Optional[int] = None, gear_idx: Optional[int]
 
     for variant in ("normal", "gold", "empty", "flash"):
         _load_icon("gear/heart.png", 9, 8, variant)
-    _load_icon("collectables/coin/0.png", 9, 9, "normal")
+    _load_icon("gear/coin/0.png", 9, 9, "normal")
     _load_icon("gear/super_star.png", 10, 10, "normal")
     if isinstance(weapon_idx, int) and 0 <= weapon_idx < len(CollectableManager.WEAPONS):
         wname = CollectableManager.WEAPONS[weapon_idx]
@@ -417,7 +417,7 @@ class GameHUD:
         heart_gold = _load_icon("gear/heart.png", 9, 8, "gold")
         heart_empty = _load_icon("gear/heart.png", 9, 8, "empty")
         heart_flash = _load_icon("gear/heart.png", 9, 8, "flash")
-        coin_icon = _load_icon("collectables/coin/0.png", 9, 9, "normal")
+        coin_icon = _load_icon("gear/coin/0.png", 9, 9, "normal")
 
         x = self.MARGIN_X
         y = self.MARGIN_Y

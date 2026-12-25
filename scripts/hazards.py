@@ -39,7 +39,7 @@ from typing import Iterable, Sequence
 
 import pygame
 
-from scripts import gpu_renderer
+from scripts import gpu_renderer, hd
 
 from scripts.constants import (
     DASH_MIN_ACTIVE_ABS,
@@ -88,6 +88,7 @@ FLAME_ON = 48
 FLAME_WARN = 24  # frames of flicker before it fires (harmless)
 
 FLAME_OUTER = (232, 106, 36)
+FLAME_EDGE = (250, 156, 48)
 FLAME_INNER = (252, 206, 84)
 FLAME_CORE = (255, 246, 214)
 SMOKE = (70, 64, 80)
@@ -107,6 +108,9 @@ SPRING_BASE_COL = (57, 58, 86)
 
 # Cached pre-assembled moving platform surfaces keyed by (width_tiles, parts_id)
 _PLATFORM_SURF_CACHE: dict[tuple[int, int], pygame.Surface] = {}
+# The jets' flames by (facing, length in px, step of the flicker)
+_FLAMES: dict[tuple[int, int, int], pygame.Surface] = {}
+FLAME_STEPS = 12
 
 
 def oscillation(tick: int, period: int, phase: int = 0, motion: str = "sine") -> float:
@@ -501,27 +505,59 @@ def _assemble_platform_surface(width_tiles: int, parts: list | None, ts: int = 1
 
     w = width_tiles * ts
     h = PLATFORM_HEIGHT
-    surf = pygame.Surface((w, h), pygame.SRCALPHA)
-    if parts and len(parts) >= 3:
-        left_img, mid_img, right_img = parts[0], parts[1], parts[2]
-        if width_tiles == 1:
-            surf.blit(mid_img, (0, 0))
+
+    def assemble(k: int) -> pygame.Surface:
+        surf = pygame.Surface((w * k, h * k), pygame.SRCALPHA)
+        if parts and len(parts) >= 3:
+            left, mid, right = parts[:3] if k == 1 else [hd.twin(part) for part in parts[:3]]
+            for i in range(width_tiles):
+                part = mid if 0 < i < width_tiles - 1 or width_tiles == 1 else right if i else left
+                surf.blit(part, (i * ts * k, 0))
         else:
-            surf.blit(left_img, (0, 0))
-            for i in range(1, width_tiles - 1):
-                surf.blit(mid_img, (i * ts, 0))
-            surf.blit(right_img, ((width_tiles - 1) * ts, 0))
-    else:
-        surf.fill(PLAT_DARK, (0, 0, w, h))
-        surf.fill(PLAT_BODY, (1, 1, w - 2, h - 2))
-        surf.fill(PLAT_TOP, (1, 1, w - 2, 2))
-        surf.fill(PLAT_GLOW, (3, h - 2, max(2, w - 6), 1))
-    if pygame.display.get_surface() is not None:
-        surf = surf.convert_alpha()
+            surf.fill(PLAT_DARK, (0, 0, w * k, h * k))
+            surf.fill(PLAT_BODY, (k, k, (w - 2) * k, (h - 2) * k))
+            surf.fill(PLAT_TOP, (k, k, (w - 2) * k, 2 * k))
+            surf.fill(PLAT_GLOW, (3 * k, (h - 2) * k, max(2, w - 6) * k, k))
+        return surf if pygame.display.get_surface() is None else surf.convert_alpha()
+
+    surf = hd.painted(assemble)
     if len(_PLATFORM_SURF_CACHE) > 64:
         _PLATFORM_SURF_CACHE.clear()
     _PLATFORM_SURF_CACHE[key] = surf
     return surf
+
+
+def _flame_picture(facing: int, length: int, step: int) -> pygame.Surface:
+    """A jet's flame `length` px long, at one step of its flicker."""
+    key = (facing, length, step)
+    img = _FLAMES.get(key)
+    if img is None:
+        img = _FLAMES[key] = hd.painted(_paint_flame, *key)
+    return img
+
+
+def _paint_flame(k: int, facing: int, length: int, step: int) -> pygame.Surface:
+    """Tongues of fire running out of the nozzle, torn off toward the tip."""
+    wide = FLAME_WIDTH + 6
+    surf = pygame.Surface((wide * k, length * k), pygame.SRCALPHA)
+    turn = math.tau * step / FLAME_STEPS
+    for row in range(length * k):
+        out = (row + 0.5) / k  # px from the nozzle
+        far = out / length
+        half = FLAME_WIDTH / 2 * (1 - far**2.2) ** 0.6 * (0.72 + 0.28 * min(1.0, out / 5))
+        mid = wide / 2 + 1.7 * far * math.sin(out * 0.21 - turn) + 0.7 * far * math.sin(out * 0.43 - 2 * turn + 1)
+        ends = [
+            half * (1 + 0.32 * (0.3 + far) * math.sin(out * 0.5 - 2 * turn + side) + 0.12 * math.sin(out - 3 * turn))
+            for side in (-1.3, 1.3)
+        ]
+        for cool, color in ((0.0, FLAME_OUTER), (0.17, FLAME_EDGE), (0.36, FLAME_INNER), (0.62, FLAME_CORE)):
+            share = 1 - cool / (1.15 - 0.75 * far)  # how far out it is hot enough
+            left, right = round((mid - ends[0] * share) * k), round((mid + ends[1] * share) * k)
+            if right > left:
+                surf.fill(color, (left, length * k - 1 - row, right - left, 1))
+    if facing == UP:
+        return surf
+    return pygame.transform.rotate(surf, {DOWN: 180, LEFT: 90, RIGHT: -90}[facing])
 
 
 class Crack:
@@ -1267,22 +1303,11 @@ class HazardSystem:
     def _draw_flame(self, surf, jet: FlameJet, offset, tick: int) -> None:
         if not jet.cells:
             return
-        ts = self.ts
         dx, dy = FACING.get(jet.facing, FACING[UP])
-        length = len(jet.cells) * ts
+        length = len(jet.cells) * self.ts
         cx, cy = self._mouth(jet, offset)
-        for step in range(0, length, 2):
-            # the flame narrows toward its tip and wavers with the tick
-            frac = step / length
-            wave = ((tick // 2 + step // 4) % 3) - 1
-            half_outer = max(1, int((FLAME_WIDTH / 2) * (1 - 0.55 * frac)) + wave)
-            half_inner = max(0, half_outer - 2)
-            half_core = max(0, half_outer - 4)
-            px, py = cx + dx * step, cy + dy * step
-            for half, color in ((half_outer, FLAME_OUTER), (half_inner, FLAME_INNER), (half_core, FLAME_CORE)):
-                if half <= 0:
-                    continue
-                if dy:
-                    surf.fill(color, (int(px - half), int(py) - (1 if dy < 0 else 0), half * 2, 2))
-                else:
-                    surf.fill(color, (int(px) - (1 if dx < 0 else 0), int(py - half), 2, half * 2))
+        img = _flame_picture(jet.facing, length, tick // 2 % FLAME_STEPS)
+        w, h = img.get_size()
+        x = cx - w / 2 if dy else cx if dx > 0 else cx - w
+        y = cy - h / 2 if dx else cy if dy > 0 else cy - h
+        surf.blit(img, (int(x), int(y)))
