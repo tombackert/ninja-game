@@ -555,6 +555,7 @@ def test_desktop_gpu_fullscreen_vsync_fallback_and_shutdown(monkeypatch: pytest.
     monkeypatch.setattr(web_runtime, "is_web", lambda: False)
     monkeypatch.delenv("NINJA_GPU", raising=False)
     gpu_renderer.shutdown()
+    pygame.display.init()  # as in the game: without a display, shutdown() has no window left to destroy
 
     try:
         # 1. Initial windowed open enables VSync and keeps logical_size
