@@ -7,6 +7,7 @@ import os
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame
+import pytest
 
 from scripts import dressing
 from scripts.hints import active_hint
@@ -123,3 +124,24 @@ def test_active_hint_by_the_players_tile():
     assert active_hint(_Map(), _Player(80, 10)) == "hint.jump"
     assert active_hint(_Map(), _Player(200, 10)) is None
     assert active_hint(object(), _Player(10, 10)) is None  # a map without hints
+
+
+@pytest.mark.parametrize("world", dressing.DRY_WORLDS)
+@pytest.mark.parametrize("kind", ["stone", "reef"])
+def test_nothing_green_grows_in_the_dry_worlds(world, kind):
+    """Moss, weed and coral belong to the green worlds, also where their rock is used elsewhere."""
+
+    def green(sprite):
+        w, h = sprite.get_size()
+        colors = [sprite.get_at((x, y)) for x in range(w) for y in range(h)]
+        return sum(c.a > 0 and c.g > c.r + 12 and c.g > c.b + 12 for c in colors)
+
+    def shown(world):
+        tops = {dressing.top_choice(kind, pick, world) for pick in range(512)}
+        unders = {dressing.under_choice(kind, pick, world) for pick in range(512)}
+        assert not any(art[0] == "decor" for art in tops) or world == "sky"
+        sprites = [dressing.top_frame(kind, art[2]) for art in tops if art[0] == "top"]
+        return sprites + [dressing.under_sprite(kind, art[2]) for art in unders]
+
+    assert any(green(s) for s in shown("sky"))
+    assert not any(green(s) for s in shown(world))

@@ -460,7 +460,7 @@ class DecorPlan:
                     if below:
                         pick = under_pick_at(kind, True, tx, ty)
                         if pick >= 0:
-                            out.append(Prop("under", tx, ty, tx * TS, ty * TS + TS - 1, 16, 16, ("under", kind, pick)))
+                            out.append(self._under(kind, pick, tx, ty))
             return out
 
         solid_types = _physics_tiles()
@@ -487,7 +487,7 @@ class DecorPlan:
                         out.append(self._torch(tx, ty))
                 pick = under_pick_at(kind, below, tx, ty)
                 if pick >= 0:
-                    out.append(Prop("under", tx, ty, tx * TS, ty * TS + TS - 1, 16, 16, ("under", kind, pick)))
+                    out.append(self._under(kind, pick, tx, ty))
         return out
 
     def _tree(self, tx: int, ty: int) -> Prop:
@@ -529,7 +529,7 @@ class DecorPlan:
         return Prop("lantern", tx, ty, x, y, ld.LANTERN_W, ld.LANTERN_H, ("lantern", style), light)
 
     def _top(self, kind: str, pick: int, tx: int, ty: int) -> Prop:
-        art = dressing.top_choice(kind, pick)
+        art = dressing.top_choice(kind, pick, self.world)
         light = None
         if art[0] == "decor":
             glow = REEF_GLOW.get(art[1], {}).get(self.world) if kind == "reef" else None
@@ -537,6 +537,10 @@ class DecorPlan:
                 r, col, mul, add = glow
                 light = (tx * TS + 8.0, (ty - 1) * TS + 10.0, r, col, mul, add, _phase(tx, ty))
         return Prop("top", tx, ty, tx * TS, ty * TS - TS + 1, 16, 16, art, light)
+
+    def _under(self, kind: str, pick: int, tx: int, ty: int) -> Prop:
+        art = dressing.under_choice(kind, pick, self.world)
+        return Prop("under", tx, ty, tx * TS, ty * TS + TS - 1, 16, 16, art)
 
     def _torch(self, tx: int, ty: int) -> Prop:
         sx, sy = tx * TS, (ty - 1) * TS + 1

@@ -61,6 +61,14 @@ DECOR_TOP = {
 }
 TILESETS = tuple(DECOR_TOP)
 
+# Worlds where nothing green grows, and the sprites of the green tilesets that suit
+# them, stones and roots without moss, weed or coral: (tops, unders)
+DRY_WORLDS = ("desert", "mars")
+DRY_SPRITES = {
+    "stone": ((1, 2, 4, 5, 7), (0, 1, 2, 3, 4, 5)),
+    "reef": ((5, 6, 7), (4, 5)),
+}
+
 # Sprites by tileset once loaded lazily per tileset: (tops, unders, decor)
 _SPRITES: Dict[str, Tuple[list, list, list]] = {}
 # Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
@@ -335,12 +343,23 @@ def under_pick_at(kind: str, below_free: bool, x: int, y: int) -> int:
     return h >> 8 if h & 0xFF < UNDER_SHARE else -1
 
 
-def top_choice(kind: str, pick: int) -> tuple:
-    """Which sprite a top pick shows: ("decor", variant) or ("top", kind, pick)."""
+def top_choice(kind: str, pick: int, world: str = "sky") -> tuple:
+    """Which sprite a top pick shows in `world`: ("decor", variant) or ("top", kind, pick)."""
+    if world in DRY_WORLDS and kind in DRY_SPRITES:
+        dry = DRY_SPRITES[kind][0]
+        return ("top", kind, dry[pick % len(dry)])
     ids = DECOR_TOP.get(kind, ())
     if ids and (pick * 7) & 0xFF < DECOR_SHARE:
         return ("decor", ids[pick % len(ids)])
     return ("top", kind, pick)
+
+
+def under_choice(kind: str, pick: int, world: str = "sky") -> tuple:
+    """Which sprite an under pick shows in `world`: ("under", kind, pick)."""
+    if world in DRY_WORLDS and kind in DRY_SPRITES:
+        dry = DRY_SPRITES[kind][1]
+        pick = dry[pick % len(dry)]
+    return ("under", kind, pick)
 
 
 def top_frame(kind: str, pick: int) -> Optional[pygame.Surface]:
