@@ -1557,7 +1557,7 @@ class MultiplayerGameState(State):
         weapon = get_weapon(WEAPON_KEYS.get(name, "none"))
         if weapon is None or not weapon.can_fire(player):
             return
-        self._game.audio.play("dash" if name == "Sword" else "shoot")
+        self._game.audio.play({"Sword": "sword", "Ninja Stars": "throw"}.get(name, "shoot"))
         player.shoot_cooldown = _predict_weapon_cooldown(player, name)
         if name == "Sword":
             player.slash_timer = SWORD_SLASH_VFX_FRAMES
@@ -1929,9 +1929,9 @@ class MultiplayerGameState(State):
                 player._start_spin()
             self._play_at("double_jump", pos)
         if not prev_has_grapple and p_snap.grapple_point is not None:
-            self._play_at("dash", pos)
+            self._play_at("grapple", pos)
         if fired and getattr(player, "run_weapon", "Default") == "Sword":
-            self._play_at("dash", pos)
+            self._play_at("sword", pos)
 
     # --- The own Item Blocks and powerups ---
 
@@ -2701,7 +2701,7 @@ class MultiplayerGameState(State):
                 if self._earshot(p.pos) > 0.0:
                     if has_sparks:
                         spawn_projectile_sparks(g, p.pos, p.velocity)
-                    self._play_at("dash", p.pos)
+                    self._play_at("blade", p.pos)
                     if getattr(g, "popups", None) is not None:
                         from scripts.world_feedback import CYAN
 
@@ -2712,7 +2712,7 @@ class MultiplayerGameState(State):
                     if vo is not None:
                         self._proj_visual_offsets[p.id] = vo
                 elif not fresh and self._earshot(p.pos) > 0.0:
-                    self._play_at("shoot", p.pos)
+                    self._play_at("throw" if getattr(p, "kind", "bullet") == "star" else "shoot", p.pos)
                     if has_sparks:
                         spawn_projectile_sparks(g, p.pos, p.velocity)
             rec: Dict[str, Any] = {

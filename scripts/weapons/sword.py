@@ -43,9 +43,9 @@ class SwordWeapon(Weapon):
             return None
         game = player.game
         if player.services:
-            player.services.play("dash")  # swing whoosh
+            player.services.play("sword")
         else:
-            game.audio.play("dash")
+            game.audio.play("sword")
         player.shoot_cooldown = SWORD_COOLDOWN_FRAMES
         player.slash_timer = SWORD_SLASH_VFX_FRAMES
 
@@ -102,6 +102,7 @@ class SwordWeapon(Weapon):
         if lv >= 2 and callable(reflect):
             reflected = reflect(hit_rect, owner="enemy", owner_id=getattr(player, "id", None))
             if reflected > 0:
+                (player.services or game.audio).play("blade")
                 from scripts.world_feedback import CYAN, emit_popup
 
                 emit_popup(game, "PARRY!", (hit_rect.centerx, hit_rect.top - 2), CYAN)

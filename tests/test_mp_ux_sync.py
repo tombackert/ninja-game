@@ -393,7 +393,7 @@ class TestProjectileSyncAndPrediction:
         p_reflected = ProjectileSnapshot(id=77, pos=[124.0, 100.0], velocity=4.2, timer=0, owner="player", owner_id=1)
         st._apply_projectile_snapshots([p_reflected])
         assert any(p.text == "PARRY!" for p in g.popups.items)
-        assert any(name == "dash" for name, _ in audio.played)
+        assert any(name == "blade" for name, _ in audio.played)
         assert len(g.sparks) > 0
 
     @pytest.mark.parametrize("viewer", [1, 2], ids=["the player who parries", "another player"])

@@ -58,6 +58,20 @@ def _hold(g, frames):
         g.step()
 
 
+def test_his_hall_has_wooden_boards_and_he_jumps_like_a_giant(game):
+    _enter_hall(game)
+    game.audio.played.clear()
+    for _ in range(40):
+        game.movement = [False, True]
+        game.step()
+    assert "step_wood" in game.audio.played
+    assert not {"step_grass", "step_stone", "step_sand"} & set(game.audio.played)
+    b = game.boss
+    b._enter("crouch")
+    _hold(game, 90)
+    assert "boss_leap" in game.audio.played and "enemy_hop" not in game.audio.played
+
+
 def test_only_a_map_with_a_boss_has_one(game):
     assert game.boss.kind == "gatekeeper"
     game.load_level(8, lives=3)

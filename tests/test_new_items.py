@@ -250,6 +250,26 @@ def test_grapple_attaches_and_pulls(game):
     assert abs(p.velocity[0]) <= GRAPPLE_PULL_SPEED + 1e-6
 
 
+def test_every_weapon_sounds_like_itself(game, monkeypatch):
+    heard = []
+    monkeypatch.setattr(type(game.audio), "play", lambda self, name, loops=0, volume=1.0: heard.append(name))
+    p = game.player
+    p.flip = False
+    game.enemies.clear()
+    for weapon, sound in (("Gun", "shoot"), ("Rifle", "shoot"), ("Ninja Stars", "throw"), ("Sword", "sword")):
+        p.grant_run_weapon(weapon)
+        p.shoot_cooldown = 0
+        heard.clear()
+        assert p.shoot() is not None
+        assert heard == [sound], weapon
+    p.grant_run_weapon("Grapple Hook")
+    p.shoot_cooldown = 0
+    heard.clear()
+    _place_solid_tile(game, p.rect().centerx // 16 + 4, p.rect().centery // 16)
+    assert p.shoot() is not None and p.grapple_point is not None
+    assert heard == ["grapple"]
+
+
 def test_grapple_whiffs_without_target(game):
     p = game.player
     p.grant_run_weapon("Grapple Hook")

@@ -452,9 +452,9 @@ class Enemy(PhysicsEntity):
         throw = decision.get("throw")
         if throw and self.kind.armed:
             if self.services:
-                self.services.play("shoot")
+                self.services.play("throw")
             else:
-                self.game.audio.play("shoot")
+                self.game.audio.play("throw")
             self.since_shot = 0
             vx, vy = throw
             r = self.rect()
