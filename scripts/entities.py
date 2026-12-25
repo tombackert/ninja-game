@@ -83,6 +83,8 @@ from scripts.wall_kick import kick
 
 # Frame size anim_offset is measured for (player skins may draw larger frames)
 SPRITE_BOX = (14, 18)
+# Pictures of the run in which a foot comes down (tools/gen_figures.py)
+RUN_CONTACTS = (1, 5)
 
 
 class PhysicsEntity:
@@ -690,8 +692,6 @@ class Player(PhysicsEntity):
         # through, sampled while drawing (render only, see _sample_trail)
         self._trail: list[tuple[int, float, float, pygame.Surface, bool]] = []
         self._trail_tick: int | None = None
-        # Surface-specific footstep cadence (cosmetic only; never serialized)
-        self._step_timer: int = 5
 
     # Sounds and dust are for the ninja on screen: not for the replay ghost
     # (GhostPlayer), nor while a multiplayer client predicts (it re-runs ticks)
@@ -710,6 +710,17 @@ class Player(PhysicsEntity):
             audio.play(name)
         else:
             audio.play(name, volume=volume)
+
+    def _step_sfx(self, tilemap) -> str:
+        """The footstep for the ground under the ninja."""
+        from scripts.audio_service import surface_step_sfx
+
+        r = self.rect()
+        boss = getattr(self.game, "boss", None)
+        if boss is not None and boss.arena.collidepoint(r.center):
+            return "step_wood"  # the shrine hall's boards, painted over plain tiles
+        tile = tilemap.solid_check((r.centerx, r.bottom + 2))
+        return surface_step_sfx(tile.get("type") if isinstance(tile, dict) else None)
 
     def _squash(self, amount: float) -> None:
         self.squash = SQUASH_FRAMES
@@ -1339,28 +1350,15 @@ class Player(PhysicsEntity):
             else:
                 self.set_action("idle")
 
-        # Surface-specific footsteps while running on dry ground (cosmetic only)
+        # A footstep in the very pictures of the run where a foot comes down (cosmetic only)
         if (
             self.action == "run"
-            and self.collisions["down"]
             and self.water is None
-            and not self.rolling
-            and not self.dash_active()
-            and not self.wall_slide
+            and self.animation.frame % self.animation.img_duration == 0
+            and self.animation.frame // self.animation.img_duration in RUN_CONTACTS
+            and self.feedback()
         ):
-            self._step_timer -= 1
-            if self._step_timer <= 0:
-                self._step_timer = 15
-                if self.feedback():
-                    from scripts.audio_service import surface_step_sfx
-
-                    r = self.rect()
-                    tile = tilemap.solid_check((r.centerx, r.bottom + 2))
-                    tile_type = tile.get("type") if isinstance(tile, dict) else None
-                    self._sfx(surface_step_sfx(tile_type))
-        else:
-            if self._step_timer > 5:
-                self._step_timer = 5
+            self._sfx(self._step_sfx(tilemap))
 
         # The dash used to throw a burst of particles at its start and end
         # and one every tick between. It shows its path with afterimages
