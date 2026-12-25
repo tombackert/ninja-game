@@ -109,21 +109,17 @@ SHAFT = rgb("4c2a20", "80502e", "b47a44", "dca868")
 BLADE = rgb("66718f", "a6b4c8", "e4eef6", "ffffff")
 
 PATROL_HEAD = [
-    "................",
-    "................",
-    "................",
-    "...hhhhhhhhhh...",
-    "..hhhhhhhhhhhh..",
-    ".hhhhhhhhhhhhhh.",
-    ".hhhhkkkkkkkkkk.",
-    ".rhhksssssssssk.",
-    ".rRhsSSEESSSEES.",
-    "..RrsSSEESSSEES.",
-    "..rRsSSSSSSSSSS.",
-    "...RRSSkkkkkSS..",
-    "....rRRSSSSSR...",
-    "......rRRRRR....",
-    "................",
+    "............",
+    "............",
+    "..hhhhhhhh..",
+    ".hhhhhhhhhh.",
+    ".hhhkkkkkkk.",
+    ".rhksssssss.",
+    ".RhsSEESSEE.",
+    "..RsSEESSEE.",
+    "..rRSSSSSSS.",
+    "...RRSkkkS..",
+    "....rRRRR...",
 ]
 PATROL_COLORS = {
     "h": (54, 38, 44), "k": (92, 52, 46), "s": (196, 124, 92), "S": (250, 200, 154), "E": (26, 22, 48),
@@ -187,10 +183,10 @@ def patrol_front(c: Canvas, rig: Rig) -> None:
 
 PATROL = Outfit(
     PATROL_COLORS, PATROL_HEAD,
-    ["........", "........", ".hhhhhh.", "hkkkkkk.", "RhSESSE.", ".RSSSSS.", "..RRRR.."],
-    eyes={"blink": {8: ".rRhsSSSSSSSSSS.", 9: "..RrsSkkSSSkkS."},
-          "glance": {8: ".rRhsSEESSSEESS.", 9: "..RrsSEESSSEESS."}},
-    eyes_low={"blink": {4: "RhSkSSk."}, "glance": {4: "RhESSES."}},
+    ["......", "......", ".hhhh.", "hkkkk.", "RsESE.", ".RRR.."],
+    eyes={"blink": {6: ".RhsSSSSSSS.", 7: "..RsSkkSSkk."},
+          "glance": {6: ".RhsEESSEES.", 7: "..RsEESSEES."}},
+    eyes_low={"blink": {4: "RskSk."}, "glance": {4: "REsES."}},
     suit=AMBER, suit_far=AMBER_FAR, legs=CLOTH, legs_far=CLOTH[:3], wrap=BONE, wrap_far=BONE[:3],
     boot=CLOTH, boot_far=CLOTH[:3], collar=None, sash=CLOTH, neck=CLOTH, scarf=None,
     back=patrol_banner, chest=patrol_plates, front=patrol_front,
@@ -208,7 +204,7 @@ def patrol_poses() -> dict:
         breath = 0.5 - 0.5 * math.cos(2 * t)
         idle.append(
             dict(
-                hip=(18.6, 33.4 + 0.5 * breath), lean=0.0, near=(16.2, 41.6), far=(21.8, 41.4), tilt=0,
+                hip=(18.6, 31.8 + 0.5 * breath), lean=0.0, near=(16.2, 41.6), far=(21.8, 41.4), tilt=0,
                 hand=(30.4, 29.0), far_hand=(22.4, 32.4 + 0.6 * breath), elbow=-1.0, spear=0,
                 lift=1.6 if i in (12, 13) else 0.0, dust={14: 1, 15: 2}.get(i, 0), nod=(0, 0.6 * breath),
                 tails=(60, 9.0, 1.8, 2 * t), eyes="blink" if i in (3, 10) else "glance" if i in (6, 7, 8) else "open",
@@ -219,7 +215,7 @@ def patrol_poses() -> dict:
         m = march(i, 6.6, 6.0)
         run.append(
             dict(
-                m, hip=(18.4, 32.8 + m["bob"]), lean=7.0, hand=(29.6 + 0.8 * m["swing"], 28.4 + m["bob"]),
+                m, hip=(18.4, 31.3 + m["bob"]), lean=7.0, hand=(29.6 + 0.8 * m["swing"], 28.4 + m["bob"]),
                 far_hand=(21.0 + 5 * m["swing"], 30.4), spear=10 + 4 * m["swing"], tilt=0,
                 tails=(80, 9.0, 2.2, 2 * m["ph"]),
             )
@@ -363,34 +359,31 @@ TIGER = rgb("7a3a14", "b8681a", "f0a42c", "ffcb58", "ffe8a0")
 HORN = rgb("8c6a50", "c8ac80", "f0e0b8", "fffae4")
 
 CHASER_HEAD = [
-    "....mMMMMm......",
-    "..mMMMLLMMmm....",
-    ".mMMLLMMMPPPQ...",
-    "mMMLMMMPPPPQQQ..",
-    "mMLMMMPPkkPPPkk.",
-    "mMMMMPPPAkkPPAkk",
-    "mMLMmPPPYYEPPYYE",
-    "mMMMmPPPYYYPPYYY",
-    "mMMMppPPPPPQnPQn",
-    ".mMMpPkkkkkkkkkP",
-    ".mMmppkFkTTkFkTk",
-    "..mMpPkkTTTTkkk.",
-    "...mmpPFkkkkFP..",
-    "....mmppppppp...",
-    "................",
+    "...mMMMm.....",
+    ".mMMLLMMm....",
+    "mMLLMMPPPPQ..",
+    "mMLMMPPPPPQQ.",
+    "mMMMPPkkPPkk.",
+    "mMLmPPAkkPAkk",
+    "mMMmPPYYEPYYE",
+    "mMMppPPPPQnPn",
+    ".mMpPkkkkkkkP",
+    ".mmppkFTTkFk.",
+    "..mppFkkkkF..",
+    "...mppppppp..",
 ]
-SHUT = {9: ".mMMpPPPPPPPPPPP", 10: ".mMmppkkkkkkkkkk", 11: "..mMpPPFPPPPFPP.", 12: "...mmpPPPPPPPP.."}
+SHUT = {8: ".mMpPPPPPPPPP", 9: ".mmppkkkkkkk.", 10: "..mppFPPPFP.."}
+ASLEEP = {4: "mMMMPPPPPPPP.", 5: "mMLmPPPPPPPPP", 6: "mMMmPPkkkPkkk"}
 CHASER_EYES = {
     "snarl": {},
     "growl": SHUT,
-    "sleep": {**SHUT, 4: "mMLMMMPPPPPPPPP.", 5: "mMMMMPPPPPPPPPPP", 6: "mMLMmPPkPPkPkPPk", 7: "mMMMmPPPkkPPPkkP"},
-    "snore": {9: ".mMMpPPPPPkkkPPP", 10: ".mMmppPPPkTTTkPP", 11: "..mMpPPFPkkkkFP.", 12: "...mmpPPPPPPPP..",
-              4: "mMLMMMPPPPPPPPP.", 5: "mMMMMPPPPPPPPPPP", 6: "mMLMmPPkPPkPkPPk", 7: "mMMMmPPPkkPPPkkP"},
-}  # fmt: skip
-CHASER_LOW_SHUT = {4: "mMPPPPPP", 5: ".mPkkkkP"}
+    "sleep": {**SHUT, **ASLEEP},
+    "snore": {8: ".mMpPPPPkkkPP", 9: ".mmppPPkTTkP.", 10: "..mppFPkkkP..", **ASLEEP},
+}
+CHASER_LOW_SHUT = {4: "mMPkkkP", 5: ".pPPPP."}
 CHASER_EYES_LOW = {
-    "snarl": {}, "growl": CHASER_LOW_SHUT, "sleep": {**CHASER_LOW_SHUT, 3: "MMPkkPkk"},
-    "snore": {3: "MMPkkPkk", 4: "mMPPkkPP", 5: ".mPPkkPP"},
+    "snarl": {}, "growl": CHASER_LOW_SHUT, "sleep": {**CHASER_LOW_SHUT, 2: "MMPPPPP", 3: "mMPkkPk"},
+    "snore": {2: "MMPPPPP", 3: "mMPkkPk", 4: "mMPPkkP", 5: ".pPkkP."},
 }  # fmt: skip
 
 
@@ -444,7 +437,7 @@ CHASER = Outfit(
      "n": (74, 28, 104), "A": (255, 214, 64), "Y": (255, 236, 110), "E": (60, 14, 40), "F": (255, 252, 236),
      "T": (238, 134, 160)},
     CHASER_HEAD,
-    [".mMMMm..", "mMMPPQP.", "MLMPkPPk", "MMPYkPYk", "mMPPPPPP", ".mkFkFkk", "..pPPP.."],
+    [".mMMm..", "mMLPPQ.", "MMPkPPk", "mMPYkPY", "mMPPPPP", ".pkFkF."],
     eyes=CHASER_EYES, eyes_low=CHASER_EYES_LOW,
     suit=PURPLE, suit_far=PURPLE_FAR, wrap=PURPLE, wrap_far=PURPLE_FAR, boot=PURPLE, boot_far=PURPLE_FAR, hand=PURPLE,
     collar=None, sash=TIGER, neck=PURPLE, scarf=None, back=chaser_mane, chest=chaser_hide, front=chaser_front,
@@ -475,7 +468,7 @@ def chaser_poses() -> dict:
         snort = {2: [(9.4, 2.4, 1.1, False)], 3: [(11.0, 1.4, 1.4, False)], 4: [(12.4, 0.2, 1.2, True)]}.get(i, ())
         alert.append(
             dict(
-                hip=(16.8, 33.6 + 0.4 * flex), lean=17 + 2 * sway, near=(13.4, 41.6), far=(23.0, 41.4),
+                hip=(16.8, 32.4 + 0.4 * flex), lean=17 + 2 * sway, near=(13.4, 41.6), far=(23.0, 41.4),
                 hand=(26.6, 29.4 - 1.6 * flex), far_hand=(29.4, 27.4 + 1.6 * flex), claw=-108 - 18 * flex,
                 far_claw=-120,
                 nod=(0.4, 0.8), tilt=4, tails=(62, 9.0, 1.6, TAU * i / 4), bristle=0.5 + 0.5 * math.sin(TAU * i / 4),
@@ -488,7 +481,7 @@ def chaser_poses() -> dict:
         s = m["swing"]
         run.append(
             dict(
-                m, hip=(15.6, 33.4 + m["bob"]), lean=32.0, hand=(21.4 - 7.6 * s, 31.0 - 2.2 * abs(s)),
+                m, hip=(15.6, 32.2 + m["bob"]), lean=32.0, hand=(21.4 - 7.6 * s, 31.0 - 2.2 * abs(s)),
                 far_hand=(24.0 + 7.0 * s, 30.0 - 2.4 * abs(s)), claw=-70 + 50 * s, far_claw=-70 - 40 * s,
                 nod=(0.8, 1.6), tilt=6, tails=(88, 10.0, 2.2, 2 * m["ph"]), bristle=0.3, eyes="snarl",
             )
@@ -698,21 +691,17 @@ NAVY = rgb("121428", "1e223c", "303658", "4a527c", "7078a4")
 STAR = rgb("66718f", "b0bccc", "f4faff")
 
 THROWER_HEAD = [
-    ".....TTttTT.....",
-    "...TTttLLttTT...",
-    "..TTttLLLLttTT..",
-    ".dTTttttttttttT.",
-    ".dTTTTttttttttT.",
-    "drrrRRRRRRooooR.",
-    "ddrrrRRRRRRRRRRr",
-    "dTTdkkkkkkkkkkk.",
-    "dTTdkWWEkkWWEkk.",
-    "dTTTdkWWkkkWWkk.",
-    "dTTTdnnnnnnnnnn.",
-    "ddTTdnNNNNNNNnn.",
-    ".ddTTdnnnnnnnn..",
-    "..dddTTddnnnd...",
-    "....ddddddd.....",
+    "...TttttT...",
+    "..TttLLttTT.",
+    ".dTttttttTT.",
+    "drrRRRRRooR.",
+    "ddrrRRRRRRRr",
+    "dTdkkkkkkkk.",
+    "dTdkWWEkWWE.",
+    "dTTdkWWkkWW.",
+    "dTTdnnnnnnn.",
+    ".dTTdnNNNn..",
+    "..dddTddn...",
 ]
 
 
@@ -736,9 +725,9 @@ THROWER = Outfit(
     {"d": TEAL[0], "T": TEAL[1], "t": TEAL[2], "L": TEAL[3], "r": SCARF[1], "R": SCARF[2], "o": SCARF[3],
      "k": (12, 24, 38), "n": (30, 34, 60), "N": (48, 54, 88), "W": (232, 255, 246), "E": (20, 60, 84)},
     THROWER_HEAD,
-    [".TttLT..", "TttttTT.", "drRRRoRr", "dTkWkWk.", "dTnnnnn.", ".dTnnd..", "..ddd..."],
-    eyes={"blink": {8: "dTTdkkkkkkkkkkk.", 9: "dTTTdkWWkkkWWkk."}, "glance": {8: "dTTdkEWWkkEWWkk."}},
-    eyes_low={"blink": {3: "dTknknk."}},
+    [".TtLT.", "TtttTT", "drRRoR", "dkWkW.", "dTnnn.", ".dTd.."],
+    eyes={"blink": {6: "dTdkkkkkkkk."}, "glance": {6: "dTdkEWWkEWW."}},
+    eyes_low={"blink": {3: "dknkn."}},
     suit=TEAL, suit_far=TEAL_FAR, legs=NAVY, legs_far=NAVY[:3], wrap=TEAL, wrap_far=TEAL_FAR, boot=NAVY,
     boot_far=NAVY[:3], hand=NAVY[1:], collar=None, sash=SCARF, neck=TEAL, chest=thrower_sash, front=thrower_front,
 )  # fmt: skip
@@ -755,7 +744,7 @@ def thrower_poses() -> dict:
         breath = 0.5 - 0.5 * math.cos(2 * t)
         idle.append(
             dict(
-                hip=(18.2, 33.4 + 0.5 * breath), lean=-2.0, near=(15.8, 41.6), far=(22.4, 41.4),
+                hip=(18.2, 31.8 + 0.5 * breath), lean=-2.0, near=(15.8, 41.6), far=(22.4, 41.4),
                 hand=(30.0, 21.0 + 0.5 * breath), elbow=1.0, far_hand=(24.4, 31.0 + 0.8 * breath), tilt=0,
                 tails=(58 + 9 * math.sin(2 * t), 14.0, 2.0, 2 * t), nod=(0, 0.6 * breath),
                 eyes="blink" if i in (4, 11) else "glance" if i in (6, 7, 8) else "open",
@@ -766,17 +755,17 @@ def thrower_poses() -> dict:
         m = march(i, 6.8, 6.0)
         run.append(
             dict(
-                m, hip=(17.8, 32.8 + m["bob"]), lean=6.0, hand=(30.0, 21.0 + 0.5 * m["bob"]), elbow=1.0, tilt=0,
+                m, hip=(17.8, 31.3 + m["bob"]), lean=6.0, hand=(30.0, 21.0 + 0.5 * m["bob"]), elbow=1.0, tilt=0,
                 far_hand=(22.6 + 5 * m["swing"], 29.6), tails=(84, 15.0, 2.4, 2 * m["ph"]),
             )
         )  # fmt: skip
     wide = dict(near=(12.6, 41.6), far=(25.6, 41.4), tilt=3)
     shoot = [
-        dict(wide, hip=(19.0, 33.8), lean=16, hand=(33.4, 20.6), elbow=1.0, far_hand=(13.0, 30.0),
+        dict(wide, hip=(19.0, 32.4), lean=16, hand=(33.4, 20.6), elbow=1.0, far_hand=(13.0, 30.0),
              tails=(96, 15, 2.4, 0.5), streak=1),
-        dict(wide, hip=(19.4, 34.2), lean=21, hand=(33.8, 28.0), far_hand=(11.6, 29.0), tails=(92, 15, 2.4, 1.8)),
-        dict(wide, hip=(19.0, 34.0), lean=17, hand=(29.0, 34.4), far_hand=(14.0, 31.0), tails=(78, 14, 2.2, 3.0)),
-        dict(near=(15.8, 41.6), far=(22.6, 41.4), hip=(18.4, 33.6), lean=5, hand=(27.6, 28.6),
+        dict(wide, hip=(19.4, 32.8), lean=21, hand=(33.8, 28.0), far_hand=(11.6, 29.0), tails=(92, 15, 2.4, 1.8)),
+        dict(wide, hip=(19.0, 32.6), lean=17, hand=(29.0, 34.4), far_hand=(14.0, 31.0), tails=(78, 14, 2.2, 3.0)),
+        dict(near=(15.8, 41.6), far=(22.6, 41.4), hip=(18.4, 32.0), lean=5, hand=(27.6, 28.6),
              far_hand=(23.0, 31.4), tails=(64, 14, 2.0, 4.2)),
     ]  # fmt: skip
     return {"idle": idle, "run": run, "shoot": shoot}

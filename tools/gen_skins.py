@@ -71,14 +71,12 @@ EMBERS = rgb("4a0f1c", "9c1e24", "e8551f", "ffa030", "ffe07a")
 HOMURA_HEAD = swap(
     NINJA_HEAD,
     {
-        0: "................",
-        1: "......HHwwH.....",
-        2: "...HHwwwwwwwH...",
-        5: "drrrRRGGGGRRooR.",
-        6: "ddrrrRGLLGRRRRRr",
-        7: "hhHhkkkkkkkkkkk.",
-        8: "ghHhkYYyYkYYyYk.",
-        9: "ghHHkkYYkkkYYkk.",
+        0: "............",
+        1: "...HHwwwH...",
+        3: "drrRGGGRooR.",
+        4: "ddrRGLLGRRRr",
+        6: "ghHkYYykYYy.",
+        7: "ghHkkYYkkYY.",
     },
 )
 
@@ -94,10 +92,10 @@ def flames(c: Canvas, rig: Rig) -> None:
             (-0.6, -6.0, 10.5, 2.9),
         )
     ):
-        reach = length * (0.85 + 0.2 * math.sin(ph + k * 2.1))
+        reach = length * (0.75 + 0.18 * math.sin(ph + k * 2.1))
         ribbon(c, rig.on_head(x, y), up + (k % 3 - 1) * 7, reach, 1.6, ph + k * 1.7, FIRE[1:4], width, 0)
     for x, y, length in ((-1.6, -5.5, 5.5), (1.8, -5.5, 6)):
-        ribbon(c, rig.on_head(x, y), up, length * (0.9 + 0.15 * math.sin(ph + x)), 1.2, ph + x, FIRE[3:], 1.5, 0)
+        ribbon(c, rig.on_head(x, y), up, length * (0.8 + 0.13 * math.sin(ph + x)), 1.2, ph + x, FIRE[3:], 1.5, 0)
 
 
 def embers(c: Canvas, rig: Rig) -> None:
@@ -113,9 +111,9 @@ HOMURA = Outfit(
     {**letters("ghHwW", CRIMSON), **letters("drRo", SOOT), "G": GOLD[2], "L": GOLD[4], "k": SOOT[0],
      "Y": (255, 214, 84), "y": (255, 250, 214)},
     HOMURA_HEAD,
-    swap(NINJA_HEAD_LOW, {0: ".hHwwH..", 2: "drRGLRRr", 3: "ghkYkYk."}),
-    eyes={"blink": {8: "ghHhkkkkkkkkkkk.", 9: "ghHHkGGGkkGGGk."}},
-    eyes_low={"blink": {3: "ghkGkGk."}},
+    swap(NINJA_HEAD_LOW, {0: ".hHwH.", 2: "drGLRr", 3: "hkYkY."}),
+    eyes={"blink": {6: "ghHkkkkkkkk.", 7: "ghHkGGkkGGk."}},
+    eyes_low={"blink": {3: "hkGkG."}},
     suit=CRIMSON, suit_far=CRIMSON_FAR, wrap=SOOT, wrap_far=SOOT[:4], boot=SOOT, boot_far=SOOT[:3], hand=SOOT,
     collar=GOLD, sash=SOOT, neck=SOOT, scarf=EMBERS, back=flames, front=embers,
 )  # fmt: skip
@@ -131,21 +129,17 @@ ARMOR_FAR = rgb("462815", "6b3f1e", "8f5c22", "ab742a", "c58e36")
 VERMILION = rgb("5c1024", "931d2c", "cc3336", "ee5b48", "ff9a78")
 
 SHOGUN_HEAD = [
-    "......LMKK......",
-    "....KLMMLKKK....",
-    "...KLMMLLKKKK...",
-    "..KKLMLLLKKKKKX.",
-    ".GKKLLLLLKKKKKK.",
-    "gGGGGYYYYYYGGGG.",
-    "dgGGGGGGGGGGGGGG",
-    "ddXkkkkkkkkkkkgg",
-    "gGXksSEESSSEES..",
-    "ddXksSEESSSEES..",
-    "gGXaAAAAAAAAAAA.",
-    "ddXaAWWWAAWWWAA.",
-    ".gGaaAAkkkkkAA..",
-    "..dXaaAAGGAAA...",
-    "....aaaaaaa.....",
+    "....KLMKK...",
+    "..KLMMLLKKK.",
+    ".GKLMLLLKKKK",
+    "gGGGYYYYGGGG",
+    "dgGGGGGGGGGG",
+    "ddXkkkkkkkgg",
+    "gGXsSEESSEE.",
+    "ddXsSEESSEE.",
+    "gGXAWWAAWWA.",
+    ".dXaAkkkkA..",
+    "..daaAGAa...",
 ]
 
 
@@ -215,10 +209,10 @@ SHOGUN = Outfit(
     {**letters("XKLM", LACQUER[:4]), **letters("dgGY", ARMOR[:4]), "a": LACQUER[2], "A": LACQUER[3],
      "W": (255, 246, 226), "k": (30, 16, 28), "s": (214, 143, 108), "S": (255, 214, 172), "E": (26, 22, 48)},
     SHOGUN_HEAD,
-    [".KLMKK..", "KLLKKKK.", "gGGYYGGG", "dksEsE..", "gAWAWAA.", ".daAAA..", "..aaa..."],
-    eyes={"blink": {8: "gGXksSSSSSSSSS..", 9: "ddXksSkkSSkkS.."},
-          "glance": {8: "gGXksEESSSEESS..", 9: "ddXksEESSSEESS.."}},
-    eyes_low={"blink": {3: "dkssss.."}},
+    [".KLMK.", "KLKKKK", "gGYYGG", "dsESE.", "gAWAW.", ".aAA.."],
+    eyes={"blink": {6: "gGXsSSSSSSS.", 7: "ddXsSkkSSkk."},
+          "glance": {6: "gGXsEESSEES.", 7: "ddXsEESSEES."}},
+    eyes_low={"blink": {3: "dsssS."}},
     suit=ARMOR, suit_far=ARMOR_FAR, legs=HAKAMA, legs_far=HAKAMA_FAR, wrap=LACQUER, wrap_far=LACQUER[:4],
     boot=LACQUER, boot_far=LACQUER[:3], collar=None, sash=VERMILION, neck=LACQUER, scarf=None,
     back=banner, chest=plates, front=shoulder_plate,
@@ -233,21 +227,17 @@ GUNMETAL = rgb("12142a", "1e2240", "2f3658", "4a5478", "74809c")
 CYAN = rgb("0f4a78", "1788b8", "38cdea", "96f4ff", "f0ffff")
 
 CHROME_HEAD = [
-    ".....SLLSSs.....",
-    "...SLWWLLSSss...",
-    "..SLWWLLLSSSss..",
-    ".SLWLLLLSSSSSss.",
-    ".SLLLLLLSSSSSss.",
-    "sSLLLSSSSSSSSSSs",
-    "sSSSgggggggggggg",
-    "gsSgVVvvvvvvvvVg",
-    "gsSgVvvvvvvvvvVg",
-    "gsSgVVVVVVVVVVVg",
-    "ggsSgggggggggggs",
-    ".gsSSSLSLSLSLSs.",
-    ".ggsSSsSsSsSsS..",
-    "..gggsSSSSSSs...",
-    "....gggsssg.....",
+    "...SLLLSs...",
+    "..SLWWLSSss.",
+    ".SLWLLLSSSs.",
+    ".SLLLLSSSSSs",
+    "sSSSgggggggg",
+    "gSgVVvvvvvVg",
+    "gSgVvvvvvvVg",
+    "gSgVVVVVVVVg",
+    "ggSSgggggggs",
+    ".gsSLSLSLSs.",
+    "..ggSsSsSg..",
 ]
 
 
@@ -258,7 +248,9 @@ def visor(c: Canvas, rig: Rig) -> None:
     c.limb([rig.on_head(x - 2.6, 0.6), rig.on_head(x + 2.6, 0.6)], [0.95, 0.95], CYAN[1:4], contact=0, bias=-0.1)
     c.limb([rig.on_head(x - 0.8, 0.6), rig.on_head(x + 0.8, 0.6)], [1.1, 1.1], CYAN[3:], contact=0)
     # Antenna with a lamp
-    c.limb([rig.on_head(-4.4, -3.4), rig.on_head(-5.8, -10.6)], [1.4, 0.6], STEEL, contact=0.45)
+    c.limb(
+        [rig.on_head(-4.4, -3.4), rig.on_head(-5.8, -10.6)], [1.4, 0.6 if c.scale == 1 else 1.1], STEEL, contact=0.45
+    )
     lamp = rgb("ff5a4c", "ffb4a0") if (rig.i // 4) % 2 else rgb("6b1a2c", "8c2a36")
     c.limb([rig.on_head(-5.9, -11.2), rig.on_head(-5.8, -11.2)], [1.25, 1.25], lamp, contact=0.4)
     # Joints
@@ -278,8 +270,9 @@ def core(c: Canvas, rig: Rig) -> None:
 def jets(c: Canvas, rig: Rig) -> None:
     """Energy streaming from the back of the head, and from the soles in the air."""
     base, ph = rig.on_head(-6.6, 1.0), cycle(rig, 2) + rig.phase
-    ribbon(c, base, rig.angle - 12, rig.length * 0.8, rig.wave, ph + 1.3, CYAN[:3], 1.2)
-    ribbon(c, base, rig.angle, rig.length, rig.wave, ph, CYAN[1:], 1.3)
+    wide = 1.3 if c.scale == 1 else 1.7
+    ribbon(c, base, rig.angle - 12, rig.length * 0.8, rig.wave, ph + 1.3, CYAN[:3], wide - 0.1)
+    ribbon(c, base, rig.angle, rig.length, rig.wave, ph, CYAN[1:], wide)
     if rig.anim in ("jump", "fall"):
         for foot in (rig.pose["near"], rig.pose["far"]):
             c.limb([(foot[0] + 0.6, foot[1] + 0.6), (foot[0] - 0.4, min(43.0, foot[1] + 5.5))], [1.4, 0.4], CYAN[1:], 0)
@@ -288,7 +281,7 @@ def jets(c: Canvas, rig: Rig) -> None:
 CHROME = Outfit(
     {**letters("gsSLW", STEEL), "V": GUNMETAL[0], "v": GUNMETAL[2]},
     CHROME_HEAD,
-    [".SLWLS..", "SLLLSSs.", "sSSgggg.", "gSVvvvvV", "gSVVVVVV", ".gSLSLs.", "..gggg.."],
+    [".SLWS.", "SLLSSs", "sSgggg", "gVvvvV", "gSLSLs", ".ggg.."],
     suit=STEEL, suit_far=STEEL_FAR, wrap=GUNMETAL, wrap_far=GUNMETAL[:4], boot=STEEL, boot_far=STEEL_FAR,
     hand=GUNMETAL, collar=None, sash=GUNMETAL, neck=GUNMETAL, scarf=None, back=jets, chest=core, front=visor,
 )  # fmt: skip
@@ -301,21 +294,17 @@ ICE_FAR = rgb("0c3158", "165a88", "2078a4", "3098c0", "4cb4d6")
 VIOLET = rgb("3c2070", "6a3cb0", "9a68e0", "c8a0ff", "f0dcff")
 
 CRYSTAL_HEAD = [
-    ".....DWWWC......",
-    "...DWWWWCCCB....",
-    "..DWWWWCCCCBB...",
-    ".CDDWWDCCCCCBBB.",
-    ".CCDDDDDCCCDBBB.",
-    "drrrRRRRRRooooR.",
-    "ddrrrRRRRRRRRRRr",
-    "ABBCaaaaaaaaaaa.",
-    "ABCCaVVvaaVVvaa.",
-    "AABCaVVvaaVVvaa.",
-    "AABCCDDDDDDDDDC.",
-    ".AABCCDDWWDDCCB.",
-    ".AAABCCDDDDCCB..",
-    "..AAABCCCCCB....",
-    "....AABBBB......",
+    "...DWWWC....",
+    "..DWWWCCCB..",
+    ".CDDWDCCCBB.",
+    "drrRRRRRooR.",
+    "ddrrRRRRRRRr",
+    "ABCaaaaaaaa.",
+    "ABCaVVvaVVv.",
+    "ABCaVVvaVVv.",
+    "AABCDDDDDDC.",
+    ".AABCDWWDC..",
+    "..AABBCCB...",
 ]
 
 
@@ -366,9 +355,9 @@ def twinkle(c: Canvas, rig: Rig) -> None:
 CRYSTAL = Outfit(
     {**letters("ABCDW", ICE), **letters("drRo", VIOLET[:4]), "a": (16, 34, 74), "V": VIOLET[3], "v": VIOLET[4]},
     CRYSTAL_HEAD,
-    [".DWWCB..", "CDWCCBB.", "drRRRoRr", "ACaVaVa.", "ACDDDDC.", ".ABCDCB.", "..ABBB.."],
-    eyes={"blink": {8: "ABCCaaaaaaaaaaa.", 9: "AABCarrraarrraa."}},
-    eyes_low={"blink": {3: "ACaraRa."}},
+    [".DWWC.", "CDWCCB", "drRRoR", "ACVaV.", "ABDDC.", ".ABB.."],
+    eyes={"blink": {6: "ABCaaaaaaaa.", 7: "ABCarraarra."}},
+    eyes_low={"blink": {3: "ACrar."}},
     suit=ICE, suit_far=ICE_FAR, wrap=ICE[1:], wrap_far=ICE_FAR[1:], boot=ICE_FAR, boot_far=ICE_FAR[:3], hand=ICE[2:],
     collar=None, sash=VIOLET, neck=ICE, scarf=VIOLET, back=shard, chest=facets, front=twinkle,
 )  # fmt: skip
@@ -382,21 +371,17 @@ CLOAK = rgb("0c0a18", "171428", "26223c", "3a3656", "5a5680")
 DUSK = rgb("2a1450", "482384", "6d3cb8", "9966e0", "c8a4ff")
 
 SHADOW_HEAD = [
-    ".....KKKKK......",
-    "...KKLMMLKKK....",
-    "..KKLMMLLLKKKK..",
-    ".KKLMMLLLLLKKKk.",
-    ".KLLMLLLLLLLLKK.",
-    "KKLLLKKkkkkkkKLk",
-    "KLLLKkXXXXXXXkKk",
-    "KLLKkXXXXXXXXXk.",
-    "KLLKkXEEFXXEEFX.",
-    "KLLKkXXEEXXXEEX.",
-    "KKLKkXnnnnnnnnn.",
-    ".KLKKknNNNNNNnn.",
-    ".kKLKKknnnnnnn..",
-    "..kKKKKKknnnn...",
-    "....kkkKKKkk....",
+    "....KKKKK...",
+    "..KKLMMLKKK.",
+    ".KLMMLLLLKKk",
+    "KKLMLLLLLLKK",
+    "KLLKkkkkkkKk",
+    "KLKkXXXXXXXk",
+    "KLKkXEFXXEF.",
+    "KLKkXXEXXXE.",
+    "KKKkXnnnnnn.",
+    ".kKKknNNNNn.",
+    "..kkKKknnn..",
 ]
 
 
@@ -438,9 +423,9 @@ SHADOW = Outfit(
     {**letters("kKLM", NIGHT[:4]), "X": (9, 7, 18), "n": (44, 40, 68), "N": (66, 62, 96), "E": (178, 112, 255),
      "F": (240, 220, 255)},
     SHADOW_HEAD,
-    [".KLMKK..", "KLMLLKK.", "KLkkkkKk", "KLXEXEX.", "KKnNNnn.", ".kKnnn..", "..kKk..."],
-    eyes={"blink": {8: "KLLKkXXXXXXXXXX.", 9: "KLLKkXnnXXXnnXX."}},
-    eyes_low={"blink": {3: "KLXXXXX."}},
+    [".KMLK.", "KLLLKK", "KLkkkk", "KXEXE.", "KknNn.", ".kKk.."],
+    eyes={"blink": {6: "KLKkXXXXXXX.", 7: "KLKkXnnXXnn."}},
+    eyes_low={"blink": {3: "KXXXX."}},
     suit=NIGHT, suit_far=NIGHT_FAR, wrap=NIGHT[1:], wrap_far=NIGHT_FAR, boot=NIGHT_FAR, boot_far=NIGHT_FAR[:3],
     hand=NIGHT[1:], collar=None, sash=DUSK, neck=NIGHT, scarf=None, back=cape, chest=strap, front=dagger,
 )  # fmt: skip
@@ -455,21 +440,17 @@ MIKO_FAR = rgb("380a1e", "540f28", "7a162c", "8e1a30", "a62436")
 FOX = rgb("7a2f1c", "b8521e", "ee8430", "ffb45c", "ffe0a0")
 
 KITSUNE_HEAD = [
-    "................",
-    ".....HwWWwH.....",
-    "...HwWWWWWWwH...",
-    "..HwWWrWWWWrWw..",
-    ".hHwWWRrWWrRWWH.",
-    ".hHwWWWRWWRWWWW.",
-    "hHHwWWWWWWWWWWWw",
-    "hHHwkkkWWWkkkWWW",
-    "ghHwkYEkWWkYEkW.",
-    "ghHwWkkWWWWkkWWn",
-    "ghHHRWWWWWWWWWNN",
-    ".ghHRRrWWWWWWwNw",
-    ".gghHRrWWWkkkkw.",
-    "..gghHHwwwwwwH..",
-    "....gghHHHHH....",
+    "...HwWWwH...",
+    "..HwWWWWWwH.",
+    ".HwWrWWWrWw.",
+    ".hwWRrWrRWWH",
+    "hHwWWWWWWWWw",
+    "hHwkkkWWkkkW",
+    "hHwkYEWWkYE.",
+    "ghHWWWWWWWWn",
+    "ghHRWWWWWWNN",
+    ".ghRrWWWWwNw",
+    "..ghHWWkkw..",
 ]
 
 
@@ -505,9 +486,9 @@ KITSUNE = Outfit(
     {**letters("ghHwW", SILK), "r": FOX[2], "R": FOX[2], "k": (62, 34, 52), "Y": (255, 214, 84), "E": (40, 20, 40),
      "N": (56, 30, 48), "n": (110, 70, 90)},
     KITSUNE_HEAD,
-    [".HwWWw..", "HwRWRWW.", "hwWWWWWw", "ghWEWEWn", "ghRWWWWN", ".ghHwwh.", "..gggh.."],
-    eyes={"blink": {8: "ghHwWkkkWWWkkkW.", 9: "ghHwWWWWWWWWWWWn"}, "glance": {8: "ghHwkEYkWWkEYkW."}},
-    eyes_low={"blink": {3: "ghWkWkWn"}},
+    ["HwWWw.", "wRWRWW", "HWWWWw", "hWEWEn", "ghRWWN", ".ghww."],
+    eyes={"blink": {5: "hHwWWWWWWWWW", 6: "hHwkkkWWkkk."}, "glance": {6: "hHwkEYWWkEY."}},
+    eyes_low={"blink": {3: "hWkWkn"}},
     suit=SILK, suit_far=SILK_FAR, legs=MIKO, legs_far=MIKO_FAR, wrap=SILK, wrap_far=SILK_FAR,
     boot=LACQUER, boot_far=LACQUER[:3], collar=MIKO, sash=GOLD, neck=SILK, scarf=MIKO, back=fox_tails, front=ears,
 )  # fmt: skip
@@ -523,21 +504,17 @@ TIGER_FAR = rgb("4c220e", "7a3a14", "a05818", "b8681a", "d08024")
 IRON = rgb("14101e", "231d32", "39324c", "585070", "8680a0")
 
 ONI_HEAD = [
-    ".....HwwwwH.....",
-    "...HwwWWWwwH....",
-    "..HwWWWWwwRRRr..",
-    ".hHwWWwwHRRRRRR.",
-    ".hHwwwwHRRLLRLLR",
-    "ghHwwwHRRRRRRRRR",
-    "ghHwwwRRkkkRRkkk",
-    "ghHwwHRRRkkkRkkR",
-    "ghHwwrRRYYERRYYE",
-    ".ghHwrRRYYYRRYYR",
-    ".ghHwrRRRRRLLRRR",
-    ".gghHrRkkkkkkkkR",
-    "..ghHrrkFkkkkFk.",
-    "...gghrrFRRRRF..",
-    "....ggrrrrrrr...",
+    "...HwwwwH...",
+    "..HwWWwRRRr.",
+    ".hwWWwHRLLRL",
+    "hHwwwHRRRRRR",
+    "hHwwHRkkRRkk",
+    "hHwwRRYYkRYY",
+    "ghwwrRYERRYE",
+    "ghHwrRRRLLRR",
+    ".ghHrRkkkkkk",
+    ".ggrrkFkkFk.",
+    "...grrrrrr..",
 ]
 
 
@@ -576,9 +553,9 @@ ONI = Outfit(
     {**letters("ghHwW", MANE), **letters("rRL", DEMON[1:4]), "k": (40, 10, 26), "Y": (255, 226, 92), "E": (50, 16, 20),
      "F": (255, 252, 240)},
     ONI_HEAD,
-    [".HwWwH..", "HwWwRRR.", "hwwRLRLR", "hHwRYRYR", "ghrRRRRR", ".gHkFkFk", "..grrr.."],
-    eyes={"blink": {8: "ghHwwrRRkkkRRkkk", 9: ".ghHwrRRRRRRRRRR"}, "glance": {8: "ghHwwrRREYYRREYY"}},
-    eyes_low={"blink": {3: "hHwRkRkR"}},
+    [".HwWH.", "HwWRRR", "wwRLRL", "hwRYRY", "grRRRR", ".gFkF."],
+    eyes={"blink": {5: "hHwwRRkkkRkk", 6: "ghwwrRRRRRRR"}, "glance": {6: "ghwwrREYRREY"}},
+    eyes_low={"blink": {3: "hwRkRk"}},
     suit=IRON, suit_far=IRON[:4], legs=DEMON, legs_far=DEMON_FAR, wrap=DEMON, wrap_far=DEMON_FAR,
     boot=IRON, boot_far=IRON[:3], hand=DEMON, collar=None, sash=TIGER, neck=DEMON, scarf=None,
     back=mane, chest=tiger, front=horns,

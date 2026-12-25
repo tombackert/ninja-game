@@ -181,39 +181,34 @@ NINJA_COLORS = {
 }  # fmt: skip
 
 NINJA_HEAD = [
-    ".....Hwwwwh.....",
-    "...HwwWWWWwwH...",
-    "..HHwwwWWWWwwH..",
-    ".hHHwwwwwwwwwwH.",
-    ".hHHHHwwwwwwwwH.",
-    "drrrRRRRRRooooR.",
-    "ddrrrRRRRRRRRRRr",
-    "hhHhkkkkkkkkkkk.",
-    "ghHhsSSEESSSEES.",
-    "ghHHsSSEESSSEES.",
-    "ghHHHhhhhhhhhhh.",
-    "gghHHwwwwwwwwwH.",
-    ".gghHHwwwwwwwH..",
-    "..ggghHHHHHHh...",
-    "...ggggghhh.....",
+    "...HwwwwH...",
+    "..HwwWWWwwH.",
+    ".hHwwwwwwwH.",
+    "drrRRRRRooR.",
+    "ddrrRRRRRRRr",
+    "hhHkkkkkkkk.",
+    "ghHsSEESSEE.",
+    "ghHsSEESSEE.",
+    "ghHHwwwwwwH.",
+    ".ghHHwwwwH..",
+    "..ggghhh....",
 ]
 EYES = {
     "open": {},
-    "blink": {8: "ghHhsSSSSSSSSSS.", 9: "ghHHsSkkkSSkkkS."},
-    "glance": {8: "ghHhsSEESSSEESS.", 9: "ghHHsSEESSSEESS."},
-    "fierce": {8: "ghHhsSkEESSkEES."},
+    "blink": {6: "ghHsSSSSSSS.", 7: "ghHsSkkSSkk."},
+    "glance": {6: "ghHsEESSEES.", 7: "ghHsEESSEES."},
+    "fierce": {6: "ghHskEESkEE."},
 }
 NINJA_HEAD_LOW = [
-    ".HwWWwH.",
-    "hHwWWWwH",
-    "drRRRoRr",
-    "ghsESSE.",
-    "ghHwwwH.",
-    ".ghHHHh.",
-    "..ghhh..",
+    ".HwWw.",
+    "hHwwWw",
+    "drRRoR",
+    "hsESE.",
+    "ghwwH.",
+    ".ghh..",
 ]
 EYES_LOW = {
-    "open": {}, "glance": {3: "ghEsSEs."}, "blink": {3: "ghskSsk."}, "fierce": {},
+    "open": {}, "glance": {3: "hEsES."}, "blink": {3: "hskSk."}, "fierce": {},
 }  # fmt: skip
 
 
@@ -241,11 +236,18 @@ def ribbon(
     c.limb(points, radii, ramp, contact)
 
 
+# A head is a third of the figure, as in the game's first sprites: with a larger one
+# (and the short body it leaves) they look like children
+TORSO = 1.13  # how long `Rig.body` makes a pixel up the spine
+THIGH, SHIN = 5.9, 6.1
+
+
 class Rig:
     """Where the parts of a posed figure are, for what an outfit adds to it."""
 
-    def __init__(self, p: dict, neck: float = 15.4, face: float = 0.9) -> None:
+    def __init__(self, p: dict, neck: float = 13.6, face: float = 0.9, size: float = 0.75) -> None:
         self.pose = p
+        self.size = size
         self.hip = p["hip"]
         lean = p.get("lean", 0.0)
         a = math.radians(lean)
@@ -258,12 +260,14 @@ class Rig:
         self.anim, self.i, self.n = p.get("anim", "idle"), p.get("i", 0), p.get("n", 1)
 
     def body(self, u: float, f: float) -> Point:
-        """`u` pixels up the spine from the hip, `f` in front of it."""
+        """`u` up the spine from the hip (the shoulders are at 7.5), `f` pixels in front of it."""
+        u *= TORSO if u > 0 else 1.0
         return self.hip[0] + self.up[0] * u + self.fwd[0] * f, self.hip[1] + self.up[1] * u + self.fwd[1] * f
 
     def on_head(self, x: float, y: float) -> Point:
-        """`x` right of and `y` below the middle of the head, turned with it."""
+        """`x` right of and `y` below the middle of the head, turned with it, on a head 16 wide."""
         ct, st = math.cos(self.tilt), math.sin(self.tilt)
+        x, y = x * self.size, y * self.size
         return self.head[0] + x * ct - y * st, self.head[1] + x * st + y * ct
 
 
@@ -297,7 +301,7 @@ class Outfit:
 
 def leg(c: Canvas, o: Outfit, hip: Point, foot: Point, near: bool, toe: float = 0.0, bend: float = 1.0) -> None:
     """Loose trousers, a wrapped shin and a split-toed boot; `toe` turns the foot (degrees, up)."""
-    knee = joint(hip, foot, 5.4, 5.6, bend)
+    knee = joint(hip, foot, THIGH, SHIN, bend)
     legs, legs_far = o.legs or o.suit, o.legs_far or o.suit_far
     suit, wrap, boot = (legs, o.wrap, o.boot) if near else (legs_far, o.wrap_far, o.boot_far)
     shin = (knee[0] + (foot[0] - knee[0]) * 0.35, knee[1] + (foot[1] - knee[1]) * 0.35)
@@ -309,7 +313,7 @@ def leg(c: Canvas, o: Outfit, hip: Point, foot: Point, near: bool, toe: float = 
 
 
 def arm(c: Canvas, o: Outfit, shoulder: Point, hand: Point, near: bool, bend: float = -1.0) -> None:
-    elbow = joint(shoulder, hand, 4.6, 4.8, bend)
+    elbow = joint(shoulder, hand, 5.0, 5.2, bend)
     suit, wrap, skin = (o.suit, o.wrap, o.hand) if near else (o.suit_far, o.wrap_far, o.hand[:3])
     wrist = (elbow[0] + (hand[0] - elbow[0]) * 0.8, elbow[1] + (hand[1] - elbow[1]) * 0.8)
     c.limb([shoulder, elbow], [2.5, 2.0], suit)
@@ -321,7 +325,7 @@ def ninja(c: Canvas, p: dict, o: Optional[Outfit] = None) -> None:
     """Draw a pose: `hip`, `lean` (degrees forward), `near`/`far` foot, `hand`/`far_hand`,
     `tails` (angle, length, wave, phase), `eyes`, `tilt` of the head."""
     o = o or NINJA
-    rig = Rig(p)
+    rig = Rig(p, size=len(o.head[0]) / 16 if c.scale == 1 else 0.9)  # (coarse pixels need room)
     body, head = rig.body, rig.head
     angle, length, wave, phase = p["tails"]
     if o.back is not None:
@@ -329,7 +333,7 @@ def ninja(c: Canvas, p: dict, o: Optional[Outfit] = None) -> None:
 
     # The headband's knot sits at the back of the head
     ct, st = math.cos(rig.tilt), math.sin(rig.tilt)
-    knot = (head[0] - 7.2 * ct + 1.2 * st, head[1] - 7.2 * st - 1.2 * ct)
+    knot = (head[0] - 5.4 * ct + 1.2 * st, head[1] - 5.4 * st - 1.2 * ct)
     if o.scarf is not None:
         ribbon(c, knot, angle - 15, length * 0.86, wave, phase + 1.3, o.scarf[:3], 1.5)
         ribbon(c, knot, angle, length, wave, phase, o.scarf, 1.75)
@@ -385,8 +389,8 @@ def ninja_poses() -> dict[str, list[dict]]:
         eyes = "blink" if i in (6, 17) else "glance" if i in (10, 11, 12, 13) else "open"
         idle.append(
             dict(
-                hip=(19.6, 33.4 + 0.5 * breath), lean=3.0, near=(17.2, 41.6), far=(22.6, 41.4),
-                hand=(21.6, 31.6 + 0.9 * breath), far_hand=(25.4, 30.4 + 0.9 * breath),
+                hip=(19.6, 31.8 + 0.5 * breath), lean=3.0, near=(17.2, 41.6), far=(22.6, 41.4),
+                hand=(21.8, 30.4 + 0.9 * breath), far_hand=(25.6, 29.2 + 0.9 * breath),
                 tails=(62 + 9 * math.sin(tau * t * 2), 13.5, 2.0, tau * t * 3),
                 eyes=eyes, nod=(0, 0.6 * breath), tilt=0,
             )
@@ -399,13 +403,13 @@ def ninja_poses() -> dict[str, list[dict]]:
         (nx, ny), ntoe = stride(-ph + 0.4, 8.2, 7.4)
         (fx, fy), ftoe = stride(-ph + 0.4 + math.pi, 8.2, 7.4)
         bob = 1.1 * math.cos(2 * ph + 0.2)
-        hip = (18.6, 32.6 + bob)
+        hip = (18.6, 31.2 + bob)
         swing = math.cos(-ph + 0.4)
         run.append(
             dict(
                 hip=hip, lean=17.0, near=(18.4 + nx, 41.6 + ny), far=(19.4 + fx, 41.4 + fy), toe=ntoe, far_toe=ftoe,
-                hand=(21.0 - 6.2 * swing, 29.2 + bob - 1.2 * abs(swing)),
-                far_hand=(24.0 + 6.0 * swing, 28.6 + bob - 1.4 * abs(swing)),
+                hand=(21.0 - 6.2 * swing, 28.0 + bob - 1.2 * abs(swing)),
+                far_hand=(24.0 + 6.0 * swing, 27.4 + bob - 1.4 * abs(swing)),
                 tails=(88 + 5 * math.sin(2 * ph), 15.5, 2.6, 2 * ph), tilt=4, eyes="fierce",
             )
         )  # fmt: skip
@@ -413,13 +417,13 @@ def ninja_poses() -> dict[str, list[dict]]:
 
     out["jump"] = [
         dict(
-            hip=(18.8, 31.6), lean=9.0, near=(14.6, 40.6), far=(25.2, 35.8), toe=-48, far_toe=-12,
-            hand=(14.0, 31.4), far_hand=(27.2, 19.6), far_elbow=1.0, tails=(38, 14.5, 2.2, 0.6), tilt=-5, eyes="fierce",
+            hip=(18.8, 30.4), lean=9.0, near=(14.6, 40.6), far=(25.2, 35.8), toe=-48, far_toe=-12,
+            hand=(14.0, 31.4), far_hand=(29.4, 17.4), far_elbow=1.0, tails=(38, 14.5, 2.2, 0.6), tilt=-5, eyes="fierce",
         )
     ]  # fmt: skip
     out["fall"] = [
         dict(
-            hip=(19.4, 32.0), lean=2.0, near=(15.4, 41.0), far=(24.4, 38.6), toe=-24, far_toe=-14,
+            hip=(19.4, 30.8), lean=2.0, near=(15.4, 41.0), far=(24.4, 38.6), toe=-24, far_toe=-14,
             hand=(10.8, 23.4 - k), elbow=1.0, far_hand=(28.6, 22.6 + k), far_elbow=-1.0,
             tails=(142 + 8 * k, 14.0, 2.6, 0.8 + 2.4 * k), tilt=5,
         )
@@ -449,8 +453,8 @@ def ninja_poses() -> dict[str, list[dict]]:
     # Back foot and hand on the wall it slides down, looking over the shoulder
     out["wall_slide"] = [
         dict(
-            hip=(18.4, 32.4), lean=6.0, near=(25.2, 39.8), far=(25.4, 34.4), toe=48, far_toe=60,
-            hand=(25.6, 27.6), far_hand=(25.8, 18.4), far_elbow=1.0, tails=(150, 14.5, 2.2, 0.9), tilt=2,
+            hip=(18.4, 31.0), lean=6.0, near=(25.2, 39.8), far=(25.4, 34.4), toe=48, far_toe=60,
+            hand=(25.6, 27.6), far_hand=(26.0, 14.2), far_elbow=1.0, tails=(150, 14.5, 2.2, 0.9), tilt=2,
         )
     ]  # fmt: skip
     swim = []
@@ -514,36 +518,32 @@ GUNNER_COLORS = {
 
 # A topknot, big eyes under calm brows and a blue cloth over the nose
 GUNNER_HEAD = [
-    "....nNNNNNN.....",
-    "..nNNmMMLMmNn...",
-    ".nNNmMMMMMMmNNn.",
-    ".nNNmmmMMMmmNNn.",
-    "nNNNNmmmmmNNNSS.",
-    "nNNNNNNNNNsSSSS.",
-    "nNNNNNNsSSSSSSS.",
-    "nNNNsSkkkSSSkkk.",
-    ".nNNsSSEESSSEES.",
-    ".nNNsSSEESSSEES.",
-    ".ncCCCCDDDDDDDD.",
-    "..ncCCCCCDDDDDC.",
-    "...ncCCCCCCCCC..",
-    "....cccCCCCc....",
+    "...nNNNNn...",
+    "..NNmMLMmNn.",
+    ".nNmMMMMmNN.",
+    ".nNNmmmmNNSS",
+    "nNNNNNsSSSS.",
+    "nNNsSkkSSkk.",
+    ".nNsSEESSEE.",
+    ".nNsSEESSEE.",
+    ".ncCCCDDDDD.",
+    "..ncCCCCDC..",
+    "...ccCCc....",
 ]
 GUNNER_EYES = {
     "open": {},
-    "blink": {8: ".nNNsSSSSSSSSSS.", 9: ".nNNsSkkkSSSkkk."},
-    "glance": {8: ".nNNsSEESSSEESS.", 9: ".nNNsSEESSSEESS."},
+    "blink": {6: ".nNsSSSSSSS.", 7: ".nNsSkkSSkk."},
+    "glance": {6: ".nNsEESSEES.", 7: ".nNsEESSEES."},
 }
 GUNNER_HEAD_LOW = [
-    ".NMMMMN.",
-    "NNmMMmNn",
-    "NNNNNsSS",
-    "nNsSSSSS",
-    "nNsESSE.",
-    ".cCCDDD.",
-    "..cCCC..",
+    ".NMMN.",
+    "NNMMNN",
+    "NNNsSS",
+    "nsESE.",
+    ".cCDD.",
+    "..cC..",
 ]
-GUNNER_EYES_LOW = {"open": {}, "glance": {4: "nNEsSES."}, "blink": {4: "nNskSsk."}}
+GUNNER_EYES_LOW = {"open": {}, "glance": {3: "nEsES."}, "blink": {3: "nskSk."}}
 
 # The gun in its hands, two pixels per game pixel of data/images/gun.png
 GUN = [
@@ -576,20 +576,21 @@ def gunner(c: Canvas, p: dict) -> None:
     up, fwd = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
 
     def body(u: float, f: float) -> Point:
+        u *= TORSO if u > 0 else 1.0
         return hip[0] + up[0] * u + fwd[0] * f, hip[1] + up[1] * u + fwd[1] * f
 
     nod = p.get("nod", (0.0, 0.0))
-    head = (body(15.2, 0.7)[0] + nod[0], body(15.2, 0.7)[1] + nod[1])
+    head = (body(13.5, 0.7)[0] + nod[0], body(13.5, 0.7)[1] + nod[1])
     angle, wave, phase = p["wind"]
     # Topknot, tied in red, and the loose ends of the cloth over its face
-    crown = (head[0] - 3.4, head[1] - 6.2)
-    ribbon(c, (crown[0] - 0.6, crown[1] - 1.2), angle + 22, 7.4, wave, phase, HAIR, 2.0)
+    crown = (head[0] - 2.6, head[1] - 4.6)
+    ribbon(c, (crown[0] - 0.6, crown[1] - 1.2), angle + 22, 6.6, wave, phase, HAIR, 1.8)
     c.limb([(crown[0] - 1.2, crown[1] - 1.2), (crown[0] + 0.6, crown[1] + 0.4)], [1.5, 1.7], SCARF, 0.3)
-    ribbon(c, (head[0] - 6.4, head[1] + 2.6), angle - 22, 7.4, wave, phase + 1.0, INDIGO, 1.25)
+    ribbon(c, (head[0] - 4.8, head[1] + 3.2), angle - 22, 7.4, wave, phase + 1.0, INDIGO, 1.25)
 
     def trouser(at: Point, foot: Point, near: bool, toe: float) -> None:
         cloth, guard = (KIMONO, LEATHER) if near else (KIMONO_FAR, LEATHER[:4])
-        knee = joint(at, foot, 5.2, 5.6, 1.0)
+        knee = joint(at, foot, THIGH, SHIN, 1.0)
         shin = (knee[0] + (foot[0] - knee[0]) * 0.45, knee[1] + (foot[1] - knee[1]) * 0.45)
         c.limb([at, knee, shin], [3.3, 3.2, 2.5], cloth, bias=-0.1)
         c.limb([shin, foot], [1.8, 1.6], guard, contact=0.35)
@@ -599,7 +600,7 @@ def gunner(c: Canvas, p: dict) -> None:
 
     def sleeve(at: Point, hand: Point, near: bool) -> None:
         cloth, skin = (KIMONO, SKIN) if near else (KIMONO_FAR, SKIN[:3])
-        elbow = joint(at, hand, 5.0, 6.4, -1.0)
+        elbow = joint(at, hand, 5.4, 6.6, -1.0)
         cuff = (elbow[0] + (hand[0] - elbow[0]) * 0.72, elbow[1] + (hand[1] - elbow[1]) * 0.72)
         c.limb([at, elbow, cuff], [2.6, 2.3, 2.7], cloth)
         c.limb([cuff, hand], [1.4, 1.5], skin, contact=0.45)
@@ -637,7 +638,7 @@ def gunner_poses() -> dict[str, list[dict]]:
         eyes = "blink" if i == 5 else "glance" if i in (10, 11, 12) else "open"
         idle.append(
             dict(
-                hip=(19.0, 33.2 + 0.7 * breath), lean=2.0, near=(16.4, 41.6), far=(22.4, 41.4),
+                hip=(19.0, 31.7 + 0.7 * breath), lean=2.0, near=(16.4, 41.6), far=(22.4, 41.4),
                 grip=(29.2, 32.0), wind=(58 + 8 * math.sin(tau * t * 2), 1.8, tau * t * 2), eyes=eyes,
             )
         )  # fmt: skip
@@ -649,7 +650,7 @@ def gunner_poses() -> dict[str, list[dict]]:
         bob = 1.0 * math.cos(2 * ph + 0.2)
         run.append(
             dict(
-                hip=(18.0, 32.6 + bob), lean=10.0, near=(18.0 + nx, 41.6 + ny), far=(19.2 + fx, 41.4 + fy),
+                hip=(18.0, 31.2 + bob), lean=10.0, near=(18.0 + nx, 41.6 + ny), far=(19.2 + fx, 41.4 + fy),
                 toe=ntoe, far_toe=ftoe, grip=(29.2, 32.0), wind=(84 + 6 * math.sin(2 * ph), 2.4, 2 * ph), tilt=3,
             )
         )  # fmt: skip
