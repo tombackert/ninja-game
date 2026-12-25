@@ -189,7 +189,7 @@
   "perf.worst_interval": "Worst 1s:",
   "perf.hitches": "Hitches:",
   "perf.theor_fps": "Theoretical FPS:",
-  "perf.mem": "Mem RSS:",
+  "perf.mem": "Memory:",
   "perf.asset_cnt": "AssetCnt:",
   "perf.ui_img_cache": "UI ImgCache:",
   "perf.txt_cache": "TxtCache:",

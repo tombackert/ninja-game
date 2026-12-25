@@ -14,6 +14,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **A new look for the whole game:** Everything is redrawn with twice the detail and in one style. The ninja, all seven skins and every enemy have new, fuller animations, from the fluttering headband to the dash. Walls are one piece of earth, sand, rock or reef with real edges and overhanging grass, and hide boulders, roots, fossils and crystals. Trees, vines, corals, ruins, weapons, traps and flags are new, and each world got its own land and clouds in the distance: pyramids in the desert, a rocket on Mars, huts by the lagoon, sunbeams in the deep sea. Without HD Graphics you get the same design with fewer pixels. Nothing changes in how the game plays.
 - **A nicer shop:** The stage where skins and items show their moves is now drawn as finely as the levels.
 - **Smoother multiplayer and Shadow Duel:** Both are now drawn by the graphics card like the rest of the game, so each picture takes less work, on the desktop and for Shadow Duel in the browser too. Starting a level, pausing and reaching the flag stutter less as well.
+- **Honest memory display on the Mac:** The performance display now shows the same memory as the Activity Monitor. Before, the number could drop while the game took more, because macOS had compressed some of it.
 
 ## [v3.6.7](docs/release-notes/v3.6.7.md) — 2026-12-24
 
