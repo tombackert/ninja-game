@@ -115,6 +115,7 @@ WAVE_W, WAVE_H = 10, 12
 INK = (26, 8, 22)
 CUT_PARTS = 10  # straight pieces a blade's trace is drawn with
 CUT_BOW = 0.12  # how far a cut bows, a share of its length
+CUT_RIM = (255, 190, 150)  # light around the white blade (never red: the game shows no blood)
 
 # His pictures: data/images/entities/boss/<look>/<pose> (tools/gen_boss_art.py)
 LOOKS = ("gatekeeper", "gatekeeper_rage")
@@ -214,7 +215,7 @@ class Slash:
     def render(self, surf, offset) -> None:
         k = self.age / self.LIFE
         x, y = self.x - offset[0], self.y - offset[1]
-        for color, wide in (((150, 20, 40), 1.5), ((255, 255, 255), 1.0)):
+        for color, wide in ((CUT_RIM, 1.5), (WHITE, 1.0)):
             draw_cut(surf, color, x, y, self.angle, self.length, 7 * wide * (1 - k), k * 0.7)
 
 
@@ -867,7 +868,7 @@ class Boss:
         thick = 10 * (1 - max(0.0, k - 0.3) / 0.7)
         length = w * 1.05 * cut
         high = ground - 34 + length * CUT_BOW  # the bow's middle goes through him, long or short
-        for color, wide in (((255, 190, 150), 1.7), ((255, 255, 255), 1.0)):
+        for color, wide in ((CUT_RIM, 1.7), (WHITE, 1.0)):
             draw_cut(surf, color, middle, high, -0.1 * side, side * length, thick * wide)
 
     def render(self, surf, offset=(0, 0)) -> None:
