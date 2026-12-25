@@ -15,7 +15,7 @@ import pygame
 import pytest
 
 from game import Game
-from scripts.background_arch import BackgroundArchSystem
+from scripts.background_arch import BLOCK_TILES, BackgroundArchSystem
 from scripts.foliage import FLOW_LEFT, FLOW_RIGHT, FoliageSystem
 from scripts.rng_service import RNGService
 from scripts.tilemap import PHYSICS_TILES
@@ -303,6 +303,42 @@ def test_background_arch_anchoring_invariants_and_no_floating_structures():
             for tx in range(feat.tx0, feat.tx1 + 1):
                 assert tm.solid_type(tx, feat.ty_bot) is not None
                 assert tm.solid_type(tx, feat.ty_bot - 1) is None
+
+
+@pytest.mark.parametrize("world", BIOMES)
+def test_nothing_stands_on_or_hangs_from_a_block(world):
+    """Blocks are hit, shoot fire or crumble away: a pillar on one looks like a mistake."""
+    for kind in sorted(BLOCK_TILES):
+        assert kind in PHYSICS_TILES
+        tm = _MiniTilemap()
+        tm.put_row(0, 47, 3, "stone")
+        tm.put_row(0, 47, 8, kind)
+        tm.put_row(0, 47, 14, "stone")
+        arch = BackgroundArchSystem(tm, world=world)
+        features = [f for cx in range(3) for f in arch.chunk_features(cx, 0)]
+        assert features
+        for f in features:
+            columns = range(f.tx0, f.tx1 + 1)
+            if f.kind.startswith("pillar"):
+                assert tm.solid_type(f.tx0, f.ty_top) == "stone"
+            if f.kind != "pillar_broken":
+                assert {tm.solid_type(tx, f.ty_bot) for tx in columns} == {"stone"}, f
+
+
+@pytest.mark.parametrize("world", BIOMES)
+def test_no_pillar_stands_in_an_archway(world):
+    tm = _MiniTilemap()
+    for floor in range(8, 128, 8):
+        tm.put_row(0, 63, floor - 6, "stone")
+        tm.put_row(0, 63, floor, "stone")
+    arch = BackgroundArchSystem(tm, world=world)
+    features = [f for cx in range(4) for cy in range(8) for f in arch.chunk_features(cx, cy)]
+    pillars = [f for f in features if f.kind.startswith("pillar")]
+    ways = [f for f in features if f.kind in ("arch", "torii")]
+    assert pillars and ways
+    for way in ways:
+        for p in pillars:
+            assert not (way.tx0 <= p.tx0 <= way.tx1 and p.ty_top < way.ty_bot and p.ty_bot > way.ty_top), (way, p)
 
 
 def test_background_arch_empty_chunk_caching_and_invalidation():

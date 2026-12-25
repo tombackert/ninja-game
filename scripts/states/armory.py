@@ -406,11 +406,12 @@ class ArmoryState(State):
             lo_rect = pygame.Rect(W - pad_x - min(540, loadout_avail), tab_y, min(540, loadout_avail), tab_h)
             draw_pill(surface, lo_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4)
             passes = self.cm.get_amount("Start Pass")
-            lo_txt = (
-                f"FOCUS: {self.equipped('weapons')} / {self.equipped('gear')}"
-                f"   SKIN: {self.equipped('skins')}   PASS: x{passes}"
-            )
-            lo_font = UI.get_font(12)
+            lo_txt = f"FOCUS: {self.equipped('weapons')} / {self.equipped('gear')}   SKIN: {self.equipped('skins')}"
+            if passes:
+                lo_txt += f"   PASS: x{passes}"
+            # As large as fits
+            lo_font = next((f for f in map(UI.get_font, (12, 11)) if f.size(lo_txt)[0] <= lo_rect.w - 20), None)
+            lo_font = lo_font or UI.get_font(10)
             lo_txt = truncate_text(lo_font, lo_txt, lo_rect.w - 20)
             UI.draw_text_with_outline(
                 surface, lo_font, lo_txt, lo_rect.centerx, lo_rect.centery, TEXT_MUTED, center=True, scale=1
@@ -660,7 +661,8 @@ class ArmoryState(State):
 
         # Description
         desc_font = UI.get_font(13)
-        for line in wrap_text(desc_font, text, card.w - 48)[:2]:
+        rows = max(2, (card.bottom - 104 - y) // 18)  # down to the buttons
+        for line in wrap_text(desc_font, text, card.w - 48)[:rows]:
             UI.draw_text_with_outline(surface, desc_font, line, card.centerx, y, TEXT_MUTED, center=True, scale=1)
             y += 18
 

@@ -30,6 +30,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tools import art_air as air  # noqa: E402
 from tools import gen_sky_art as sky_art  # noqa: E402
 from tools.art_canvas import HIGH, Canvas, mix, noise, rgb, save  # noqa: E402
 from tools.gen_boss_art import FIRE, flame, oni, poses  # noqa: E402
@@ -47,6 +48,8 @@ MOONLIT = replace(
     near=((12, 16, 46), (20, 26, 64), (40, 66, 96), (10, 12, 38)),
     bloom=((120, 104, 168), (156, 120, 178)),
     sea=((28, 44, 100), (38, 58, 118), (70, 100, 160), (18, 28, 74), (26, 40, 92), (52, 80, 140)),
+    haze=((78, 108, 168), (26, 40, 92)),
+    side=1,
 )
 BURNING = replace(
     sky_art.DUSK,
@@ -58,6 +61,7 @@ BURNING = replace(
     near=((20, 8, 26), (30, 12, 32), (60, 24, 40), (16, 6, 22)),
     bloom=((130, 40, 50), (110, 32, 48)),
     sea=((70, 18, 40), (92, 26, 42), (150, 52, 46), (42, 10, 34), (58, 16, 38), (104, 34, 44)),
+    haze=((150, 56, 50), (62, 18, 40)),
 )
 DAWN = replace(
     sky_art.DUSK,
@@ -69,6 +73,8 @@ DAWN = replace(
     near=((70, 62, 104), (86, 76, 118), (118, 112, 140), (62, 54, 96)),
     bloom=((230, 178, 200), (232, 150, 184)),
     sea=((214, 196, 212), (232, 212, 218), (252, 238, 232), (196, 176, 202), (214, 192, 210), (240, 220, 222)),
+    haze=((250, 226, 218), (222, 200, 214)),
+    side=1,
 )
 NINJA = rgb("0c0c1c", "181a30", "262a4a", "3a4270", "5a68a0")
 SCARF = rgb("6c1024", "a81c30", "dc3440", "ff6656")
@@ -80,18 +86,16 @@ GOLD = rgb("8a4c1c", "c88428", "f4c048", "ffe48a", "fffadc")
 ROCK = rgb("0a0a1c", "14162e", "202444", "303660", "465084")
 
 
-def heaven(cv: Canvas, stops, bands: int = 22) -> None:
-    band = np.floor(cv.y / H * bands) / bands * H
-    img = [np.interp(band, [s[0] for s in stops], [s[1][c] for s in stops]) for c in range(3)]
-    cv.rgb[:] = np.dstack(img).astype(np.uint8)
+def heaven(cv: Canvas, stops, bands: int = 90) -> None:
+    air.gradient(cv, stops, H / bands)
     cv.alpha[:] = 255
 
 
-def orb(cv: Canvas, x: float, y: float, r: float, color, halo, rings=(1.9, 1.55, 1.25)) -> None:
-    d = np.hypot(cv.x - x, cv.y - y)
-    for k in rings:
-        cv.blend(d <= r * k, halo, 0.18)
-    cv.flat(d <= r, color)
+def orb(cv: Canvas, x: float, y: float, r: float, color, halo) -> None:
+    """Sun or moon, a ring of light around it and its glow in the air."""
+    air.glow(cv, x, y, r * 3.4, halo, 0.5, 1.6)
+    air.glow(cv, x, y, r * 1.5, halo, 0.4, 1.0, 5)
+    cv.flat(np.hypot(cv.x - x, cv.y - y) <= r, color)
 
 
 def stars(cv: Canvas, below: float, seed: int = 4) -> None:
@@ -108,10 +112,11 @@ def stars(cv: Canvas, below: float, seed: int = 4) -> None:
 
 
 def sea(cv: Canvas, sky, y: float) -> None:
-    """The bank of clouds of gen_sky_art, its top at row `y`."""
-    part = Canvas(cv.w, 200, cv.scale)
-    sky_art.strip_sea(part, sky)
-    paste(cv, part, 0, y)
+    """The sea of clouds of gen_sky_art, its top a little under row `y`."""
+    for strip, down in ((sky_art.strip_sea, 14), (sky_art.strip_front, 92)):
+        part = Canvas(cv.w, 200, cv.scale)
+        strip(part, sky)
+        paste(cv, part, 0, y + down)
 
 
 def paste(cv: Canvas, part: Canvas, x: float, y: float, flip: bool = False) -> None:
@@ -490,7 +495,7 @@ def alone_front(cv: Canvas) -> None:
 
 def trail_back(cv: Canvas) -> None:
     sky = sky_art.DAY
-    heaven(cv, ((0, (16, 150, 226)), (180, (74, 196, 242)), (360, (150, 236, 250))), 12)
+    heaven(cv, ((0, (16, 150, 226)), (180, (74, 196, 242)), (360, (150, 236, 250))))
     orb(cv, 452, 128, 86, (255, 252, 236), (206, 244, 252))
     sky_art.mountain(cv, sky, 236, 118, 322, 250)
     for x, y, length, t in ((120, 226, 220, 9), (520, 210, 240, 10), (330, 256, 300, 12)):
@@ -506,13 +511,13 @@ def trail_front(cv: Canvas) -> None:
     rock = rgb("101a3c", "1c2c58", "2c4478", "446498", "6a92bc")
     grass = rgb("1c5a5a", "2c8468", "56b474")
     for cx, top, half, depth, seed in ((90, 246, 170, 160, 5), (640, 218, 150, 170, 9)):
-        sky_art.island(cv, ((rock[0]), rock[2], grass[1], near[3]), cx, top, half, depth, seed)
-        m = (
-            (np.abs(cv.x - cx) < half * 0.98)
-            & (np.abs(cv.y - top) < 7 * noise(cv.x * 0.9, cv.x * 0, seed))
-            & (cv.y < top + 2)
-        )
-        cv.put(m, grass, 0.3 + 0.6 * noise(cv.x * 0.9, cv.x * 0, seed + 2))
+        part = Canvas(cv.w, cv.h, cv.scale)
+        sky_art.island(part, ((rock[0]), rock[2], grass[1], near[3]), cx, top, half, depth, seed)
+        blades = 7 * noise(cv.x * 0.9, cv.x * 0, seed)
+        m = (np.abs(cv.x - cx) < half * 0.98) & (np.abs(cv.y - top) < blades) & (cv.y < top + 2)
+        part.put(m, grass, 0.3 + 0.6 * noise(cv.x * 0.9, cv.x * 0, seed + 2))
+        part.alpha[np.abs(cv.x - cx) > half] = 0  # (it would come in again at the other side)
+        paste(cv, part, 0, 0)
     for x in (598, 656):  # the Red Clan marks its way
         cv.limb(((x, 220), (x, 156)), (1.5, 1.2), rock, 0.5)
         flag = cv.poly([(x, 158), (x + 34, 161), (x + 30, 176), (x + 35, 192), (x, 190)])
@@ -524,7 +529,7 @@ def trail_front(cv: Canvas) -> None:
 
 
 def bow_back(cv: Canvas) -> None:
-    dusk = sky_art.DUSK
+    dusk = replace(sky_art.DUSK, side=1)
     heaven(cv, dusk.stops)
     orb(cv, 440, 150, 92, (255, 128, 80), (232, 84, 84))
     sky_art.mountain(cv, dusk, 150, 150, 330, 200)
@@ -552,10 +557,10 @@ def bow_front(cv: Canvas) -> None:
 
 
 def depth_back(cv: Canvas) -> None:
-    heaven(cv, ((0, (18, 12, 40)), (180, (22, 24, 66)), (360, (20, 60, 104))), 18)
+    heaven(cv, ((0, (18, 12, 40)), (180, (22, 24, 66)), (360, (20, 60, 104))))
     d = np.hypot((cv.x - 340) / 1.5, cv.y - 330)
-    for r, k in ((230, 0.16), (170, 0.2), (112, 0.26), (64, 0.34)):  # light from below
-        cv.blend(d < r, (70, 190, 226), k)
+    near = np.clip(1 - np.ceil(d / 250 * 60) / 60, 0, 1)
+    air.blend(cv, near > 0, (78, 200, 232), 0.86 * near**1.25)  # light from below
     for i in range(26):  # rock that hangs from the roof
         x = i * 28 + 10 * float(noise(np.array(i), np.array(1), 3))
         tall = 40 + 90 * float(noise(np.array(i), np.array(2), 3)) * (0.35 + abs(x - 340) / 340)

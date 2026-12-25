@@ -362,7 +362,8 @@ class Renderer:
             )
             player = getattr(game, "player", None)
             home_y = player.rect().centery - view_h / 2 if player is not None else None
-            atmosphere.render_bg_and_layers(backdrop, game.scroll, home_y)
+            clouds = game.clouds if getattr(game, "show_clouds", True) else None
+            atmosphere.render_bg_and_layers(backdrop, game.scroll, home_y, clouds)
         else:
             game.display_2.fill((0, 0, 0, 0))
             backdrop = game.display_2
@@ -613,6 +614,8 @@ class Renderer:
             frame.blit(self._background(game, size), (0, 0))
             # The world's parallax layers, at window pixels (see scripts/atmosphere.py)
             if atmosphere is not None:
+                if atmosphere.clouds_behind and getattr(game, "show_clouds", True):
+                    game.clouds.render_scaled(frame, game.scroll, world.get_size(), (wsx, wsy))
                 atmosphere.render_layers(frame, game.scroll)
         # Sub-pixel camera: the world was drawn at floor(scroll). Shifting the
         # upscaled image by the rest (in window pixels) makes the camera glide
@@ -805,10 +808,13 @@ class Renderer:
         if sky is not None:
             sky_frame = ctx.target_surface("world_sky", size) if fine else frame
             self._draw_background(game, sky_frame, hires)
+            clouds = getattr(game, "show_clouds", True)
+            if clouds and sky.clouds_behind:
+                game.clouds.render_scaled(sky_frame, game.scroll, gpu_backdrop.get_size(), (wsx, wsy), smooth=hires)
             sky.render_layers(sky_frame, game.scroll, twins=hires)
             if sky_frame is not frame:
                 frame.draw_scaled(sky_frame, (0, 0, *size))
-            if getattr(game, "show_clouds", True):
+            if clouds and not sky.clouds_behind:
                 game.clouds.render_scaled(
                     frame, game.scroll, gpu_backdrop.get_size(), (wsx, wsy), smooth=hires and not fine
                 )

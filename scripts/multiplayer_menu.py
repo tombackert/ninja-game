@@ -1031,7 +1031,7 @@ class HostSetupState(_MenuScreen):
                 scale=1,
             )
 
-            name_x = left_card.left + 88
+            name_x = left_card.left + 94  # clear of a two-digit level's number
             max_nw = max(60, left_card.right - 22 - name_x)
             name_txt = truncate_text(font, self.widget.options[idx], max_nw)
             UI.draw_text_with_outline(

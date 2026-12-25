@@ -6,6 +6,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["NINJA_GAME_TESTING"] = "1"
 
 import pygame  # noqa: E402
+import pytest  # noqa: E402
 
 from scripts.multiplayer_menu import FriendsState, MultiplayerMenuState  # noqa: E402
 from scripts.state_manager import (  # noqa: E402
@@ -16,6 +17,7 @@ from scripts.state_manager import (  # noqa: E402
     PauseState,
     StateManager,
 )
+from scripts.ui import UI  # noqa: E402
 from scripts.ui_widgets import PointerRouter, ScrollableListWidget  # noqa: E402
 
 SIZE = (1280, 720)
@@ -119,6 +121,30 @@ def test_wheel_moves_the_selection_without_wrapping(monkeypatch):
     assert menu.list_widget.selected_index == 2
     sm.handle([pygame.event.Event(pygame.MOUSEWHEEL, {"x": 0, "y": 10})])
     assert menu.list_widget.selected_index == 0
+
+
+@pytest.mark.parametrize("category", ["weapons", "gear", "skins"])
+def test_armory_shows_every_description_in_full(category, monkeypatch):
+    """Down to the line over the buttons there is room for more than the longest text today."""
+    armory = ArmoryState(category)
+    monkeypatch.setattr(armory.cm, "get_level", lambda name: 1)  # with the lines on its upgrades
+    lines = [f"line {i}" for i in range(4)]
+    monkeypatch.setattr("scripts.skin_preview.wrap_text", lambda font, text, width: lines)
+    drawn, dividers = [], []
+
+    def record(surface, font, text, x, y, *_args, **_kwargs):
+        drawn.append((text, y))
+
+    monkeypatch.setattr(UI, "draw_text_with_outline", record)
+    monkeypatch.setattr("scripts.menu_theme.draw_divider", lambda s, x0, x1, y: dividers.append(y))
+    for i, name in enumerate(armory.items_of(category)):
+        armory.item_widget.selected_index = i
+        drawn.clear()
+        dividers.clear()
+        _rendered(armory)
+        rows = [y for text, y in drawn if text in lines]
+        assert len(rows) == len(lines), name
+        assert max(rows) + 13 <= max(dividers), name
 
 
 def test_armory_tabs_switch_categories_and_back_leaves():

@@ -6,6 +6,7 @@ import os
 import pygame
 import pytest
 
+from scripts import ruins
 from scripts.atmosphere import WORLDS, Atmosphere, look_for, vignette, world_for
 from scripts.renderer import Renderer
 
@@ -104,6 +105,26 @@ def test_particles_hold_still_during_hitstop():
     assert g.atmosphere.frame == frame + 1
 
 
+def test_the_sea_of_clouds_drifts_by_itself():
+    atmo = Atmosphere(WORLDS["sky"]["background"])
+    atmo.render_back(pygame.Surface((640, 360), pygame.SRCALPHA), (0.0, 0.0))
+    before = [atmo._place(layer, (0.0, 0.0)) for layer in atmo._layers]
+    for _ in range(100):
+        atmo.update()
+    after = [atmo._place(layer, (0.0, 0.0)) for layer in atmo._layers]
+    moved = [round((x0 - x1) % 640, 3) for (x0, _), (x1, _) in zip(before, after)]
+    assert moved == [0, 2.0, 0, 4.5]  # mountain, far clouds, islands, near clouds
+    assert [y for _, y in before] == [y for _, y in after]
+
+
+def test_no_landmark_stands_on_mars():
+    picks = range(64)
+    for world in ruins.WORLDS:
+        pieces = {ruins.choose(world, tiles, 3, pick)[1] for tiles in (3, 4) for pick in picks}
+        assert ("mark" in pieces) == (world != "mars"), world
+        assert pieces <= set(ruins.CELLS), world
+
+
 def test_layers_have_no_single_pixel_lines():
     """The layers are drawn as coarse as the tiles: every pixel belongs to a
     2x2 block of its color (tools/gen_backdrops.py, tools/gen_sky_art.py)."""
@@ -157,3 +178,20 @@ def test_every_world_has_a_grade():
     for name, spec in WORLDS.items():
         grade = spec["grade"]
         assert 0 <= grade["haze_a"] <= 0.2 and 0 <= grade["vignette"] <= 0.3, name
+
+
+@pytest.mark.parametrize("world", ["desert", "mars", "lagoon", "sky"])
+def test_clouds_drift_behind_the_land(world):
+    """Desert, Mars and lagoon have land or sea down to the bottom of the picture, no cloud lies on it."""
+    drawn = []
+
+    class Sky:
+        def render(self, surf, offset):
+            drawn.append(surf.copy())
+
+    atmosphere = Atmosphere(WORLDS[world].get("background"))
+    out = pygame.Surface((640, 360))
+    atmosphere.render_bg_and_layers(out, (0.0, 0.0), clouds=Sky())
+    assert len(drawn) == (world != "sky")  # elsewhere they pass in front (UI.render_backdrop_elements)
+    if drawn:  # the layers came after them
+        assert pygame.image.tobytes(drawn[0], "RGB") != pygame.image.tobytes(out, "RGB")

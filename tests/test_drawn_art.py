@@ -89,3 +89,14 @@ def test_ground_gets_an_edge_wherever_it_meets_the_air():
     assert not any(inside(whole, x, y) for x, y in ((0, 2), (4, 2), (2, 0), (2, 4)))
     # A tile missing diagonally shows an inner corner, which no autotile variant has
     assert not inside(_lay(block - {(1, 1)}), 2, 2)
+
+
+def test_the_inside_of_the_ground_does_not_show_above_its_edge():
+    """The finer top edges dip a pixel between their tufts: brown dashes lay on the grass there."""
+    out = _lay({(x, y) for x in range(1, 5) for y in range(1, 4)}, hd.DENSITY)
+    fill, _ = ground.sheets("grass", hd.DENSITY)
+    s = 16 * hd.DENSITY
+    row = [out.get_at((x, s)) for x in range(s, 5 * s)]
+    dips = [x for x, color in enumerate(row) if color.a == 0]
+    assert dips  # air, not a straight line
+    assert not any(color.a and color == fill.get_at((s + x, s)) for x, color in enumerate(row))

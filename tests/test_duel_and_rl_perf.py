@@ -245,6 +245,47 @@ def test_duel_dash_through_hit_clash_ko_no_crash():
     assert st.sim.done
 
 
+def test_popups_at_one_spot_stand_over_each_other():
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((960, 540))
+    from scripts.duel.duel_state import POPUP_H, SCRIPTED_PROFILE, DuelGameState
+
+    st = DuelGameState(profile=SCRIPTED_PROFILE, arena_id=0, showcase=False)
+    st.popups.clear()
+    for text in ("CLASH!", "COUNTER!", "CLASH!"):
+        st._add_popup(text, 100, 80, (255, 255, 255))
+    rows = sorted(p.y for p in st.popups)
+    assert all(b - a >= POPUP_H for a, b in zip(rows, rows[1:]))
+
+
+def test_drifting_clouds_stay_inside_the_arena():
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((960, 540))
+    from scripts.asset_manager import AssetManager
+    from scripts.duel.arena_art import FRAME_W, STAGE_H, STAGE_W, ArenaStage
+
+    art = ArenaStage(0, AssetManager.get())
+    assert art._clouds
+    img = art._clouds[0][0]
+
+    def painted(clouds):
+        art._clouds = clouds
+        out = pygame.Surface((STAGE_W, STAGE_H))
+        art.render_background(out)
+        return out
+
+    clear = painted([])
+    for x in (-img.get_width() // 2, STAGE_W - img.get_width() // 2):
+        cloudy = painted([(img, x, 40, 0.0)])
+        changed = [
+            px for px in range(STAGE_W) for py in range(40, 60) if clear.get_at((px, py)) != cloudy.get_at((px, py))
+        ]
+        assert changed and FRAME_W <= min(changed) and max(changed) < STAGE_W - FRAME_W
+
+
 def test_duel_keys_follow_the_campaign_and_shift_blocks():
     """The duel reads the campaign's key bindings (right mouse dashes there too) and
     blocks on Shift: the katana's parry swing, turned to the shuriken flying in."""
