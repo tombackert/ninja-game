@@ -259,6 +259,7 @@ class Boss:
         self.t = 0  # frames in this state
         self.tick = 0
         self.step = 0  # place in the phase's cycle
+        self.attack = ""  # the attack he began last
         self.waves: List[Shockwave] = []
         self.flames: List[GhostFire] = []
         self.slow = 0  # frames of slow motion left
@@ -415,8 +416,12 @@ class Boss:
         self._face(player)
         if self.t < phase.rest:
             return
-        attack = phase.cycle[self.step % len(phase.cycle)]
+        self._attack(phase.cycle[self.step % len(phase.cycle)], player)
+
+    def _attack(self, attack: str, player) -> None:
+        """Begin an attack of the cycle with its warning."""
         self.step += 1
+        self.attack = attack
         self.again = 1 if self.phase == LAST and attack in ("slam", "charge") else 0
         if attack == "slam":
             self._enter("crouch")
@@ -436,8 +441,12 @@ class Boss:
         if self.t >= phase.crouch:
             self._sound("enemy_hop", 1.0)
             dust.landing(self.game, (self.x, self.floor), 0.5)
-            self.jump = (self.x, self._bounds(player.rect().centerx), phase.leap, LEAP_HEIGHT)
+            self.jump = (self.x, self._bounds(self._aim_leap(player)), phase.leap, LEAP_HEIGHT)
             self._enter("leap")
+
+    def _aim_leap(self, player) -> float:
+        """Where a leap comes down (the marker shows it)."""
+        return player.rect().centerx
 
     def _fly(self) -> bool:
         """Follow the arc of `jump`; True once he is down."""
@@ -461,7 +470,7 @@ class Boss:
 
     def _recover(self, player, phase) -> None:
         if self.t >= phase.recover:
-            if self.again and phase.cycle[(self.step - 1) % len(phase.cycle)] == "slam":
+            if self.again and self.attack == "slam":
                 self.again -= 1
                 self._enter("crouch")
             else:
@@ -794,7 +803,7 @@ class Boss:
         if s == "hop":
             return "rise", 0
         if s == "recover":
-            if PHASES[self.phase - 1].cycle[(self.step - 1) % len(PHASES[self.phase - 1].cycle)] == "throw":
+            if self.attack == "throw":
                 return "throw", t // 8 if t < 16 else 1
             return "slam", 0 if t < 5 else 1
         speed = {
@@ -949,7 +958,9 @@ def make_boss(game) -> Optional[Boss]:
     if preload is not None:
         for name in SOUNDS:
             preload(name)
-    return Boss(game, spec)
+    from scripts.boss_policy import trial_boss  # (the RL trial, only on this branch)
+
+    return (trial_boss() or Boss)(game, spec)
 
 
 __all__ = [

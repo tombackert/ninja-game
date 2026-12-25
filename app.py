@@ -281,6 +281,11 @@ async def _run(argv: list[str] | None) -> None:
     parser.add_argument("--map", default=None, help="Start a named map outside the campaign (data/maps/<name>.json)")
     parser.add_argument("--duel", action="store_true", help="Launch directly into Shadow Duel (1v1 RL Ninja Arena)")
     parser.add_argument(
+        "--boss",
+        choices=("script", "mixed", "paced", "free"),
+        help="Trial: straight to the hall of the first boss, led by a policy (scripts/boss_policy.py)",
+    )
+    parser.add_argument(
         "--duel-showcase",
         action="store_true",
         help="Launch Shadow Duel live AI showcase (RL vs Scripted Boss)",
@@ -326,6 +331,10 @@ async def _run(argv: list[str] | None) -> None:
         from scripts.duel.duel_state import DuelSetupState
 
         sm.set(DuelSetupState())
+    elif args.boss:
+        from scripts.boss_policy import trial_state
+
+        sm.set(trial_state(args.boss))
     elif args.map:
         sm.set(GameState(level=args.map))
     elif update_error is not None:
