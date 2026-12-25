@@ -14,11 +14,15 @@ them: centered, feet on the bottom row.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import os
+from typing import Any
 
 import pygame
 
-from scripts import hd
+from scripts import ground, hd
+from scripts.gpu_renderer import GPUSurface
+from scripts.settings import settings
 
 PLAYER_DIR = "data/images/entities/player"
 BOX = (20, 22)
@@ -27,6 +31,7 @@ TICKS_PER_SECOND = 60
 # Stage in game pixels: sky, grass from GROUND_Y down, the ninja centered
 STAGE = (96, 56)
 GROUND_Y = 40
+SKY_AT = (60, 130)  # the part of the lagoon's sky behind it
 
 # (animation, game ticks per frame, loops); tick counts as in game.py
 SEQUENCE = [
@@ -59,10 +64,29 @@ def _load_frames(path: str, anim: str) -> list[pygame.Surface]:
     return frames
 
 
+@lru_cache(maxsize=None)
 def _load_image(rel: str) -> pygame.Surface:
     img = pygame.image.load(os.path.join("data/images", rel))
     img.set_colorkey((0, 0, 0))
+    hd.drawn(img, rel)
     return img
+
+
+def _paint_backdrop(k: int) -> pygame.Surface:
+    """Sky, a cloud and a strip of grass, `k` pixels per game pixel."""
+
+    def picture(rel: str) -> pygame.Surface:
+        img = _load_image(rel)
+        return img if k == 1 else hd.twin(img)
+
+    w, h = STAGE
+    stage = pygame.Surface((w * k, h * k))
+    stage.blit(picture("background-lagoon.png"), (0, 0), pygame.Rect(SKY_AT[0] * k, SKY_AT[1] * k, w * k, h * k))
+    stage.blit(picture("clouds/cloud_2.png"), (4 * k, 9 * k))
+    grid = {(x, y): {"type": "grass"} for x in range(-1, w // 16 + 1) for y in range(2)}
+    for x in range(w // 16):
+        ground.draw(stage, (x * 16 * k, GROUND_Y * k), grid, x, 0, "grass", k)
+    return stage
 
 
 class SkinPreview:
@@ -130,22 +154,20 @@ class SkinPreview:
     def backdrop(cls) -> pygame.Surface:
         """Sky and grass of the stage, in game pixels."""
         if cls._backdrop is None:
-            sky = pygame.image.load("data/images/background.png")
-            stage = pygame.Surface(STAGE)
-            stage.blit(sky, (0, 0), pygame.Rect(150, 130, *STAGE))
-            top = _load_image("tiles/grass/1.png")
-            fill = _load_image("tiles/grass/8.png")
-            for x in range(0, STAGE[0], top.get_width()):
-                stage.blit(top, (x, GROUND_Y))
-                stage.blit(fill, (x, GROUND_Y + top.get_height()))
-            cls._backdrop = stage
+            cls._backdrop = hd.painted(_paint_backdrop)
         return cls._backdrop
 
-    def render_stage(self, surface: pygame.Surface, rect: pygame.Rect, held: str | None = None, scene=None) -> None:
+    def render_stage(self, surface: Any, rect: pygame.Rect, held: str | None = None, scene=None) -> None:
         """Draw the stage into `rect` (a multiple of STAGE): the ninja, holding
         `held` (an image under data/images); or an item's `scene`
-        (scripts/item_showcase.py), which draws the ninja itself."""
-        stage = self.backdrop().copy()
+        (scripts/item_showcase.py), which draws the ninja itself. With HD
+        graphics the stage is as fine as the levels are."""
+        fine = isinstance(surface, GPUSurface) and settings.hd_graphics
+        if fine:
+            stage: Any = surface.ctx.target_surface("stage", STAGE, hd.DENSITY)
+            stage.blit(self.backdrop(), (0, 0))
+        else:
+            stage = self.backdrop().copy()
         feet = (STAGE[0] // 2, GROUND_Y)
         if scene is not None:
             scene.draw(stage, self, self.ticks)
@@ -155,7 +177,10 @@ class SkinPreview:
                 stage.blit(img, (feet[0] - BOX[0] // 2, feet[1] - BOX[1]))
             if held is not None:
                 stage.blit(_load_image(held), (feet[0] + 4, feet[1] - 8))
-        surface.blit(pygame.transform.scale(stage, rect.size), rect.topleft)
+        if fine:
+            surface.draw_even(stage, tuple(rect))
+        else:
+            surface.blit(pygame.transform.scale(stage, rect.size), rect.topleft)
 
 
 def wrap_text(font: pygame.font.Font, text: str, width: int) -> list[str]:
