@@ -33,6 +33,7 @@ RGB = Tuple[int, int, int]
 
 # Viewport dimensions matching DuelGameState
 STAGE_W = 416
+FRAME_W = 16  # the dark frame left and right of the arena
 STAGE_H = 256
 WORLD_OX = (ARENA_W_PX - STAGE_W) // 2  # -16 (world x=0 sits at stage x=16)
 WORLD_OY = (ARENA_H_PX - STAGE_H) // 2  # -8  (world y=0 sits at stage y=8)
@@ -1078,9 +1079,12 @@ class ArenaStage:
                     v = round(170 + 85 * tw)
                     surf.set_at((sx, sy), (v - 8, v, 255))
 
-        # Slow drifting clouds (confined cleanly inside the arena sky)
+        # Slow drifting clouds, cut off at the dark frame around the arena
         for img, cx, cy, _ in self._clouds:
-            surf.blit(img, (round(cx), round(cy)))
+            x, w = round(cx), img.get_width()
+            left, right = max(x, FRAME_W), min(x + w, STAGE_W - FRAME_W)
+            if left < right:
+                surf.blit(img, (left, round(cy)), (left - x, 0, right - left, img.get_height()))
 
         # Arena-specific animated architectural props
         if self.arena_id == 0:

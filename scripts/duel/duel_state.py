@@ -236,6 +236,10 @@ class _SparkFX:
     max_life: int
 
 
+# Room for the text of one popup (game px)
+POPUP_W, POPUP_H = 56, 10
+
+
 @dataclass
 class _PopupFX:
     text: str
@@ -749,6 +753,10 @@ class DuelGameState(State):
             self.sparks.append(_SparkFX(x, y, math.cos(ang) * spd, math.sin(ang) * spd, color, life, life))
 
     def _add_popup(self, text: str, x: float, y: float, color: Tuple[int, int, int], life: int = 42) -> None:
+        # Over the ones still there, which rise as fast, not across them
+        for pop in sorted(self.popups, key=lambda p: -p.y):
+            if abs(pop.x - x) < POPUP_W and abs(pop.y - y) < POPUP_H:
+                y = pop.y - POPUP_H
         self.popups.append(_PopupFX(text, x, y, -0.45, color, life, life))
 
     def _consume_fx(self, events: Sequence[Tuple[str, Dict[str, Any]]]) -> None:
