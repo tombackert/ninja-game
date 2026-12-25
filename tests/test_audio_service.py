@@ -114,6 +114,21 @@ def test_every_sound_file_is_there_and_nothing_else():
     assert on_disk == set(files)
 
 
+def test_every_sound_has_its_reason_in_the_docs():
+    import os
+
+    from scripts.audio_service import SFX_NAMES
+
+    with open("docs/sounds.md", encoding="utf-8") as f:
+        rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in f if line.startswith("| `")]
+    reasons = {row[0].split("`")[1]: row for row in rows if len(row) == 4}  # sound, when, why, made of
+    assert all(all(row) for row in reasons.values())
+    loops = {f[:-4] for folder in ("sfx", "music") for f in os.listdir(f"data/{folder}") if f.endswith(".ogg")}
+    assert set(reasons) == set(SFX_NAMES) | {name for name in loops if not name.endswith("_underwater")} | {
+        "ambience_underwater"
+    }
+
+
 def test_only_menu_sounds_load_at_the_start():
     from scripts import asset_manager
     from scripts.audio_service import MENU_SFX

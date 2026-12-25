@@ -153,6 +153,7 @@ The first chapter's sky, shrines and boss and all story pictures are painted by 
 - **Per-Sound Scaling:** `BASE_VOLUME` puts every effect at its loudness relative to a jump (`python tools/gen_sfx.py balance`).
 - **Takes:** Effects heard over and over have several files (`TAKES`: `jump.wav`, `jump_2.wav`, ...); `play()` picks another one each time. Combos climb through files of their own (`coin_c1.wav`, ...).
 - **Footsteps:** `Player.update` plays one in the pictures of the run where a foot comes down (`RUN_CONTACTS`); `STEP_SFX` maps the tile under the ninja to grass, stone, sand or wood.
+- **What each sound is for:** [sounds.md](sounds.md), with the reasons and the decisions made by ear.
 - **Sources:** `tools/gen_sfx.py` builds effects and ambiences from the recordings in `tools/sounds/` (licences: `data/sfx/CREDITS.md`), `tools/gen_audio.py` synthesizes the music.
 - **Audio Ducking:** Temporary music volume reduction during sound effects.
 - **Headless Fallback:** Null audio driver for CI environments.
