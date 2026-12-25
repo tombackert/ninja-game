@@ -135,12 +135,12 @@ AI logic is decoupled from Entity classes using a **Strategy Pattern**.
 A map names its boss in `map_data.boss` (`Level.boss` in the builder): kind, the hall's air and its two gates. `Game.boss` is built on every load and updated in `Game.step()`, a state machine with fixed timings that reads the ninja's place and draws no random numbers, so a fight replays exactly; `tests/test_boss.py` plays it with `tests/boss_bot.py`. The gates are solid through `Tilemap.set_barrier`, apart from the map's tiles. Each `Phase` lists its cycle of attacks and their timing; a hit counts only while he is dazed. While he fights, the camera holds the hall (`Boss.camera`), the HUD shows his bar (`GameHUD._render_boss_bar`) and his own track plays (`GameState._boss_music`). A respawn starts the fight anew with a shorter entrance; once beaten he stays beaten for the run. A boss level is marked `solo` in `data/levels.json` and left out online (`list_online_levels`), and it plays without a ghost. The hall (`scripts/shrine_hall.py`) brings its own walls, roof and lanterns; the map's tiles and plants keep out of it (`Tilemap.is_bare`). Art: `tools/gen_boss_art.py`, `tools/gen_hall_art.py`; sounds and music: `tools/gen_audio.py`.
 
 ### Story (`scripts/story.py`, `scripts/states/story.py`)
-Two ways to tell it, both with their words in `data/strings.json`:
+Three ways to tell it, all with their words in `data/strings.json`:
 
 - **Pictures**, a screen of their own (`StoryState`): the opening before the first level of chapter 1, shown once (`settings.story_seen`), and the scene after a level (`AFTER_LEVEL`). Each picture is a back and a front layer that drift past each other (`tools/gen_story_art.py`).
 - **Conversations** inside a level (`story.say`): GameState holds the world and the clock until the last line is read. Only a GameState lets anybody talk (`Game.talks`), so `Game.step()` plays the same in tests, training and replays.
 
-A level with a string `story.level_<id>` shows it on its level card.
+A line on the **level card** belongs to a place in a chapter, not to a map (`story.level_line`): `story.chapter_<chapter>.<place>`, or `story.chapter_<chapter>.end` for its last level. A chapter keeps telling its story in order when levels are moved or rebuilt. What the story is and which rules its words follow: [story.md](story.md).
 
 ### Drawn art (`tools/art_canvas.py`)
 The first chapter's sky, shrines, boss and story are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder).
