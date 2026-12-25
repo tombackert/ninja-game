@@ -31,6 +31,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tools import art_air as air  # noqa: E402
 from tools import gen_backdrops as lands  # noqa: E402
 from tools import gen_skins as skins  # noqa: E402
 from tools import gen_sky_art as sky_art  # noqa: E402
@@ -273,24 +274,18 @@ def fox(cv: Canvas, x: float, y: float, s: float, flip: bool = False) -> None:
 
 
 # --- what the pictures are made of -----------------------------------------------------
-def land(cv: Canvas, draw, h: int, y: float, haze=None) -> None:
+def land(cv: Canvas, draw, h: int, y: float, haze=None, mirror: bool = False) -> None:
     """A strip of a world's backdrop (tools/gen_backdrops.py), its top at row `y`;
-    `haze`: (color, share) laid over it."""
+    `haze`: (color, share) laid over it. `mirror`: a sky whose sunlight ends at the
+    strip's side goes on as its mirror image, without a seam."""
     strip = lands.Scene(h, cv.scale)
     draw(strip)
     part = Canvas(lands.W, h, cv.scale)
     part.rgb, part.alpha = strip.rgb, strip.on.astype(np.uint8) * 255
     if haze:
         part.blend(strip.on, *haze)
-    for x in (0, lands.W):
-        paste(cv, part, x, y)
-
-
-def glow(cv: Canvas, x: float, y: float, r: float, color, share: float = 0.16, rings: int = 4) -> None:
-    """Rings of light on what is painted so far."""
-    d = np.hypot(cv.x - x, (cv.y - y) * 1.15)
-    for k in range(rings):
-        cv.blend(d <= r * (1 - k / rings), color, share)
+    paste(cv, part, 0, y)
+    paste(cv, part, lands.W, y, flip=mirror)
 
 
 def gate(cv: Canvas, x: float, foot: float, s: float, tint=None) -> None:
@@ -317,7 +312,7 @@ def climb_back(cv: Canvas) -> None:
     land(cv, lands.cave_wall, 480, 0, ((20, 14, 40), 0.42))
     land(cv, lands.cave_far_top, 140, 0, ((20, 14, 40), 0.3))
     land(cv, lands.cave_far_floor, 200, 150, ((20, 14, 40), 0.3))
-    glow(cv, 356, 196, 190, (104, 214, 240), 0.13, 5)
+    air.glow(cv, 356, 196, 210, (104, 214, 240), 0.62, 1.4)
     d = cv.x - 640 + (cv.y - 0) * 0.42  # a first ray of day
     for w, k in ((74, 0.1), (46, 0.13), (20, 0.16)):
         cv.blend((np.abs(d) < w * (0.7 + cv.y / 500)) & (cv.y < 250), (255, 240, 206), k)
@@ -435,7 +430,7 @@ def fire_back(cv: Canvas) -> None:
     for i in range(22):  # the wood around the clearing
         k = float(noise(np.array(i), np.array(2), 7))
         sky_art.tree(cv, MOONLIT.near, i * 33 - 8 + 14 * k, 290, 2.6 + 1.8 * k, "pine", MOONLIT.bloom[1])
-    glow(cv, 336, 268, 250, (255, 140, 60), 0.12, 5)
+    air.glow(cv, 336, 268, 280, (255, 140, 60), 0.62, 1.4)
 
 
 def fire_front(cv: Canvas) -> None:
@@ -463,7 +458,7 @@ def fire_front(cv: Canvas) -> None:
 
 
 def shore_back(cv: Canvas) -> None:
-    land(cv, lands.lagoon_sky, 480, -100)
+    land(cv, lands.lagoon_sky, 480, -100, mirror=True)
     orb(cv, 566, 84, 30, (255, 252, 230), (255, 252, 214))
     land(cv, lands.lagoon_far, 96, 138)
     sea_tones = rgb("5fcfd8", "43b8d0", "2f9fc6", "2488b4", "1c74a2")
@@ -594,7 +589,7 @@ def stone_face(cv: Canvas, cx: float, foot: float, s: float, ramp, seed: int = 1
 
 
 def kings_back(cv: Canvas) -> None:
-    land(cv, lands.desert_sky, 480, 0)
+    land(cv, lands.desert_sky, 480, 0, mirror=True)
     land(cv, lands.desert_far, 200, 92)
     haze = (232, 214, 196)
     stone_face(cv, 618, 238, 0.55, mix(rgb("7a5648", "a4765a", "c4946c", "dcb284", "f0d0a0"), haze, 0.45), 3)
@@ -721,7 +716,7 @@ def ring_back(cv: Canvas) -> None:
         cv.put((np.abs(d) < half * t) & (t >= 0), far, np.where(d > half * t * 0.2, 0.75, 0.2))
     x, y, r = RING
     d = np.hypot(cv.x - x, cv.y - y)
-    glow(cv, x, y, 270, (232, 120, 78), 0.08, 5)
+    air.glow(cv, x, y, 290, (232, 120, 78), 0.6, 1.2)
     # Another sky in it
     inside = lands.Scene(480, cv.scale)
     lands.mars_sky(inside)
