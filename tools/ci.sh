@@ -2,10 +2,10 @@
 # The CI, the same everywhere. .github/workflows/ci.yml runs these jobs on
 # GitHub; run them here before pushing and GitHub sees the same result:
 #
-#   tools/ci.sh              lint + test on a clean checkout of HEAD, as GitHub does
-#   tools/ci.sh lint|test    one job
-#   tools/ci.sh --dirty ...  on the working tree instead (uncommitted and ignored files count)
-#   tools/ci.sh lock         re-pin requirements-ci.txt after changing requirements.txt
+#   tools/ci.sh                    lint + test + online on a clean checkout of HEAD, as GitHub does
+#   tools/ci.sh lint|test|online   one job
+#   tools/ci.sh --dirty ...        on the working tree instead (uncommitted and ignored files count)
+#   tools/ci.sh lock               re-pin requirements-ci.txt after changing requirements.txt
 #
 # Locally the jobs run in .venv-ci: the Python of .python-version with exactly the
 # packages of requirements-ci.txt (rebuilt when either changes). On GitHub,
@@ -35,6 +35,11 @@ job_lint() {
 
 job_test() {
     pytest -n auto --durations=10 -rfE
+}
+
+job_online() {
+    # A real server and three real games; shared CI runners are not held to 60 FPS
+    python tools/mp_e2e.py --lenient
 }
 
 base_python() {
@@ -82,12 +87,12 @@ jobs=()
 for arg in "$@"; do
     case "$arg" in
         --dirty) dirty=1 ;;
-        lint | test) jobs+=("$arg") ;;
+        lint | test | online) jobs+=("$arg") ;;
         lock) lock; exit 0 ;;
         *) sed -n '2,13p' "$0" >&2; exit 2 ;;
     esac
 done
-[[ ${#jobs[@]} -gt 0 ]] || jobs=(lint test)
+[[ ${#jobs[@]} -gt 0 ]] || jobs=(lint test online)
 
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
     # The workflow set up Python and installed requirements-ci.txt

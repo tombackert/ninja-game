@@ -14,7 +14,7 @@ Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by *
 
 ### Guiding Principles
 
-- **`main` stays releasable:** `main` is protected; every change, release prep included, lands through a pull request that passes CI (`lint` + `test`, as `./tools/ci.sh` runs them). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
+- **`main` stays releasable:** `main` is protected; every change, release prep included, lands through a pull request that passes CI (`lint` + `test`, which includes the online session, as `./tools/ci.sh` runs them). Pure docs/Markdown pushes skip redundant desktop and web builds via `paths-ignore` while `v*` tags always build and publish.
 - **Collect highlights in `CHANGELOG.md`:** Ongoing work accumulates under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) until a release is ready. A small improvement waits there for the next release instead of getting one of its own.
 - **In doubt, `PATCH`:** However large or polished a change is, without something new to play it is a `PATCH`.
 - **Multiplayer protocol changes are no `MAJOR`:** They follow the table like any other change, but the release notes must say that everyone in a game needs the new version.

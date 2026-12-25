@@ -414,25 +414,6 @@ def test_a_teammates_bubble_forms_and_pops_when_the_picture_gets_there():
     assert mate.pop_fx == 0  # back at the checkpoint: nothing popped
 
 
-@pytest.mark.parametrize("mode", ["coop", "race"])
-def test_a_teammates_banner_is_hoisted_for_the_own_player_only_in_coop(mode):
-    from scripts.checkpoints import Checkpoint
-
-    st, g, audio, local = _ux._make_mp_state(0)
-    st._mode = mode
-    mate = _ux.MPPlayer(g, [200.0, 100.0], (8, 15), 2, lives=3, respawn_pos=[0.0, 0.0])
-    g.players.append(mate)
-    tile = {"type": "checkpoint", "variant": 0, "pos": [200, 90]}
-    g.checkpoints = [Checkpoint(tile=tile, rect=pygame.Rect(200, 90, 16, 32), respawn=(200, 106))]
-    st._hoist_team_checkpoints()
-    st._hoist_team_checkpoints()  # once is enough
-    chimes = [n for n, _ in audio.played].count("checkpoint")
-    if mode == "coop":
-        assert tile["variant"] == HOISTED and chimes == 1 and local.respawn_pos == [200, 106]
-    else:
-        assert tile["variant"] != HOISTED and chimes == 0
-
-
 def test_going_into_a_bubble_by_choice_sounds_like_no_death():
     st, g, audio, local = _ux._make_mp_state(0)
     _apply(st, local, 11, bubble=True, lives=local.lives)

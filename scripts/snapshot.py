@@ -129,6 +129,8 @@ class SimulationSnapshot:
     hazard_clock: int = 0  # deterministic clock of HazardSystem (flames, moving platforms, saws)
     # Crumbling blocks stepped on: [index into HazardSystem.crumble_keys, tick it cracked]
     crumbles: List[List[int]] = field(default_factory=list)
+    # Hoisted checkpoint banners: indices into the level's checkpoints (co-op, where they count for the team)
+    banners: List[int] = field(default_factory=list)
 
 
 class SnapshotService:
@@ -298,6 +300,7 @@ class SnapshotService:
         hazard_clock_val = _int_attr(hazards_obj, "clock", 0) if hazards_obj is not None else 0
         crumble_state = getattr(hazards_obj, "crumble_state", None)
         crumbles_val = crumble_state() if callable(crumble_state) else []
+        checkpoints = getattr(game, "checkpoints", ()) if mode_val == "coop" else ()
 
         return SimulationSnapshot(
             tick=getattr(game, "tick", 0),
@@ -323,6 +326,7 @@ class SnapshotService:
             session_wins=session_wins_val,
             hazard_clock=hazard_clock_val,
             crumbles=crumbles_val,
+            banners=[i for i, cp in enumerate(checkpoints) if cp.hoisted],
         )
 
     @staticmethod
@@ -497,6 +501,7 @@ class SnapshotService:
             "session_wins": dict(snapshot.session_wins),
             "hazard_clock": snapshot.hazard_clock,
             "crumbles": [list(c) for c in snapshot.crumbles],
+            "banners": list(snapshot.banners),
         }
 
     @staticmethod
@@ -544,4 +549,5 @@ class SnapshotService:
             session_wins={str(k): int(v) for k, v in data.get("session_wins", {}).items()},
             hazard_clock=data.get("hazard_clock", data.get("round_elapsed", 0)),
             crumbles=[list(c) for c in data.get("crumbles", [])],
+            banners=list(data.get("banners", [])),
         )

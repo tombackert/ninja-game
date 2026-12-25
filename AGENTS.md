@@ -14,8 +14,8 @@ ninja-game          # also: ninja-editor, ninja-server
 
 ## Checks
 
-- `tools/ci.sh` runs `lint` (ruff, black, mypy) and `test` (pytest) as CI does. Run it before every push.
-- It checks committed `HEAD` only; `--dirty` checks the working tree. `tools/ci.sh lint` or `test` runs one job.
+- `tools/ci.sh` runs `lint` (ruff, black, mypy), `test` (pytest) and `online` (a real server and real games play a level, `tools/mp_e2e.py`) as CI does. Run it before every push.
+- It checks committed `HEAD` only; `--dirty` checks the working tree. `tools/ci.sh lint`, `test` or `online` runs one job.
 - It needs the exact Python in `.python-version`: `pyenv install "$(cat .python-version)"` if missing.
 
 ## Git and PRs

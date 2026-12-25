@@ -2,6 +2,10 @@
 
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
+## Completed on `test/online-session`
+- [x] **Real network test in CI**: The crash of #195 (integer pairs came back as floats, fixed in #198) hit every online player and passed all tests, because the test client was no real game. Now `tools/mp_e2e.py` runs the real server and three real games as processes over UDP, on a level with a crumbling block that host and friend each bring down, through to the next level, and CI runs it in the `test` job (~50 s). With the fix of #198 taken out it fails with the crash of that time, with the crumbling blocks of #195 no longer synced it names the block and the ticks.
+- [x] **World state that differs between players**: The test compares each player's world with the server's (`docs/multiplayer.md`, "E2E testing"). It found one more thing that each client simulated only for itself: who joined a co-op round late saw a hoisted checkpoint banner furled, and respawned at the start. Snapshots now carry the banners. Levels 4 and 10 in co-op and 29 as a race showed no other difference. Nobody parries on the planned routes; parried bullets stay covered by unit tests only.
+
 ## Completed on `add/crash-reports`
 - [x] **Crash reports**: A crash used to leave nothing: the packaged Mac app just vanished, the Windows app's log was overwritten at the next start, and the browser showed a still picture. Now the last 10 crashes are kept as text files, crashes below Python included, and the next title menu offers to open a filled-in GitHub issue; nothing is sent by itself (`scripts/crash_report.py`, `docs/architecture.md`, section 19). Checked with forced crashes in the packaged Mac app and in Chromium, and with the crash of #195 put back in: its report names `load_crumble_state` and the level. `tools/crash_e2e.py` repeats the check in every desktop build; its first run on Windows is still to come.
 

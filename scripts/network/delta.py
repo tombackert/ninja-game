@@ -54,6 +54,8 @@ def compute_delta(prev: SimulationSnapshot, curr: SimulationSnapshot) -> Dict[st
         delta["hazard_clock"] = curr.hazard_clock
     if prev.crumbles != curr.crumbles:
         delta["crumbles"] = [list(c) for c in curr.crumbles]  # Changes only when a block cracks or is back
+    if prev.banners != curr.banners:
+        delta["banners"] = list(curr.banners)
 
     # 2. Entities (Players) - ID-based matching (MP-02)
     players_delta = compute_entity_list_delta(prev.players, curr.players)
@@ -162,6 +164,7 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
     session_wins = dict(delta.get("session_wins", base.session_wins))
     hazard_clock = delta.get("hazard_clock", base.hazard_clock)
     crumbles = [list(c) for c in delta.get("crumbles", base.crumbles)]
+    banners = list(delta.get("banners", base.banners))
 
     # Players - ID-based delta (MP-02)
     players = apply_entity_list_delta(base.players, delta, "players_")
@@ -196,6 +199,7 @@ def apply_delta(base: SimulationSnapshot, delta: Dict[str, Any]) -> SimulationSn
         session_wins=session_wins,
         hazard_clock=hazard_clock,
         crumbles=crumbles,
+        banners=banners,
     )
 
 

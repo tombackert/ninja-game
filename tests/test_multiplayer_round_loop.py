@@ -13,6 +13,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["NINJA_GAME_TESTING"] = "1"
 
 from scripts import bubble  # noqa: E402
+from scripts.checkpoints import touch as touch_checkpoint  # noqa: E402
 from scripts.entities import Enemy  # noqa: E402
 from scripts.hazards import CRUMBLE_DELAY, CRUMBLE_RETURN  # noqa: E402
 from scripts.multiplayer_state import MultiplayerGameState  # noqa: E402
@@ -821,3 +822,74 @@ def test_predicted_cracks_stay_until_the_server_ran_their_input():
     hz.load_crumble_state([], server_clock=41)  # input 10 ran: the server saw no step there
     st._repredict_cracks(10)
     assert CRUMBLE_KEY not in hz.cracks and st._predicted_cracks == {}
+
+
+# --- Checkpoint banners: co-op hoists them for everybody ---------------------
+
+
+def _joined(hg: HeadlessGame, player_id: int, name: str) -> MultiplayerGameState:
+    """The game of a player who joins `hg` now."""
+    from game import Game
+
+    hg.add_player(player_id, name=name)
+    st = MultiplayerGameState(player_name=name)
+    st._game = Game(fullscreen=False, level=hg.level)
+    st._game.predicting = True
+    st._client = _FakeClient(level=hg.level, mode=hg.mode, player_id=player_id)
+    st._my_player_id = player_id
+    st._connected = True
+    st._setup_level(hg.level)
+    _show(hg, st)
+    return st
+
+
+def _show(hg: HeadlessGame, *games: MultiplayerGameState) -> None:
+    hg.simulate_tick()
+    snap = SnapshotService.capture(hg, include_rng=False, network=True)
+    for st in games:
+        st._client.push_snapshot(snap)
+        st.update(1 / 60)
+
+
+def _cheers(st: MultiplayerGameState) -> int:
+    return sum("CHECKPOINT" in popup.text for popup in st._game.popups.items)
+
+
+@pytest.mark.parametrize("mode", [MODE_COOP, MODE_RACE])
+def test_a_banner_counts_for_the_whole_team_and_for_who_joins_later(mode):
+    hg = HeadlessGame(level=0, mode=mode, countdown_ticks=0)
+    hg.enemies = []
+    tom = _joined(hg, 1, "Tom")
+    max_ = hg.add_player(2, name="Max")
+    banner = hg.checkpoints[0]
+    max_.pos = [float(p) for p in banner.respawn]
+    _show(hg, tom)
+    late = _joined(hg, 3, "Late")
+    for _ in range(5):
+        _show(hg, tom, late)
+
+    assert banner.hoisted and max_.respawn_pos == list(banner.respawn)
+    team = mode == MODE_COOP  # in a race, everybody hoists their own banners
+    for st in (tom, late):
+        assert st._game.checkpoints[0].hoisted == team
+        player = next(p for p in hg.players if p.id == st._my_player_id)
+        assert (player.respawn_pos == list(banner.respawn)) == team
+    assert (_cheers(tom), _cheers(late)) == (int(team), 0)  # it was up when Late came
+
+
+def test_snapshot_delta_and_codec_carry_the_hoisted_banners():
+    hg = HeadlessGame(level=0, mode=MODE_COOP, countdown_ticks=0)
+    tom = hg.add_player(1, name="Tom")
+    s0 = SnapshotService.capture(hg, include_rng=False, network=True)
+    tom.pos = [float(p) for p in hg.checkpoints[0].respawn]
+    assert touch_checkpoint(hg.checkpoints, tom) is not None
+    s1 = SnapshotService.capture(hg, include_rng=False, network=True)
+    assert (s0.banners, s1.banners) == ([], [0])
+
+    delta = compute_delta(s0, s1)
+    assert apply_delta(s0, delta).banners == [0]
+    assert "banners" not in compute_delta(s1, s1)
+    for payload in (SnapshotService.serialize(s1), delta):
+        decoded = decode_packet(encode_packet(1, 0, 0, 0.0, Message("snapshot", {"data": payload})))
+        assert decoded is not None and decoded[-1].payload["data"]["banners"] == [0]
+    assert SnapshotService.deserialize(SnapshotService.serialize(s1)).banners == [0]
