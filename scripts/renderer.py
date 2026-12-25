@@ -478,7 +478,7 @@ class Renderer:
             view = src.subsurface((0, 0, w, h)).copy()
             view.set_colorkey(None)
             k = hd.DENSITY
-            hd.derive(view, src, lambda art: art.subsurface((0, 0, w * k, h * k)).copy())
+            hd.derive(view, src, lambda art: art.subsurface((0, 0, w * k, h * k)).copy(), once=True)
             self._bg_view, self._bg_view_src = view, src
         frame.draw_scaled(self._bg_view, (0, 0, *frame.get_size()), twin=twin)
 

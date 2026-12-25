@@ -56,21 +56,31 @@ def drawn(art: pygame.Surface, rel_path: str) -> None:
 
 def _load(path: str) -> pygame.Surface:
     raw = pygame.image.load(path)
-    if raw.get_colorkey() is None:
-        return raw.convert(32, raw.get_flags() & pygame.SRCALPHA)
-    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA, 32)
+    if raw.get_flags() & pygame.SRCALPHA:
+        out = raw.convert(32, pygame.SRCALPHA)  # (13 times as fast as a blit)
+        out.set_alpha(255)  # (`convert` turns blending off)
+        return out
+    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA if raw.get_colorkey() is not None else 0, 32)
     out.blit(raw, (0, 0))
     return out
 
 
 def derive(
-    out: pygame.Surface, art: pygame.Surface, change: Callable[[pygame.Surface], pygame.Surface]
+    out: pygame.Surface, art: pygame.Surface, change: Callable[[pygame.Surface], pygame.Surface], once: bool = False
 ) -> pygame.Surface:
     """Note that `out` is `art` after `change`, so that its twin is `art`'s after the
     same change (which must keep the scale); returns `out`. Without a drawn twin
-    `out` keeps the machine-made one."""
+    `out` keeps the machine-made one. `once`: nothing else is made from `art`,
+    so its twin need not be kept."""
     if art in _DRAWN:
-        _DRAWN[out] = lambda: change(twin(art))
+
+        def make() -> pygame.Surface:
+            fine = twin(art)
+            if once:
+                _TWINS.pop(art, None)
+            return change(fine)
+
+        _DRAWN[out] = make
     return out
 
 

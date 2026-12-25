@@ -306,7 +306,7 @@ class _Layer:
         top, bottom = max(0, box.top - 1), min(h, box.bottom + 1)
         self.rows = (top, bottom - top)
         area = pygame.Rect(0, top, w, bottom - top)
-        self.part = hd.derive(img.subsurface(area), img, lambda art: _rows(art, area, w))
+        self.part = hd.derive(img.subsurface(area), img, lambda art: _rows(art, area, w), once=True)
 
 
 def _rows(art: pygame.Surface, area: pygame.Rect, width: int) -> pygame.Surface:
@@ -434,7 +434,7 @@ class Atmosphere:
         self._ensure()
         hd.twin(background)
         for layer in self._layers or ():
-            hd.twin(layer.part)
+            hd.twin(layer.img)
         if self.world in ruins.WORLDS:
             hd.twin(ruins.sheet_of(self.world))
 
