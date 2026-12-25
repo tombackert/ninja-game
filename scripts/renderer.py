@@ -51,6 +51,7 @@ HINT_BOTTOM_MP = 29  # same in multiplayer, above the connection lines
 # screens before it used: later than the start, where a stall would show
 TRIM_AT = 600
 HINT_TOP_BUBBLE = 46  # the bubble's hint is at the top: who fell comes in from below
+HINT_TOP_TOUCH = 34  # with on-screen controls all of them are: the thumbs are below
 
 try:  # Local logger (not mandatory for tests)
     from scripts.logger import get_logger  # type: ignore
@@ -932,6 +933,8 @@ class Renderer:
             y = size[1] - panel.get_height() - round(bottom * sy)
             if key == "hint.bubble":
                 y = round(HINT_TOP_BUBBLE * sy)
+            elif DEVICES.touch:
+                y = round(HINT_TOP_TOUCH * sy)
             pos = ((size[0] - panel.get_width()) // 2, y)
             cached = self._hint_cache = (version, panel, pos)
         cached[1].set_alpha(alpha)

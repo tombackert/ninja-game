@@ -66,6 +66,7 @@ class RuntimeCapabilities:
     default_sound_volume: float
     show_feedback_link: bool
     supports_self_update: bool  # scripts/updater.py, in the packaged app
+    touch_controls: bool  # the page draws a stick and buttons for fingers
 
 
 _DESKTOP_CAPABILITIES = RuntimeCapabilities(
@@ -92,6 +93,7 @@ _DESKTOP_CAPABILITIES = RuntimeCapabilities(
     default_sound_volume=0.0,
     show_feedback_link=False,
     supports_self_update=True,
+    touch_controls=False,
 )
 
 _WEB_CAPABILITIES = RuntimeCapabilities(
@@ -120,6 +122,7 @@ _WEB_CAPABILITIES = RuntimeCapabilities(
     default_sound_volume=WEB_DEFAULT_SOUND_VOLUME,
     show_feedback_link=True,
     supports_self_update=False,
+    touch_controls=True,
 )
 
 
@@ -273,6 +276,17 @@ def show_crash_screen() -> None:
         return
     try:
         win.__ninjaCrashed()
+    except Exception:
+        pass
+
+
+def show_touch_controls(layout: str) -> None:
+    """Tell the page which on-screen controls to show (scripts/touch_controls.py; web only)."""
+    win = _browser_window()
+    if win is None:
+        return
+    try:
+        win.__ninjaTouch.show(layout)
     except Exception:
         pass
 
@@ -515,6 +529,7 @@ __all__ = [
     "poll_web_gamepads",
     "restore_web_storage",
     "show_crash_screen",
+    "show_touch_controls",
     "sync_web_file",
     "user_agent",
 ]

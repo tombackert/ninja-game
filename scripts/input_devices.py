@@ -19,6 +19,7 @@ from scripts import bindings
 # Posted instead of key events while `Devices.capturing`: button (its name), family
 PAD_BUTTON = pygame.event.custom_type()
 
+TOUCH_NAME = "Touch controls"  # as the page calls them (packaging/touch_controls.js)
 NINTENDO_NAMES = ("nintendo", "switch", "joy-con", "joycon", "pro controller", "057e")
 JOYCON_R_NAMES = ("joy-con (r)", "joycon (r)", "joy-con r", "2007")
 PLAYSTATION_NAMES = (
@@ -54,6 +55,8 @@ def is_playstation(name: str) -> bool:
 
 def family_of(name: str) -> str:
     """The controller family (a key of bindings.DEFAULT_PADS) of a device name."""
+    if name == TOUCH_NAME:
+        return "touch"
     if is_joycon_r(name):
         return "joycon"
     if is_nintendo(name):
@@ -139,6 +142,15 @@ BUTTON_LABELS: Dict[str, Dict[str, str]] = {
     "generic": {**_XBOX, "back": "BACK", "start": "START"},
     "switch": _SWITCH,
     "joycon": {**_SWITCH, "south": "A", "east": "B", "west": "X", "north": "Y", "l1": "SL", "r1": "SR"},
+    "touch": {
+        **_XBOX,
+        "south": "JUMP",
+        "east": "DASH",
+        "west": "ATTACK",
+        "north": "SHURIKEN",
+        "l1": "BLOCK",
+        "start": "X",
+    },
 }
 
 # The buttons that choose and go back in the menus: Nintendo confirms on the right
@@ -155,6 +167,11 @@ class Pad:
     iid: int
     name: str
     family: str
+
+    @property
+    def touch(self) -> bool:
+        """These are the controls on a phone's screen, not a controller."""
+        return self.family == "touch"
 
 
 class Devices:
@@ -176,10 +193,17 @@ class Devices:
     @property
     def shown(self) -> Optional[Pad]:
         """The controller the Controls screen is about: the one used last, else the newest."""
-        return self.active or next(reversed(self.pads.values()), None)
+        real = [pad for pad in self.pads.values() if not pad.touch]
+        return self.active if self.active in real else next(reversed(real), None)
+
+    @property
+    def touch(self) -> bool:
+        """The player uses the controls on the screen."""
+        return self.active is not None and self.active.touch
 
     def names(self) -> List[str]:
-        return [pad.name for pad in self.pads.values()]
+        """The connected controllers."""
+        return [pad.name for pad in self.pads.values() if not pad.touch]
 
     def add(self, iid: int, name: str) -> Pad:
         pad = self.pads[iid] = Pad(iid, display_name(name), family_of(name))
@@ -284,6 +308,8 @@ def prompt(token: str) -> str:
     pad = DEVICES.active
     if pad is None:
         return _KEYBOARD_PROMPTS[token]
+    if pad.touch:
+        return "TAP"
     labels = BUTTON_LABELS[pad.family]
     if token == "tab":
         return f"{labels['l1']}/{labels['r1']}"

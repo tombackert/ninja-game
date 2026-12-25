@@ -352,7 +352,8 @@ config = {
         }
     }
 
-    for (const ev of ["pointerdown", "keydown", "touchstart", "click"]) {
+    // (iOS counts the end of a touch as the gesture, not its start)
+    for (const ev of ["pointerdown", "keydown", "touchstart", "touchend", "click"]) {
         window.addEventListener(ev, unlockAudioOnGesture, { capture: true, passive: true });
     }
 
@@ -567,9 +568,9 @@ config = {
     );
 
     window.__ninjaPollGamepads = function pollGamepads() {
-        const raw = getRawGamepads();
-        if (!raw || raw.length === 0) return "";
-        let out = null;
+        const raw = getRawGamepads() || [];
+        const touch = window.__ninjaTouch ? window.__ninjaTouch.pad() : null; // touch_controls.js
+        let out = touch ? [touch] : null;
         let anyPressed = false;
         for (let idx = 0; idx < raw.length; idx++) {
             const gp = raw[idx];
@@ -603,6 +604,7 @@ config = {
                 a: ax,
             });
         }
+        if (anyPressed && touch) window.__ninjaTouch.otherInput();
         if (anyPressed && !unlockedByPad) {
             unlockedByPad = true;
             if (window.__ninjaAudio && typeof window.__ninjaAudio.unlock === "function") {
@@ -694,6 +696,7 @@ config = {
     window.__ninjaLatency = P;
 })();
 </script>
+<script src="touch_controls.js"></script>
 
     <title>{{cookiecutter.title}}</title>
     <meta charset="UTF-8">
@@ -713,6 +716,7 @@ config = {
             width: 100%;
             height: 100%;
             overflow: hidden;
+            touch-action: none; /* two fingers play, they do not zoom */
             background-color: #0a0f1c;
             color: #f4f6fc;
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

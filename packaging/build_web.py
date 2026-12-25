@@ -54,6 +54,8 @@ LOADING_ASSETS = {
     # The default skin's run animation as one strip, which CSS steps through (tools/gen_figures.py)
     "loading_ninja.png": ROOT / "packaging" / "loading_ninja.png",
 }
+# The page's own scripts, shipped next to index.html as well.
+PAGE_SCRIPTS = {"touch_controls.js": ROOT / "packaging" / "touch_controls.js"}
 
 MAIN_PY_TEMPLATE = '''\
 # /// script
@@ -358,7 +360,7 @@ def package_itch_zip(web_dir: Path, stage_dir: Path, out_zip: Path, out_dir: Pat
     custom_icon = stage_dir / "favicon.png"
     if custom_icon.is_file():
         shutil.copy2(custom_icon, out_dir / "favicon.png")
-    for name, src in LOADING_ASSETS.items():
+    for name, src in (LOADING_ASSETS | PAGE_SCRIPTS).items():
         shutil.copy2(src, out_dir / name)
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)

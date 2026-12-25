@@ -72,6 +72,14 @@ class ScrollableListWidget:
         if self.options:
             self.select(max(0, min(len(self.options) - 1, self.selected_index + steps)))
 
+    def scroll(self, rows: int) -> None:
+        """Move the list by `rows` under a finger; the selection stays on what is in sight."""
+        last = max(0, len(self.options) - self.visible_rows)
+        self._scroll_offset = max(0, min(last, self._scroll_offset + rows))
+        if self.options:
+            bottom = min(len(self.options), self._scroll_offset + self.visible_rows) - 1
+            self.selected_index = max(self._scroll_offset, min(bottom, self.selected_index))
+
     def activate(self) -> None:
         if self.on_activate and 0 <= self.selected_index < len(self.options):
             self.on_activate(self.options[self.selected_index], self.selected_index)
@@ -192,6 +200,8 @@ class PointerRouter:
     - the wheel moves the selection of the list under the pointer
     - submenus have a "back" button bottom left; the mouse's thumb back
       button goes back as well
+    - a finger (SDL makes mouse events of it) taps rows as the mouse clicks
+      them, and drags a list that is longer than its window
     - the hand cursor shows while the pointer is over something clickable
 
     A state opts in with `pointer_widgets()` / `back` and may override the
@@ -203,11 +213,14 @@ class PointerRouter:
     def __init__(self) -> None:
         # What a press landed on: ((widget, index) or BACK, button)
         self._pressed: tuple[Hit | str, int] | None = None
+        # The list a finger went down on, and the height it has dragged it from
+        self._dragged: tuple[ScrollableListWidget, int] | None = None
         self._hand = False
 
     def reset(self) -> None:
         """Called when the state changes: a press in one screen never clicks the next."""
         self._pressed = None
+        self._dragged = None
         self._set_hand(False)
 
     def process(self, state, events: Sequence[pygame.event.Event]) -> None:
@@ -217,7 +230,9 @@ class PointerRouter:
             self._set_hand(False)
             return
         for e in events:
-            if e.type == pygame.MOUSEMOTION:
+            if e.type == pygame.MOUSEMOTION and getattr(e, "touch", False):
+                self._drag(e.pos[1])
+            elif e.type == pygame.MOUSEMOTION:
                 target = self._target(widgets, back, e.pos)
                 self._set_hand(target is not None)
                 if back is not None:
@@ -230,10 +245,14 @@ class PointerRouter:
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
                 target = self._target(widgets, back, e.pos)
                 self._pressed = (target, e.button) if target is not None else None
+                if getattr(e, "touch", False) and widgets and target != BACK:
+                    widget = target[0] if isinstance(target, tuple) else self._widget_column(widgets, e.pos)
+                    self._dragged = (widget, e.pos[1])
                 if isinstance(target, tuple):
                     state.pointer_select(*target)
             elif e.type == pygame.MOUSEBUTTONUP and e.button in (1, 3):
                 pressed, self._pressed = self._pressed, None
+                self._dragged = None
                 target = self._target(widgets, back, e.pos)
                 if pressed is None or target is None or not self._same(pressed, target, e.button):
                     continue
@@ -249,6 +268,17 @@ class PointerRouter:
                 hit = self._hit(widgets, pos)
                 widget = hit[0] if hit is not None else self._widget_column(widgets, pos)
                 state.pointer_scroll(widget, -e.y)
+
+    def _drag(self, y: int) -> None:
+        """A finger moved to height `y`: its list follows, row by row, and it no longer taps."""
+        if self._dragged is None:
+            return
+        widget, start = self._dragged
+        rows = int((start - y) / widget.spacing)
+        if rows:
+            self._pressed = None
+            self._dragged = (widget, start - rows * widget.spacing)
+            widget.scroll(rows)
 
     def _target(self, widgets, back: BackButton | None, pos) -> Hit | str | None:
         if back is not None and back.contains(pos):

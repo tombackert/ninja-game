@@ -31,6 +31,7 @@ from scripts.state_manager import (
     fresh_game_state,
 )
 from scripts.states.story import opening_or
+from scripts.touch_controls import TouchControls
 
 
 def _dispatch_state_transitions(
@@ -313,6 +314,7 @@ async def _run(argv: list[str] | None) -> None:
     sm = StateManager()
     router = InputRouter()
     pads = ControllerInput.start()  # Switch / Xbox / PlayStation pads act as keys
+    touch = TouchControls() if caps.touch_controls else None
 
     if args.multiplayer:
         from scripts.multiplayer_state import MultiplayerGameState
@@ -433,6 +435,8 @@ async def _run(argv: list[str] | None) -> None:
         if _dispatch_state_transitions(sm, caps, _start_hosting):
             running = False
         crash_report.note(sm)
+        if touch is not None:
+            touch.follow(sm.current)
 
         # --- Update & Render cycle ---
         t_update = time.perf_counter()

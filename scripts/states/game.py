@@ -897,7 +897,9 @@ class PauseState(State):
         self.widget.render(surface, cx, options_y)
 
         # Clean bottom-left footer hint
-        hint = f"{self.loc.translate('menu.enter_hint')}  /  {prompt('back')} {self.loc.translate('menu.resume')}"
+        hint = self.loc.translate("menu.enter_hint")
+        if not DEVICES.touch:
+            hint += f"  /  {prompt('back')} {self.loc.translate('menu.resume')}"
         if self.can_restart and DEVICES.active is None:
             hint += "  /  R " + self.loc.translate("menu.restart")
         UI.render_menu_ui_element(surface, hint, 20, h - 40)

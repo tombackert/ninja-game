@@ -159,6 +159,15 @@ DEFAULT_PADS: Dict[str, Table] = {
     "switch": _pad("east", ["south", "l1", "l2"], ["west", "north", "r1", "r2"]),
     # A single right Joy-Con held sideways: bottom (A) jumps, right (X) dashes
     "joycon": _pad("south", ["west", "l1", "l2"], ["east", "north", "r1", "r2"], bubble="l3"),
+    # The buttons on a phone's screen (scripts/touch_controls.py); the stick down rolls
+    "touch": {
+        "jump": ["south"],
+        "dash": ["east"],
+        "shoot": ["west"],
+        "star": ["north"],
+        "block": ["l1"],
+        "pause_toggle": ["start"],
+    },
 }
 
 VIRTUAL_KEYS = {action: 0x7E000000 + i for i, action in enumerate(ACTIONS)}

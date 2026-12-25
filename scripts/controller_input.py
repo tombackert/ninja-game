@@ -11,7 +11,8 @@ Three backends feed the same translator:
 - Desktop SDL2 GameController (``pygame._sdl2.controller``) for Switch, PS5
   DualSense / DualSense Edge, PS4 DualShock, Xbox and other SDL-mapped pads.
 - Browser W3C Gamepad API (``web_runtime.poll_web_gamepads``) on HTML5/WASM
-  (itch.io / pygbag), where ``pygame._sdl2.controller`` is not shipped.
+  (itch.io / pygbag), where ``pygame._sdl2.controller`` is not shipped. The
+  controls on a phone's screen come this way, too (scripts/touch_controls.py).
   Supports standard-mapped pads plus a raw-HID fallback for PlayStation pads
   (e.g. Firefox DualSense without standard mapping).
 - Desktop raw ``pygame.joystick`` fallback for any controller SDL2 opens as a
@@ -393,7 +394,8 @@ class ControllerInput:
                 if e.instance_id in self._raw_joys:
                     self._raw_joy_hat(e.instance_id, e.value, state, out)
             else:
-                if etype in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+                finger = getattr(e, "touch", False)  # SDL makes mouse events of a tap on the picture
+                if etype in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) and not finger:
                     self.devices.use(None)
                 out.append(e)
 
@@ -477,7 +479,8 @@ class ControllerInput:
             mapping = str(snap.get("m", "") or "")
             if iid not in self._web_pads:
                 self._web_pads[iid] = name
-                self.devices.add(iid, name)
+                if self.devices.add(iid, name).touch:  # (they come with the first touch)
+                    self.devices.use(iid)
                 log.info(f"web controller connected: {name or idx} (mapping={mapping or 'raw'})")
 
             mask = int(snap.get("p", 0))

@@ -101,7 +101,7 @@ class ControlsState(State):
         self.back: BackButton = BackButton()
         self.request_back = False
 
-        self.page = PAD if DEVICES.active is not None else KEYS
+        self.page = PAD if DEVICES.active is not None and not DEVICES.touch else KEYS
         self.row = 0
         self.slot = 0
         self._pads = DEVICES.names()
@@ -479,8 +479,8 @@ class ControlsState(State):
         dot = pixel_status_dot(SUCCESS_GREEN if pad is not None else TEXT_LOCKED, 2)
         surface.blit(dot, dot.get_rect(midleft=(rect.x + 12, rect.centery)))
         text = pad.name if pad is not None else self.text("no_pad")
-        if len(DEVICES.pads) > 1:
-            text += f"  +{len(DEVICES.pads) - 1}"
+        if len(DEVICES.names()) > 1:
+            text += f"  +{len(DEVICES.names()) - 1}"
         text = truncate_text(self._ui.get_font(12), text, rect.w - 48)
         color = TEXT_PRIMARY if pad is not None else TEXT_MUTED
         self._write(surface, 12, text, rect.x + 34, rect.centery, color, scale=1)
@@ -656,6 +656,8 @@ class ControlsState(State):
     def _prompts(self) -> List[Tuple[input_glyphs.Glyph, str]]:
         """What the buttons do here, on the device in use."""
         pad = DEVICES.active
+        if DEVICES.touch:
+            return []
         if pad is None:
             select, clear, tab = "ENTER", "DEL", "TAB"
         else:
