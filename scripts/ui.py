@@ -316,10 +316,11 @@ class UI:
     @staticmethod
     def render_backdrop_elements(game, render_scroll, dst, clouds=True):
         # Clouds (the GPU renderer draws them at window pixels instead)
-        if clouds and getattr(game, "show_clouds", True):
+        atmosphere = getattr(game, "atmosphere", None)
+        behind = atmosphere is not None and atmosphere.clouds_behind  # drawn already, under the world's layers
+        if clouds and not behind and getattr(game, "show_clouds", True):
             game.clouds.render(dst, offset=render_scroll)
         # The sea behind the level (water world), over the sky and clouds
-        atmosphere = getattr(game, "atmosphere", None)
         if getattr(game.tilemap, "water", None):
             game.tilemap.render_water_back(dst, render_scroll, getattr(game, "tick", 0))
         # Biome background architecture (pillars, arches, ruin walls) sits on

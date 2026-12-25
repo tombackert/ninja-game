@@ -68,6 +68,8 @@ MAX_SHIFT_Y = 60
 # y: top of the strip on screen while the camera is where it settles at the
 # level's start. anchor: "bottom" strips continue in their bottom color
 # below, "top" strips in their top color above (caves), "free" ones end.
+# clouds_behind: the layers are land down to the bottom of the picture, so the
+# clouds drift behind them (elsewhere they pass in front).
 WORLDS: Dict[str, dict] = {
     "sky": {
         "grade": {"tint": (255, 250, 244), "haze": (130, 220, 246), "haze_a": 0.05, "vignette": 0.18},
@@ -110,6 +112,7 @@ WORLDS: Dict[str, dict] = {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
         "glow_scale": 0.75,
         "background": "background-desert.png",
+        "clouds_behind": True,
         "layers": [
             {"depth": 0.05, "y": 200, "anchor": "bottom"},
             {"depth": 0.12, "y": 180, "anchor": "bottom"},
@@ -127,6 +130,7 @@ WORLDS: Dict[str, dict] = {
         "grade": {"tint": (255, 234, 220), "haze": (240, 186, 140), "haze_a": 0.12, "vignette": 0.2},
         "glow_scale": 0.92,
         "background": "background-mars.png",
+        "clouds_behind": True,
         "layers": [
             {"depth": 0.05, "y": 170, "anchor": "bottom"},
             {"depth": 0.13, "y": 126, "anchor": "bottom"},
@@ -425,6 +429,7 @@ class Atmosphere:
         self.spec = WORLDS[self.look]
         self.background = background or "background-big.png"
         self.light = self.spec.get("light")
+        self.clouds_behind = bool(self.spec.get("clouds_behind"))
         # Grade as two fills: multiply by tint * (1 - a), then add haze * a
         grade = self.spec.get("grade") or {}
         a = grade.get("haze_a", 0.0)
@@ -885,8 +890,10 @@ class Atmosphere:
         out: pygame.Surface,
         scroll: Tuple[float, float],
         home_y: Optional[float] = None,
+        clouds=None,
     ) -> None:
-        """Draw background and parallax layers onto the opaque `out` buffer."""
+        """Draw background, `clouds` (where they are behind the layers) and parallax
+        layers onto the opaque `out` buffer."""
         self._ensure()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
@@ -921,6 +928,8 @@ class Atmosphere:
             out.blit(bg, (bx, by))
         else:
             out.fill(self._bg_fill)
+        if clouds is not None and self.clouds_behind:
+            clouds.render(out, offset=(math.floor(scroll[0]), math.floor(scroll[1])))
         for layer in self._layers or ():
             x, y = self._place(layer, scroll)
             if sh < VIEW_H:

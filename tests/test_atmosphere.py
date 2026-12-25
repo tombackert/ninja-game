@@ -157,3 +157,20 @@ def test_every_world_has_a_grade():
     for name, spec in WORLDS.items():
         grade = spec["grade"]
         assert 0 <= grade["haze_a"] <= 0.2 and 0 <= grade["vignette"] <= 0.3, name
+
+
+@pytest.mark.parametrize("world", ["desert", "mars", "sky"])
+def test_clouds_drift_behind_the_land(world):
+    """Desert and Mars have land down to the bottom of the picture, no cloud lies on it."""
+    drawn = []
+
+    class Sky:
+        def render(self, surf, offset):
+            drawn.append(surf.copy())
+
+    atmosphere = Atmosphere(WORLDS[world].get("background"))
+    out = pygame.Surface((640, 360))
+    atmosphere.render_bg_and_layers(out, (0.0, 0.0), clouds=Sky())
+    assert len(drawn) == (world != "sky")  # elsewhere they pass in front (UI.render_backdrop_elements)
+    if drawn:  # the layers came after them
+        assert pygame.image.tobytes(drawn[0], "RGB") != pygame.image.tobytes(out, "RGB")

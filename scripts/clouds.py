@@ -69,9 +69,10 @@ class Clouds:
             cloud.render(surf, offset=offset)
 
     def render_scaled(self, surf, offset, size, scale, smooth=False):
-        """Onto the GPU surface `surf` at window pixels: placed as on a game-sized
+        """Onto the window-sized `surf` at window pixels: placed as on a game-sized
         `size` picture, then scaled by `scale`, so they glide without sub-pixel jitter.
-        `smooth`: from the images' HD twins, filtered to that size once."""
+        `smooth`: from the images' HD twins, filtered to that size once (GPU only)."""
+        gpu = gpu_renderer.is_gpu_surface(surf)
         sx, sy = scale
         sw, sh = surf.get_size()
         for cloud in self.clouds:
@@ -80,10 +81,22 @@ class Clouds:
             dst = (round(x * sx), round(y * sy), round(w * sx), round(h * sy))
             if dst[0] >= sw or dst[1] >= sh or dst[0] + dst[2] <= 0 or dst[1] + dst[3] <= 0:
                 continue
-            if smooth:
+            if not gpu:
+                surf.blit(self._stretched(cloud.img, dst[2:]), dst[:2])
+            elif smooth:
                 surf.draw_scaled(self._filtered(cloud.img, dst[2:]), dst, blend_mode=surf.ctx.blend_premultiplied)
             else:
                 surf.draw_scaled(cloud.img, dst, blend_mode=gpu_renderer.BLEND_ALPHA)
+
+    def _stretched(self, img, size):
+        """`img` at `size` window pixels, as the software renderer enlarges the world."""
+        hit = self._sized.get(img)
+        if hit is None or hit.get_size() != size:
+            hit = self._sized[img] = pygame.transform.scale(img, size)
+            key = img.get_colorkey()
+            if key is not None:
+                hit.set_colorkey(key, pygame.RLEACCEL)
+        return hit
 
     def _filtered(self, img, size):
         """The HD twin of `img` filtered to `size` window pixels, premultiplied."""
