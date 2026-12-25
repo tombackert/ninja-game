@@ -37,7 +37,7 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 - **Backdrops** (`tools/gen_backdrops.py`): sky, two or three tileable strips and clouds per world.
 - **Weapons, gear, traps, coins, small decor, water, particles**: `tools/gen_pixel_art.py`, `gen_hazard_art.py`, `gen_small_decor.py`.
 
-**Against the version before the new art** (M1, medians): frames take as long in the desktop window (p50 within 0.05 ms, p99 with HD up to 0.25 ms more) and in Chromium (p50 within 0.1 ms), a level's first frames too (desktop 28 ms, Chromium 60-100 ms). With HD on, memory grows by 10-25 MB (308 MB after four worlds). The web build is 11.8 instead of 10.0 MB. The big backdrops are read while the level loads on the desktop, but in the first drawn frame in the browser, where the loading frame is the longer one (`Atmosphere.read_fine_art`).
+**Against the version before the new art** (M1, medians): frames take as long in the desktop window (p50 within 0.05 ms, p99 with HD up to 0.25 ms more) and in Chromium (p50 within 0.1 ms), a level's first frames too (desktop 28 ms, Chromium 60-100 ms). With HD on, the game needs 35-70 MB more memory (308-344 instead of 272 MB after four worlds); with HD off no more than before. The web build is 11.8 instead of 10.0 MB. The big backdrops are read while the level loads on the desktop, but in the first drawn frame in the browser, where the loading frame is the longer one (`Atmosphere.read_fine_art`).
 
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
