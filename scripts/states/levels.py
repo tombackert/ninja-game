@@ -453,7 +453,7 @@ class LevelsState(State):
             code_txt = f"{cur_ch.number}-{num}" if cur_ch.number and num else f"#{lvl}"
             code_col = READY_CYAN if (selected and unlocked) else (TEXT_MUTED if unlocked else TEXT_LOCKED)
             UI.draw_text_with_outline(
-                surface, code_font, code_txt, left_card.left + 50, ry - code_font.get_height() // 2, code_col, scale=1
+                surface, code_font, code_txt, left_card.left + 48, ry - code_font.get_height() // 2, code_col, scale=1
             )
 
             # 3. Right-aligned mini best time
@@ -485,7 +485,7 @@ class LevelsState(State):
                 )
 
             # 4. Level name (trimmed safely if needed)
-            name_x = left_card.left + 108
+            name_x = left_card.left + 114  # clear of a two-digit level's number
             max_name_w = max(60, left_card.right - 28 - time_w - name_x)
             name_txt = truncate_text(font, self.widget.options[idx], max_name_w)
             if selected:
