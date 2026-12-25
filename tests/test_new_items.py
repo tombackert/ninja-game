@@ -252,7 +252,7 @@ def test_grapple_attaches_and_pulls(game):
 
 def test_every_weapon_sounds_like_itself(game, monkeypatch):
     heard = []
-    monkeypatch.setattr(type(game.audio), "play", lambda self, name, loops=0, volume=1.0: heard.append(name))
+    monkeypatch.setattr(game.audio, "play", lambda name, loops=0, volume=1.0: heard.append(name))
     p = game.player
     p.flip = False
     game.enemies.clear()
