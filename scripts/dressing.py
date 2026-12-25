@@ -61,8 +61,6 @@ TILESETS = tuple(DECOR_TOP)
 
 # Sprites by tileset once loaded lazily per tileset: (tops, unders, decor)
 _SPRITES: Dict[str, Tuple[list, list, list]] = {}
-# Shaded copies: (id(image), corners) -> (image, shaded copy)
-_SHADED: Dict[tuple, Tuple[pygame.Surface, pygame.Surface]] = {}
 # Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
 _CORNERS: Dict[int, Optional[tuple]] = {}
 # Shade gradients (multiply surfaces) by corners and size
@@ -382,17 +380,3 @@ def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
         # smoothscale runs from the seed's first pixel to its last, so from corner to corner
         grad = _GRADIENTS[(corners, size)] = pygame.transform.smoothscale(seed, (size, size))
     return grad
-
-
-def shaded(image: pygame.Surface, corners: Optional[tuple]) -> pygame.Surface:
-    """`image` darkened by the gradient of `corners` (cached; the image itself
-    unchanged). None: the image as it is."""
-    if corners is None:
-        return image
-    key = (id(image), corners)
-    hit = _SHADED.get(key)
-    if hit is None or hit[0] is not image:
-        out = image.copy()
-        out.blit(gradient(corners, image.get_width()), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        hit = _SHADED[key] = (image, out)  # holding the image keeps its id from being reused
-    return hit[1]

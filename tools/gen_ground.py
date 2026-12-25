@@ -1,5 +1,6 @@
-"""The ground of the sky islands and the caves: earth (`grass`) and `stone`,
-drawn at two pixel densities for scripts/ground.py.
+"""The ground of every world, drawn at two pixel densities for scripts/ground.py:
+earth (`grass`), `stone`, sandstone (`sand`), basalt (`mars`), limestone (`reef`)
+and the planks of sunken ships (`wreck`).
 
 For each tileset two images, in data/images_hd/ground/ (two pixels per game
 pixel) and, shrunk onto the same colors, in data/images/ground/:
@@ -13,7 +14,7 @@ pixel) and, shrunk onto the same colors, in data/images/ground/:
   how the strips taper off where they run into a wall (rows from RUN_ON).
 
 Also what lies buried in the ground, `deep/<kind>.png` (scripts/deep_detail.py:
-boulders, roots, bones, crystals), and the single tiles the editor and the menus
+boulders, roots, bones, crystals; none in planks), and the single tiles the editor and the menus
 show, `tiles/<kind>/<variant>.png`, cut from the pictures above.
 
 Usage:
@@ -26,6 +27,7 @@ import argparse
 import math
 import os
 import sys
+from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 from PIL import Image
@@ -51,6 +53,15 @@ PEBBLE = rgb("33202f", "4b3140", "654450", "82606a", "a07f7f", "bf9f92")
 GRASS = rgb("10303a", "17483f", "21683f", "34893f", "56aa42", "86cb4e", "bfe66a", "ecf9a0")
 ROCK = rgb("191a2e", "22243c", "2c2f4a", "383d5b", "474e70", "5b6488", "7a86a8", "a3b0cb", "cfdae8")
 MOSS = rgb("1b3540", "234a45", "2f6348", "4a834b", "74a854")
+SANDSTONE = rgb("3b1f2c", "553031", "6d4234", "875639", "a26f42", "c18d50", "deb068", "f3d28c", "fff0bd")
+DUNE = rgb("7a4a37", "a26f42", "c9964f", "e2b462", "f0cd7c", "f9e19a", "fff1bf", "fffbe2")
+BASALT = rgb("220c1b", "36121f", "4d1a22", "642424", "7f3128", "a2442c", "c85f36", "ec8a50", "ffc08a")
+DUST = rgb("4a1a22", "7f2f28", "aa432b", "c95a32", "e07440", "f29457", "ffb87c", "ffdcae")
+LIMESTONE = rgb("152238", "203249", "2d435b", "3b546b", "4c677c", "638291", "86a6a8", "b2cebf", "dcecd6")
+CRUST = rgb("4c4a5c", "7f7674", "ab9c84", "cdbb93", "e4d4a8", "f3e8c6", "fffbe8")
+ALGAE = rgb("1c4148", "26614f", "3a8458", "63aa62", "9dce7c")
+CORAL = rgb("6b2348", "a83a60", "e05c7c", "ff93a0", "ffc9c4")
+WOOD = rgb("22151d", "372226", "4e302a", "664231", "7f573a", "9c7149", "bd925f", "dcb888", "f3dcb4")
 
 rng_t = np.random.Generator
 
@@ -237,6 +248,112 @@ def stone_fill(rng: rng_t) -> np.ndarray:
     return img
 
 
+def bedded_fill(rng: rng_t) -> np.ndarray:
+    """Quiet sandstone: long soft beds half a tone apart. Only here and there a seam
+    between two of them shows, and a few grains."""
+    w, h = FILL_W * S, FILL_H * S
+    ys = np.mgrid[0:h, 0:w][0].astype(float)
+    lift = (periodic(rng, w, h, 150) - 0.5) * 46 + (periodic(rng, w, h, 40) - 0.5) * 9
+    depth = (ys + lift) % h
+    cuts = [0.0]
+    while cuts[-1] < h - 34:
+        cuts.append(cuts[-1] + 13 + rng.random() * 21)
+    bed = np.searchsorted(np.array(cuts), depth, side="right") - 1
+    top = depth - np.array(cuts)[bed]
+    own = rng.random(len(cuts))[bed]
+    show = patches(rng, w, h, 70, 0.3)
+    tone = 3.05 + broad_tones(rng, w, h, 130) * 1.4 + (own - 0.5) * 0.7
+    tone += np.where((top >= 1.2) & (top < 2.6), 0.75 * show, 0)
+    tone -= np.where(top < 1.2, 0.25 + 0.75 * show, 0)
+    grain = periodic(rng, w, h, 4)
+    tone -= np.where((grain > 0.93) & (show > 0.25), 0.5, 0)
+    tone = np.clip(soften(tone * 2), 2, 7.4)
+    img = paint(tone, between(SANDSTONE))
+    lump_stones(rng, img, tone, 9, (2.2, 4.6), SANDSTONE[1:], 2.6, periodic(rng, w, h, 60))
+    return img
+
+
+def basalt_fill(rng: rng_t) -> np.ndarray:
+    """Quiet basalt: broad slabs half a tone apart. Only here and there the cracks between
+    them open, and a few gas bubbles."""
+    w, h = FILL_W * S, FILL_H * S
+    slabs = Cells(rng, w, h, 46, 1.25, 12)
+    own = rng.random(slabs.n)[slabs.id]
+    show = patches(rng, w, h, 75, 0.28)
+    rough = periodic(rng, w, h, 5)
+    lit = -(0.45 * slabs.dx + 0.89 * slabs.dy)
+    tone = 2.55 + broad_tones(rng, w, h, 130) * 1.6 + (own - 0.5) * 0.7
+    tone += lit * np.clip(1 - slabs.edge / 6, 0, 1) * 0.35
+    tone += np.where((slabs.edge > 0.8) & (slabs.edge < 2.0), lit * 0.7 * show, 0)
+    tone -= np.where((slabs.edge <= 0.8) & (show > 0.1), 0.3 + 0.9 * show, 0)
+    hole = (rough > 0.87) & (slabs.edge > 4) & (periodic(rng, w, h, 48) > 0.66)
+    tone -= np.where(hole, 0.8, 0)
+    tone += np.where(np.roll(hole, 1, 0) & ~hole, 0.5, 0)
+    tone = np.clip(soften(tone * 2), 1, 7.4)
+    img = paint(tone, between(BASALT))
+    lump_stones(rng, img, tone, 8, (2.2, 4.8), BASALT[1:], 2.4, periodic(rng, w, h, 60))
+    return img
+
+
+def limestone_fill(rng: rng_t) -> np.ndarray:
+    """Quiet limestone: soft worn lumps half a tone apart. Only here and there it is
+    porous, or holds the rib of a shell."""
+    w, h = FILL_W * S, FILL_H * S
+    lumps = Cells(rng, w, h, 48, 1.6, 20)
+    own = rng.random(lumps.n)[lumps.id]
+    lit = -(0.42 * lumps.dx + 0.9 * lumps.dy)
+    tone = 2.9 + broad_tones(rng, w, h, 120) * 1.5 + (own - 0.5) * 0.7
+    tone += lit * np.clip(1 - lumps.edge / 7, 0, 1) * 0.4
+    pore = periodic(rng, w, h, 5)
+    porous = patches(rng, w, h, 60, 0.16)
+    hole = (pore > 0.74) & (porous > 0.35)
+    tone -= np.where(hole, 0.9, 0)
+    tone += np.where(np.roll(hole, -1, 0) & ~hole, 0.55, 0)  # light on the lower lip
+    tone = np.clip(soften(tone * 2), 2, 8.4)
+    img = paint(tone, between(LIMESTONE))
+    lump_stones(rng, img, tone, 7, (2.2, 4.4), LIMESTONE[1:], 2.9, periodic(rng, w, h, 60))
+    return img
+
+
+PLANK = 16  # HD pixels a plank is high
+
+
+def plank_fill(rng: rng_t) -> np.ndarray:
+    """A ship's side: long planks, a little lighter or darker each, with fine quiet grain."""
+    w, h = FILL_W * S, FILL_H * S
+    ys, xs = np.mgrid[0:h, 0:w]
+    row = ys // PLANK
+    y = ys % PLANK
+    # Grain: noise pulled long along the planks
+    grain = np.repeat(periodic(rng, w // 8, h, 3), 8, axis=1)
+    grain = (grain + np.roll(grain, 3, 1) + np.roll(grain, 5, 1)) / 3
+    img = np.zeros((h, w, 3), np.uint8)
+    tone = 3.0 + broad_tones(rng, w, h, 150) * 1.2
+    nails = np.zeros((h, w), bool)
+    for r in range(h // PLANK):
+        x = int(rng.integers(0, w))
+        end = x + w
+        while x < end:
+            length = int(rng.integers(3, 7)) * S
+            length = end - x if end - x - length < 2 * S else length
+            here = (row == r) & ((xs - x) % w < length)
+            tone[here] += (rng.random() - 0.5) * 0.7
+            joint = (row == r) & ((xs - x) % w < 1)
+            tone[joint] = 1.3
+            for at in (5, length - 5):
+                for dy in (4, 11):
+                    nails[r * PLANK + dy, (x + at) % w] = True
+            x += length
+    tone += np.where(grain > 0.66, -0.4, np.where(grain < 0.3, 0.3, 0))
+    tone += np.where(y == 1, 0.7, 0)
+    tone -= np.where(y == PLANK - 1, 0.6, 0)
+    tone[y == 0] = 1.3
+    img = paint(np.clip(tone * 2 - 0.5, 1, 9), between(WOOD))
+    img[nails] = WOOD[1]
+    img[np.roll(nails, -1, 0)] = WOOD[6]
+    return img
+
+
 # --- edges ----------------------------------------------------------------
 
 
@@ -383,6 +500,130 @@ def stone_top(rng: rng_t, n: int) -> np.ndarray:
     return img
 
 
+def overgrow(rng: rng_t, side: np.ndarray, ramp: np.ndarray) -> None:
+    """Tufts of algae on an upright edge strip, in a few places."""
+    n, depth = side.shape[:2]
+    ys, xs = np.mgrid[0:n, 0:depth].astype(float)
+    for _ in range(n // 22):
+        cy, cx, r = rng.random() * n, 1 + rng.random() * 5, 1.8 + rng.random() * 2.4
+        dv = (ys - cy + n / 2) % n - n / 2
+        rim = r * (1 + 0.25 * np.sin(5 * np.arctan2(dv, xs - cx) + cy))
+        d = np.hypot(dv, xs - cx) / rim
+        put(side, (d < 1) & (side[..., 3] > 0), paint(2.6 - 1.5 * dv / r, ramp))
+
+
+def mantle(rng: rng_t, n: int, ramp: np.ndarray, under: np.ndarray, lo: float, hi: float, ripple: float) -> np.ndarray:
+    """Loose sand or dust lying on the ground: a sunlit crest, wind ripples, lobes that
+    trickle down the front, and the shadow under them."""
+    img = layer(n, S)
+    ys, xs = np.mgrid[0:S, 0:n].astype(float)
+    foot = wave(rng, n, 22, lo, hi - 3) + wave(rng, n, 6, 0, 3)
+    # A trickle here and there
+    for _ in range(n // 36):
+        at, half, more = rng.random() * n, 2.5 + rng.random() * 2, 3 + rng.random() * 6
+        du = np.abs((np.arange(n) - at + n / 2) % n - n / 2)
+        foot = np.maximum(foot, foot + more * np.clip(1 - (du / half) ** 2, 0, 1))
+    foot = np.minimum(foot, 26)
+    put(img, ys < foot + 3.5, under[1])
+    put(img, ys < foot + 1.4, under[0])
+    warp = wave(rng, n, 26, -4, 4) + wave(rng, n, 9, -1, 1)
+    ridge = np.sin(2 * math.pi * (ys * 1.15 + warp) / 6.4)
+    near = periodic(rng, n, S, 20)
+    tone = 5.3 - 2.6 * ys / foot[None, :]
+    tone += np.where(ridge > 0.62, 0.75, np.where(ridge < -0.72, -0.6, 0)) * ripple * (near > 0.36) * (ys > 3)
+    tone -= np.where(ys > foot[None, :] - 2.2, 0.9, 0)
+    grain = rng.random((S, n))
+    tone += np.where(grain > 0.972, 0.9, 0) - np.where(grain < 0.03, 0.8, 0)
+    put(img, ys < foot, paint(np.clip(tone, 0.6, len(ramp) - 1.4), ramp))
+    crest = wave(rng, n, 9, 1.4, 3.6)
+    put(img, ys < crest, ramp[-2])
+    put(img, (ys < 1) & (near[:1] > 0.45), ramp[-1])
+    dips = wave(rng, n, 16, 0, 1.7)
+    img[ys < np.floor(dips)] = 0
+    return img
+
+
+def sand_top(rng: rng_t, n: int) -> np.ndarray:
+    return mantle(rng, n, DUNE, SANDSTONE, 9, 17, 1.0)
+
+
+def dust_top(rng: rng_t, n: int) -> np.ndarray:
+    """Rust-red dust with a few clinkers lying in it."""
+    img = mantle(rng, n, DUST, BASALT, 8, 16, 0.8)
+    ys, xs = np.mgrid[0:S, 0:n].astype(float)
+    for _ in range(n // 34):
+        cx, cy, r = rng.random() * n, 4.5 + rng.random() * 5, 1.7 + rng.random() * 2.0
+        du = (xs - cx + n / 2) % n - n / 2
+        d = np.hypot(du / 1.25, ys - cy) / r
+        put(img, (d >= 1) & (np.hypot(du / 1.25, ys - cy - 0.8) < r + 0.7) & (img[..., 3] > 0), DUST[1])
+        put(img, d < 1, paint(4.3 - 2.0 * (ys - cy) / r, DUST))
+    return img
+
+
+def crust_top(rng: rng_t, n: int) -> np.ndarray:
+    """White shell sand with algae creeping over it, shells and buds of coral."""
+    img = mantle(rng, n, CRUST, LIMESTONE, 8, 15, 0.6)
+    ys, xs = np.mgrid[0:S, 0:n].astype(float)
+    damp = periodic(rng, n, S, 30)[0]
+    hang = np.clip((damp - 0.66) * 40, 0, 12) * (0.4 + 0.6 * periodic(rng, n, S, 4)[0])
+    grown = (ys > 6) & (ys < 7 + hang) & (hang > 1.5)
+    put(img, grown, paint(3.6 - 0.28 * (ys - 6) + 0.7 * periodic(rng, n, S, 4), ALGAE))
+    for _ in range(n // 30):
+        cx, cy, r = rng.random() * n, 5 + rng.random() * 5, 1.5 + rng.random() * 1.1
+        du = (xs - cx + n / 2) % n - n / 2
+        ramp, base = (CORAL, 2.6) if rng.random() < 0.5 else (CRUST, 5.6)
+        d = np.hypot(du, ys - cy) / r
+        put(img, (d >= 1) & (np.hypot(du, ys - cy - 0.7) < r + 0.6), CRUST[1])
+        put(img, d < 1, paint(base - 1.2 * (ys - cy) / r, ramp))
+    return img
+
+
+def deck_top(rng: rng_t, n: int) -> np.ndarray:
+    """The deck's edge beam under a mat of algae."""
+    img = layer(n, S)
+    ys, xs = np.mgrid[0:S, 0:n].astype(float)
+    put(img, ys < 19, WOOD[1])
+    put(img, ys < 17, WOOD[0])
+    grain = np.repeat(periodic(rng, n // 8, S, 3), 8, axis=1)
+    tone = 4.6 - 0.09 * ys + np.where(grain > 0.6, -0.6, np.where(grain < 0.3, 0.4, 0))
+    tone = np.where(ys >= 14, 2.4, tone)
+    put(img, ys < 15.5, paint(tone, WOOD))
+    for t in range(0, n, S):  # iron bolts and the ends of the beams
+        x = t + 9 + int(rng.integers(0, 14))
+        put(img, np.hypot(xs - x, ys - 11) < 1.9, LIMESTONE[1])
+        put(img, np.hypot(xs - x + 0.4, ys - 10.4) < 1.1, LIMESTONE[5])
+    for x in (int(n * 0.31), int(n * 0.83)):
+        put(img, (xs == x) & (ys < 15.5), WOOD[0])
+        put(img, (xs == x + 1) & (ys < 15.5), WOOD[6])
+    x = 0.0
+    while x < n:  # tufts hanging over it
+        half, length = 1.4 + rng.random() * 1.8, 4.5 + 7.5 * rng.random() ** 1.6
+        du = (xs - x + n / 2) % n - n / 2
+        lock = np.abs(du) <= half * np.sqrt(np.clip(1 - (ys / length) ** 2, 0, 1))
+        put(img, lock & (ys < length), paint(4.4 - 3.1 * ys / length - 0.7 * (du < -0.3), ALGAE))
+        x += 1.6 + rng.random() * 1.7
+    put(img, ys < wave(rng, n, 5, 1.2, 3.2), ALGAE[4])
+    img[ys < np.floor(wave(rng, n, 7, 0, 1.8))] = 0
+    return img
+
+
+def post(rng: rng_t, n: int, depth: int, light: float) -> np.ndarray:
+    """A strip `n` long: the squared timber that ends the planks, bolted on."""
+    img = layer(n, depth)
+    vs, us = np.mgrid[0:depth, 0:n].astype(float)
+    put(img, vs < 15, WOOD[1])
+    put(img, vs < 13.5, WOOD[0])
+    grain = np.repeat(periodic(rng, n // 8, depth, 3), 8, axis=1)
+    tone = 4.3 + light + np.where(grain > 0.62, -0.7, np.where(grain < 0.3, 0.4, 0))
+    tone += np.where(vs < 2, 1.2 * (1 + light), 0) - np.where(vs > 10, 1.3, 0)
+    put(img, vs < 12.5, paint(tone, WOOD))
+    for t in range(n // S):
+        u = t * S + 7 + int(rng.integers(0, 18))
+        put(img, np.hypot(us - u, vs - 6) < 1.9, LIMESTONE[1])
+        put(img, np.hypot(us - u + 0.4, vs - 5.6) < 1.1, LIMESTONE[5])
+    return img
+
+
 def cut_mask(rng: rng_t, size: float) -> np.ndarray:
     """White, clear where the upper left corner of a tile is rounded off."""
     ys, xs = np.mgrid[0:S, 0:S].astype(float)
@@ -422,21 +663,25 @@ def run_on(rng: rng_t, tile: np.ndarray, dark: np.ndarray, sideways: bool, fx: i
 def edges(kind: str, rng: rng_t) -> np.ndarray:
     n = PERIOD * S
     out = np.zeros(((RUN_ON + 8) * S, n, 4), np.uint8)
-    ramp = EARTH if kind == "grass" else ROCK
-    sizes = (3.0, 6.0) if kind == "grass" else (4.0, 9.0)
-    base = 4.6 if kind == "grass" else 4.2
+    look = GROUND[kind]
+    ramp, sizes, base = look.ramp, look.stones, look.base
 
     def row(i: int, strip: np.ndarray) -> None:
         out[i * S : i * S + strip.shape[0], : strip.shape[1]] = strip
 
     depth = 20
-    row(EDGE_ROWS[0], grass_top(rng, n) if kind == "grass" else stone_top(rng, n))
-    under = rim_stones(rng, n, depth, ramp, -0.5, sizes, base - 1.7)
+    row(EDGE_ROWS[0], look.top(rng, n))
+    under = rim_stones(rng, n, depth, ramp, -0.5, sizes, base - 1.7) if sizes else post(rng, n, depth, -0.9)
     row(EDGE_ROWS[1], np.concatenate([layer(n, S - depth), under[::-1]]))
     # Side strips are drawn lying down; their tiles stand one after the other in the row
     for i, flip in ((EDGE_ROWS[2], False), (EDGE_ROWS[3], True)):
-        side = rim_stones(rng, n, depth, ramp, 0.25, sizes, base - 0.4).transpose(1, 0, 2)
-        side = lit_from_above(side, ramp, flip)
+        if sizes:
+            side = rim_stones(rng, n, depth, ramp, 0.25, sizes, base - 0.4).transpose(1, 0, 2)
+            side = lit_from_above(side, ramp, flip)
+        else:
+            side = post(rng, n, depth, 0.0).transpose(1, 0, 2)
+        if look.growth is not None:
+            overgrow(rng, side, look.growth)
         if flip:
             side = side[:, ::-1]
         for t in range(PERIOD):
@@ -447,14 +692,14 @@ def edges(kind: str, rng: rng_t) -> np.ndarray:
         out[CORNERS * S : RUN_ON * S, t * S : (t + 1) * S] = cut_mask(rng, size)[::fy, ::fx]
         out[CORNERS * S : RUN_ON * S, (t + 4) * S : (t + 5) * S] = inner_corner(
             rng, ramp, base - (0.4 if fy > 0 else 1.6)
-        )[::fy, ::fx]
+        )[::fy, ::fx] * (sizes is not None)
     # At an inner corner two edges run into the wall: the level one, then the upright one
     for c, (fx, fy) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1))):
         for sideways, side in ((True, TOP if fy > 0 else BOTTOM), (False, LEFT if fx > 0 else RIGHT)):
             y = (RUN_ON + 2 * c + (not sideways)) * S
             for t in range(0, n, S):
                 strip = out[side * S : (side + 1) * S, t : t + S].copy()
-                if kind == "grass" and side == TOP:  # the mat stops at the wall, only its shadow goes on
+                if look.loose and side == TOP:  # the mat stops at the wall, only its shadow goes on
                     strip[strip[..., 3] > 0, :3] = ramp[1]
                 out[y : y + S, t : t + S] = run_on(rng, strip, ramp[0], sideways, fx, fy)
     return out
@@ -466,6 +711,9 @@ ROOT = rgb("24131f", "3b2027", "56312c", "734733", "93643f", "b08552")
 BONE = rgb("2a1a26", "5a4343", "806459", "a58a73", "c4ab8b", "ddcba6")
 CRYSTAL = rgb("16233f", "1d4a6b", "2580a0", "43b7c8", "8fe6e2", "e6fffa")
 SHELL = rgb("20223a", "464a63", "686a7c", "8d8b92", "b3aca6", "d6cdbd")
+EMBER = rgb("4a1220", "8c2a26", "cf5530", "f58a48", "ffc27c", "fff0cc")
+FOSSIL = {"sand": BONE, "mars": rgb("2b1220", "5a2730", "85403a", "ac5f48", "cc8460", "e8ae84")}
+GEMS = {"stone": CRYSTAL, "mars": EMBER}
 
 
 class Find:
@@ -537,7 +785,7 @@ def rock(f: Find, rng: rng_t, cx: float, cy: float, rx: float, ry: float, ramp: 
 
 
 def boulder(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
-    ramp, base = (PEBBLE, 2.3) if kind == "grass" else (ROCK, 3.6)
+    ramp, base = (PEBBLE, 2.3) if kind == "grass" else (GROUND[kind].ramp, 3.6)
     side = -1 if flip else 1
     rx, ry = (17.0, 15.0) if f.w == 2 * S else (24.0, 17.0)
     rock(f, rng, f.w / 2 + side * rx * 0.72, f.h * 0.52, rx * 0.55, ry * 0.62, ramp, base - 0.4)
@@ -608,10 +856,10 @@ def ammonite(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
     tone = 2.9 - 1.1 * (0.4 * dx + 0.9 * dy) / np.maximum(r, 1) * (across - 0.45) * 2.2
     tone = tone + 0.65 * np.sign(ribs) * (r > 6)
     tone = np.where((across < 0.14) | (across > 0.94), 0.4, tone)
-    f.lay(mask, tone, SHELL)
+    f.lay(mask, tone, FOSSIL.get(kind, SHELL))
 
 
-def prism(f: Find, x: float, y: float, length: float, half: float, lean: float) -> None:
+def prism(f: Find, x: float, y: float, length: float, half: float, lean: float, ramp: np.ndarray | None = None) -> None:
     """A crystal standing on (x, y): a lit face, a bright ridge, a face in the shade, a cut tip."""
     ca, sa = math.cos(lean), math.sin(lean)
     dx, dy = f.xs - x, f.ys - y
@@ -622,7 +870,7 @@ def prism(f: Find, x: float, y: float, length: float, half: float, lean: float) 
     tone = np.where(np.abs(side + 0.15 * half) < 0.8, 4.1, tone)
     tone = np.where((up > length * 0.7) & (side < 0.4 * half), 3.6, tone)
     tone = np.where(up > length - 3, 4.6, tone) - np.where(up < length * 0.22, 1.0, 0)
-    f.lay(mask, tone, CRYSTAL)
+    f.lay(mask, tone, CRYSTAL if ramp is None else ramp)
 
 
 def crystals(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
@@ -633,27 +881,27 @@ def crystals(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
         spread = [(-37, 12, 3.0, -0.5), (36, 14, 3.2, 0.42), (-28, 17, 3.4, -0.3)] + spread
     for x, length, half, lean in spread:
         x, lean = (-x, -lean) if flip else (x, lean)
-        prism(f, cx + x, cy + abs(x) * 0.06, length * rise * (0.9 + 0.2 * rng.random()), half, lean)
+        prism(f, cx + x, cy + abs(x) * 0.06, length * rise * (0.9 + 0.2 * rng.random()), half, lean, GEMS[kind])
     # The bed they grow from
     for x, _, _, _ in spread:
-        rock(f, rng, cx + (-x if flip else x), cy + 3, 7.5, 5.0, ROCK, 3.0)
+        rock(f, rng, cx + (-x if flip else x), cy + 3, 7.5, 5.0, GROUND[kind].ramp, 3.0)
 
 
 def shard(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
     lean = -0.35 if flip else 0.35
-    prism(f, 20 if flip else 12, 23, 12, 2.6, -lean)
-    prism(f, 16, 24, 17, 3.4, lean)
+    prism(f, 20 if flip else 12, 23, 12, 2.6, -lean, GEMS[kind])
+    prism(f, 16, 24, 17, 3.4, lean, GEMS[kind])
 
 
 def pebbles(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
-    ramp, base = (PEBBLE, 2.4) if kind == "grass" else (ROCK, 3.7)
+    ramp, base = (PEBBLE, 2.4) if kind == "grass" else (GROUND[kind].ramp, 3.7)
     for x, y, r in ((15, 17, 6.8), (31, 19, 5.0), (47, 14, 3.8)):
         rock(f, rng, f.w - x if flip else x, y, r, r * 0.8, ramp, base)
 
 
 def niche(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
     """A hollow: its upper rim throws a shadow, light catches the lower lip."""
-    ramp = EARTH if kind == "grass" else ROCK
+    ramp = GROUND[kind].ramp
     cx, cy = f.w / 2, f.h / 2
     ang = np.arctan2(f.ys - cy, f.xs - cx)
     d = np.hypot((f.xs - cx) / (f.w / 2 - 9), (f.ys - cy) / (f.h / 2 - 10))
@@ -667,12 +915,98 @@ def niche(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
         for i in range(5):
             x = cx - 20 + i * 10
             f.tube(curve((x, cy - 15), (x + 3, cy - 2 + 5 * (i % 2)), 2, 1.4, 0.8), ROOT, 2.4, seam=False)
-    else:  # glowing mushrooms
+    elif kind == "sand":  # a buried jar and coins
+        jar = np.hypot((f.xs - cx + (8 if flip else -8)) / 7, (f.ys - cy - 6) / 8.5) < 1
+        neck = (np.abs(f.xs - cx + (8 if flip else -8)) < 3.4) & (np.abs(f.ys - cy + 4) < 3)
+        f.lay(jar | neck, 4.4 - (f.ys - cy) * 0.16, SANDSTONE, seam=False)
+        for x, y in ((-9, 13), (-5, 14), (-13, 14), (-8, 10)):
+            coin = np.hypot((f.xs - cx - (-x if flip else x)) / 2.6, f.ys - cy - y) < 1.3
+            f.lay(coin, np.full(f.xs.shape, 6.2), DUNE, seam=False)
+    elif kind == "mars":
+        for x, length, lean in ((-12, 11, -0.4), (-5, 17, -0.1), (3, 13, 0.2), (10, 9, 0.5)):
+            prism(f, cx + (-x if flip else x), cy + 15, length, 2.8, -lean if flip else lean, EMBER)
+    else:  # glowing mushrooms, polyps in the sea
         for x, r in ((-13, 4.5), (-3, 6.0), (10, 5.0)):
             x, base = cx + (-x if flip else x), cy + 13
             f.tube([(x, base, 1.3), (x, base - r * 1.5, 1.2)], CRYSTAL, 2.2, seam=False)
             cap = (np.hypot((f.xs - x) / r, (f.ys - base + r * 1.5) / (r * 0.8)) < 1) & (f.ys < base - r * 1.4)
             f.lay(cap, 4.0 - (f.ys - base + r * 2.2) * 0.35, CRYSTAL, seam=False)
+
+
+def bone(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    a, b = ((12, 20), (52, 13)) if flip else ((12, 13), (52, 20))
+    for (x, y), way in ((a, -1), (b, 1)):
+        f.tube([(x, y - 2.6, 3.0), (x + way * 0.6, y - 2.6, 3.0)], BONE, 2.9)
+        f.tube([(x, y + 2.6, 3.0), (x + way * 0.6, y + 2.6, 3.0)], BONE, 2.6)
+    f.tube(curve(a, b, 1.5, 2.3, 2.3), BONE, 2.9)
+
+
+def geode(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    """A split nodule: a rind of rock around a hollow full of crystals."""
+    cx, cy = f.w / 2, f.h / 2
+    rock(f, rng, cx, cy, 23, 22, GROUND[kind].ramp, 3.6)
+    ang = np.arctan2(f.ys - cy, f.xs - cx)
+    d = np.hypot(f.xs - cx, f.ys - cy) / (1 + 0.07 * np.cos(5 * ang + flip) + 0.05 * np.cos(3 * ang))
+    put(f.img, d < 15.5, GROUND[kind].ramp[0])
+    teeth = np.abs((ang * 11 / math.pi + 0.5 * flip) % 2 - 1)  # points towards the middle
+    inside = (d < 14.5) & (d > 6 + 5.5 * teeth)
+    put(f.img, inside, paint(4.3 - 1.7 * np.sin(-ang) - 2.2 * teeth + 0.03 * d, GEMS[kind]))
+    put(f.img, (d < 14.5) & (d > 13.2), GEMS[kind][1])
+
+
+def coral(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    """A petrified brain coral, and a branch beside it where there is room."""
+    r = 25.0 if f.w == 3 * S else 17.0
+    cx, cy = f.w * (0.42 if flip else 0.58) if f.w == 3 * S else f.w / 2, f.h - r - 6
+    dx, dy = f.xs - cx, f.ys - cy
+    d = np.hypot(dx, dy * 1.08) / r
+    bend = 5 * np.sin(dx / 6.5 + 1.5 * flip) + 4 * np.sin(dy / 5.5 + dx / 13)
+    groove = np.sin((dy * 0.9 + bend) * 2 * math.pi / 8.5)
+    tone = 3.7 - 1.7 * (0.4 * dx + 0.9 * dy) / r - np.where(groove < -0.25, 1.4, 0) + np.where(groove > 0.7, 0.6, 0)
+    if f.w == 3 * S:
+        x, way = (f.w - 14, -1) if flip else (14, 1)
+        f.tube(curve((x, f.h - 8), (x + way * 6, 26), 5 * way, 4.2, 2.4), LIMESTONE, 3.4)
+        f.tube(curve((x + way * 2, 58), (x + way * 20, 30), -4 * way, 2.8, 1.8), LIMESTONE, 3.4)
+        f.tube(curve((x + way * 2, 44), (x - way * 5, 28), 2 * way, 2.4, 1.6), LIMESTONE, 3.4)
+    f.lay((d < 1) & (f.ys < f.h - 8), tone, LIMESTONE)
+
+
+def wall(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    """Courses of a sunken building's hewn blocks, broken off at one side."""
+    high = 15
+    for r in range((f.h - 12) // high):
+        y = f.h - 8 - (r + 1) * high
+        x = 8 - (r % 2) * 13
+        while x < f.w - 8:
+            w = int(rng.integers(22, 33))
+            left, right = max(x, 7), min(x + w, f.w - 7)
+            far = (right if not flip else f.w - left) / f.w + r * high / f.h * 0.75
+            if right - left > 6 and far < 1.12 + 0.25 * (rng.random() - 0.5):
+                dx = np.minimum(f.xs - left, right - 2 - f.xs)
+                dy = np.minimum(f.ys - y, y + high - 2 - f.ys)
+                worn = 0.7 * np.sin(f.xs * 0.9 + r) + 0.5 * np.sin(f.ys * 1.3 + x)
+                block = (dx >= 0) & (dy >= 0) & (dx + dy > 2.0 + worn)
+                tone = np.full(f.xs.shape, 3.1 + 0.8 * rng.random())
+                tone = np.where(f.ys - y < 2, tone + 1.2, np.where(y + high - 3 - f.ys < 2, tone - 1.0, tone))
+                f.lay(block, tone, LIMESTONE)
+            x += w
+    ys, xs = f.ys, f.xs
+    for _ in range(f.w // 24):  # algae in the joints
+        cx, cy = 14 + rng.random() * (f.w - 28), 14 + rng.random() * (f.h - 26)
+        spot = (np.hypot((xs - cx) / 1.7, ys - cy) < 2.6 + 0.8 * np.sin(xs * 1.7)) & (f.img[..., 3] > 0)
+        put(f.img, spot, paint(1.9 - 0.4 * (ys - cy), ALGAE))
+
+
+def shell(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    cx, cy = 16, 23
+    dx, dy = f.xs - cx, f.ys - cy
+    ang = np.arctan2(dx, -dy)
+    r = np.hypot(dx, dy)
+    rim = 15 + 0.9 * np.cos(ang * 12)
+    fan = (r < rim) & (np.abs(ang) < 1.05)
+    tone = 3.6 + 0.9 * np.sign(np.cos(ang * 12)) - 0.8 * np.sin(ang) * (-1 if flip else 1) - 0.03 * r
+    f.lay(fan, tone, SHELL)
+    f.lay((np.abs(dx) < 4.5) & (np.abs(dy) < 1.6), 3.8 - dy * 0.5, SHELL)
 
 
 def tiles(fill: np.ndarray, over: np.ndarray) -> list[np.ndarray]:
@@ -692,7 +1026,11 @@ def tiles(fill: np.ndarray, over: np.ndarray) -> list[np.ndarray]:
     return out
 
 
-FINDS = {fn.__name__: fn for fn in (boulder, roots, rootlet, skeleton, ammonite, crystals, shard, pebbles, niche)}
+FINDS = {
+    fn.__name__: fn
+    for fn in (boulder, roots, rootlet, skeleton, ammonite, crystals, shard, pebbles, niche)
+    + (bone, geode, coral, wall, shell)
+}
 
 
 def finds(kind: str) -> np.ndarray:
@@ -701,8 +1039,8 @@ def finds(kind: str) -> np.ndarray:
     out = layer(slot_x(kind, len(rows)) * S, VARIANTS * CATALOG_H * S)
     for v in range(VARIANTS):
         for i, item in enumerate(rows):
-            f = Find(item.w, item.h, (EARTH if kind == "grass" else ROCK)[0])
-            FINDS[item.name](f, np.random.default_rng(100 * SEEDS[kind] + 10 * v + i), kind, bool(v))
+            f = Find(item.w, item.h, GROUND[kind].ramp[0])
+            FINDS[item.name](f, np.random.default_rng(100 * GROUND[kind].seed + 10 * v + i), kind, bool(v))
             keep = np.zeros((f.h, f.w), bool)
             keep[4:-4, 4:-4] = True  # clear of the tiles around it
             f.img[~keep] = 0
@@ -734,8 +1072,25 @@ def shrink(img: np.ndarray) -> np.ndarray:
     return np.dstack([out, on.astype(np.uint8) * 255]) if img.shape[2] == 4 else out
 
 
-SEEDS = {"grass": 3, "stone": 5}
+class Look(NamedTuple):
+    seed: int
+    ramp: np.ndarray
+    fill: Callable[[rng_t], np.ndarray]
+    top: Callable[[rng_t, int], np.ndarray]
+    stones: Optional[tuple[float, float]]  # smallest and largest along the other edges; None: timber
+    base: float  # their tone, in ramp steps
+    loose: bool = True  # what lies on top stops at a wall
+    growth: Optional[np.ndarray] = None  # algae on the sides
 
+
+GROUND = {
+    "grass": Look(3, EARTH, earth_fill, grass_top, (3.0, 6.0), 4.6),
+    "stone": Look(5, ROCK, stone_fill, stone_top, (4.0, 9.0), 4.2, loose=False),
+    "sand": Look(7, SANDSTONE, bedded_fill, sand_top, (3.0, 7.5), 4.7),
+    "mars": Look(11, BASALT, basalt_fill, dust_top, (3.4, 8.0), 5.1),
+    "reef": Look(13, LIMESTONE, limestone_fill, crust_top, (3.0, 7.0), 4.5, growth=ALGAE),
+    "wreck": Look(17, WOOD, plank_fill, deck_top, None, 4.0, growth=ALGAE),
+}
 
 # Where the edges start in their kind's random numbers (draws to skip, half a draw left over),
 # so they stay as they are whatever the insides use
@@ -743,10 +1098,10 @@ EDGES_FROM = {"grass": (44680, None), "stone": (16249, 2236635722)}
 
 
 def build(kind: str) -> tuple[np.ndarray, np.ndarray]:
-    rng = np.random.default_rng(SEEDS[kind])
-    fill = earth_fill(rng) if kind == "grass" else stone_fill(rng)
-    skip, left_over = EDGES_FROM[kind]
-    bits = np.random.PCG64(SEEDS[kind]).advance(skip)
+    look = GROUND[kind]
+    fill = look.fill(np.random.default_rng(look.seed))
+    skip, left_over = EDGES_FROM.get(kind, (1 << 20, None))
+    bits = np.random.PCG64(look.seed).advance(skip)
     if left_over is not None:
         bits.state = {**bits.state, "has_uint32": 1, "uinteger": left_over}
     return fill, edges(kind, np.random.Generator(bits))
@@ -759,7 +1114,7 @@ def save(img: np.ndarray, root: str, rel: str) -> None:
 
 
 def generate() -> None:
-    for kind in SEEDS:
+    for kind in GROUND:
         fill, over = build(kind)
         for img, name in ((fill, kind), (over, f"{kind}-edges")):
             save(img, HIGH, f"ground/{name}.png")
@@ -767,6 +1122,8 @@ def generate() -> None:
         for i, tile in enumerate(tiles(fill, over)):
             save(tile, HIGH, f"tiles/{kind}/{i}.png")
             save(shrink(tile), LOW, f"tiles/{kind}/{i}.png")
+        if kind not in CATALOG:
+            continue
         buried = finds(kind)
         save(buried, HIGH, f"deep/{kind}.png")
         save(shrink(buried), LOW, f"deep/{kind}.png")
@@ -775,16 +1132,19 @@ def generate() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--preview", default=None, help="write the pictures here instead")
+    ap.add_argument("--only", nargs="*", choices=GROUND, default=None, help="these kinds only (with --preview)")
     args = ap.parse_args()
     if not args.preview:
         generate()
         return
     backdrop = np.array((74, 160, 220), np.uint8)
     parts = []
-    for kind in SEEDS:
+    for kind in args.only or GROUND:
         fill, over = build(kind)
         shown = np.where(over[..., 3:] > 0, over[..., :3], backdrop)
         parts += [fill, np.pad(shown, ((0, 0), (0, fill.shape[1] - shown.shape[1]), (0, 0)))]
+        if kind not in CATALOG:
+            continue
         buried = finds(kind)
         ground_under = np.tile(fill, (1, 2, 1))[: buried.shape[0], : buried.shape[1]]
         shown = np.where(buried[..., 3:] > 0, buried[..., :3], ground_under)

@@ -104,19 +104,6 @@ def test_only_shade_types_are_shaded():
     assert all(c is None for c, _t, _u in dressing.plan(tm, PHYSICS_TILES, {"grass"}).values())
 
 
-def test_shaded_darkens_a_copy_and_caches_it():
-    pygame.display.init()
-    pygame.display.set_mode((1, 1))
-    image = pygame.Surface((16, 16))
-    image.fill((200, 200, 200))
-    corners = (60, 60, 60, 60)
-    out = dressing.shaded(image, corners)
-    assert out is not image and image.get_at((8, 8))[:3] == (200, 200, 200)
-    assert out.get_at((8, 8))[0] < 140
-    assert dressing.shaded(image, corners) is out
-    assert dressing.shaded(image, None) is image
-
-
 class _Player:
     def __init__(self, x, y):
         self.x, self.y = x, y

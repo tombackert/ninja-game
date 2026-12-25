@@ -26,7 +26,7 @@ EDGE_ROWS = TOP, BOTTOM, LEFT, RIGHT = 0, 1, 2, 3
 CORNERS = 4  # the row of corners: four masks for outer ones, from INNER on the inner ones
 INNER = 4
 RUN_ON = 5  # from here two rows per inner corner: how its level and its upright edge end in the wall
-KINDS = frozenset(("grass", "stone"))
+KINDS = frozenset(("grass", "stone", "sand", "mars", "reef", "wreck"))
 
 # kind and density -> (inside, edges), once loaded
 _SHEETS: Dict[Tuple[str, int], Tuple[pygame.Surface, pygame.Surface]] = {}

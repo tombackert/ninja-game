@@ -1,4 +1,4 @@
-"""Strata and multi-tile features in deep ground (scripts/deep_detail.py, tools/gen_deep_detail.py)."""
+"""What lies buried in deep ground (scripts/deep_detail.py, tools/gen_ground.py)."""
 
 import os
 
@@ -61,13 +61,6 @@ def test_atlases_match_the_catalog_and_keep_their_margins():
                 assert all(x0 + 2 <= x < x0 + w - 2 and y0 + 2 <= y < y0 + h - 2 for x, y in drawn), (kind, v, f)
 
 
-def test_strata_textures_have_the_size_they_repeat_at():
-    for kind in dd.CATALOG:
-        strata = pygame.image.load(os.path.join(DEEP, f"{kind}-strata.png"))
-        assert strata.get_size() == (dd.STRATA_W * dd.T, dd.STRATA_H * dd.T), kind
-        assert strata.get_bounding_rect(min_alpha=1).w  # not empty
-
-
 def test_features_sit_only_in_deep_plain_ground_and_never_meet():
     grid = _grid(0, 0, 60, 40)
     planner, dresser = _planner(grid)
@@ -127,27 +120,12 @@ def test_the_plan_is_deterministic_and_independent_of_draw_order():
     assert any(plan is not None for plan in a._cells.values())
 
 
-def test_shallow_ground_gets_nothing_and_strata_fade_in():
+def test_shallow_ground_gets_nothing():
     grid = _grid(0, 0, 20, 20, kind="mars")
     planner, dresser = _planner(grid)
-    for (x, y), _tile in grid.items():
-        if dresser.depth(x, y) < dd.STRATA_MIN_DEPTH:
+    for (x, y), tile in grid.items():
+        if tile["variant"] == 8 and dresser.depth(x, y) < 2:
             assert planner.get(x, y, "mars") is None
-    tile = next(dd.strata_tile("mars", x, 0) for x in range(dd.STRATA_W) if dd.strata_tile("mars", x, 0) is not None)
-
-    def opacity(s):
-        return sum(s.get_at((i, j)).a for i in range(16) for j in range(16)) if s is not None else 0
-
-    assert dd.lit(tile, None, fade=True) is None  # unshaded: shallow ground
-    assert dd.lit(tile, (100, 100, 100, 100), fade=True) is None
-    full = dd.lit(tile, (64, 64, 64, 64), fade=True)  # deep: in full, only shaded
-    assert opacity(full) == opacity(tile)
-    half = dd.lit(tile, (100, 100, 70, 70), fade=True)  # fading in from the top
-    assert 0 < opacity(half) < opacity(tile)
-    thin = dd.lit(tile, (96, 96, 96, 96), fade=True)  # the inner row of a thin platform: faint
-    assert 0 < opacity(thin) < opacity(full)
-    assert len({dd.fade_alphas((c, c, c, c)) for c in range(60, 100)}) <= dd.FADE_STEPS  # few masks
-    assert dd.lit(tile, (100, 100, 70, 70), fade=True) is not half  # not kept: the chunk is
 
 
 def test_thin_ground_gets_only_the_small_tier():
@@ -163,7 +141,7 @@ def test_every_tileset_has_a_small_tier_for_thin_ground():
     for kind, catalog in dd.CATALOG.items():
         small = [f for f in catalog if f.small]
         assert small, kind
-        assert all(f.h == 1 and f.min_depth <= dd.STRATA_MIN_DEPTH for f in small), kind
+        assert all(f.h == 1 and f.min_depth <= 2 for f in small), kind
 
 
 def test_two_rows_get_nothing():
@@ -176,12 +154,9 @@ def _render_block(grid):
     class G:
         assets = {"sand": [pygame.Surface((16, 16)) for _ in range(9)]}
 
-    for img in G.assets["sand"]:
-        img.fill((130, 82, 48))
     tm = Tilemap.__new__(Tilemap)
-    tm.game, tm.tile_size, tm.offgrid_tiles, tm._details = G, 16, [], None
+    tm.game, tm.tile_size, tm.offgrid_tiles = G, 16, []
     tm.tilemap = {f"{x};{y}": t for (x, y), t in grid.items()}
-    tm.tile_detail_for = lambda kind: None  # small details off: only deep detail differs
     surf = pygame.Surface((24 * 16, 24 * 16))
     tm.render(surf)
     return tm, surf
@@ -201,5 +176,5 @@ def test_render_draws_deep_detail_only_inside_the_block(monkeypatch):
         )
 
     changed = [(x, y) for x in range(24) for y in range(24) if differs(x, y)]
-    assert len(changed) > 100  # strata on most of the deep inside
-    assert all(tm._deep.dresser.depth(x, y) >= dd.STRATA_MIN_DEPTH for x, y in changed)
+    assert changed
+    assert all(tm._deep.dresser.depth(x, y) >= 2 for x, y in changed)
