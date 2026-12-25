@@ -4,12 +4,14 @@
     python tools/gen_sfx.py sfx         # only the effects ("ambience": only the ambiences)
     python tools/gen_sfx.py balance     # then: BASE_VOLUME for scripts/audio_service.py
 
-Everything here is cut and layered from real recordings and sampled
+Almost everything here is cut and layered from real recordings and sampled
 instruments in `tools/sounds/` (where each comes from and its licence:
-data/sfx/CREDITS.md). Some effects come in several takes (`TAKES` in
-scripts/audio_service.py): the game picks another one each time, as no two
-footsteps sound the same. The coin and the hits also come at every pitch of
-their combo.
+data/sfx/CREDITS.md). Shots, hits and the Gatekeeper's fall are led by the
+voices of an old console. What each sound is for: docs/sounds.md.
+
+Some effects come in several takes (`TAKES` in scripts/audio_service.py): the
+game picks another one each time, as no two footsteps sound the same. The coin
+and the hits also come at every pitch of their combo.
 
 Needs numpy, scipy and soundfile; the game itself needs none of them. Nothing
 here is random from run to run: the same recordings give the same sounds.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from functools import lru_cache
 
 import numpy as np
@@ -176,6 +179,42 @@ def note(name: str, dur: float, ring: float = 0.08) -> Clip:
     return rec(f"notes/{name}", 0, dur + ring, fade=ring, attack=0.0)
 
 
+# --- The voice of an old console ------------------------------------------
+#
+# A recorded shot is too real for a pixel ninja. Where a sound should be more
+# game than film, the three voices of an 8-bit console lead and recordings
+# only give them a body.
+
+
+def slide(first: float, last: float, tau: float, dur: float) -> np.ndarray:
+    """A frequency that drops (or climbs) from `first` to `last` Hz, quickly at first."""
+    return last + (first - last) * np.exp(-np.arange(n(dur)) / RATE / tau)
+
+
+def _voice(freq: np.ndarray, wave: Callable[[np.ndarray], np.ndarray]) -> Clip:
+    # Drawn eight times as fine, or the edges of the wave would fold back as a whistle
+    fine = np.repeat(freq, 8)
+    x = signal.resample_poly(wave(np.cumsum(fine) / (8 * RATE) % 1), 1, 8)
+    return np.repeat(x[:, None], 2, axis=1)
+
+
+def pulse(freq: np.ndarray, duty: float = 0.25) -> Clip:
+    """The lead voice: on for `duty` of every wave."""
+    return _voice(freq, lambda phase: np.where(phase < duty, 1.0 - duty, -duty) * 1.3)
+
+
+def triangle(freq: np.ndarray) -> Clip:
+    """The bass voice."""
+    return _voice(freq, lambda phase: 4 * np.abs(phase - 0.5) - 1)
+
+
+def static(clock: np.ndarray, seed: int) -> Clip:
+    """The noise voice: a new random level `clock` times a second. The slower, the darker."""
+    step = (np.cumsum(clock) / RATE).astype(int)
+    x = np.random.default_rng(seed).choice((-0.8, 0.8), step[-1] + 1)[step]
+    return band(np.repeat(x[:, None], 2, axis=1), 60, 11000)
+
+
 LOOP = 24.0  # seconds: the ambiences
 
 
@@ -302,7 +341,17 @@ def grapple() -> Clip:
 
 
 def hit(i: int) -> Clip:
-    """A blow that lands: the cut, the body, the weight behind it."""
+    """A blow that lands, as an old console says it: pow! With a real fist behind it."""
+    up = 2 ** ((0, 1.5, -1)[i] / 12)
+    body = fall(triangle(slide(620 * up, 170 * up, 0.03, 0.16)), 0.05, 0.02)
+    snap = fall(static(slide(12000, 2500, 0.03, 0.09), 40 + i), 0.022)
+    lead = fall(pulse(slide(1250 * up, 480 * up, 0.025, 0.09)), 0.03)
+    fist = band(pitch(rec(f"kenney/impactPunch_medium_{i}", 0, 0.2, 0.12), 5), 250)
+    return mix((0, body, 0), (0, snap, -7), (0, lead, -9), (0, fist, -5))
+
+
+def blow(i: int) -> Clip:
+    """A heavy blow on the Gatekeeper: the cut, the body, the weight behind it."""
     cut = band(rec("kenney/knifeSlice", 0.12, 0.13, 0.08, 0.002), 1500)
     body = boost(rec(f"kenney/impactPunch_medium_{i}", 0, 0.3, 0.18), 500, 3000, 6)
     weight = rec(f"kenney/impactPunch_heavy_{i}", 0, 0.32, 0.2)
@@ -317,10 +366,12 @@ def stomp(i: int) -> Clip:
 
 
 def shoot(i: int) -> Clip:
-    """A dry shot with a short echo."""
-    crack = band(rec("opengameart/gunshot-1", (0.0, 2.04, 3.42)[i], 0.4, 0.3, 0.0003), 1500)
-    bang = rec("cdogs/bang_1", 0, 0.5, 0.35, 0.0003)
-    return room(pitch(press(mix((0, bang, 0), (0, crack, -4)), 6), i - 1), 0.5, -14)
+    """A shot from an old console: a crackle that darkens as it dies, over a short kick."""
+    up = 2 ** ((0, 1, -1)[i] / 12)
+    crackle = fall(static(slide(15000 * up, 1800 * up, 0.05, 0.2), 50 + i), 0.05, 0.01)
+    kick = fall(triangle(slide(420 * up, 90 * up, 0.025, 0.14)), 0.05, 0.01)
+    crack = band(rec("opengameart/gunshot-1", (0.0, 2.04, 3.42)[i], 0.07, 0.05, 0.0003), 2000)
+    return room(mix((0, crackle, -1), (0, kick, 0), (0, crack, -9)), 0.35, -20)
 
 
 def wall_slide() -> Clip:
@@ -556,29 +607,33 @@ def boss_charge() -> Clip:
 
 def boss_hurt() -> Clip:
     cry = pitch(rec("opengameart/roar-4", 0, 0.6, 0.3), 2)
-    blow = mix((0, hit(1), 0), (0, rec("kenney/impactPlate_heavy_0", 0, 0.35, 0.2), -7))
-    return hall(press(mix((0, blow, -2), (0.03, cry, 0)), 4))
+    struck = mix((0, blow(1), 0), (0, rec("kenney/impactPlate_heavy_0", 0, 0.35, 0.2), -7))
+    return hall(press(mix((0, struck, -2), (0.03, cry, 0)), 4))
 
 
 def boss_defeat() -> Clip:
-    """The last roar sinks, and he falls to his knees, then all the way."""
-    cry = pitch(rec("opengameart/roar-4", 0, 0.8, 0.4), 0, -8)
-    breath = pitch(rec("opengameart/roar-3", 0.05, 1.9, 1.2, 0.05), -1, -9)
-    floor = rec("kenney/impactPlank_medium_0", 0, 0.5, 0.3)
-    drum = note("taiko_40", 0.9, 0.4)
+    """The seal breaks: he cries out, his strength runs down a scale, he falls to his knees, then all the way."""
+    cry = band(pitch(rec("opengameart/roar-4", 0, 0.7, 0.35), 4, -3), 220)
+    scale = [
+        (0.14 + 0.115 * k, fall(pulse(slide(f, f * 0.97, 0.05, 0.13), 0.5), 0.07, 0.03), -9 - 0.4 * k)
+        for k, f in enumerate((880.0, 784.0, 659.3, 587.3, 523.3, 440.0, 392.0))
+    ]
+    floor = boost(rec("kenney/impactPlank_medium_0", 0, 0.45, 0.3), 400, 3000, 5)
+    puff = [fall(static(slide(9000, 1500, 0.08, dur), 60), dur / 3) for dur in (0.2, 0.4)]
     return hall(
-        press(
-            mix(
-                (0, drum, -2),
-                (0, cry, 0),
-                (0.25, breath, -3),
-                (0.95, floor, -6),
-                (0.95, drum, -6),
-                (1.55, floor, -1),
-                (1.55, drum, 0),
-                (1.57, rec("opengameart/ground_slam-1", 0, 0.45, 0.25), -5),
-            ),
-            4,
+        mix(
+            (0, hit(0), 0),
+            (0.02, cry, -5),
+            *scale,
+            (1.08, ends(fall(pulse(slide(330, 196, 0.2, 0.42), 0.5), 0.3), 0.01, 0.1), -15),
+            (0.95, floor, -4),
+            (0.95, note("taiko_52", 0.4, 0.3), -5),
+            (0.95, puff[0], -13),
+            (1.55, floor, -1),
+            (1.55, note("taiko_45", 0.8, 0.4), -1),
+            (1.55, puff[1], -10),
+            (1.57, note("koto_69", 0.8, 0.5), -8),
+            (1.6, note("koto_76", 0.8, 0.5), -9),
         )
     )
 
@@ -678,7 +733,7 @@ def _pair(first: int, second: int, dur: float) -> Clip:
 
 
 def menu_select() -> Clip:
-    return _pair(76, 83, 0.22)
+    return _pair(72, 79, 0.22)
 
 
 def menu_back() -> Clip:
@@ -798,8 +853,11 @@ def deep() -> Clip:
     return place(below(70), tones + rise)
 
 
+WASH = 0.9  # how much the hiss of the water adds to the rush
+
+
 def underwater() -> Clip:
-    """Head under water: the rush in the ears, bubbles close by."""
+    """Head under water: the rush in the ears, bubbles close by, a soft hiss of water going round."""
     flow = band(rec("opengameart/water_flow-2", 0, 8.0, 2.0, 2.0), 90, 700)
     drift_by = [(0.0, pitch(flow, -7), 3, -0.3), (9.0, pitch(flow, -8), 3, 0.3), (17.0, pitch(flow, -7), 3, 0.0)]
     rise = [
@@ -809,7 +867,9 @@ def underwater() -> Clip:
             (12.7, 0.4, 1.3, -7, 0.7), (16.0, 3.0, 1.0, -3, -0.4), (20.6, 1.6, 1.1, -5, 0.0),
         )
     ]  # fmt: skip
-    return place(below(110), drift_by + rise)
+    t = np.arange(n(LOOP)) / RATE
+    round_ = np.stack([0.65 + 0.35 * np.sin(2 * np.pi * t / 6 + turn) for turn in (0.0, 1.8)], axis=1)
+    return place(below(110) + WASH * hush(152, 180, 900, 1.0) * round_, drift_by + rise)
 
 
 # --- All of them ---------------------------------------------------------
@@ -858,7 +918,7 @@ AMBIENCES = {
     mars: -30.0,
     lagoon: -26.5,
     deep: -33.0,
-    underwater: -31.0,
+    underwater: -30.0,
 }
 
 
