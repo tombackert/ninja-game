@@ -1,10 +1,10 @@
-"""The story's pictures: how it began, and what lies behind the Gatekeeper's gate.
+"""The story's pictures: how it began, and the way from each world into the next.
 
 `StoryState(scene, then)` shows the scene's pictures one after the other, each
 with a line of words under it, and goes on to the state `then` makes. A key
 completes the line, the next one turns the page, Esc leaves; a page also turns
-by itself. The pictures (tools/gen_story_art.py) are two layers that drift
-past each other; embers, petals or fireflies fly over them.
+by itself. The pictures (tools/gen_story_art.py, tools/gen_road_art.py) are two
+layers that drift past each other; embers, petals, fireflies or dust fly over them.
 """
 
 from __future__ import annotations
@@ -28,13 +28,21 @@ BAR_TOP, BAR_BOTTOM = 24, 50  # the dark bars, game px
 SCENES = {
     "opening": ("firefly", "ember", "petal", "petal"),
     "gate_open": ("petal", "firefly"),
+    "daylight": ("firefly", "petal"),
+    "shore": ("ember", "firefly"),
+    "sand": ("firefly", "dust"),
+    "red_sky": ("dust", "firefly"),
+    "deep": ("dust", "firefly"),
 }
 FLYING = {  # count, colors, speed across and down (px a frame), size
     "ember": (46, ((255, 214, 110), (255, 150, 60), (240, 84, 50)), (0.5, -0.9), 1.4),
     "petal": (34, ((255, 214, 228), (246, 176, 202), (255, 236, 242)), (-0.9, 0.5), 1.8),
     "firefly": (26, ((190, 226, 255), (140, 196, 240)), (0.16, -0.12), 1.0),
+    "dust": (30, ((255, 238, 200), (240, 206, 160), (222, 178, 132)), (1.5, 0.12), 1.2),
 }
-AFTER_LEVEL = {42: "gate_open"}  # a scene between a level's end and the next level
+# The scene after a chapter's last level, on the way into the next world. The last
+# chapter has none: the ending comes with the last boss (docs/story.md)
+AFTER_CHAPTER = {1: "gate_open", 2: "daylight", 3: "shore", 4: "sand", 5: "red_sky", 6: "deep"}
 
 
 class StoryState(State):
@@ -189,9 +197,12 @@ def opening_or(then: Callable[[], State]) -> State:
 
 
 def next_level_state(cleared, then: Callable[[], State]) -> State:
-    """The state `then` makes, after the scene that follows the level `cleared`."""
-    scene = AFTER_LEVEL.get(cleared)
+    """The state `then` makes, after the scene on the way into the next world if
+    the level `cleared` was the last one of its chapter."""
+    from scripts.level_info import chapter_of, ends_chapter
+
+    scene = AFTER_CHAPTER.get(chapter_of(cleared)) if ends_chapter(cleared) else None
     return then() if scene is None else StoryState(scene, then)
 
 
-__all__ = ["AFTER_LEVEL", "SCENES", "StoryState", "next_level_state", "opening_or"]
+__all__ = ["AFTER_CHAPTER", "SCENES", "StoryState", "next_level_state", "opening_or"]

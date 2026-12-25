@@ -1,5 +1,5 @@
 """The story (scripts/story.py, scripts/states/story.py): pictures before chapter 1
-and after its boss, conversations in the fight, lines on the level cards."""
+and between the chapters, conversations in the fight, lines on the level cards."""
 
 import json
 import os
@@ -21,7 +21,7 @@ from scripts.localization import LocalizationService  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.states.base import State, StateManager  # noqa: E402
 from scripts.states.game import GameState  # noqa: E402
-from scripts.states.story import AFTER_LEVEL, FADE, SCENES, StoryState, next_level_state, opening_or  # noqa: E402
+from scripts.states.story import AFTER_CHAPTER, FADE, SCENES, StoryState, next_level_state, opening_or  # noqa: E402
 from scripts.ui import UI  # noqa: E402
 
 BOSS_LEVEL = 42
@@ -104,10 +104,38 @@ def test_the_opening_comes_once_before_the_first_chapter(monkeypatch):
     assert isinstance(opening_or(Next), Next)
 
 
-def test_the_boss_level_leads_to_the_caves_through_the_open_gate():
-    assert AFTER_LEVEL == {BOSS_LEVEL: "gate_open"}
+def test_the_words_under_a_picture_fit_the_screen():
+    font = UI.get_font(8)
+    for scene, pages in SCENES.items():
+        for page in range(len(pages)):
+            words = _words(f"story.{scene}.{page + 1}")
+            assert font.size(words)[0] <= 620, words
+
+
+def test_a_scene_leads_from_every_world_into_the_next():
     assert next_level_state(BOSS_LEVEL, State).scene == "gate_open"
-    assert type(next_level_state(8, State)) is State
+    told = ["opening"]
+    for chapter in chapters():
+        *others, last = chapter.level_ids
+        assert all(type(next_level_state(level, State)) is State for level in others)
+        after = next_level_state(last, State)
+        if chapter is chapters()[-1]:  # the ending comes with the last boss
+            assert type(after) is State
+        else:
+            assert after.scene == AFTER_CHAPTER[chapter.number]
+            told.append(after.scene)
+    assert type(next_level_state("calibration", State)) is State
+    assert told == list(SCENES)  # in the order of the road, and none is left over
+
+
+def test_the_way_into_the_next_world_moves_with_the_last_level(monkeypatch):
+    second = chapters()[1]
+    *others, before, last = second.level_ids
+    moved = (*others, last, before)
+    monkeypatch.setattr(level_info_module, "_chapters_cache", list(level_info_module._chapters_cache))
+    level_info_module._chapters_cache[1] = replace(second, level_ids=moved)
+    assert type(next_level_state(last, State)) is State
+    assert next_level_state(before, State).scene == "daylight"
 
 
 def test_a_key_shows_the_line_and_the_next_one_turns_the_page():

@@ -137,13 +137,13 @@ A map names its boss in `map_data.boss` (`Level.boss` in the builder): kind, the
 ### Story (`scripts/story.py`, `scripts/states/story.py`)
 Three ways to tell it, all with their words in `data/strings.json`:
 
-- **Pictures**, a screen of their own (`StoryState`): the opening before the first level of chapter 1, shown once (`settings.story_seen`), and the scene after a level (`AFTER_LEVEL`). Each picture is a back and a front layer that drift past each other (`tools/gen_story_art.py`).
+- **Pictures**, a screen of their own (`StoryState`): the opening before the first level of chapter 1, shown once (`settings.story_seen`), and the scene after a chapter's last level on the way into the next world (`AFTER_CHAPTER`). Each picture is a back and a front layer that drift past each other (`tools/gen_story_art.py` for the first chapter, `tools/gen_road_art.py` for the ways between the later worlds).
 - **Conversations** inside a level (`story.say`): GameState holds the world and the clock until the last line is read. Only a GameState lets anybody talk (`Game.talks`), so `Game.step()` plays the same in tests, training and replays.
 
 A line on the **level card** belongs to a place in a chapter, not to a map (`story.level_line`): `story.chapter_<chapter>.<place>`, or `story.chapter_<chapter>.end` for its last level. A chapter keeps telling its story in order when levels are moved or rebuilt. What the story is and which rules its words follow: [story.md](story.md).
 
 ### Drawn art (`tools/art_canvas.py`)
-The first chapter's sky, shrines, boss and story are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder).
+The first chapter's sky, shrines and boss and all story pictures are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder).
 
 ---
 ## 6. Audio System

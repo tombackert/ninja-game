@@ -13,7 +13,7 @@ until its last line is read. Without a GameState (`Game.talks` False: tests,
 training, replays of a run) nobody talks and the fight goes straight on, so
 `Game.step()` stays the same with and without it.
 
-The pictures before chapter 1 and after its boss are a screen of their own
+The pictures before chapter 1 and between the chapters are a screen of their own
 (scripts/states/story.py). All words are in data/strings.json.
 """
 
@@ -45,14 +45,14 @@ TITLE_IN, TITLE_HOLD, TITLE_OUT = 16, 74, 20
 
 def level_line(level) -> str:
     """What the story says as `level` starts; "" for most levels."""
-    from scripts.level_info import chapters, level_info, level_number
+    from scripts.level_info import ends_chapter, level_info, level_number
     from scripts.localization import LocalizationService
 
     info = level_info(level)
     if not info.chapter:
         return ""
     places = [str(level_number(level))]
-    if chapters()[info.chapter - 1].level_ids[-1] == info.id:
+    if ends_chapter(level):
         places.insert(0, "end")
     for place in places:
         key = f"story.chapter_{info.chapter}.{place}"
