@@ -242,9 +242,9 @@ def _preload_vignette(strength: float) -> None:
 
 
 def _preload_rss_warmup() -> None:
-    from scripts.perf_hud import current_rss_mb
+    from scripts.perf_hud import current_memory_mb
 
-    current_rss_mb()
+    current_memory_mb()
 
 
 def _preload_audio_sfx(name: str) -> None:
