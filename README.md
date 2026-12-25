@@ -80,6 +80,8 @@ Every action can be remapped in **Options → Controls**, for keyboard and mouse
 | Bubble *(Co-op)* | `B` | `R3` (press the right stick) |
 | Pause / Perf HUD / Net HUD | `Esc` / `F1` / `F2` | `Options` / `+` (Pause) |
 
+On phones and tablets the [browser version](https://tombackert.itch.io/ninja-game) shows a stick on the left (down rolls) and a button for every move on the right.
+
 ## More
 
 <details>

@@ -240,6 +240,7 @@ ninja-game/
 │   ├── bindings.py           # What keys and controller buttons do: defaults, swaps, rules
 │   ├── input_devices.py      # Connected controllers, the device in use, button names
 │   ├── controller_input.py   # Controller events → key events (SDL, browser Gamepad API)
+│   ├── touch_controls.py     # Which on-screen controls a phone shows, by state (drawn by packaging/touch_controls.js)
 │   ├── input_glyphs.py       # Pixel pictures of keys and buttons (hints, Controls screen)
 │   ├── move_showcase.py      # The ninja showing a move on the Controls screen
 │   ├── renderer.py           # Unified rendering pipeline
@@ -383,6 +384,7 @@ Water is a layer of its own beside the tile grid (`Tilemap.water`, `{(tx, ty): f
 - **Controllers press keys** (`scripts/controller_input.py`): a button becomes the key of its action, or a virtual key if the action has none, so no state knows about controllers. The menus' buttons are fixed, and Escape / Start always pause: nobody can lock themselves out.
 - **The device in use** (`DEVICES` in `scripts/input_devices.py`) decides which buttons the hints name. Menu texts write them as `<select>`, `<back>`, ...
 - **Controls screen** (`scripts/states/controls.py`): while it asks for a button, `DEVICES.capturing` makes `ControllerInput` report the button itself instead of its key.
+- **Touch** (browser build only): `packaging/touch_controls.js` draws a stick and buttons over the page, so they cost the game no frame time, and reports the fingers as one more gamepad of the family "touch" (`bindings.DEFAULT_PADS`). `scripts/touch_controls.py` tells it which buttons the state on screen needs. Menus need none: SDL turns a finger into the mouse, and `PointerRouter` lets it drag lists. A text that names keys has a second version for fingers under its key with `.touch` (`data/strings.json`).
 
 ### Rendering Functions
 - `render_game_elements()` - Tiles, entities, projectiles, particles.

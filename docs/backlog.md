@@ -12,8 +12,7 @@ Open work, ordered by return on investment: how much an item gives players and h
 | 2 | Signed downloads | High | S + yearly cost | The first thing a new player sees is a security warning |
 | 3 | Boss fights at the chapter finales | High | L | The biggest missing piece of a complete platformer |
 | 4 | One consistent look | High | L | Decides how professional screenshots and the store page look |
-| 5 | Touch controls in the browser | Medium-high | M | Phone visitors cannot play at all |
-| 6 | Steam page | High | M + fee | The step from a hobby project to a commercial-grade release; after 1-4 |
+| 5 | Steam page | High | M + fee | The step from a hobby project to a commercial-grade release; after 1-4 |
 
 ### 1. First ten minutes
 - Watch about five people who do not know the game play levels 0, 41 and 1-3 without help; note where they stop, die or ask. The death log (`data/deaths/`) helps on the desktop, the browser build has none
@@ -43,13 +42,7 @@ The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`script
 - Go through the campaign level by level with fresh screenshots, first the levels a new player sees
 - Done when no legacy sprite is left and the store screenshots are retaken
 
-### 5. Touch controls in the browser
-On-screen stick and buttons for phones and tablets; today the browser build needs a keyboard or gamepad.
-- Measure the browser build on slower hardware first (`?latency` probe, `docs/experiments/web-input-latency.md`): a mid-range Windows laptop, a phone, Firefox, Safari, a 120 Hz display
-- If it misses 60 FPS: a quality step without foliage, motes and glows (13-32 % of the GPU frame, `docs/experiments/python-overhead.md`, round 2 #9)
-- Done when levels 0-3 can be finished on a phone
-
-### 6. Steam page
+### 5. Steam page
 A page collects wishlists long before a release. Steam charges a fee per game ([Steamworks](https://partner.steamgames.com/doc/gettingstarted/appfee)). Needs items 1-4 and a decision on price and scope first.
 
 ## Later
@@ -78,6 +71,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Editor: usage documentation (`editor.py`), route planner from inside the editor, map hot reload
 
 ### Performance and code
+- **The browser build on real devices**: phones can play since the touch controls, but only emulated ones were tested. Measure (`?latency` probe, `docs/experiments/web-input-latency.md`) on an Android phone, an iPhone in Safari, a mid-range Windows laptop, Firefox and a 120 Hz display. If it misses 60 FPS: a quality step without foliage, motes and glows (13-32 % of the GPU frame, `docs/experiments/python-overhead.md`, round 2 #9), or HD graphics off by default there
 - Software renderer (`NINJA_GPU=0`): composing open worlds at game resolution, as the web build does, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1), but clouds, parallax and camera move in whole game pixels (`docs/experiments/python-overhead.md`, "Software renderer")
 - Load settings deterministically from memory (remaining singleton and file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py` and `scripts/hud.py`
