@@ -395,15 +395,17 @@ def raid_back(cv: Canvas) -> None:
 
 
 def raid_front(cv: Canvas) -> None:
-    ground(cv, lambda x: 306 - 16 * np.sin(x / 130 + 0.6) - 7 * np.sin(x / 47), mix(RED_CLAN, (10, 4, 14), 0.35), 3)
+    def top(x):  # (above the bar with the words)
+        return 293 - 8 * np.sin(x / 130 + 0.6) - 5 * np.sin(x / 47)
+
+    ground(cv, top, mix(RED_CLAN, (10, 4, 14), 0.35), 3)
     for x, s, stride, load in (
         (190, 2.0, 0.9, "scroll"),
         (316, 1.8, 2.4, "torch"),
         (424, 1.8, 0.7, "banner"),
         (546, 1.7, 2.2, "torch"),
     ):
-        y = 306 - 16 * math.sin(x / 130 + 0.6) - 7 * math.sin(x / 47)
-        raider(cv, x, y + 1, s, stride, load)
+        raider(cv, x, float(top(x)) + 1, s, stride, load)
 
 
 def alone_back(cv: Canvas) -> None:
