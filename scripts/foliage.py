@@ -11,16 +11,15 @@ Strictly render-only, deterministic layer designed to sit cleanly alongside
   and projectiles bend grass tufts and swirl underwater kelp via velocity and
   proximity impulses; kelp also tilts smoothly with ``tilemap.water`` current
   flow (``1=RIGHT, 2=LEFT, 3=UP, 4=DOWN``).
-- **Pre-baked pixel-art sprites**: quantized bend states (9 steps ``-4..+4``,
-  plus 3 aquatic wave phases for tall kelp) are pre-rendered once per
-  ``(world, kind)`` onto small ``SRCALPHA`` surfaces so ``render()`` draws all
-  visible foliage in a single ``surf.fblits()`` batch.
+- **Drawn sprites** (tools/gen_plants.py, scripts/plants.py): bent into 9 steps
+  ``-4..+4``, with 3 wave phases for tall kelp, each made once, so ``render()``
+  draws all visible foliage in a single ``surf.fblits()`` batch.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import pygame
 
@@ -48,8 +47,6 @@ FLOW_LEFT = 2
 FLOW_UP = 3
 FLOW_DOWN = 4
 
-_RGB = Tuple[int, int, int]
-_Palette = Tuple[_RGB, _RGB, _RGB, _RGB]  # dark base -> shadow -> mid -> highlight tip
 _SpriteEntry = Tuple[pygame.Surface, int, int]  # (surface, anchor_x, anchor_y)
 
 
@@ -59,33 +56,6 @@ def _tile_hash(x: int, y: int, salt: int) -> int:
     h = (h * 2246822519) & 0xFFFFFFFF
     return (h >> 11) & 0xFFFF
 
-
-# ---------------------------------------------------------------------------
-# Biome-tuned pixel-art palettes
-# ---------------------------------------------------------------------------
-
-_GRASS_PALETTES: Dict[str, _Palette] = {
-    "sky": ((34, 86, 48), (54, 126, 58), (90, 170, 68), (156, 214, 96)),
-    "lagoon": ((28, 90, 62), (46, 134, 78), (82, 178, 98), (146, 224, 130)),
-    "desert": ((52, 92, 46), (78, 126, 58), (118, 162, 74), (170, 200, 104)),
-    "mars": ((58, 80, 44), (86, 114, 56), (124, 150, 70), (172, 190, 96)),
-    "cave": ((28, 72, 54), (44, 108, 74), (72, 148, 94), (118, 188, 126)),
-    "deep": ((22, 72, 68), (38, 112, 96), (62, 156, 124), (116, 208, 174)),
-}
-
-_SAND_PALETTE: _Palette = ((108, 88, 48), (144, 120, 64), (182, 158, 90), (218, 196, 132))
-
-_STONE_PALETTES: Dict[str, _Palette] = {
-    "sky": ((44, 84, 60), (66, 120, 80), (102, 156, 100), (144, 192, 126)),
-    "cave": ((32, 66, 56), (50, 100, 80), (78, 140, 108), (118, 180, 140)),
-}
-
-_MARS_PALETTE: _Palette = ((108, 42, 34), (156, 68, 44), (204, 106, 56), (240, 160, 88))
-
-_AQUATIC_PALETTES: Dict[str, _Palette] = {
-    "lagoon": ((22, 86, 76), (38, 136, 100), (68, 186, 134), (138, 234, 198)),
-    "deep": ((14, 60, 74), (28, 114, 116), (56, 184, 170), (136, 248, 228)),
-}
 
 # Ambient wind amplitude per biome for dry surface foliage
 _WIND_STRENGTH: Dict[str, float] = {
@@ -151,8 +121,6 @@ _GRASS_VARIANTS: Tuple[Tuple[_BladeSpec, ...], ...] = (
         (3, 5, 1.2, False, 1),
     ),
 )
-# Grass variants in flower, and the colors of their blossoms
-_FLOWERING = {5: ((246, 240, 222), (250, 210, 104))}
 
 _SAND_VARIANTS: Tuple[Tuple[_BladeSpec, ...], ...] = (
     ((-2, 5, -1.0, False, 0), (0, 7, 0.3, False, 1), (2, 4, 1.2, False, 0)),
@@ -178,6 +146,14 @@ _SEAGRASS_VARIANTS: Tuple[Tuple[_BladeSpec, ...], ...] = (
     ((-3, 7, -1.0, False, 0), (0, 10, -0.3, True, 1), (2, 12, 0.8, True, 2)),
 )
 
+_TUFTS = {
+    "grass": _GRASS_VARIANTS,
+    "sand": _SAND_VARIANTS,
+    "stone": _STONE_VARIANTS,
+    "mars": _MARS_VARIANTS,
+    "seagrass": _SEAGRASS_VARIANTS,
+}
+
 # Tall kelp variant spec: (main_height, companion_offset, companion_height, leaf_stride)
 _KelpSpec = Tuple[int, int, int, int]
 _KELP_VARIANTS: Tuple[_KelpSpec, ...] = (
@@ -190,168 +166,29 @@ _KELP_VARIANTS: Tuple[_KelpSpec, ...] = (
 _SPRITE_CACHE: Dict[Tuple[str, str, int, int, int], _SpriteEntry] = {}
 
 
-def _palette_for(world: str, kind: str) -> _Palette:
-    if kind == "grass":
-        return _GRASS_PALETTES.get(world, _GRASS_PALETTES["sky"])
-    if kind == "sand":
-        return _SAND_PALETTE
-    if kind == "stone":
-        return _STONE_PALETTES.get(world, _STONE_PALETTES["sky"])
-    if kind == "mars":
-        return _MARS_PALETTE
-    # Underwater kelp / seagrass
-    return _AQUATIC_PALETTES.get(world, _AQUATIC_PALETTES["lagoon"])
+# The sheets of plants/ by kind and world (the first is for all other worlds)
+_SHEET_WORLDS = {
+    "grass": ("sky", "lagoon", "desert", "mars", "cave", "deep"),
+    "stone": ("sky", "cave"),
+    "seagrass": ("lagoon", "deep"),
+    "kelp": ("lagoon", "deep"),
+}
 
 
-def _set_px(surf: pygame.Surface, x: int, y: int, color: Tuple[int, int, int, int]) -> None:
-    w, h = surf.get_size()
-    if 0 <= x < w and 0 <= y < h:
-        surf.set_at((x, y), color)
-
-
-def _bake_tuft_sprite(
-    world: str,
-    kind: str,
-    blades: Sequence[_BladeSpec],
-    bend_step: int,
-    flowers: Optional[Tuple[_RGB, _RGB]] = None,
-) -> _SpriteEntry:
-    """Pre-render a crisp pixel-art grass/reed/moss/seagrass tuft for one bend state."""
-    pal = _palette_for(world, kind)
-    bend = bend_step / BEND_HALF_STEPS
-    max_h = max(b[1] for b in blades)
-    if kind == "seagrass":
-        w, h = 28, max_h + 6
+def _tuft_sprite(world: str, kind: str, variant: int, bend_step: int, wave_step: int = 0) -> _SpriteEntry:
+    """A tuft of grass, reeds, moss or seagrass, or a stalk of kelp, for one bend state."""
+    worlds = _SHEET_WORLDS.get(kind)
+    sheet = kind if worlds is None else f"{kind}-{world if world in worlds else worlds[0]}"
+    cell = plants.CELLS[kind]
+    if kind == "kelp":
+        tall, index = _KELP_VARIANTS[variant][0], variant * KELP_WAVE_STEPS + wave_step
+        scale, power = 0.42, 1.5
     else:
-        w, h = 26, max_h + 5
-    ax = w // 2
-    ay = h - 1
-    surf = pygame.Surface((w, h), pygame.SRCALPHA)
-
-    bend_scale = 0.56 if kind == "seagrass" else 0.62
-    for bx, bh, base_lean, wide_base, shade_bias in blades:
-        for i in range(bh):
-            t = i / max(1, bh - 1)
-            # Gentle quadratic bend with subtle vertical foreshortening when bent hard
-            if kind == "seagrass":
-                # Slight natural S-curve in water ribbons
-                s_curve = math.sin(t * math.pi * 1.25 + bx * 0.4) * 0.85 * t
-            else:
-                s_curve = 0.0
-            dx = base_lean * (t**1.35) + bend * (bh * bend_scale) * (t**1.65) + s_curve
-            dy = round(i * (1.0 - 0.15 * bend * bend * t))
-            px = ax + bx + round(dx)
-            py = ay - dy
-
-            # Color ramp: dark shadow at base -> mid -> bright highlight tip
-            if i == 0:
-                col_idx = 0
-            elif i == bh - 1:
-                col_idx = 3 if shade_bias >= 1 else 2
-            elif t > 0.55:
-                col_idx = min(3, 1 + shade_bias)
-            else:
-                col_idx = min(2, max(0, shade_bias))
-            r, g, b = pal[col_idx]
-            alpha = 235 if kind == "seagrass" else 255
-            _set_px(surf, px, py, (r, g, b, alpha))
-
-            # Thicker 2px root on primary blades for solid pixel-art grounding
-            if wide_base and i < max(2, bh // 3):
-                sr, sg, sb = pal[max(0, col_idx - 1)]
-                _set_px(surf, px + (1 if bx >= 0 else -1), py, (sr, sg, sb, alpha))
-
-            # Tiny alien bulb tip accent on Mars tendrils
-            if kind == "mars" and i == bh - 1 and shade_bias == 2:
-                _set_px(surf, px, py - 1, (250, 192, 112, 230))
-            # A blossom on the tallest blades
-            if flowers is not None and i == bh - 1 and shade_bias == 2:
-                for fx, fy in ((px - 1, py), (px + 1, py), (px, py - 1)):
-                    _set_px(surf, fx, fy, (*flowers[0], 255))
-                _set_px(surf, px, py, (*flowers[1], 255))
-
-    return (surf, ax, ay)
-
-
-def _bake_kelp_sprite(
-    world: str,
-    spec: _KelpSpec,
-    bend_step: int,
-    wave_step: int,
-) -> _SpriteEntry:
-    """Pre-render a tall undulating underwater kelp stalk with alternating fronds."""
-    pal = _palette_for(world, "kelp")
-    main_h, comp_x, comp_h, leaf_stride = spec
-    bend = bend_step / BEND_HALF_STEPS
-    wave_phase = wave_step * (math.tau / KELP_WAVE_STEPS)
-    is_deep = world == "deep"
-
-    w = 44
-    h = main_h + 6
-    ax = w // 2
-    ay = h - 1
-    surf = pygame.Surface((w, h), pygame.SRCALPHA)
-
-    # 1. Shorter companion stalk drawn behind main stalk
-    for i in range(comp_h):
-        t = i / max(1, comp_h - 1)
-        sway = math.sin(t * math.pi * 1.5 + wave_phase + 1.1) * (1.0 + 0.9 * t)
-        bend_dx = bend * (comp_h * 0.40) * (t**1.45)
-        dy = round(i * (1.0 - 0.12 * bend * bend * t))
-        px = ax + comp_x + round(sway + bend_dx)
-        py = ay - dy
-        col_idx = 0 if i < 2 else (2 if i >= comp_h - 2 else 1)
-        r, g, b = pal[col_idx]
-        _set_px(surf, px, py, (r, g, b, 215))
-        if i >= 3 and i % 4 == 0:
-            side = 1 if (i // 4) % 2 == 0 else -1
-            lr, lg, lb = pal[min(3, col_idx + 1)]
-            _set_px(surf, px + side, py, (lr, lg, lb, 200))
-
-    # 2. Primary undulating kelp stalk with alternating pixel-art leaves
-    for i in range(main_h):
-        t = i / max(1, main_h - 1)
-        sway = math.sin(t * math.pi * 1.85 + wave_phase) * (1.2 + 1.3 * t)
-        bend_dx = bend * (main_h * 0.42) * (t**1.5)
-        dy = round(i * (1.0 - 0.13 * bend * bend * t))
-        px = ax + round(sway + bend_dx)
-        py = ay - dy
-
-        if i < 3:
-            col_idx = 0
-        elif i >= main_h - 3:
-            col_idx = 3
-        elif t > 0.55:
-            col_idx = 2
-        else:
-            col_idx = 1
-
-        r, g, b = pal[col_idx]
-        _set_px(surf, px, py, (r, g, b, 240))
-        # 2px thick stem along the lower 60% with shadow side
-        if t < 0.62:
-            sr, sg, sb = pal[max(0, col_idx - 1)]
-            _set_px(surf, px + 1, py, (sr, sg, sb, 225))
-
-        # Alternating side fronds along the stalk
-        if 3 <= i <= main_h - 2 and i % leaf_stride == 0:
-            side = 1 if (i // leaf_stride) % 2 == 0 else -1
-            leaf_len = 3 if 0.2 < t < 0.8 else 2
-            for k in range(1, leaf_len + 1):
-                lx = px + side * k
-                ly = py - (1 if k == leaf_len else 0)
-                if k == leaf_len:
-                    if is_deep:
-                        # Subtle bioluminescent teal tip in Deep Sea
-                        _set_px(surf, lx, ly, (152, 255, 236, 225))
-                    else:
-                        lr, lg, lb = pal[3]
-                        _set_px(surf, lx, ly, (lr, lg, lb, 230))
-                else:
-                    lr, lg, lb = pal[min(3, col_idx + 1)]
-                    _set_px(surf, lx, ly, (lr, lg, lb, 225))
-
-    return (surf, ax, ay)
+        tall, index = max(b[1] for b in _TUFTS[kind][variant]), variant
+        scale, power = (0.56 if kind == "seagrass" else 0.62), 1.65
+    reach = bend_step / BEND_HALF_STEPS * tall * scale
+    img = plants.swayed(plants.art(sheet, kind, index), cell.ay, lambda up: reach * (up / tall) ** power)
+    return (img, cell.ax, cell.ay)
 
 
 def foliage_sprite(
@@ -361,7 +198,7 @@ def foliage_sprite(
     bend_step: int,
     wave_step: int = 0,
 ) -> _SpriteEntry:
-    """Fetch (or lazily bake) the pre-baked pixel-art foliage sprite."""
+    """A plant's sprite in one bend state (made when it is first shown)."""
     step = max(-BEND_HALF_STEPS, min(BEND_HALF_STEPS, bend_step))
     wstep = (wave_step % KELP_WAVE_STEPS) if kind == "kelp" else 0
     key = (world, kind, variant, step, wstep)
@@ -369,10 +206,7 @@ def foliage_sprite(
     if hit is not None:
         return hit
 
-    if kind == "grass":
-        v = variant % len(_GRASS_VARIANTS)
-        entry = _bake_tuft_sprite(world, kind, _GRASS_VARIANTS[v], step, _FLOWERING.get(v))
-    elif kind == "vine":
+    if kind == "vine":
         entry = plants.bake_vine(world, variant, step)
     elif kind == "ivy":
         entry = plants.bake_ivy(world, variant, step)
@@ -380,16 +214,10 @@ def foliage_sprite(
         entry = plants.bake_bush(world, variant, step)
     elif kind == "sea":
         entry = plants.bake_sea(world, variant, step)
-    elif kind == "sand":
-        entry = _bake_tuft_sprite(world, kind, _SAND_VARIANTS[variant % len(_SAND_VARIANTS)], step)
-    elif kind == "stone":
-        entry = _bake_tuft_sprite(world, kind, _STONE_VARIANTS[variant % len(_STONE_VARIANTS)], step)
-    elif kind == "mars":
-        entry = _bake_tuft_sprite(world, kind, _MARS_VARIANTS[variant % len(_MARS_VARIANTS)], step)
-    elif kind == "seagrass":
-        entry = _bake_tuft_sprite(world, kind, _SEAGRASS_VARIANTS[variant % len(_SEAGRASS_VARIANTS)], step)
+    elif kind == "kelp":
+        entry = _tuft_sprite(world, kind, variant % len(_KELP_VARIANTS), step, wstep)
     else:
-        entry = _bake_kelp_sprite(world, _KELP_VARIANTS[variant % len(_KELP_VARIANTS)], step, wstep)
+        entry = _tuft_sprite(world, kind, variant % len(_TUFTS[kind]), step)
 
     _SPRITE_CACHE[key] = entry
     return entry
