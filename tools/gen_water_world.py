@@ -14,8 +14,6 @@ reproduces the same files):
 - `particles/bubble`: the bubbles a swimmer breathes out, which also rise
   in up-currents
 - `breath.png`, `breath-low.png`: the breath meter's bubble icons
-- `tools/art/ninja/swim`: the skins' template's 4-frame swim cycle
-  (tools/gen_skins.py draws every other skin's from it)
 - sea decor appended to `tiles/decor` and `tiles/large_decor`
 - `background-lagoon.png` (above the sea) and `background-deep.png`
   (under it)
@@ -37,7 +35,6 @@ from PIL import Image
 
 from gen_world_tiles import IMG_DIR, TILE_DIR, TRANSPARENT, T, _disc, _lerp, _sky, build_tile
 
-TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "art", "ninja")
 WATER_DIR = os.path.join(IMG_DIR, "water")
 
 # --- Tile sets ------------------------------------------------------------------
@@ -474,114 +471,6 @@ def generate_bubbles() -> None:
     print("bubble particle (6 frames) and breath icons generated")
 
 
-# --- Swim cycle -----------------------------------------------------------------------
-# Default skin colors: B suit, S shadow, H face/highlights, A armor, R scarf.
-NINJA = {
-    "B": (38, 36, 58),
-    "S": (20, 16, 32),
-    "H": (219, 224, 231),
-    "A": (163, 172, 190),
-    "R": (196, 44, 54),
-}
-
-_HEAD = [
-    "..............",
-    "..............",
-    ".....HHHH.....",
-    "....RRRRRR....",
-]
-
-SWIM = [
-    # Arm reaching forward, legs scissored wide, scarf streaming back
-    _HEAD
-    + [
-        "..RRAAAASA....",
-        "....HHHHHH....",
-        ".....HHHH.....",
-        ".....BAAB.....",
-        "....BBBABBBB..",
-        "...BBBBBBB.B..",
-        "....BBBBBB....",
-        "....SBBBBS....",
-        "....AHHHHA....",
-        "....BBBBSS....",
-        "...BBBB.SSS...",
-        "..BBB....SSS..",
-        ".BB.......SS..",
-        "..............",
-    ],
-    # Arm sweeping down, legs closing
-    _HEAD
-    + [
-        "...RAAAASA....",
-        "..R.HHHHHH....",
-        ".....HHHH.....",
-        ".....BAAB.....",
-        "....BBBABB....",
-        "....BBBBBBB...",
-        "....BBBBBB.B..",
-        "....SBBBBS....",
-        "....AHHHHA....",
-        "....BBBBSS....",
-        "....BBB.SS....",
-        "...BBB..SSS...",
-        "...BB....SS...",
-        "..............",
-    ],
-    # Arm pulled back, legs crossed
-    _HEAD
-    + [
-        "..RRAAAASA....",
-        "....HHHHHH....",
-        ".....HHHH.....",
-        ".....BAAB.....",
-        "..BBBBBABB....",
-        "...B.BBBBB....",
-        "....BBBBBB....",
-        "....SBBBBS....",
-        "....AHHHHA....",
-        "....BBBBSS....",
-        "....BBSSSS....",
-        "....BSSBBB....",
-        "....SS..BBB...",
-        "..............",
-    ],
-    # Arm coming forward again, legs opening
-    _HEAD
-    + [
-        "...RAAAASA....",
-        "..R.HHHHHH....",
-        ".....HHHH.....",
-        ".....BAAB.....",
-        "....BBBABB....",
-        "...BBBBBBBB...",
-        "....BBBBBB....",
-        "....SBBBBS....",
-        "....AHHHHA....",
-        "....BBBBSS....",
-        "....BBB.SSS...",
-        "...BBB...SS...",
-        "..BB......S...",
-        "..............",
-    ],
-]
-
-
-def generate_swim() -> None:
-    """The swim cycle of the skins' template; run tools/gen_skins.py after it for the others."""
-    out = os.path.join(TEMPLATE_DIR, "swim")
-    os.makedirs(out, exist_ok=True)
-    for i, grid in enumerate(SWIM):
-        img = Image.new("RGBA", (14, 18), (0, 0, 0, 255))
-        px = img.load()
-        for y, row in enumerate(grid):
-            for x, ch in enumerate(row):
-                if ch in NINJA:
-                    px[x, y] = NINJA[ch] + (255,)
-        img.save(os.path.join(out, f"{i}.png"))
-    print("template swim cycle generated (4 frames)")
-
-
 # --- Backgrounds -------------------------------------------------------------------------
 # 640x480 like the other skies (the renderer shows the top 640x360).
 
@@ -657,7 +546,7 @@ def generate_backgrounds() -> None:
 
 
 def make_preview(path: str, scale: int = 6) -> None:
-    """Montage: both tile sets as islands under water, decor, overlays, swim cycles."""
+    """Montage: both tile sets as islands under water, decor, overlays."""
     blue = (40, 44, 52)
     parts = []
     for name in TILESETS:
@@ -677,8 +566,6 @@ def make_preview(path: str, scale: int = 6) -> None:
         parts.append(Image.open(os.path.join(IMG_DIR, "particles", "bubble", f"{i}.png")))
     parts.append(Image.open(os.path.join(IMG_DIR, "breath.png")))
     parts.append(Image.open(os.path.join(IMG_DIR, "breath-low.png")))
-    for i in range(4):
-        parts.append(Image.open(os.path.join(TEMPLATE_DIR, "swim", f"{i}.png")).convert("RGB"))
     w = 0
     rows, row, x = [], [], 0
     for p in parts:
@@ -711,7 +598,6 @@ if __name__ == "__main__":
     generate_decor()
     generate_water()
     generate_bubbles()
-    generate_swim()
     generate_backgrounds()
     if args.preview:
         make_preview(args.preview)

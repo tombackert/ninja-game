@@ -313,15 +313,15 @@ def phase_gameplay(d: Driver) -> None:
     settings.selected_gear = 0
 
     # --- Skins render with correct palettes -------------------------------
-    skin_body = {  # a main color of each skin's torso (tools/gen_skins.py)
-        "default": (38, 36, 58),
-        "homura": (176, 30, 38),
-        "shogun": (218, 166, 44),
-        "chrome": (176, 186, 200),
-        "crystal": (64, 180, 216),
-        "shadow": (40, 38, 50),
-        "oni": (40, 36, 48),
-        "kitsune": (240, 236, 230),
+    skin_body = {  # a main color of each skin (tools/gen_skins.py)
+        "default": (48, 51, 88),
+        "homura": (156, 30, 44),
+        "shogun": (215, 156, 52),
+        "chrome": (152, 165, 188),
+        "crystal": (76, 195, 228),
+        "shadow": (43, 40, 70),
+        "oni": (196, 48, 58),
+        "kitsune": (248, 244, 244),
     }
     for idx, path in enumerate(CM.SKIN_PATHS):
         g.player.skin = idx

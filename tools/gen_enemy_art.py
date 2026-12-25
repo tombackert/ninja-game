@@ -1,17 +1,16 @@
-"""Pixel art and animations for the enemy kinds (scripts/enemy_kinds.py).
+"""Characters and animations of the enemy kinds (scripts/enemy_kinds.py).
 
-The gunner keeps the original red ninja (entities/enemy/idle, run). Every
-other kind is its own character with its own animations, drawn here from
-hand-made pixel grids and per-frame poses:
+The gunner is the red one in tools/gen_figures.py (entities/enemy/idle, run). Every
+other kind is its own character with its own animations, posed and drawn here with
+the same limbs, cloth and light:
 
     patrol   amber ashigaru: wide straw hat, lacquered armor, upright spear,
              banner on its back.
              idle   banner flutters, glances at the viewer, blinks, taps
                     the spear on the ground (a puff of dust)
-             run    an 8-step march, spear swaying forward on each stride,
-                    banner snapping in the wind
+             run    an 8-step march, spear swaying forward on each stride
     turret   steel sentry automaton on treads: dome head, one visor lens,
-             antenna beacon, hazard stripe, gun mount.
+             antenna beacon, hazard stripe.
              idle   the dim lens sweeps the visor, antenna wobbles, beacon
                     blinks, a vent puffs steam now and then
              alert  (player in sight) lens locked on and charging up from
@@ -20,11 +19,9 @@ hand-made pixel grids and per-frame poses:
              run    treads rolling
     chaser   purple oni: horns, wild mane, tiger-skin loincloth, claws.
              idle   asleep: slow deep breaths, snoring mouth, a "z" rising
-             alert  (awake but held up) glowing eyes flickering, snarling,
-                    claws flexing, steam snorting from its nose, mane
-                    bristling
-             run    a hunched sprint: claws reaching in turn, mane flowing,
-                    jaws open
+             alert  (awake but held up) glowing eyes, snarling, claws
+                    flexing, steam snorting from its nose, mane bristling
+             run    a hunched sprint: claws reaching in turn, mane flowing
     jumper   green frog ninja: bulging eyes, red headband, pale belly.
              idle   timed to its 50 frames on the ground: landing squash,
                     throat puffing, a blink, a tongue flick, then a crouch
@@ -34,16 +31,16 @@ hand-made pixel grids and per-frame poses:
                     landing; played once, holding the landing pose on a
                     longer fall
     thrower  teal hooded ninja: masked face, headband tails, shuriken sash.
-             idle   twirls a star in its hand, tails drifting, blinks
-             run    paces with the arm raised (Enemy.render puts the star in
-                    that hand), tails streaming, sash end flapping
+             idle   one arm raised for the star (Enemy.render puts it in
+                    that hand), tails drifting, blinks
+             run    paces with the arm raised, tails streaming
              shoot  the throw: release, follow-through, recover (its 24
                     frames of THROW_PAUSE)
 
-Frames are 14x18 like the original, facing right, the 8x15 hitbox at
-(3, 3) (Enemy anim_offset), feet on the bottom row. Enemy.update picks
-run (moving), shoot (just fired), alert (awake) or idle; a kind without one
-of them falls back to its idle. game.py loads them with these timings:
+Frames are 20x22 game pixels, as tools/gen_figures.py describes, written at two pixels
+per game pixel (data/images_hd) and at one (data/images); the 8x15 hitbox is at (6, 7).
+Enemy.update picks run (moving), shoot (just fired), alert (awake) or idle; a kind
+without one of them falls back to its idle. game.py loads them with these timings:
 
     idle  img_dur 6     run   img_dur 4 (jumper: once, no loop)
     alert img_dur 6     shoot img_dur 6, once
@@ -51,808 +48,778 @@ of them falls back to its idle. game.py loads them with these timings:
 Each kind's spawner tile (tiles/spawners/<variant>.png, 6x15, for the
 editor) is the hitbox column of its first idle frame.
 
-Pure black (0, 0, 0) is the transparency colorkey (AssetManager).
-
 Usage:
-    python tools/gen_enemy_art.py [--preview /path/to/montage.png]
+    python tools/gen_enemy_art.py [--preview PATH [--low]] [--only KIND ...]
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 
+from gen_figures import (
+    BONE,
+    HIGH,
+    LOW,
+    SCARF,
+    Canvas,
+    Outfit,
+    Rig,
+    joint,
+    ninja,
+    polar,
+    rgb,
+    ribbon,
+    sheet,
+    stride,
+    write,
+)
 from PIL import Image
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMG_DIR = os.path.join(REPO, "data", "images")
-ENEMY_DIR = os.path.join(IMG_DIR, "entities", "enemy")
-
-W, H = 14, 18
-CLEAR = (0, 0, 0)
-
-# Shared colors (the player's / original enemy's palette)
-INK = (20, 16, 32)
-NAVY = (38, 36, 58)
-WHITE = (219, 224, 231)
-SILVER = (163, 172, 190)
-RED = (196, 44, 54)
-DARK_RED = (120, 31, 44)
-STEAM = (196, 200, 214)
-STEAM_FAINT = (128, 134, 152)
-
+TAU = math.tau
 SPAWNER_VARIANT = {"patrol": 2, "turret": 3, "chaser": 4, "jumper": 5, "thrower": 6}
-
-# Idle: the original enemy's breathing rhythm (frames 5-6 and 12-13 dip)
-IDLE_BOB = [0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0]
-
-
-def blank() -> Image.Image:
-    return Image.new("RGB", (W, H), CLEAR)
+STEAM = rgb("8a90ac", "c0c8da", "f0f6fc")
+INK = rgb("14101e", "231d32", "39324c", "585070", "8680a0")
 
 
-def stamp(img: Image.Image, grid: list[str], palette: dict, dx: int = 0, dy: int = 0) -> None:
-    """Draw a character grid onto img; '.' and ' ' are transparent."""
-    for y, row in enumerate(grid):
-        for x, ch in enumerate(row):
-            if ch in ". ":
-                continue
-            px, py = x + dx, y + dy
-            if 0 <= px < W and 0 <= py < H:
-                img.putpixel((px, py), palette[ch])
+def puff(c: Canvas, x: float, y: float, r: float, thin: bool = False) -> None:
+    """A small cloud of steam or dust."""
+    c.limb([(x - r * 0.5, y), (x + r * 0.6, y - r * 0.3)], [r * 0.8, r], STEAM[:2] if thin else STEAM, contact=0)
 
 
-def put(img: Image.Image, points, color) -> None:
-    for x, y in points:
-        if 0 <= x < W and 0 <= y < H:
-            img.putpixel((x, y), color)
+def march(i: int, reach: float, lift: float) -> dict:
+    """Feet and swing of step `i` of an 8-step cycle."""
+    ph = TAU * i / 8
+    (nx, ny), ntoe = stride(-ph + 0.4, reach, lift)
+    (fx, fy), ftoe = stride(-ph + 0.4 + math.pi, reach, lift)
+    return dict(
+        near=(18.4 + nx, 41.6 + ny), far=(19.6 + fx, 41.4 + fy), toe=ntoe, far_toe=ftoe,
+        bob=1.0 * math.cos(2 * ph + 0.2), swing=math.cos(-ph + 0.4), ph=ph,
+    )  # fmt: skip
 
 
-# ------------------------------------------------------------ walk cycle
-# Rows 14-17 of a two-legged walker facing right: n near leg, f far leg,
-# N / F their feet. A: near leg in front; B: the far one.
+# --- patrol ------------------------------------------------------------------------
 
-WALK = {
-    "stand": [
-        "....ff.nn.....",
-        "....ff.nn.....",
-        "....ff.nn.....",
-        "...FFF.NNN....",
-    ],
-    "a_contact": [
-        "....ffnn......",
-        "...ff..nn.....",
-        "..ff....nn....",
-        ".FF......NNN..",
-    ],
-    "a_down": [
-        "....ffnn......",
-        "...ff..nn.....",
-        ".FFf...nn.....",
-        "........NNN...",
-    ],
-    "a_pass": [
-        "....fnnf......",
-        ".....nnff.....",
-        ".....nn.FF....",
-        ".....NNN......",
-    ],
-    "a_up": [
-        "....fnn.......",
-        "....nnfff.....",
-        "...nn....FF...",
-        "..NN..........",
-    ],
-}
-for _a, _b in (("a_contact", "b_contact"), ("a_down", "b_down"), ("a_pass", "b_pass"), ("a_up", "b_up")):
-    WALK[_b] = [row.translate(str.maketrans("nfNF", "fnFN")) for row in WALK[_a]]
-WALK_CYCLE = ["a_contact", "a_down", "a_pass", "a_up", "b_contact", "b_down", "b_pass", "b_up"]
-WALK_BOB = [0, 1, 0, 0, 0, 1, 0, 0]
+AMBER = rgb("5c2a16", "96501e", "d08428", "f4b83e", "ffe890")
+AMBER_FAR = rgb("3c1b12", "5c2a16", "7e4019", "96501e", "b06a22")
+STRAW = rgb("6e4a28", "a87838", "dcb060", "f8dc94", "fff6cc")
+CLOTH = rgb("241c34", "362c4c", "4e4268", "6e6288", "9890ac")
+SHAFT = rgb("4c2a20", "80502e", "b47a44", "dca868")
+BLADE = rgb("66718f", "a6b4c8", "e4eef6", "ffffff")
 
-
-def walk_legs(img: Image.Image, pose: str, colors: dict, claws=None) -> None:
-    """Legs of a walk pose in the kind's colors {n, f, N, F}; claws: a color
-    for the front pixel of each foot."""
-    grid = WALK[pose]
-    stamp(img, grid, colors, dy=14)
-    if claws:
-        foot = grid[3]
-        for x, ch in enumerate(foot):
-            if ch in "NF" and (x + 1 >= len(foot) or foot[x + 1] != ch):
-                put(img, [(x, 17)], claws)
-
-
-# ---------------------------------------------------------------- patrol
-# Amber ashigaru spearman: jingasa hat, lacquered do with lacing, spear in
-# the front hand, sashimono banner on the back.
-
-PATROL = {
-    "H": (214, 140, 46),  # hat / armor amber
-    "h": (128, 76, 30),  # amber shade
-    "L": (244, 196, 112),  # amber light
-    "k": (72, 40, 24),  # lacing, hat cord
-    "f": WHITE,  # face
-    "s": SILVER,  # face shade
-    "b": (232, 228, 214),  # banner cloth
-    "r": RED,  # banner emblem
-}
-PATROL_LEGS = {"n": NAVY, "f": (28, 24, 42), "N": (120, 84, 52), "F": (84, 56, 34)}
-SHAFT = (146, 100, 60)
-SHAFT_SHADE = (96, 62, 40)
-POLE = (96, 62, 40)
-
-PATROL_UPPER = [
-    # 0123456789ABCD
-    "..............",  # 0-3 banner, drawn per frame
-    "..............",
-    "..............",
-    "..............",
-    "....LHh.......",  # 4 hat
-    "...LHHHHh.....",  # 5
-    ".LHHHHHHHhh...",  # 6 brim
-    ".hhhkkkhhh....",  # 7 brim underside
-    "....sffff.....",  # 8 face (eye per frame)
-    "....sfffs.....",  # 9
-    "...hHHHHHH....",  # 10 pauldron, arm (hand per frame)
-    "...hkkkkk.....",  # 11 lacing
-    "...hHHHHH.....",  # 12
-    "...kkkkkk.....",  # 13 belt
+PATROL_HEAD = [
+    "................",
+    "................",
+    "................",
+    "...hhhhhhhhhh...",
+    "..hhhhhhhhhhhh..",
+    ".hhhhhhhhhhhhhh.",
+    ".hhhhkkkkkkkkkk.",
+    ".rhhksssssssssk.",
+    ".rRhsSSEESSSEES.",
+    "..RrsSSEESSSEES.",
+    "..rRsSSSSSSSSSS.",
+    "...RRSSkkkkkSS..",
+    "....rRRSSSSSR...",
+    "......rRRRRR....",
+    "................",
 ]
-PATROL_SKIRT = ["...hHhHh......"]
-# banner beside the pole (cols 0-1, rows 0-3), waving
-BANNERS = [
-    ["bb", "rb", "rr", "bb"],
-    ["b.", "br", "rr", "bb"],
-    ["bb", "rr", "rb", ".b"],
-    [".b", "rb", "rr", "b."],
-]
+PATROL_COLORS = {
+    "h": (54, 38, 44), "k": (92, 52, 46), "s": (196, 124, 92), "S": (250, 200, 154), "E": (26, 22, 48),
+    "r": (54, 44, 76), "R": (110, 98, 136),
+}  # fmt: skip
 
 
-def draw_spear(img: Image.Image, top: int, tilt: int) -> None:
-    """Leaf blade over a shaft in the front hand, butt on the ground; tilt
-    leans the upper part one pixel forward."""
-    x = 11
-    for y in range(top + 4, H):
-        sx = x + (tilt if y < top + 7 else 0)
-        put(img, [(sx, y)], SHAFT if y < 15 else SHAFT_SHADE)
-    bx = x + tilt
-    put(img, [(bx, top), (bx - 1, top + 1), (bx + 1, top + 1), (bx - 1, top + 2), (bx + 1, top + 2)], WHITE)
-    put(img, [(bx, top + 1), (bx, top + 2), (bx, top + 3)], SILVER)
+def patrol_banner(c: Canvas, rig: Rig) -> None:
+    foot = rig.body(1.5, -4.8)
+    top = (foot[0] - 1.6 - 14 * rig.up[0], 5.0)
+    c.limb([foot, top], [0.95, 0.85] if c.scale == 1 else [1.1, 1.1], SHAFT, contact=0.3)
+    ph = rig.phase
+    for k in range(13):
+        x = k / 2
+        sway = 0.9 * x / 6 * math.sin(ph - x * 0.7)
+        tone = 0.6 + 0.2 * math.cos(ph - x * 0.7)
+        edge = [(top[0] - x - 0.8, top[1] + sway), (top[0] - x, top[1] + sway)]
+        c.shape([*edge, (top[0] - x, top[1] + 14 + sway), (top[0] - x - 0.8, top[1] + 14 + sway)], AMBER, tone)
+        mark = [(px, py + 4.2) for px, py in edge]
+        if 1.4 < x < 4.6:
+            c.shape([*mark, (top[0] - x, top[1] + 9 + sway), (top[0] - x - 0.8, top[1] + 9 + sway)], CLOTH[:2], 0.3)
 
 
-def patrol_frame(legs, bob=0, banner=0, eye="fwd", tap=0, tilt=0, dust=False) -> Image.Image:
-    img = blank()
-    walk_legs(img, legs, PATROL_LEGS)
-    stamp(img, PATROL_SKIRT, PATROL, dy=14 + bob)
-    put(img, [(2, y + bob) for y in range(10)], POLE)
-    stamp(img, BANNERS[banner], PATROL, dy=bob)
-    stamp(img, PATROL_UPPER, PATROL, dy=bob)
-    if eye == "fwd":
-        put(img, [(7, 8 + bob)], INK)
-    elif eye == "viewer":  # glancing at the camera
-        put(img, [(6, 8 + bob)], INK)
-    else:  # blink
-        put(img, [(6, 8 + bob), (7, 8 + bob)], SILVER)
-    draw_spear(img, bob + tap, tilt)
-    put(img, [(10, 10 + bob), (11, 10 + bob)], NAVY)  # hand on the shaft
-    if dust:
-        put(img, [(10, 17), (12, 17)], STEAM_FAINT)
-        put(img, [(9, 16), (13, 16)], STEAM_FAINT)
-    return img
+def patrol_plates(c: Canvas, rig: Rig) -> None:
+    for u in (4.4, 6.6, 8.6):
+        c.shape([rig.body(u, -4.9), rig.body(u, 4.9), rig.body(u - 0.8, 4.9), rig.body(u - 0.8, -4.9)], AMBER, 0.12)
+    c.limb([rig.body(6.4, 1.6), rig.body(6.4, 1.7)], [1.7, 1.7], CLOTH[:3], contact=0)
+    c.limb([rig.body(6.4, 1.6), rig.body(6.4, 1.7)], [0.8, 0.8], AMBER[3:], contact=0)
+    for f, tone in ((-3.3, 0.42), (0.0, 0.62), (3.3, 0.52)):
+        c.shape(
+            [rig.body(0.6, f - 1.7), rig.body(0.6, f + 1.7), rig.body(-3.4, f + 2.0), rig.body(-3.4, f - 2.0)],
+            AMBER, tone, (0.03, -0.06), 0.45,
+        )  # fmt: skip
 
 
-def patrol() -> dict:
+def patrol_front(c: Canvas, rig: Rig) -> None:
+    # The hat: a wide cone of straw, its rim curving over the eyes
+    at = rig.on_head
+    c.shape([at(-11.0, -0.6), at(-6.0, -4.6), at(0.8, -9.6), at(7.4, -4.6), at(12.4, -0.6), at(7, 0.8), at(-6, 0.8)],
+            STRAW, 0.56, (0.022, -0.05), 0.55)  # fmt: skip
+    if c.scale == 1:
+        for x in (-6.4, -2.4, 2.8, 7.6):  # the weave runs down from the tip
+            c.limb([at(0.8 + (x - 0.8) * 0.3, -6.8), at(x, -0.6)], [0.4, 0.5], STRAW[1:2], contact=0)
+    c.limb([at(-10.6, -0.2), at(0.8, 1.1), at(12.0, -0.2)], [0.75, 0.75, 0.75], STRAW[:2], contact=0.3)
+    # The spear in the near hand
+    x, y = rig.pose["hand"]
+    a = math.radians(rig.pose["spear"])
+    along = (math.sin(a), -math.cos(a))
+    drop = rig.pose.get("lift", 0.0)
+    low = (x - along[0] * 11.5, min(43.0, y - along[1] * 11.5) - drop)
+    high = (x + along[0] * 19.5, y + along[1] * 19.5 - drop)
+    c.limb([low, high], [0.85, 0.85] if c.scale == 1 else [1.3, 1.3], SHAFT, contact=0.4)
+    tip = (high[0] + along[0] * 7, high[1] + along[1] * 7)
+    c.limb([high, (high[0] + along[0] * 2.6, high[1] + along[1] * 2.6), tip], [0.9, 1.75, 0.3], BLADE, contact=0.45)
+    ribbon(c, high, 50 + rig.angle * 0.4, 5.0, 1.2, rig.phase, SCARF[:4], 1.2)
+    c.limb([(x, y), (x + 0.6, y + 0.2)], [1.7, 1.6], rgb("a8645c", "d98f74", "ffd6ac"), contact=0.4)
+    if rig.pose.get("dust"):
+        puff(c, low[0] + 3.4, 42.2, 1.6, rig.pose["dust"] > 1)
+        puff(c, low[0] - 3.4, 42.4, 1.4, True)
+
+
+PATROL = Outfit(
+    PATROL_COLORS, PATROL_HEAD,
+    ["........", "........", ".hhhhhh.", "hkkkkkk.", "RhSESSE.", ".RSSSSS.", "..RRRR.."],
+    eyes={"blink": {8: ".rRhsSSSSSSSSSS.", 9: "..RrsSkkSSSkkS."},
+          "glance": {8: ".rRhsSEESSSEESS.", 9: "..RrsSEESSSEESS."}},
+    eyes_low={"blink": {4: "RhSkSSk."}, "glance": {4: "RhESSES."}},
+    suit=AMBER, suit_far=AMBER_FAR, legs=CLOTH, legs_far=CLOTH[:3], wrap=BONE, wrap_far=BONE[:3],
+    boot=CLOTH, boot_far=CLOTH[:3], collar=None, sash=CLOTH, neck=CLOTH, scarf=None,
+    back=patrol_banner, chest=patrol_plates, front=patrol_front,
+)  # fmt: skip
+
+
+def patrol(c: Canvas, p: dict) -> None:
+    ninja(c, p, PATROL)
+
+
+def patrol_poses() -> dict:
     idle = []
-    for i, b in enumerate(IDLE_BOB):
-        eye = "viewer" if 6 <= i <= 9 else "blink" if i == 3 else "fwd"
-        tap = 1 if i in (12, 13) else 0  # the spear slides down and thumps the ground
-        idle.append(patrol_frame("stand", b, [0, 1, 0, 3][(i // 2) % 4], eye, tap, 0, i in (13, 14)))
+    for i in range(16):
+        t = TAU * i / 16
+        breath = 0.5 - 0.5 * math.cos(2 * t)
+        idle.append(
+            dict(
+                hip=(18.6, 33.4 + 0.5 * breath), lean=0.0, near=(16.2, 41.6), far=(21.8, 41.4), tilt=0,
+                hand=(30.4, 29.0), far_hand=(22.4, 32.4 + 0.6 * breath), elbow=-1.0, spear=0,
+                lift=1.6 if i in (12, 13) else 0.0, dust={14: 1, 15: 2}.get(i, 0), nod=(0, 0.6 * breath),
+                tails=(60, 9.0, 1.8, 2 * t), eyes="blink" if i in (3, 10) else "glance" if i in (6, 7, 8) else "open",
+            )
+        )  # fmt: skip
     run = []
-    for i, leg in enumerate(WALK_CYCLE):
-        tilt = 1 if leg.endswith(("contact", "down")) else 0
-        run.append(patrol_frame(leg, WALK_BOB[i], (i + 1) % 4, "fwd", 0, tilt))
+    for i in range(8):
+        m = march(i, 6.6, 6.0)
+        run.append(
+            dict(
+                m, hip=(18.4, 32.8 + m["bob"]), lean=7.0, hand=(29.6 + 0.8 * m["swing"], 28.4 + m["bob"]),
+                far_hand=(21.0 + 5 * m["swing"], 30.4), spear=10 + 4 * m["swing"], tilt=0,
+                tails=(80, 9.0, 2.2, 2 * m["ph"]),
+            )
+        )  # fmt: skip
     return {"idle": idle, "run": run}
 
 
-# ---------------------------------------------------------------- turret
-# Steel sentry on treads: dome head, visor lens, antenna beacon, hazard
-# stripe, gun mount on the front shoulder (the gun is Enemy.render's).
+# --- turret ------------------------------------------------------------------------
 
-TURRET = {
-    "S": (150, 160, 178),  # steel
-    "s": (98, 106, 126),  # steel shade
-    "L": (214, 220, 230),  # steel light
-    "k": (52, 54, 72),  # dark plates
-    "K": INK,
-    "v": (60, 64, 82),  # visor glass
-    "o": (70, 74, 96),  # tread
-    "O": (120, 128, 146),  # tread wheel
-}
-ANTENNA = (98, 106, 126)
-STRIPE = [(232, 176, 48), (52, 54, 72)]
-STRIPE_LIT = (255, 226, 120)
-# lens (body, core) by charge: dull, warm, red, hot, flash
-LENS = [
-    ((96, 38, 46), (130, 56, 58)),
-    ((150, 40, 50), (200, 76, 70)),
-    (RED, (255, 120, 96)),
-    ((255, 84, 72), (255, 214, 190)),
-    ((255, 220, 200), (255, 255, 240)),
-]
-BEACON_OFF = (70, 40, 46)
-BEACON_ON = (255, 96, 80)
-
-TURRET_UPPER = [
-    # 0123456789ABCD
-    "..............",  # 0-1 antenna, beacon per frame
-    "..............",
-    ".....LSSL.....",  # 2 dome
-    "....LSSSSS....",  # 3
-    "...LSSvvvvS...",  # 4 visor band
-    "...SSvvvvvS...",  # 5
-    "...sSSSSSSs...",  # 6
-    "...kkkkkkkk...",  # 7 neck
-    "..LSSSSSSSSk..",  # 8 shoulders
-    "..........Skk.",  # 9 stripe per frame, mount
-    "..SSSSSSSSkKk.",  # 10 gun mount (gun at row 10)
-    "..sSLSLSLSskk.",  # 11 vents
-    "..sssssssssk..",  # 12
-    "..kkkkkkkkkk..",  # 13
-]
-TREADS = [
-    "..oooooooooo..",
-    ".oO.O.O.O.O.o.",
-    ".o.O.O.O.O.Oo.",
-    "..oooooooooo..",
-]
+STEEL = rgb("2c3350", "4c5674", "7c88a4", "b0bcd0", "e8f0f8")
+DARK = rgb("12142a", "1e2240", "2f3658", "4a5478", "74809c")
+HAZARD = rgb("8a4a1c", "d08a24", "ffc83c", "fff0a0")
+LENS = [rgb("5a1c2c", "7a2834"), rgb("8c2434", "c83c40"), rgb("d83c3c", "ff7a54"), rgb("ff6a3c", "ffd070"),
+        rgb("ffd070", "ffffff")]  # fmt: skip
 
 
-def turret_frame(
-    lens_x=8, charge=0, beacon=False, antenna=0, stripe=0, lit=False, recoil=0, treads=0, steam=()
-) -> Image.Image:
-    img = blank()
-    rows = TREADS[:]
-    if treads % 2:
-        rows[1], rows[2] = rows[2], rows[1]
-    stamp(img, rows, TURRET, dy=14)
-    dx = -recoil
-    stamp(img, TURRET_UPPER, TURRET, dx=dx)
-    # antenna (wobbling tip) and beacon
-    put(img, [(6 + dx, 1)], ANTENNA)
-    put(img, [(6 + dx + antenna, 0)], BEACON_ON if beacon else BEACON_OFF)
-    # hazard stripe across the chest, its lights chasing when lit
-    for x in range(2, 10):
-        c = STRIPE[(x + stripe) % 2]
-        if lit and (x + stripe) % 4 == 0:
-            c = STRIPE_LIT
-        put(img, [(x + dx, 9)], c)
-    # the lens: 2x2, a bright core on its front edge, glow on the glass
-    body, core = LENS[charge]
-    for x in (lens_x, lens_x + 1):
-        put(img, [(x + dx, 4), (x + dx, 5)], body)
-    put(img, [(lens_x + 1 + dx, 4)], core)
+def turret(c: Canvas, p: dict) -> None:
+    dx, charge, roll = p.get("recoil", 0.0), p.get("charge", 0), p.get("roll", 0)
+    # Treads: a dark belt over three wheels
+    c.limb([(12.0, 38.6), (28.6, 38.6)], [4.7, 4.7], DARK, contact=0)
+    for k in range(12):  # the belt's lugs run round it
+        t = ((k + roll / 2) % 12) / 12 * 46.4
+        if t < 16.6:
+            x, y = 12.0 + t, 34.2
+        elif t < 23.2:
+            a = (t - 16.6) / 6.6 * math.pi
+            x, y = 28.6 + 4.4 * math.sin(a), 38.6 - 4.4 * math.cos(a)
+        elif t < 39.8:
+            x, y = 28.6 - (t - 23.2), 43.0
+        else:
+            a = (t - 39.8) / 6.6 * math.pi
+            x, y = 12.0 - 4.4 * math.sin(a), 38.6 + 4.4 * math.cos(a)
+        c.limb([(x - 0.4, y), (x + 0.4, y)], [0.8, 0.8], STEEL[1:3], contact=0)
+    for k, x in enumerate((12.4, 20.3, 28.2)):
+        c.limb([(x, 38.6), (x + 0.1, 38.6)], [2.9, 2.9], STEEL, contact=0.5)
+        a = TAU * roll / 8 + k
+        c.limb([(x + 1.3 * math.cos(a), 38.6 + 1.3 * math.sin(a)), (x - 1.3 * math.cos(a), 38.6 - 1.3 * math.sin(a))],
+               [0.5, 0.5], DARK[:2], contact=0)  # fmt: skip
+    # Body: a box with a hazard stripe and rivets
+    y = p.get("bob", 0.0) if c.scale == 1 else 0.0  # too little to see at one pixel
+    body = [
+        (11.4 + dx, 23.4 + y),
+        (28.0 + dx, 23.4 + y),
+        (30.0 + dx, 26 + y),
+        (30.0 + dx, 34.6),
+        (10.0 + dx, 34.6),
+        (10.0 + dx, 26 + y),
+    ]
+    c.shape(body, STEEL, 0.5, (0.012, -0.045), 0.5)
+    c.shape(
+        [(10.0 + dx, 29.4 + y), (30.0 + dx, 29.4 + y), (30.0 + dx, 32.6 + y), (10.0 + dx, 32.6 + y)],
+        HAZARD,
+        0.6,
+        (0, -0.08),
+    )
+    for k in range(6):
+        x = 9.6 + dx + k * 4 + (p.get("stripe", 0) % 2) * 2
+        cut = [
+            (max(10.0 + dx, min(30.0 + dx, px)), py + y)
+            for px, py in ((x + 1.8, 29.4), (x + 3.6, 29.4), (x + 1.8, 32.6), (x, 32.6))
+        ]
+        c.shape(cut, DARK[:2], 0.4)
+        if p.get("lit") and k < 5 and (k + p["stripe"]) % 3 == 0:
+            c.limb([(x + 3.4, 31.0 + y), (x + 3.5, 31.0 + y)], [1.0, 1.0], HAZARD[3:], contact=0)
+    for x in (12.0, 28.0):
+        c.limb([(x + dx, 27.0 + y), (x + 0.1 + dx, 27.0 + y)], [0.8, 0.8], STEEL[3:], contact=0.4)
+    c.limb([(17.0 + dx, 26.6 + y), (23.0 + dx, 26.6 + y)], [0.8, 0.8], DARK[:2], contact=0)  # the vent
+    # Neck and dome
+    c.limb([(20.0 + dx, 22.8 + y), (20.6 + dx, 23.4 + y)], [4.6, 4.6], DARK, contact=0.3)
+    c.limb([(18.4 + dx, 17.4 + y), (22.0 + dx, 17.4 + y)], [7.4, 7.4], STEEL, contact=0.5)
+    c.shape(
+        [(10.4 + dx, 20.6 + y), (30.0 + dx, 20.6 + y), (29.0 + dx, 23.4 + y), (11.6 + dx, 23.4 + y)],
+        STEEL,
+        0.34,
+        (0.01, -0.06),
+        0.4,
+    )
+    c.limb([(15.0 + dx, 12.4 + y), (18.0 + dx, 11.4 + y)], [0.9, 0.7], STEEL[4:], contact=0)
+    # Visor and lens
+    c.limb([(17.6 + dx, 17.2 + y), (27.0 + dx, 17.2 + y)], [2.9, 2.9], DARK[:3], contact=0.35)
+    lens, hot = 18.6 + p.get("lens", 1.0) * 7.4 + dx, LENS[charge]
     if charge >= 2:
-        put(img, [(lens_x + 2 + dx, 5)], (110, 50, 64))
-    for x, y, c in steam:
-        put(img, [(x, y)], c)
-    return img
+        c.limb([(lens - 3.0, 17.2 + y), (lens + 2.4, 17.2 + y)], [1.2, 1.2], LENS[charge - 2], contact=0)
+    c.limb([(lens, 17.2 + y), (lens + 0.1, 17.2 + y)], [2.1, 2.1], hot[:1], contact=0)
+    c.limb([(lens + 0.3, 16.9 + y), (lens + 0.4, 16.9 + y)], [1.2, 1.2], hot[1:], contact=0)
+    if charge == 4:  # the flash crosses the whole visor
+        c.limb([(16.0 + dx, 17.2 + y), (28.6 + dx, 17.2 + y)], [0.55, 0.55], hot[1:], contact=0)
+    # Antenna and beacon
+    wob = p.get("wobble", 0.0)
+    c.limb(
+        [(13.8 + dx, 12.6 + y), (12.4 + dx + wob, 5.4 + y)],
+        [0.9, 0.7] if c.scale == 1 else [1.1, 1.1],
+        STEEL[1:4],
+        contact=0.35,
+    )
+    lamp = rgb("ff4a40", "ffb8a0") if p.get("beacon") else rgb("5a2030", "7c2c38")
+    c.limb([(12.2 + dx + wob, 4.4 + y), (12.3 + dx + wob, 4.4 + y)], [1.6, 1.6], lamp, contact=0.4)
+    for x, sy, r, thin in p.get("steam", ()):
+        puff(c, x, sy, r, thin)
 
 
-def turret() -> dict:
-    sweep = [6, 6, 6, 7, 7, 8, 8, 8, 8, 8, 7, 7, 6, 6, 6, 6]
-    wobble = [0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, -1, -1, 0, 0]
-    puff = {10: [(2, 7, STEAM)], 11: [(1, 6, STEAM)], 12: [(1, 5, STEAM_FAINT)], 13: [(0, 4, STEAM_FAINT)]}
-    idle = [turret_frame(sweep[i], 0, i in (0, 1, 8, 9), wobble[i], 0, False, 0, 0, puff.get(i, ())) for i in range(16)]
-    # alert: charges over the 12 frames between shots, then holds hot
+def turret_poses() -> dict:
+    idle = []
+    for i in range(16):
+        t = TAU * i / 16
+        rise = i - 9
+        steam = [(8.6 - rise * 0.7, 24 - rise * 3.0, 1.2 + rise * 0.25, rise > 2)] if 1 <= rise <= 4 else ()
+        idle.append(
+            dict(
+                lens=0.5 - 0.5 * math.cos(t), beacon=i in (0, 1, 8, 9), bob=0.4 * math.sin(2 * t),
+                wobble=0.9 * math.sin(2 * t), steam=steam,
+            )
+        )  # fmt: skip
     ramp = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3]
-    alert = [turret_frame(8, ramp[i], i % 2 == 0, [0, 1, 0, -1][i % 4] if i >= 8 else 0, i, True) for i in range(16)]
+    alert = [
+        dict(charge=ramp[i], beacon=i % 2 == 0, wobble=(0, 1, 0, -1)[i % 4] if i >= 8 else 0, stripe=i, lit=True)
+        for i in range(16)
+    ]
     burst = [
-        [(1, 7, STEAM), (0, 6, STEAM), (12, 6, STEAM)],
-        [(1, 5, STEAM), (0, 4, STEAM_FAINT), (13, 5, STEAM), (12, 7, STEAM_FAINT)],
-        [(0, 3, STEAM_FAINT), (13, 4, STEAM_FAINT)],
+        [(7.6, 24, 2.0, False), (32.4, 23, 2.0, False)],
+        [(5.6, 20, 2.3, False), (34.4, 19, 2.3, True), (8.0, 22, 1.4, True)],
+        [(4.0, 15.6, 2.0, True), (35.6, 15, 1.8, True)],
         [],
     ]
     shoot = [
-        turret_frame(8, 4, True, -1, 0, True, 1, 0, burst[0]),
-        turret_frame(8, 3, True, -1, 1, True, 1, 0, burst[1]),
-        turret_frame(8, 2, False, 1, 2, False, 0, 0, burst[2]),
-        turret_frame(8, 1, False, 0, 3, False, 0, 0, burst[3]),
+        dict(charge=4, beacon=True, wobble=2, recoil=-1.8, lit=True, stripe=0, steam=burst[0]),
+        dict(charge=3, beacon=True, wobble=1, recoil=-1.2, lit=True, stripe=1, steam=burst[1]),
+        dict(charge=2, wobble=-1, recoil=-0.4, stripe=0, steam=burst[2]),
+        dict(charge=1),
     ]
-    run = [turret_frame(8, 2, i % 2 == 0, 0, i, True, 0, i) for i in range(8)]
+    run = [dict(charge=2, beacon=i % 2 == 0, stripe=i, lit=True, roll=i, bob=0.4 * (i % 2)) for i in range(8)]
     return {"idle": idle, "alert": alert, "shoot": shoot, "run": run}
 
 
-# ---------------------------------------------------------------- chaser
-# Purple oni: bone horns, dark mane, glowing eyes, fangs, tiger-skin
-# loincloth, clawed hands and feet. Hunched; leans forward when it runs.
+# --- chaser ------------------------------------------------------------------------
 
-CHASER = {
-    "P": (150, 62, 196),  # skin
-    "p": (96, 38, 132),  # skin shade
-    "l": (196, 128, 232),  # skin light
-    "M": (52, 24, 72),  # mane
-    "m": (84, 34, 114),  # mane light
-    "w": (236, 226, 196),  # horn / fang
-    "W": (176, 160, 128),  # horn shade
-    "t": (232, 160, 40),  # tiger cloth
-    "T": INK,  # tiger stripe
-}
-CLAW = (236, 226, 196)
-EYE_GLOW = (255, 214, 64)
-EYE_HOT = (255, 246, 170)
-EYE_DIM = (176, 120, 40)
-Z = (226, 214, 246)
-Z_FAINT = (150, 136, 176)
-CHASER_LEGS = {"n": (150, 62, 196), "f": (96, 38, 132), "N": (150, 62, 196), "F": (96, 38, 132)}
+PURPLE = rgb("3a1458", "64248c", "963cc4", "c06ae6", "e8aeff")
+PURPLE_FAR = rgb("260c3c", "3a1458", "501c70", "64248c", "78309e")
+MANE = rgb("1c0c30", "32164e", "50267a", "7440a4")
+TIGER = rgb("7a3a14", "b8681a", "f0a42c", "ffcb58", "ffe8a0")
+HORN = rgb("8c6a50", "c8ac80", "f0e0b8", "fffae4")
 
 CHASER_HEAD = [
-    # 0123456789ABCD
-    "...W.....w....",  # 0 horn tips
-    "...Ww...ww....",  # 1
-    "..MMWwmwwM....",  # 2
-    ".MMmPPPPPPl...",  # 3
-    ".MMPPPPPPPP...",  # 4 eye row
-    "MMmPPPPPPPPP..",  # 5 snout
-    ".MMpPPPPPPPP..",  # 6 mouth row
-    "..MMpPPPPPp...",  # 7
+    "....mMMMMm......",
+    "..mMMMLLMMmm....",
+    ".mMMLLMMMPPPQ...",
+    "mMMLMMMPPPPQQQ..",
+    "mMLMMMPPkkPPPkk.",
+    "mMMMMPPPAkkPPAkk",
+    "mMLMmPPPYYEPPYYE",
+    "mMMMmPPPYYYPPYYY",
+    "mMMMppPPPPPQnPQn",
+    ".mMMpPkkkkkkkkkP",
+    ".mMmppkFkTTkFkTk",
+    "..mMpPkkTTTTkkk.",
+    "...mmpPFkkkkFP..",
+    "....mmppppppp...",
+    "................",
 ]
-CHASER_BODY = [
-    # rows 8-13
-    ".MMlPPPPPP....",  # 8 shoulders
-    "..pPPPlPPP....",  # 9
-    "..pPPPPPPp....",  # 10
-    "..ptTttTttp...",  # 11 loincloth
-    "...tTttTtt....",  # 12
-    "....tTttT.....",  # 13
-]
-# near arm: (arm pixels, claw pixels) from the shoulder at (9, 9)
-CHASER_ARMS = {
-    "hang": ([(9, 9), (10, 10), (10, 11)], [(10, 12), (11, 12)]),
-    "reach": ([(9, 9), (10, 9), (11, 9)], [(12, 9), (12, 10)]),
-    "raise": ([(9, 9), (10, 8), (11, 8)], [(12, 7), (12, 8)]),
-    "flex": ([(9, 9), (10, 9), (10, 8)], [(11, 7), (11, 8)]),
-    "back": ([(8, 10), (8, 11)], [(8, 12)]),
-}
-# the far arm, seen behind the body
-CHASER_FAR_ARMS = {
-    "none": ([], []),
-    "back": ([(2, 9), (1, 10)], [(0, 11), (1, 11)]),
-    "fwd": ([(10, 10), (11, 10)], [(12, 11)]),
-}
+SHUT = {9: ".mMMpPPPPPPPPPPP", 10: ".mMmppkkkkkkkkkk", 11: "..mMpPPFPPPPFPP.", 12: "...mmpPPPPPPPP.."}
+CHASER_EYES = {
+    "snarl": {},
+    "growl": SHUT,
+    "sleep": {**SHUT, 4: "mMLMMMPPPPPPPPP.", 5: "mMMMMPPPPPPPPPPP", 6: "mMLMmPPkPPkPkPPk", 7: "mMMMmPPPkkPPPkkP"},
+    "snore": {9: ".mMMpPPPPPkkkPPP", 10: ".mMmppPPPkTTTkPP", 11: "..mMpPPFPkkkkFP.", 12: "...mmpPPPPPPPP..",
+              4: "mMLMMMPPPPPPPPP.", 5: "mMMMMPPPPPPPPPPP", 6: "mMLMmPPkPPkPkPPk", 7: "mMMMmPPPkkPPPkkP"},
+}  # fmt: skip
+CHASER_LOW_SHUT = {4: "mMPPPPPP", 5: ".mPkkkkP"}
+CHASER_EYES_LOW = {
+    "snarl": {}, "growl": CHASER_LOW_SHUT, "sleep": {**CHASER_LOW_SHUT, 3: "MMPkkPkk"},
+    "snore": {3: "MMPkkPkk", 4: "mMPPkkPP", 5: ".mPPkkPP"},
+}  # fmt: skip
 
 
-def chaser_frame(
-    legs="stand",
-    bob=0,
-    eyes="closed",
-    lean=0,
-    mouth="shut",
-    arm="hang",
-    far="none",
-    zs=(),
-    snort=(),
-    mane=0,
-    walk_bob=0,
-) -> Image.Image:
-    img = blank()
-    y0 = bob + walk_bob
-    # far arm first: behind everything
-    arm_px, claw_px = CHASER_FAR_ARMS[far]
-    put(img, [(x + lean, y + y0) for x, y in arm_px], CHASER["p"])
-    put(img, [(x + lean, y + y0) for x, y in claw_px], (176, 160, 128))
-    walk_legs(img, legs, CHASER_LEGS, claws=CLAW)
-    stamp(img, CHASER_BODY, CHASER, dx=lean, dy=8 + y0)
-    stamp(img, CHASER_HEAD, CHASER, dx=lean, dy=y0)
-    if mane:  # bristling / flowing back
-        put(img, [(0, 3 + y0), (0, 7 + y0)] if mane == 1 else [(0, 4 + y0), (1, 8 + y0)], CHASER["M"])
-    ex, ey = 8 + lean, 4 + y0
-    if eyes in ("open", "hot"):
-        put(img, [(ex, ey), (ex + 2, ey)], EYE_HOT if eyes == "hot" else EYE_GLOW)
-        put(img, [(ex - 1, ey - 1), (ex + 1, ey - 1)], CHASER["p"])  # furrowed brow
-    elif eyes == "half":
-        put(img, [(ex, ey), (ex + 2, ey)], EYE_DIM)
-    else:  # asleep
-        put(img, [(ex, ey), (ex + 2, ey)], INK)
-    my = 6 + y0
-    if mouth == "snarl":  # jaws wide, fangs bared
-        put(img, [(ex, my), (ex + 1, my), (ex + 2, my), (ex + 1, my + 1)], INK)
-        put(img, [(ex, my + 1), (ex + 2, my + 1), (ex + 3, my)], CHASER["w"])
-    elif mouth == "snore":  # slack, a little open
-        put(img, [(ex + 1, my), (ex + 2, my), (ex + 2, my + 1)], INK)
-    else:
-        put(img, [(ex, my), (ex + 1, my), (ex + 2, my)], INK)
-        put(img, [(ex + 2, my + 1)], CHASER["w"])  # a fang over the lip
-    arm_px, claw_px = CHASER_ARMS[arm]
-    put(img, [(x + lean, y + y0) for x, y in arm_px], CHASER["P"])
-    put(img, [(x + lean, y + y0) for x, y in claw_px], CLAW)
-    for x, y, c in zs:
-        put(img, [(x, y)], c)
-    for x, y, c in snort:
-        put(img, [(x + lean, y + y0)], c)
-    return img
+def chaser_mane(c: Canvas, rig: Rig) -> None:
+    ph, bristle = rig.phase, rig.pose.get("bristle", 0.0)
+    locks = (
+        (-4.4, 5.6, 9, -30),
+        (-5.6, 3.0, 11, -14),
+        (-5.8, -0.5, 11.5, 4),
+        (-4.4, -4.0, 10, 22),
+        (-1.0, -6.0, 8, 42),
+    )
+    for k, (x, y, length, turn) in enumerate(locks):
+        ribbon(c, rig.on_head(x, y), rig.angle + turn * (1 + bristle * 0.4), length + 2.5 * bristle, 1.5, ph + k * 0.8,
+               MANE[: 4 if k % 2 else 3], 2.7)  # fmt: skip
+    claws(c, rig.pose["far_hand"], rig.pose.get("far_claw", 40.0), True)
 
 
-def z_letter(x: int, y: int, color) -> list:
-    return [(x, y, color), (x + 1, y, color), (x + 1, y + 1, color), (x, y + 2, color), (x + 1, y + 2, color)]
+def claws(c: Canvas, hand: tuple, angle: float, far: bool = False) -> None:
+    """Three talons spread from the hand, `angle` clockwise from straight down (negative: forward)."""
+    for turn in (-34, 0, 34):
+        a = polar(hand, angle + turn, 1.2)
+        c.limb([a, polar(hand, angle + turn, 4.6)], [1.05, 0.35], HORN[:2] if far else HORN, contact=0.3)
 
 
-def chaser() -> dict:
-    # idle: asleep, slow breath, snoring at the top of it, a z drifting up
-    breath = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]
-    zpath = {5: (11, 2, Z_FAINT), 6: (11, 2, Z), 7: (11, 2, Z), 8: (12, 1, Z), 9: (12, 1, Z), 10: (12, 0, Z_FAINT)}
+def chaser_hide(c: Canvas, rig: Rig) -> None:
+    skirt = [rig.body(1.8, -4.8), rig.body(1.8, 4.8), rig.body(-3.4, 5.2), rig.body(-4.2, 0.4), rig.body(-3.4, -5.4)]
+    c.shape(skirt, TIGER, 0.55, (0.05, -0.05), 0.45)
+    for f in (-3.2, 0.0, 3.0):
+        c.limb([rig.body(0.8, f + 0.6), rig.body(-2.0, f - 0.2)], [0.75, 0.4], INK[:2], contact=0)
+
+
+def chaser_front(c: Canvas, rig: Rig) -> None:
+    for x, way in ((0.4, -1.0), (5.4, 0.8)):
+        points = [(x, -4.2), (x + 1.4 * way, -7.4), (x + 1.0 * way + 0.8, -11.6)]
+        c.limb([rig.on_head(*q) for q in points], [2.0, 1.6, 0.5], HORN, contact=0.55)
+        c.limb([rig.on_head(x - 1.2, -5.2), rig.on_head(x + 1.4, -5.4)], [0.55, 0.55], HORN[:1], contact=0)
+    claws(c, rig.pose["hand"], rig.pose.get("claw", -40.0))
+    for x, y, r, thin in rig.pose.get("snort", ()):
+        puff(c, rig.head[0] + x, rig.head[1] + y, r, thin)
+    if "z" in rig.pose:
+        x, y, big, tone = rig.pose["z"]
+        grid = ["zzzz", "..z.", ".z..", "zzzz"] if big and c.scale == 1 else ["zzz", ".z.", "zzz"]
+        before = c.on.copy()
+        c.stamp(grid, {"z": rgb("a890d0", "f0e6ff")[tone]}, (x, y), contact=0)
+        c.keep |= c.on & ~before
+
+
+CHASER = Outfit(
+    {"m": MANE[0], "M": MANE[1], "L": MANE[3], "p": PURPLE[1], "P": PURPLE[2], "Q": PURPLE[3], "k": (30, 10, 44),
+     "n": (74, 28, 104), "A": (255, 214, 64), "Y": (255, 236, 110), "E": (60, 14, 40), "F": (255, 252, 236),
+     "T": (238, 134, 160)},
+    CHASER_HEAD,
+    [".mMMMm..", "mMMPPQP.", "MLMPkPPk", "MMPYkPYk", "mMPPPPPP", ".mkFkFkk", "..pPPP.."],
+    eyes=CHASER_EYES, eyes_low=CHASER_EYES_LOW,
+    suit=PURPLE, suit_far=PURPLE_FAR, wrap=PURPLE, wrap_far=PURPLE_FAR, boot=PURPLE, boot_far=PURPLE_FAR, hand=PURPLE,
+    collar=None, sash=TIGER, neck=PURPLE, scarf=None, back=chaser_mane, chest=chaser_hide, front=chaser_front,
+)  # fmt: skip
+
+
+def chaser(c: Canvas, p: dict) -> None:
+    ninja(c, p, CHASER)
+
+
+def chaser_poses() -> dict:
     idle = []
-    for i, b in enumerate(breath):
-        zs = z_letter(*zpath[i]) if i in zpath else ()
-        idle.append(chaser_frame("stand", b, "closed", 0, "snore" if 5 <= i <= 10 else "shut", zs=zs))
-    # alert: awake, held up (a wall or an edge between it and the player)
+    for i in range(16):
+        breath = 0.5 - 0.5 * math.cos(TAU * i / 16)
+        pose = dict(
+            hip=(16.6, 34.4 + 0.3 * breath), lean=20 + 5 * breath, near=(14.8, 41.6), far=(22.0, 41.4),
+            hand=(24.0, 36.0 + 1.4 * breath), far_hand=(27.0, 35.0 + 1.4 * breath), claw=0.0, far_claw=0.0, elbow=-1.0,
+            nod=(0.6, 1.4 + 1.6 * breath), tilt=8 + 5 * breath, tails=(26, 9.0, 1.2, TAU * i / 16),
+            eyes="snore" if 5 <= i <= 10 else "sleep",
+        )  # fmt: skip
+        if 5 <= i <= 12:
+            k = i - 5
+            pose["z"] = (33.0 + 1.4 * math.sin(k), 15.0 - 1.6 * k, k > 2, 1 if 1 <= k <= 5 else 0)
+        idle.append(pose)
     alert = []
     for i in range(16):
-        snort = [(12, 5, STEAM)] if i in (2, 3) else [(13, 4, STEAM_FAINT)] if i == 4 else []
+        flex, sway = math.sin(TAU * i / 8), math.sin(TAU * i / 16)
+        snort = {2: [(9.4, 2.4, 1.1, False)], 3: [(11.0, 1.4, 1.4, False)], 4: [(12.4, 0.2, 1.2, True)]}.get(i, ())
         alert.append(
-            chaser_frame(
-                "stand",
-                IDLE_BOB[i],
-                "hot" if i % 4 == 0 else "half" if i == 9 else "open",
-                1 if i % 8 < 4 else 0,
-                "snarl" if i % 4 < 2 else "shut",
-                "flex" if i % 4 < 2 else "raise",
-                "none",
-                snort=snort,
-                mane=1 if i % 2 else 2,
+            dict(
+                hip=(16.8, 33.6 + 0.4 * flex), lean=17 + 2 * sway, near=(13.4, 41.6), far=(23.0, 41.4),
+                hand=(26.6, 29.4 - 1.6 * flex), far_hand=(29.4, 27.4 + 1.6 * flex), claw=-108 - 18 * flex,
+                far_claw=-120,
+                nod=(0.4, 0.8), tilt=4, tails=(62, 9.0, 1.6, TAU * i / 4), bristle=0.5 + 0.5 * math.sin(TAU * i / 4),
+                eyes="snarl" if i % 8 < 5 else "growl", snort=snort,
             )
-        )
+        )  # fmt: skip
     run = []
-    for i, leg in enumerate(WALK_CYCLE):
-        front = leg.startswith("a")  # near leg forward: far arm reaches, near arm back
+    for i in range(8):
+        m = march(i, 8.6, 7.0)
+        s = m["swing"]
         run.append(
-            chaser_frame(
-                leg,
-                0,
-                "hot" if i % 2 else "open",
-                1,
-                "snarl",
-                "back" if front else "reach",
-                "fwd" if front else "back",
-                mane=1 + i % 2,
-                walk_bob=WALK_BOB[i],
+            dict(
+                m, hip=(15.6, 33.4 + m["bob"]), lean=32.0, hand=(21.4 - 7.6 * s, 31.0 - 2.2 * abs(s)),
+                far_hand=(24.0 + 7.0 * s, 30.0 - 2.4 * abs(s)), claw=-70 + 50 * s, far_claw=-70 - 40 * s,
+                nod=(0.8, 1.6), tilt=6, tails=(88, 10.0, 2.2, 2 * m["ph"]), bristle=0.3, eyes="snarl",
             )
-        )
+        )  # fmt: skip
     return {"idle": idle, "alert": alert, "run": run}
 
 
-# ---------------------------------------------------------------- jumper
-# Green frog ninja: big eyes on top, red headband with tails, wide mouth,
-# pale belly, strong hind legs.
+# --- jumper ------------------------------------------------------------------------
 
-JUMPER = {
-    "G": (70, 168, 78),  # skin
-    "g": (34, 96, 46),  # shade
-    "L": (140, 214, 120),  # light
-    "b": (214, 230, 170),  # belly
-    "B": (168, 196, 128),  # belly shade
-    "E": WHITE,  # eyeball
-    "e": INK,  # pupil, mouth
-    "r": RED,  # headband
-    "R": DARK_RED,
-    "s": (40, 120, 60),  # spots
-}
-TONGUE = (232, 112, 132)
-
-JUMPER_HEAD = [
-    # 0123456789ABCD
-    "......LGG.LGG.",  # +0 eye bumps
-    ".....GEEGGEEe.",  # +1 eyes (pupil front)
-    "....RrrrrrrrR.",  # +2 headband
-    "...gGGGGGGGGG.",  # +3
-    "...GGsGGGeeeee",  # +4 mouth
-    "...gGGGGbbbbb.",  # +5 throat
-]
-JUMPER_BODY = {
-    "sit": [
-        "..gGGGbbbbbG..",  # 9
-        "..gGGbbbbbbG..",  # 10
-        ".gGsGbbbbbbGL.",  # 11 arm
-        ".gGGGbbbbBGGG.",  # 12 hand
-        "LgGGGGBbbBgG..",  # 13 knee
-        "LgggGGGBBGg...",  # 14 haunch
-        "..gGGgGGGGG...",  # 15
-        ".GGGG..GGGGG..",  # 16 feet
-        "gg.gg..gg.gG..",  # 17 toes
-    ],
-    "crouch": [
-        "..gGGGbbbbbG..",  # 9
-        ".gGGGbbbbbbGL.",  # 10
-        "LgGsGbbbbbbGG.",  # 11
-        "LgGGGGbbbBGGGG",  # 12 hands down
-        "LggGGGGBBBgGG.",  # 13
-        "LggggGGGGGg...",  # 14
-        ".gGGGgGGGGGG..",  # 15
-        "GGGGG..GGGGGG.",  # 16 feet spread
-        "gg.gg..gg..gG.",  # 17
-    ],
-    "stretch": [
-        "..gGGGbbbbbG..",  # 9
-        ".LgGGbbbbbbG..",  # 10 arms swept back
-        "L.gGGbbbbbbG..",  # 11
-        "...gGGbbbBGG..",  # 12
-        "....gGGBBGg...",  # 13
-        "....gGG.gG....",  # 14 legs straight down
-        "....gG..gG....",  # 15
-        "...gG....gG...",  # 16
-        "..gg......gg..",  # 17 toes pointed
-    ],
-    "trail": [
-        "..gGGGbbbbbG..",  # 9
-        "..gGGbbbbbbGL.",  # 10 arm up
-        "..gGsbbbbbbGL.",  # 11
-        "..gGGGbbbBGG..",  # 12
-        "...gGGGBBGg...",  # 13
-        "...gGGGGGgg...",  # 14
-        "..gGG...gGG...",  # 15 legs kicked back
-        ".gGG.....gG...",  # 16
-        "gG........g...",  # 17
-    ],
-    "tuck": [
-        "..gGGGbbbbbGL.",  # 9 arms out
-        ".LgGGbbbbbbGL.",  # 10
-        "..gGsbbbbbbG..",  # 11
-        "..gGGGbbbBGG..",  # 12
-        "..LgGGGBBGGg..",  # 13 knees drawn up
-        "...ggGGGGgg...",  # 14
-        "....gg..gg....",  # 15
-        "..............",  # 16
-        "..............",  # 17
-    ],
-    "reach": [
-        ".LgGGGbbbbbG..",  # 9 arms up behind
-        "L.gGGbbbbbbG..",  # 10
-        "..gGsbbbbbbG..",  # 11
-        "..gGGGbbbBGG..",  # 12
-        "...gGGGBBGGg..",  # 13
-        "....gGG..gGG..",  # 14 legs reaching for the ground
-        "....gG....gG..",  # 15
-        "...gG......gG.",  # 16
-        "..gg.......gg.",  # 17
-    ],
-}
+FROG = rgb("124030", "22683a", "46a048", "82cc5c", "ccf49c")
+FROG_FAR = rgb("0c2c26", "124030", "1a5434", "22683a", "2e7c40")
+BELLY = rgb("8ca064", "c0cc88", "ecf0be", "fffde8")
+EYE = rgb("a0b0b8", "e2ecec", "ffffff")
 
 
-def jumper_frame(pose="sit", dy=0, tails="flutter0", eyes="open", throat=0, tongue=False) -> Image.Image:
-    """dy moves the head (squash and stretch); the body stays planted."""
-    img = blank()
-    stamp(img, JUMPER_BODY[pose], JUMPER, dy=9)
-    hy = 3 + dy
-    stamp(img, JUMPER_HEAD, JUMPER, dy=hy)
-    ty = hy + 2  # headband row
-    tail = {
-        "flutter0": [(3, ty), (2, ty - 1), (1, ty - 1), (0, ty - 2)],
-        "flutter1": [(3, ty), (2, ty), (1, ty + 1), (0, ty + 1)],
-        "down": [(3, ty), (2, ty + 1), (2, ty + 2), (1, ty + 3)],  # rising: trailing below
-        "up": [(3, ty), (2, ty - 1), (2, ty - 2), (1, ty - 3)],  # falling: streaming above
-    }[tails]
-    put(img, tail, JUMPER["r"])
-    put(img, [tail[2]], JUMPER["R"])
-    if eyes == "blink":
-        put(img, [(6, hy + 1), (7, hy + 1), (10, hy + 1), (11, hy + 1), (12, hy + 1)], JUMPER["g"])
-    elif eyes == "squint":  # lids half down (landing, winding up)
-        put(img, [(6, hy), (7, hy), (10, hy), (11, hy)], JUMPER["g"])
-    elif eyes == "wide":  # pupil small, white all round
-        put(img, [(12, hy + 1)], WHITE)
-        put(img, [(11, hy + 1)], INK)
-    if throat:  # puffed throat sac
-        put(img, [(9, hy + 6), (10, hy + 6), (11, hy + 6), (12, hy + 6)], JUMPER["b"])
-        put(img, [(12, hy + 5)], JUMPER["B"])
-        if throat > 1:
-            put(img, [(13, hy + 6), (12, hy + 7), (13, hy + 5)], JUMPER["b"])
-    if tongue:
-        put(img, [(13, hy + 4), (13, hy + 5)], TONGUE)
-    return img
+def jumper(c: Canvas, p: dict) -> None:
+    """A frog: `at` is the middle of the body, `size` how it is stretched, `knee`s bend by themselves."""
+    (x, y), (wide, tall), lean = p["at"], p["size"], math.radians(p.get("lean", 0.0))
+    up, fwd = (math.sin(lean), -math.cos(lean)), (math.cos(lean), math.sin(lean))
+
+    def body(u: float, f: float) -> tuple[float, float]:
+        return x + up[0] * u + fwd[0] * f, y + up[1] * u + fwd[1] * f
+
+    head = body(tall * 0.5 + 4.2, 1.6)
+    hx, hy = head
+    angle, wave, phase = p["wind"]
+    for turn, length in ((-14, 9.0), (6, 11.0)):
+        ribbon(c, (hx - 6.6, hy - 1.4), angle + turn, length, wave, phase + turn, SCARF[: 3 if turn < 0 else 5], 1.35)
+
+    def hind(foot: tuple, near: bool) -> None:
+        ramp = FROG if near else FROG_FAR
+        hip = body(-tall * 0.3, -1.6 if near else 1.4)
+        knee = joint(hip, foot, 7.0, 7.4, 1.0)
+        c.limb([hip, knee], [3.7, 2.4], ramp, contact=0.45)
+        c.limb([knee, foot], [2.1, 1.3], ramp, contact=0.4)
+        toe = math.radians(p.get("toe", 0.0))
+        for spread, reach in ((-0.45, 3.6), (0.0, 4.6), (0.4, 3.4)):
+            tip = (
+                foot[0] + reach * math.cos(toe + spread),
+                min(43.4, foot[1] + 0.4 - reach * math.sin(toe + spread * 0.3)),
+            )
+            c.limb([foot, tip], [1.1, 0.85], ramp, contact=0.2)
+
+    def front(hand: tuple, near: bool) -> None:
+        ramp = FROG if near else FROG_FAR
+        shoulder = body(tall * 0.3, 1.0 if near else 3.0)
+        elbow = joint(shoulder, hand, 4.6, 4.8, -1.0)
+        c.limb([shoulder, elbow, hand], [2.0, 1.6, 1.3], ramp, contact=0.45)
+        c.limb([hand, (hand[0] + 1.6, hand[1] + 0.5)], [1.4, 1.0], ramp, contact=0.2)
+
+    hind(p["far"], False)
+    front(p["far_hand"], False)
+    c.limb([body(-tall * 0.4, -0.6), body(tall * 0.4, 0.4)], [wide, wide * 0.94], FROG, contact=0.5)
+    c.limb([body(-tall * 0.42, 2.0), body(tall * 0.45, 3.0)], [wide * 0.62, wide * 0.62], BELLY, contact=0)
+    for u, f in ((0.1, -4.0), (-0.25, -3.2)):  # spots on the back
+        c.limb([body(tall * u, f), body(tall * u, f + 0.1)], [1.1, 1.1], FROG[1:2], contact=0)
+    # Head: wide, a pale jaw, the mouth from ear to ear
+    c.limb([(hx - 2.6, hy + 0.2), (hx + 4.0, hy + 0.6)], [6.0, 5.4], FROG, contact=0.55)
+    puffed = p.get("throat", 0.0)
+    jaw = [(hx + 0.4, hy + 4.4 + 0.5 * puffed), (hx + 4.6, hy + 4.2 + 0.7 * puffed)]
+    c.limb(jaw, [1.8 + 0.9 * puffed, 1.7 + 1.0 * puffed], BELLY, contact=0)
+    c.limb([(hx - 1.4, hy + 1.8), (hx + 3.0, hy + 2.8), (hx + 9.0, hy + 1.8)], [0.6, 0.7, 0.6], FROG[:1], contact=0)
+    c.limb([(hx + 7.6, hy - 0.2), (hx + 7.7, hy - 0.2)], [0.5, 0.5], FROG[:1], contact=0)
+    if p.get("tongue"):
+        c.limb(
+            [(hx + 6.4, hy + 2.6), (hx + 9.4, hy + 3.4), (hx + 9.0, hy + 7.0)],
+            [1.2, 1.1, 1.3],
+            rgb("c04a68", "f07c94"),
+            contact=0.4,
+        )
+    # Headband under the eyes, knotted behind
+    c.limb(
+        [(hx - 7.6, hy - 1.2), (hx - 2.0, hy - 2.4), (hx + 4.0, hy - 2.4), (hx + 8.4, hy - 1.6)],
+        [1.4] * 4,
+        SCARF,
+        contact=0.4,
+    )
+    c.limb([(hx - 7.4, hy - 1.4), (hx - 7.0, hy - 1.4)], [1.7, 1.7], SCARF, contact=0.4)
+    # Bulging eyes
+    eyes = p.get("eyes", "open")
+    for ex, r in ((-1.6, 3.5), (5.0, 3.3)):
+        c.limb([(hx + ex, hy - 5.0), (hx + ex + 0.1, hy - 5.0)], [r, r], FROG, contact=0.45)
+        if eyes == "blink":
+            c.limb([(hx + ex - 1.6, hy - 4.4), (hx + ex + 2.4, hy - 4.4)], [0.5, 0.5], FROG[:1], contact=0)
+            continue
+        c.limb([(hx + ex + 0.5, hy - 5.0), (hx + ex + 0.6, hy - 5.0)], [r - 1.0, r - 1.0], EYE, contact=0)
+        size = 0.95 if eyes == "wide" else 1.35
+        c.limb([(hx + ex + 1.3, hy - 5.3), (hx + ex + 1.3, hy - 4.5)], [size, size], INK[:1], contact=0)
+        if eyes == "squint":
+            c.limb([(hx + ex - 1.6, hy - 7.0), (hx + ex + 2.8, hy - 6.4)], [1.3, 1.3], FROG[2:4], contact=0)
+    front(p["hand"], True)
+    hind(p["near"], True)
 
 
-def jumper() -> dict:
-    # idle: one ground stay, 50 frames (8 frames of 6) from landing to the next hop
+def jumper_poses() -> dict:
+    def sit(low: float, wind: float, phase: float, **extra) -> dict:
+        return dict(
+            dict(
+                at=(18.0, 32.0 + low), size=(6.4 + 0.25 * low, 7.0 - 0.7 * low), lean=16.0, near=(16.0, 41.8),
+                far=(20.4, 41.6), hand=(26.0, 40.8), far_hand=(29.0, 40.6), wind=(wind, 1.8, phase),
+            ),
+            **extra,
+        )  # fmt: skip
+
     idle = [
-        jumper_frame("crouch", 2, "up", "squint"),  # landing squash
-        jumper_frame("sit", 1, "flutter1"),
-        jumper_frame("sit", 0, "flutter0", throat=1),
-        jumper_frame("sit", 0, "flutter0", throat=2),
-        jumper_frame("sit", 0, "flutter1", "blink"),
-        jumper_frame("sit", 0, "flutter1", tongue=True),
-        jumper_frame("crouch", 1, "flutter0"),  # winding up
-        jumper_frame("crouch", 2, "flutter0", "squint"),
-        jumper_frame("crouch", 2, "flutter1", "squint"),
+        sit(3.4, 140, 0.0, eyes="squint"),  # landing squash
+        sit(1.2, 104, 0.8),
+        sit(0.0, 72, 1.6, throat=0.6),
+        sit(0.0, 66, 2.4, throat=1.4),
+        sit(0.2, 60, 3.2, eyes="blink", throat=0.6),
+        sit(0.0, 66, 4.0, tongue=True),
+        sit(1.4, 72, 4.8),  # winding up
+        sit(2.8, 76, 5.6, eyes="squint"),
+        sit(3.4, 80, 6.2, eyes="squint"),
     ]
-    # run: one hop, 52 frames in the air (13 frames of 4), played once
-    run = [
-        jumper_frame("stretch", -1, "down", "wide"),
-        jumper_frame("stretch", -1, "down", "wide"),
-        jumper_frame("trail", 0, "down"),
-        jumper_frame("trail", 0, "down"),
-        jumper_frame("trail", 0, "flutter1"),
-        jumper_frame("tuck", 0, "flutter0"),
-        jumper_frame("tuck", 0, "flutter1"),
-        jumper_frame("tuck", 0, "up"),
-        jumper_frame("reach", 0, "up"),
-        jumper_frame("reach", 0, "up"),
-        jumper_frame("reach", 0, "up", "wide"),
-        jumper_frame("stretch", 0, "up", "wide"),
-        jumper_frame("stretch", 0, "up", "wide"),
-    ]
+
+    def air(at, size, lean, near, far, hand, far_hand, wind, i, **extra) -> dict:
+        return dict(
+            dict(
+                at=at, size=size, lean=lean, near=near, far=far, hand=hand, far_hand=far_hand, wind=(wind, 2.4, i * 1.1)
+            ),
+            **extra,
+        )
+
+    run = []
+    for i in range(13):
+        if i < 2:  # launched: stretched, arms swept back
+            pose = air(
+                (19.4, 26.0),
+                (5.4, 10.0),
+                14,
+                (12.2, 41.0),
+                (16.4, 40.6),
+                (12.6, 28.6),
+                (15.0, 31.0),
+                24,
+                i,
+                toe=-62,
+                eyes="wide",
+            )
+        elif i < 5:  # legs trailing
+            k = i - 2
+            pose = air(
+                (19.6, 25.6),
+                (5.8, 8.6),
+                24,
+                (9.6 + k * 0.8, 38.6 - k),
+                (13.0 + k * 0.8, 40.4 - k),
+                (28.0, 24.6 - k),
+                (30.0, 27.0 - k),
+                48 + 10 * k,
+                i,
+                toe=-50,
+            )
+        elif i < 8:  # tucked at the top
+            k = i - 5
+            pose = air(
+                (18.4, 26.4),
+                (6.4, 7.2),
+                12,
+                (18.6, 36.8),
+                (22.6, 36.4),
+                (28.4, 28.0 + k * 0.5),
+                (30.4, 25.8 + k * 0.5),
+                80 + 14 * k,
+                i,
+                toe=-12,
+            )
+        elif i < 11:  # reaching for the ground
+            k = i - 8
+            pose = air(
+                (18.4, 26.6),
+                (6.0, 8.2),
+                2,
+                (18.8 + k * 0.5, 40.0 + k * 0.4),
+                (25.0 + k * 0.5, 39.2 + k * 0.4),
+                (10.6, 21.6 - k * 0.4),
+                (28.4, 20.4 - k * 0.4),
+                128 + 8 * k,
+                i,
+                toe=14,
+                eyes="wide" if k == 2 else "open",
+            )
+        else:
+            pose = air(
+                (18.6, 27.2),
+                (5.7, 9.0),
+                0,
+                (18.0, 41.6),
+                (23.4, 41.2),
+                (9.8, 20.6),
+                (28.8, 19.6),
+                156,
+                i,
+                toe=6,
+                eyes="wide",
+            )
+        run.append(pose)
     return {"idle": idle, "run": run}
 
 
-# ---------------------------------------------------------------- thrower
-# Teal hooded ninja: hood and mask (only the eyes show), long headband
-# tails, shuriken on the sash.
+# --- thrower -----------------------------------------------------------------------
 
-THROWER = {
-    "T": (44, 170, 180),  # gi
-    "t": (22, 96, 108),  # gi shade
-    "L": (120, 220, 222),  # gi light
-    "h": (24, 56, 70),  # hood
-    "H": (36, 82, 98),  # hood light
-    "m": (16, 36, 48),  # mask
-    "f": WHITE,  # eye skin
-    "r": RED,  # headband
-    "k": INK,  # sash
-    "s": SILVER,  # shuriken on the sash
-}
-THROWER_LEGS = {"n": NAVY, "f": INK, "N": (28, 24, 42), "F": INK}
+TEAL = rgb("0c3a48", "14646e", "26a0a2", "5cd4c8", "b8f8e4")
+TEAL_FAR = rgb("0a2836", "0c3a48", "125058", "14646e", "1a7a80")
+NAVY = rgb("121428", "1e223c", "303658", "4a527c", "7078a4")
+STAR = rgb("66718f", "b0bccc", "f4faff")
 
 THROWER_HEAD = [
-    # 0123456789ABCD
-    "..............",  # 0
-    "..............",  # 1
-    ".....hHHH.....",  # 2
-    "....hhHHHH....",  # 3
-    "...rrrrrrrr...",  # 4 headband
-    "....hhfffh....",  # 5 eye slit (eye per frame)
-    "....hmmmmm....",  # 6 mask
-    ".....hmmm.....",  # 7
-]
-THROWER_BODY = [
-    # rows 8-13
-    "....tTTLT.....",  # 8
-    "...tTTTTLT....",  # 9
-    "...tTTTTTT....",  # 10
-    "...kkskkkk....",  # 11 sash with a shuriken
-    "...tTTTTTt....",  # 12
-    "...tTT.TTt....",  # 13
-]
-# front arm: (sleeve pixels, glove pixels)
-THROWER_ARMS = {
-    "side": ([(9, 9), (10, 10), (10, 11)], [(11, 12)]),
-    "raised": ([(9, 9), (10, 8), (11, 7), (11, 6)], [(12, 5), (12, 6)]),
-    "release": ([(9, 9), (10, 8), (11, 8), (12, 7)], [(13, 6), (13, 7)]),
-    "forward": ([(9, 9), (10, 9), (11, 9), (12, 9)], [(13, 9), (13, 10)]),
-    "low": ([(9, 10), (10, 11), (11, 12)], [(12, 12), (12, 13)]),
-    "half": ([(9, 9), (10, 9), (10, 10)], [(11, 11)]),
-}
-TAILS = [
-    [(2, 4), (1, 5), (0, 5), (1, 6), (0, 7)],  # hanging
-    [(2, 4), (1, 4), (0, 5), (1, 5), (0, 6)],  # lifting
-    [(2, 4), (1, 4), (0, 4), (1, 5), (0, 5)],  # streaming
-]
-STAR_TWIRL = [
-    [(12, 11), (11, 12), (12, 12), (13, 12), (12, 13)],  # +
-    [(11, 11), (13, 11), (12, 12), (11, 13), (13, 13)],  # x
+    ".....TTttTT.....",
+    "...TTttLLttTT...",
+    "..TTttLLLLttTT..",
+    ".dTTttttttttttT.",
+    ".dTTTTttttttttT.",
+    "drrrRRRRRRooooR.",
+    "ddrrrRRRRRRRRRRr",
+    "dTTdkkkkkkkkkkk.",
+    "dTTdkWWEkkWWEkk.",
+    "dTTTdkWWkkkWWkk.",
+    "dTTTdnnnnnnnnnn.",
+    "ddTTdnNNNNNNNnn.",
+    ".ddTTdnnnnnnnn..",
+    "..dddTTddnnnd...",
+    "....ddddddd.....",
 ]
 
 
-def thrower_frame(
-    legs="stand", bob=0, tails=0, arm="side", eye="fwd", lean=0, star=None, sash=0, streak=False
-) -> Image.Image:
-    img = blank()
-    # the sash end hangs (or flaps) behind the back
-    put(img, [(2, 11 + bob), (2, 12 + bob)] if sash == 0 else [(2, 11 + bob), (1, 11 + bob)], INK)
-    walk_legs(img, legs, THROWER_LEGS)
-    stamp(img, THROWER_BODY, THROWER, dx=lean, dy=8 + bob)
-    stamp(img, THROWER_HEAD, THROWER, dx=lean, dy=bob)
-    tail = TAILS[tails]
-    put(img, [(x + lean, y + bob) for x, y in tail], THROWER["r"])
-    put(img, [(tail[2][0] + lean, tail[2][1] + bob)], DARK_RED)
-    if eye == "fwd":
-        put(img, [(8 + lean, 5 + bob)], INK)
-    elif eye == "viewer":
-        put(img, [(7 + lean, 5 + bob)], INK)
-    else:  # blink
-        put(img, [(6 + lean, 5 + bob), (7 + lean, 5 + bob), (8 + lean, 5 + bob)], THROWER["h"])
-    sleeve, glove = THROWER_ARMS[arm]
-    put(img, [(x + lean, y + bob) for x, y in sleeve], THROWER["T"])
-    put(img, [(x + lean, y + bob) for x, y in glove], NAVY)
-    if star is not None:  # a shuriken spinning on a finger
-        pts = STAR_TWIRL[star]
-        put(img, [(x + lean, y + bob) for x, y in pts], SILVER)
-        put(img, [(pts[2][0] + lean, pts[2][1] + bob)], WHITE)
-    if streak:  # the star just left the hand
-        put(img, [(12 + lean, 4 + bob), (13 + lean, 4 + bob)], WHITE)
-        put(img, [(11 + lean, 5 + bob)], STEAM_FAINT)
-    return img
+def thrower_sash(c: Canvas, rig: Rig) -> None:
+    """Shuriken hung across the chest."""
+    c.limb([rig.body(9.6, 3.4), rig.body(3.0, -3.6)], [1.0, 1.0], NAVY, contact=0.35)
+    for t in (0.25, 0.68):
+        x, y = rig.body(9.6 - 6.6 * t, 3.4 - 7.0 * t)
+        c.limb([(x - 1.5, y), (x + 1.5, y)], [0.6, 0.6], STAR[1:], contact=0.3)
+        c.limb([(x, y - 1.5), (x, y + 1.5)], [0.6, 0.6], STAR[1:], contact=0.0)
 
 
-def thrower() -> dict:
+def thrower_front(c: Canvas, rig: Rig) -> None:
+    if rig.pose.get("streak"):  # the star just left the hand
+        x, y = rig.pose["hand"]
+        for dy, reach in ((-2.4, 5.0), (0.0, 7.0), (2.4, 4.0)):
+            c.limb([(x - 1.0, y + dy), (min(39, x + reach), y + dy)], [0.7, 0.3], STAR[2:], contact=0)
+
+
+THROWER = Outfit(
+    {"d": TEAL[0], "T": TEAL[1], "t": TEAL[2], "L": TEAL[3], "r": SCARF[1], "R": SCARF[2], "o": SCARF[3],
+     "k": (12, 24, 38), "n": (30, 34, 60), "N": (48, 54, 88), "W": (232, 255, 246), "E": (20, 60, 84)},
+    THROWER_HEAD,
+    [".TttLT..", "TttttTT.", "drRRRoRr", "dTkWkWk.", "dTnnnnn.", ".dTnnd..", "..ddd..."],
+    eyes={"blink": {8: "dTTdkkkkkkkkkkk.", 9: "dTTTdkWWkkkWWkk."}, "glance": {8: "dTTdkEWWkkEWWkk."}},
+    eyes_low={"blink": {3: "dTknknk."}},
+    suit=TEAL, suit_far=TEAL_FAR, legs=NAVY, legs_far=NAVY[:3], wrap=TEAL, wrap_far=TEAL_FAR, boot=NAVY,
+    boot_far=NAVY[:3], hand=NAVY[1:], collar=None, sash=SCARF, neck=TEAL, chest=thrower_sash, front=thrower_front,
+)  # fmt: skip
+
+
+def thrower(c: Canvas, p: dict) -> None:
+    ninja(c, p, THROWER)
+
+
+def thrower_poses() -> dict:
     idle = []
-    for i, b in enumerate(IDLE_BOB):
-        eye = "blink" if i == 11 else "viewer" if 4 <= i <= 6 else "fwd"
-        idle.append(thrower_frame("stand", b, [0, 0, 1, 1][(i // 2) % 4], "side", eye, 0, i % 2, (i // 4) % 2))
-    run = [
-        thrower_frame(leg, WALK_BOB[i], 1 + i % 2, "raised", "fwd", 0, None, i % 2) for i, leg in enumerate(WALK_CYCLE)
-    ]
-    # the throw: 24 frames standing (THROW_PAUSE), 4 frames of 6, played once
+    for i in range(16):
+        t = TAU * i / 16
+        breath = 0.5 - 0.5 * math.cos(2 * t)
+        idle.append(
+            dict(
+                hip=(18.2, 33.4 + 0.5 * breath), lean=-2.0, near=(15.8, 41.6), far=(22.4, 41.4),
+                hand=(30.0, 21.0 + 0.5 * breath), elbow=1.0, far_hand=(24.4, 31.0 + 0.8 * breath), tilt=0,
+                tails=(58 + 9 * math.sin(2 * t), 14.0, 2.0, 2 * t), nod=(0, 0.6 * breath),
+                eyes="blink" if i in (4, 11) else "glance" if i in (6, 7, 8) else "open",
+            )
+        )  # fmt: skip
+    run = []
+    for i in range(8):
+        m = march(i, 6.8, 6.0)
+        run.append(
+            dict(
+                m, hip=(17.8, 32.8 + m["bob"]), lean=6.0, hand=(30.0, 21.0 + 0.5 * m["bob"]), elbow=1.0, tilt=0,
+                far_hand=(22.6 + 5 * m["swing"], 29.6), tails=(84, 15.0, 2.4, 2 * m["ph"]),
+            )
+        )  # fmt: skip
+    wide = dict(near=(12.6, 41.6), far=(25.6, 41.4), tilt=3)
     shoot = [
-        thrower_frame("a_contact", 0, 2, "release", "fwd", 1, None, 1, True),
-        thrower_frame("a_contact", 1, 2, "forward", "fwd", 1, None, 1),
-        thrower_frame("a_down", 1, 1, "low", "fwd", 1, None, 0),
-        thrower_frame("stand", 0, 0, "half", "fwd", 0, None, 0),
-    ]
+        dict(wide, hip=(19.0, 33.8), lean=16, hand=(33.4, 20.6), elbow=1.0, far_hand=(13.0, 30.0),
+             tails=(96, 15, 2.4, 0.5), streak=1),
+        dict(wide, hip=(19.4, 34.2), lean=21, hand=(33.8, 28.0), far_hand=(11.6, 29.0), tails=(92, 15, 2.4, 1.8)),
+        dict(wide, hip=(19.0, 34.0), lean=17, hand=(29.0, 34.4), far_hand=(14.0, 31.0), tails=(78, 14, 2.2, 3.0)),
+        dict(near=(15.8, 41.6), far=(22.6, 41.4), hip=(18.4, 33.6), lean=5, hand=(27.6, 28.6),
+             far_hand=(23.0, 31.4), tails=(64, 14, 2.0, 4.2)),
+    ]  # fmt: skip
     return {"idle": idle, "run": run, "shoot": shoot}
 
 
-KINDS = {"patrol": patrol, "turret": turret, "chaser": chaser, "jumper": jumper, "thrower": thrower}
-ACTIONS = ("idle", "run", "alert", "shoot")
+KINDS = {
+    "patrol": (patrol, patrol_poses), "turret": (turret, turret_poses), "chaser": (chaser, chaser_poses),
+    "jumper": (jumper, jumper_poses), "thrower": (thrower, thrower_poses),
+}  # fmt: skip
 
 
-def frame_name(action: str, i: int) -> str:
-    # the original enemy's naming: idle two digits, run one
-    return f"{i}.png" if action == "run" else f"{i:02d}.png"
-
-
-def write_all() -> list[str]:
-    written = []
-    for kind, make in KINDS.items():
-        anims = make()
-        for action in ACTIONS:
-            folder = os.path.join(ENEMY_DIR, kind, action)
-            if os.path.isdir(folder):  # no stale frames from an older set
-                for name in os.listdir(folder):
-                    if name.endswith(".png"):
-                        os.remove(os.path.join(folder, name))
-                if action not in anims:
-                    os.rmdir(folder)
-            if action not in anims:
-                continue
-            os.makedirs(folder, exist_ok=True)
-            for i, img in enumerate(anims[action]):
-                path = os.path.join(folder, frame_name(action, i))
-                img.save(path)
-                written.append(path)
-        spawner = anims["idle"][0].crop((4, 3, 10, 18))
-        out = os.path.join(IMG_DIR, "tiles", "spawners", f"{SPAWNER_VARIANT[kind]}.png")
-        spawner.save(out)
-        written.append(out)
-    return written
-
-
-def make_preview(path: str, scale: int = 6) -> None:
-    """Every kind's animations, one row per kind and action (gunner first),
-    on a mid-gray."""
-    gunner = {}
-    for a in ("idle", "run"):
-        folder = os.path.join(ENEMY_DIR, a)
-        gunner[a] = [Image.open(os.path.join(folder, n)).convert("RGB") for n in sorted(os.listdir(folder))]
-    sets = [gunner] + [make() for make in KINDS.values()]
-    rows = [anims[a] for anims in sets for a in ACTIONS if a in anims]
-    cols = max(len(r) for r in rows)
-    cw, ch = (W + 2) * scale, (H + 2) * scale
-    sheet = Image.new("RGB", (cols * cw, len(rows) * ch), (92, 96, 112))
-    for r, frames in enumerate(rows):
-        for i, frame in enumerate(frames):
-            f = frame.convert("RGBA")
-            f.putdata([(0, 0, 0, 0) if p[:3] == CLEAR else p for p in f.getdata()])
-            big = f.resize((W * scale, H * scale), Image.NEAREST)
-            sheet.paste(big, (i * cw, r * ch), big)
-    sheet.save(path)
+def frames(kind: str, scale: float) -> dict[str, list[Image.Image]]:
+    draw, poses = KINDS[kind]
+    out: dict[str, list[Image.Image]] = {}
+    for action, steps in poses().items():
+        out[action] = []
+        for i, pose in enumerate(steps):
+            c = Canvas(scale)
+            draw(c, dict(pose, anim=action, i=i, n=len(steps)))
+            out[action].append(c.image())
+    return out
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--only", nargs="*", choices=KINDS, default=None)
     ap.add_argument("--preview", default=None, help="write a montage of all frames here instead")
+    ap.add_argument("--low", action="store_true", help="preview at one pixel per game pixel")
     args = ap.parse_args()
     if args.preview:
-        make_preview(args.preview)
-        print(f"preview saved: {args.preview}")
+        rows = {f"{k} {a}": f for k in args.only or KINDS for a, f in frames(k, 0.5 if args.low else 1).items()}
+        sheet(rows, 6 if args.low else 3).save(args.preview)
         return
-    print(f"wrote {len(write_all())} images")
+    for kind in args.only or KINDS:
+        for root, scale in ((HIGH, 1.0), (LOW, 0.5)):
+            drawn = frames(kind, scale)
+            for action, images in drawn.items():
+                for i, image in enumerate(images):
+                    # as the gunner's: idle two digits, run one
+                    name = f"{i}.png" if action == "run" else f"{i:02d}.png"
+                    write(image, root, os.path.join("entities", "enemy", kind, action, name))
+            if root == LOW:
+                write(drawn["idle"][0].crop((7, 7, 13, 22)), LOW, f"tiles/spawners/{SPAWNER_VARIANT[kind]}.png")
 
 
 if __name__ == "__main__":
