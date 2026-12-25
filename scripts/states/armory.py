@@ -7,7 +7,7 @@ from typing import Sequence
 
 import pygame
 
-from scripts import gpu_renderer
+from scripts import gpu_renderer, hd
 
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
@@ -311,7 +311,8 @@ class ArmoryState(State):
         from scripts.item_fx import image
         from scripts.skin_preview import _load_frames
 
-        key = (name, self.settings.selected_skin if name == "Default" else 0)
+        fine = bool(self.settings.hd_graphics)
+        key = (name, self.settings.selected_skin if name == "Default" else 0, fine)
         if key in self._icons:
             return self._icons[key]
         img = None
@@ -324,7 +325,8 @@ class ArmoryState(State):
             img = image(ITEM_ICONS[name])
         if img is not None:
             scale = max(1, min(2, self.ICON_SIZE // max(1, max(img.get_size()))))
-            img = pygame.transform.scale(img, (img.get_width() * scale, img.get_height() * scale))
+            size = (img.get_width() * scale, img.get_height() * scale)
+            img = hd.twin(img) if fine and scale == hd.DENSITY else pygame.transform.scale(img, size)
         self._icons[key] = img
         return img
 
@@ -608,7 +610,7 @@ class ArmoryState(State):
         # Title + stock / upgrade level pips
         from scripts.collectableManager import MAX_UPGRADE_LEVEL, UPGRADE_PERKS
 
-        y = stage_rect.bottom + 14
+        y = stage_rect.bottom + 20
         UI.draw_text_with_outline(surface, UI.get_font(22), title, card.centerx, y, TEXT_PRIMARY, center=True, scale=2)
         y += 24
 

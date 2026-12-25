@@ -1,39 +1,25 @@
-"""Deep detail: what Tilemap.render draws into big blocks of ground.
+"""Deep detail: what lies buried in big blocks of ground.
 
-Depth shading and the 16x16 tile details (scripts/dressing.py,
-tools/gen_tile_detail.py) work at the scale of one tile, so a block of
-ground many tiles wide still reads as one plate. Two things give its inside
-a structure bigger than a tile, with no map placing anything:
-
-- **Strata**: the ground's geology (layers of lighter and darker sediment,
-  bedding seams, pebble beds, the world's own grit), from a seamless RGBA
-  tint per tileset that the tiles sample by their position. It fades in
-  from the edges with the depth shading: each tile's corner shades
-  (dressing.Dresser) set its opacity at its corners, smoothly between them,
-  so it never stops on a tile seam.
-- **Features**: sprites of several tiles: boulders, fossils, root networks,
-  crystal veins, coral heads, sunken walls and dark niches, from the
-  tileset's catalog (CATALOG). The ground is cut into cells of CELL x CELL
-  tiles; a hash of the cell decides whether it holds a feature, which one
-  and where, and the feature is drawn only where every tile under it is a
-  plain inside (variant 8) of the same tileset at least its `min_depth`
-  deep, so it never touches an edge, a hazard or another tileset. A
-  feature stays inside its cell with a tile to spare, and keeps GAP tiles
-  from the features of the cells around it; none is the same feature as
-  one of those (by name: two boulders never sit side by side), so the
-  ground varies.
-  Where none of the big ones fits (thin ground: a platform three tiles
-  thick has a single row two deep), the cell takes a small one (`small`:
-  a few pebbles, a bone, a shell, a crystal chip, a piece of root) at one
-  of the places it fits, so every level's ground has some, not only big
-  blocks; the strata show there too, faintly (FADE_FLOOR).
+The inside of the ground is quiet (scripts/ground.py), so a block many tiles
+wide would read as one plate. Here and there it holds a find: a sprite of
+several tiles, a boulder, fossil, root network, crystal vein, coral head, sunken
+wall or dark niche from the tileset's catalog (CATALOG). No map places them:
+the ground is cut into cells of CELL x CELL tiles; a hash of the cell decides
+whether it holds a feature, which one and where, and the feature is drawn only
+where every tile under it is a plain inside (variant 8) of the same tileset at
+least its `min_depth` deep, so it never touches an edge, a hazard or another
+tileset. A feature stays inside its cell with a tile to spare, and keeps GAP
+tiles from the features of the cells around it; none is the same feature as one
+of those (by name: two boulders never sit side by side), so the ground varies.
+Where none of the big ones fits (thin ground: a platform three tiles thick has
+a single row two deep), the cell takes a small one (`small`: a few pebbles, a
+bone, a shell, a crystal chip, a piece of root) at one of the places it fits.
 
 All of it is picked by position, so a level looks the same on every start
 and machine, and none of it is solid or in the physics. Tilemap draws it
 into its render chunks, one tile at a time (a feature as the slice under
-that tile), shaded like the tile (`lit`), so it is drawn once per chunk
-and then cached with it. The sprites come from tools/gen_deep_detail.py
-(data/images/deep/).
+that tile), under the ground's shading, so it is drawn once per chunk and then
+cached with it. The sprites come from tools/gen_ground.py (data/images/deep/).
 """
 
 from __future__ import annotations
@@ -42,7 +28,8 @@ from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts.dressing import dress_hash, gradient
+from scripts import hd
+from scripts.dressing import dress_hash
 
 T = 16
 # Cell size (tiles): at most one feature per cell
@@ -53,20 +40,10 @@ FEATURE_SHARE = 176
 TRIES = 3
 # Least number of tiles between two features
 GAP = 2
-# The strata texture per tileset (tiles): it repeats this often
-STRATA_W = 40
-STRATA_H = 12
-# Strata are drawn from this deep on
-STRATA_MIN_DEPTH = 2
-# How far (in the corner shades' hundredths) below unshaded the strata reach full strength
-FADE_SPAN = 30
-# Strata opacity (of 255) at any shaded corner: the inner row of a platform three tiles
-# thick is shaded only a little (dressing.DEPTH_SHADE), and still shows them
-FADE_FLOOR = 120
 
 
 class Feature(NamedTuple):
-    name: str  # what tools/gen_deep_detail.py draws
+    name: str  # what tools/gen_ground.py draws (a function of that name)
     w: int  # footprint in tiles
     h: int
     min_depth: int  # every tile under it at least this deep (dressing.Dresser.depth)
@@ -132,10 +109,8 @@ CATALOG_H = 3  # height (tiles) of an atlas row: the tallest feature
 VARIANTS = 2  # drawings of each feature: one atlas row each
 TILESETS = tuple(CATALOG)
 
-# Sprites per tileset once loaded: (feature slices, strata texture)
-_SPRITES: Dict[str, Optional[tuple]] = {}
-# Strata tiles: (kind, sx, sy) -> surface
-_STRATA: Dict[tuple, Optional[pygame.Surface]] = {}
+# Feature slices per tileset once loaded
+_SPRITES: Dict[str, Optional[list]] = {}
 
 
 def slot_x(kind: str, index: int) -> int:
@@ -148,10 +123,18 @@ def atlas_size(kind: str) -> Tuple[int, int]:
     return slot_x(kind, len(CATALOG[kind])) * T, VARIANTS * CATALOG_H * T
 
 
-def sprites_for(kind: str) -> Optional[tuple]:
-    """(slices, strata) of `kind`, loaded lazily via AssetManager: slices[v][i][(tx, ty)]
-    is tile (tx, ty) of variant v of feature i, strata the seamless strata texture. None where
-    the tileset has no deep detail or its files are missing."""
+def _slice(atlas: pygame.Surface, x: int, y: int) -> pygame.Surface:
+    """The tile at pixel (x, y) of `atlas`; cut from its HD picture too where it has one."""
+
+    def cut(img: pygame.Surface, k: int) -> pygame.Surface:
+        return img.subsurface((x * k, y * k, T * k, T * k)).copy()
+
+    return hd.derive(cut(atlas, 1), atlas, lambda img: cut(img, 2))
+
+
+def sprites_for(kind: str) -> Optional[list]:
+    """The features of `kind`, loaded lazily via AssetManager: [v][i][(tx, ty)] is tile
+    (tx, ty) of variant v of feature i. None where the tileset has none or its file is missing."""
     if kind in _SPRITES:
         return _SPRITES[kind]
     hit = None
@@ -161,98 +144,21 @@ def sprites_for(kind: str) -> Optional[tuple]:
         am = AssetManager.get()
         try:
             atlas = am.get_image_alpha(f"deep/{kind}.png")
-            strata = am.get_image_alpha(f"deep/{kind}-strata.png")
         except (FileNotFoundError, OSError, pygame.error):
-            atlas = strata = None
-        if atlas is not None and strata is not None and atlas.get_size() == atlas_size(kind):
-            slices = []
+            atlas = None
+        if atlas is not None and atlas.get_size() == atlas_size(kind):
+            hit = []
             for v in range(VARIANTS):
                 y0 = v * CATALOG_H * T
                 row = []
                 for i, f in enumerate(CATALOG[kind]):
                     x0 = slot_x(kind, i) * T
                     row.append(
-                        {
-                            (tx, ty): atlas.subsurface((x0 + tx * T, y0 + ty * T, T, T)).copy()
-                            for tx in range(f.w)
-                            for ty in range(f.h)
-                        }
+                        {(tx, ty): _slice(atlas, x0 + tx * T, y0 + ty * T) for tx in range(f.w) for ty in range(f.h)}
                     )
-                slices.append(row)
-            hit = (slices, strata)
+                hit.append(row)
     _SPRITES[kind] = hit
     return hit
-
-
-def strata_tile(kind: str, x: int, y: int) -> Optional[pygame.Surface]:
-    """The strata texture of `kind` under tile (x, y), None where it is empty there."""
-    sx = x % STRATA_W
-    sy = y % STRATA_H
-    key = (kind, sx, sy)
-    if key in _STRATA:
-        return _STRATA[key]
-    out = None
-    sprites = sprites_for(kind)
-    if sprites is not None:
-        tile = sprites[1].subsurface((sx * T, sy * T, T, T)).copy()
-        if tile.get_bounding_rect(min_alpha=1).w:
-            out = tile
-    _STRATA[key] = out
-    return out
-
-
-# Fade masks by their corners' opacities (in FADE_STEPS steps): few, so kept
-_FADES: Dict[tuple, pygame.Surface] = {}
-FADE_STEPS = 16
-# Opacities by corner shades: as few as dressing.gradient's gradients, and asked for every tile
-_ALPHAS: Dict[tuple, tuple] = {}
-
-
-def fade_alphas(corners: tuple) -> tuple:
-    """The strata's opacity (0..255, in FADE_STEPS steps) at each corner of a tile
-    with these corner shades (dressing.Dresser corners, hundredths): none where a
-    corner is unshaded, FADE_FLOOR where it is shaded at all, full from FADE_SPAN
-    below."""
-    alphas = _ALPHAS.get(corners)
-    if alphas is None:
-        step = 255 / (FADE_STEPS - 1)
-        alphas = _ALPHAS[corners] = tuple(
-            0 if c >= 100 else round(min(255, FADE_FLOOR + (255 - FADE_FLOOR) * (100 - c) / FADE_SPAN) / step) * step
-            for c in corners
-        )
-    return alphas
-
-
-def _fade_mask(alphas: tuple, size: int) -> pygame.Surface:
-    key = (alphas, size)
-    mask = _FADES.get(key)
-    if mask is None:
-        seed = pygame.Surface((2, 2), pygame.SRCALPHA)
-        for (x, y), a in zip(((0, 0), (1, 0), (0, 1), (1, 1)), alphas):
-            seed.set_at((x, y), (255, 255, 255, round(a)))
-        # as dressing.gradient: the middle half of a smoothscaled 2x2 runs corner to corner
-        big = pygame.transform.smoothscale(seed, (size * 2, size * 2))
-        mask = _FADES[key] = big.subsurface((size // 2, size // 2, size, size)).copy()
-    return mask
-
-
-def lit(tile: pygame.Surface, corners: Optional[tuple], fade: bool = False) -> Optional[pygame.Surface]:
-    """`tile` as Tilemap draws it into a render chunk: shaded like the ground under
-    it (dressing.gradient of its corners) and, with `fade`, faded in from the edges
-    (fade_alphas): None where it would not show at all. A new surface each time,
-    not kept: the chunk it is drawn into is what is cached, so the countless mixes
-    of a tile and its corners never pile up in memory."""
-    if corners is None:
-        return None if fade else tile
-    out = tile.copy()
-    if fade:
-        alphas = fade_alphas(corners)
-        if max(alphas) == 0:
-            return None
-        if min(alphas) < 255:
-            out.blit(_fade_mask(alphas, out.get_width()), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    out.blit(gradient(corners, out.get_width()), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-    return out
 
 
 def _weighted(picks, h: int) -> tuple:
@@ -266,10 +172,8 @@ def _weighted(picks, h: int) -> tuple:
 
 
 class DeepPlanner:
-    """Deep detail of one map: `get(x, y, kind)` is (strata, piece) for the plain
-    inside (variant 8) at (x, y): the strata tile (unfaded: see `lit`) and the
-    slice of a feature to draw over it, each None where there is none; None for
-    neither. Cells are
+    """Deep detail of one map: `get(x, y, kind)` is the slice of a feature to draw over
+    the plain inside (variant 8) at (x, y), None where there is none. Cells are
     planned the first time a tile of theirs is asked for, then kept, like the
     Dresser's entries; a new map or an edit in the editor makes a new one."""
 
@@ -393,15 +297,10 @@ class DeepPlanner:
             return variant, index, x0, y0
         return None
 
-    def get(self, x: int, y: int, kind: str) -> Optional[tuple]:
+    def get(self, x: int, y: int, kind: str) -> Optional[pygame.Surface]:
         sprites = sprites_for(kind)
         if sprites is None:
             return None
-        depth = self.dresser.depth(x, y)
-        if depth < STRATA_MIN_DEPTH:
-            return None
-        strata = strata_tile(kind, x, y)
-        piece = None
         cell = (x // CELL, y // CELL, kind)
         plan: Any = self._cells.get(cell, False)
         if plan is False:
@@ -410,7 +309,5 @@ class DeepPlanner:
             variant, index, x0, y0 = plan
             f = CATALOG[kind][index]
             if x0 <= x < x0 + f.w and y0 <= y < y0 + f.h:
-                piece = sprites[0][variant][index][(x - x0, y - y0)]
-        if strata is None and piece is None:
-            return None
-        return strata, piece
+                return sprites[variant][index][(x - x0, y - y0)]
+        return None

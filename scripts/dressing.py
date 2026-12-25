@@ -13,7 +13,7 @@ straight lines. Two things break them up, with no map placing anything:
   islands, pebbles on stone, cacti and bones in the desert, rocks on Mars,
   weed and coral on the reef); under some of those with air below, one
   hangs (roots and vines, stalactites, kelp). The sprites come from
-  tools/gen_dressing.py (data/images/dressing/) and from the decor sprites
+  tools/gen_small_decor.py (data/images/dressing/) and from the decor sprites
   (data/images/tiles/decor/), picked by a hash of the tile's position, so
   a level looks the same on every start and machine. This module says
   which sprite a tile would get (`top_pick_at`, `under_pick_at`,
@@ -33,6 +33,8 @@ import os
 from typing import Dict, Optional, Tuple
 
 import pygame
+
+from scripts import hd
 
 DRESSING_DIR = os.path.join("data", "images", "dressing")
 DECOR_DIR = os.path.join("data", "images", "tiles", "decor")
@@ -61,8 +63,6 @@ TILESETS = tuple(DECOR_TOP)
 
 # Sprites by tileset once loaded lazily per tileset: (tops, unders, decor)
 _SPRITES: Dict[str, Tuple[list, list, list]] = {}
-# Shaded copies: (id(image), corners) -> (image, shaded copy)
-_SHADED: Dict[tuple, Tuple[pygame.Surface, pygame.Surface]] = {}
 # Corner shades by the depths of a 3x3 block of tiles (Dresser._corners)
 _CORNERS: Dict[int, Optional[tuple]] = {}
 # Shade gradients (multiply surfaces) by corners and size
@@ -281,9 +281,11 @@ def _strip(rel_path: str) -> list:
         return []
     out = []
     for i in range(sheet.get_width() // 16):
-        frame = sheet.subsurface((i * 16, 0, 16, 16)).copy()
-        frame.set_colorkey((0, 0, 0))
-        out.append(frame)
+
+        def cut(picture: pygame.Surface, k: int = hd.DENSITY, i: int = i) -> pygame.Surface:
+            return picture.subsurface((i * 16 * k, 0, 16 * k, 16 * k)).copy()
+
+        out.append(hd.derive(cut(sheet, 1), sheet, cut))
     return out
 
 
@@ -379,22 +381,6 @@ def gradient(corners: tuple, size: int = 16) -> pygame.Surface:
         seed.set_at((1, 0), (tr, tr, tr))
         seed.set_at((0, 1), (bl, bl, bl))
         seed.set_at((1, 1), (br, br, br))
-        # smoothscale puts the seed's pixel centers at a quarter and three
-        # quarters of the way: the middle half runs from corner to corner
-        big = pygame.transform.smoothscale(seed, (size * 2, size * 2))
-        grad = _GRADIENTS[(corners, size)] = big.subsurface((size // 2, size // 2, size, size)).copy()
+        # smoothscale runs from the seed's first pixel to its last, so from corner to corner
+        grad = _GRADIENTS[(corners, size)] = pygame.transform.smoothscale(seed, (size, size))
     return grad
-
-
-def shaded(image: pygame.Surface, corners: Optional[tuple]) -> pygame.Surface:
-    """`image` darkened by the gradient of `corners` (cached; the image itself
-    unchanged). None: the image as it is."""
-    if corners is None:
-        return image
-    key = (id(image), corners)
-    hit = _SHADED.get(key)
-    if hit is None or hit[0] is not image:
-        out = image.copy()
-        out.blit(gradient(corners, image.get_width()), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        hit = _SHADED[key] = (image, out)  # holding the image keeps its id from being reused
-    return hit[1]

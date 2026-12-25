@@ -25,7 +25,23 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 - **WebKit** (a `WKWebView`, the engine of Safari) draws it correctly, 6-7 ms a frame off and on; its clock only counts whole milliseconds.
 - **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. Shortly after a level starts, images it has not drawn leave the GPU (`GPUContext.trim`).
 
+## Art drawn at 2x
+**Branch:** `add/hd-art`. All of the world is drawn by scripts, each picture at two densities; no art from elsewhere.
+
+- **`data/images_hd/`** mirrors `data/images/` at twice the size. Where a file is there, it is the twin of the plain image (`hd.drawn`), everything else keeps its Scale2x twin. Images made from others at run time (mirrored, bent, cut from a sheet, dash ghosts, white flashes, boots) make their twin from the drawn one (`hd.derive`); pictures drawn in code are drawn again at 2x (`hd.painted`).
+- **One style:** ramps of five or six tones that shift in hue, light from above, dark outlines on what matters for play. Detail belongs to figures, edges and surfaces; large inner areas and the backdrops stay calm, so the figures stand out.
+- **Figures** (`tools/gen_figures.py`, `gen_skins.py`, `gen_enemy_art.py`): a posed skeleton per frame, drawn as shaded shapes at 40x44, and from the same poses at 20x22 for HD off and the software renderer. A head is a third of the figure, as in the first sprites; a larger one reads as chibi. The hitboxes did not change.
+- **Coins** stay the original square ones with their Scale2x twin.
+- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles per kind, looked up by position, and edges laid over it wherever a tile meets the air. It is drawn into the render chunks, so a finished chunk costs what it did before.
+- **Plants, crystals, lanterns** (`scripts/plants.py`, `tools/gen_plants.py`): one upright picture each; bending moves its rows sideways.
+- **Ruins** (`scripts/ruins.py`, `tools/gen_ruins.py`): a sheet per world with pillars, walls, an arch and a landmark, drawn into chunks behind the level.
+- **Backdrops** (`tools/gen_backdrops.py`): sky, two or three tileable strips and clouds per world. Those of the sky islands come from `tools/gen_sky_art.py`, their pillars and ruins from `tools/gen_shrine_art.py`.
+- **Weapons, gear, traps, small decor, water, particles**: `tools/gen_pixel_art.py`, `gen_hazard_art.py`, `gen_small_decor.py`.
+
+**Against the version before the new art** (M1, medians): frames take as long in the desktop window (p50 within 0.05 ms, p99 with HD up to 0.25 ms more) and in Chromium (p50 within 0.1 ms), a level's first frames too (desktop 28 ms, Chromium 60-100 ms). With HD on, the game needs 35-70 MB more memory (308-344 instead of 272 MB after four worlds); with HD off no more than before. The web build is 11.8 instead of 10.0 MB. The big backdrops are read while the level loads on the desktop, but in the first drawn frame in the browser, where the loading frame is the longer one (`Atmosphere.read_fine_art`).
+
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
-- Lettering, menus and the figures in them stay as they were.
+- Lettering, menu panels and the logo stay as they were.
+- Not redrawn yet: the Shadow Duel arenas. The trailer and the pictures in `docs/media/` show the old art.
 - Measured on one Apple M1 only. Windows, Linux, Firefox, phones and integrated Intel graphics are open.

@@ -119,7 +119,7 @@ def test_each_kind_has_its_own_character(game):
             continue
         for action in ("idle", "run"):
             frames = game.assets[f"enemy/{kind}/{action}"].images
-            assert all(img.get_size() == (14, 18) for img in frames)
+            assert all(img.get_size() == (20, 22) for img in frames)
             assert len({_pixels(img) for img in frames}) > 1, f"{kind} {action} does not move"
         first = _pixels(game.assets[f"enemy/{kind}/idle"].images[0])
         assert first not in gunner and first not in seen  # not a copy of another kind

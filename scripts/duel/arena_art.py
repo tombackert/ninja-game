@@ -25,7 +25,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import gpu_renderer, hd
+from scripts import gpu_renderer, hd, plants
 from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX, TILE_SIZE, get_arena
 from scripts.lighting import DASH_GLOW_COLORS, radial_glow
 
@@ -503,16 +503,12 @@ def _bake_moonlit_dojo(am: object) -> Tuple[pygame.Surface, List[_LightAnchor]]:
     _draw_stone_toro(surf, _wx(2 * TILE_SIZE + 6), floor_y)
     _draw_stone_toro(surf, _wx(22 * TILE_SIZE - 6), floor_y)
 
-    # Tinted pixel-art trees from Ninja Game's own large_decor sprites behind the outer flanks
-    try:
-        tree_imgs = am.get_image_frames("tiles/large_decor")  # type: ignore[attr-defined]
-        if len(tree_imgs) > 2:
-            tree = tree_imgs[2].copy()
-            tree.fill((118, 134, 178), special_flags=pygame.BLEND_RGB_MULT)
-            for tx in (32, 320):
-                surf.blit(tree, (_wx(tx), floor_y - tree.get_height() + 2))
-    except Exception:
-        pass
+    # The game's own trees, dimmed by the night, behind the outer flanks
+    foot = plants.CELLS["tree"]
+    for variant, tx in enumerate((48, 336)):
+        tree = plants.art("tree-sky", "tree", variant).copy()
+        tree.fill((118, 134, 178), special_flags=pygame.BLEND_RGB_MULT)
+        surf.blit(tree, (_wx(tx) - foot.ax, floor_y - foot.ay + 1))
 
     # Outer dark architectural frame outside the arena walls (so 16px margin looks intentional)
     frame_col = (10, 14, 28)

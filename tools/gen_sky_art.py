@@ -302,7 +302,7 @@ def main() -> None:
         for i, draw in enumerate((strip_far, strip_sea, strip_near)):
             path = f"parallax/{sky.name}/{i}.png"
             save(path, W, HEIGHTS[i], lambda cv, d=draw, s=sky: d(cv, s))
-            # The coarse one is as coarse as the other worlds' (gen_parallax.py): blocks of 2x2 px
+            # The coarse one is as coarse as the other worlds' (gen_backdrops.py): blocks of 2x2 px
             blocks = Canvas(W, HEIGHTS[i], 0.5)
             draw(blocks, sky)
             blocks.image().resize((W, HEIGHTS[i]), 0).save(os.path.join(LOW, path), optimize=True)

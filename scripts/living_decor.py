@@ -4,10 +4,9 @@ The decor plan (scripts/decor.py) says where trees, crystal groups, torches
 and lanterns stand. This module draws them and keeps them moving, in the
 manner of the reactive foliage (scripts/foliage.py):
 
-- **Pixel art baked here**, in the palette of the world: every tree is a
-  trunk and a shaded crown, pre-baked in BEND_STEPS sway states; crystal
-  groups in a resting and two flashing states; stone lanterns in two
-  flicker states. Nothing comes from a PNG.
+- **Drawn sprites** in the palette of the world (tools/gen_plants.py,
+  scripts/plants.py): every tree in BEND_STEPS sway states, crystal groups
+  resting and in two flashing states, lanterns in two flicker states.
 - **Trees** sway in the wind and swing on a spring-damper when someone runs
   through them; a dash shakes the crown and knocks a burst of leaves loose.
 - **Leaves** come loose from the crowns now and then, flutter down with the
@@ -30,7 +29,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import decor
+from scripts import decor, plants
 from scripts.dressing import dress_hash
 
 VIEW_W, VIEW_H = 640, 360
@@ -64,40 +63,13 @@ CROWNS: Dict[str, Tuple[_RGB, ...]] = {
     "desert": ((34, 38, 30), (54, 70, 38), (86, 106, 46), (126, 144, 62), (172, 182, 94)),
     "mars": ((38, 16, 42), (72, 28, 62), (112, 46, 82), (160, 76, 102), (210, 126, 130)),
 }
-BARK: Dict[str, Tuple[_RGB, ...]] = {
-    # outline, shadow, bark, lit bark
-    "sky": ((44, 22, 24), (70, 33, 31), (98, 53, 48), (148, 85, 66)),
-    "desert": ((52, 34, 26), (84, 58, 40), (116, 84, 56), (160, 122, 82)),
-    "mars": ((32, 18, 32), (56, 34, 50), (84, 54, 70), (122, 84, 98)),
-}
-# The Japanese cherry tree in full bloom: its petals and its dark, gnarled wood
+# The Japanese cherry tree in full bloom: its petals
 SAKURA_CROWN: Tuple[_RGB, ...] = ((86, 36, 66), (150, 70, 108), (210, 120, 156), (240, 172, 198), (255, 224, 236))
-SAKURA_BARK: Tuple[_RGB, ...] = ((30, 20, 26), (54, 36, 42), (80, 56, 60), (116, 86, 88))
 BLOSSOM = ((226, 128, 164), (250, 196, 214))
 
-CRYSTALS: Dict[str, Tuple[_RGB, ...]] = {
-    # outline, dark facet, light facet, highlight
-    "cyan": ((18, 58, 84), (34, 126, 170), (92, 204, 238), (206, 250, 255)),
-    "amethyst": ((50, 24, 86), (104, 56, 164), (166, 116, 232), (236, 212, 255)),
-    "teal": ((12, 62, 64), (28, 144, 134), (86, 226, 206), (210, 255, 246)),
-}
-CRYSTAL_ROCK: Dict[str, Tuple[_RGB, ...]] = {
-    "mars": ((70, 30, 24), (110, 50, 34), (150, 76, 48)),
-    "cave": ((36, 38, 48), (58, 62, 76), (86, 92, 108)),
-    "deep": ((20, 42, 52), (34, 66, 76), (54, 96, 104)),
-}
 # What glows in each world: the crystal palette and its light color
 CRYSTAL_OF_WORLD = {"mars": "cyan", "deep": "teal"}  # the caves mix cyan and amethyst
 CRYSTAL_LIGHTS = {"cyan": (72, 232, 255), "amethyst": (186, 124, 255), "teal": (76, 228, 220)}
-
-STONE: Dict[str, Tuple[_RGB, ...]] = {
-    "sky": ((52, 56, 66), (88, 94, 104), (128, 134, 142), (170, 174, 178)),
-    "desert": ((92, 66, 44), (136, 102, 66), (178, 142, 96), (214, 186, 136)),
-    "mars": ((70, 34, 30), (112, 56, 42), (156, 86, 60), (196, 128, 92)),
-}
-FLAME = ((236, 124, 46), (255, 190, 92), (255, 236, 170))
-
-_BAYER = ((0.0, 0.5), (0.75, 0.25))
 
 
 def _px(surf: pygame.Surface, x: int, y: int, col) -> None:
@@ -105,32 +77,13 @@ def _px(surf: pygame.Surface, x: int, y: int, col) -> None:
         surf.set_at((x, y), col)
 
 
-def _lerp(a: _RGB, b: _RGB, t: float) -> _RGB:
-    return (round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t), round(a[2] + (b[2] - a[2]) * t))
-
-
 # ---------------------------------------------------------------------------
 # Trees
 # ---------------------------------------------------------------------------
 
-TREE_W, TREE_H = 56, 54
-TREE_AX, TREE_AY = 28, 53  # where the trunk meets the ground
+TREE_W, TREE_H, TREE_AX, TREE_AY = plants.CELLS["tree"]  # (the anchor: where the trunk meets the ground)
 TREE_VARIANTS = 4
 SAKURA = 3  # the cherry tree: the sky's only
-
-# Lazy pure-Python flat lookup tables for zero-NumPy pixel-exact tree baking
-_TREE_COMMON: Optional[Tuple[List[bool], List[bool], List[float], List[bool]]] = None
-
-
-def _tree_common_tables() -> Tuple[List[bool], List[bool], List[float], List[bool]]:
-    global _TREE_COMMON
-    if _TREE_COMMON is None:
-        h37 = [bool(dress_hash(x, y, 37) & 1) for y in range(TREE_H) for x in range(TREE_W)]
-        h29 = [(dress_hash(x, y, 29) & 0xF) == 0 for y in range(TREE_H) for x in range(TREE_W)]
-        bayer = [_BAYER[y & 1][x & 1] * 0.5 - 0.25 for y in range(TREE_H) for x in range(TREE_W)]
-        parity = [bool((x + y) & 1) for y in range(TREE_H) for x in range(TREE_W)]
-        _TREE_COMMON = (h37, h29, bayer, parity)
-    return _TREE_COMMON
 
 
 class _TreeShape:
@@ -165,24 +118,6 @@ class _TreeShape:
         # Branches: (height on the trunk, end x, end y, thickness), ending inside a clump
         self.crown_top = min(by - r for _bx, by, r in blobs)
         self.crown_base = max(by + r for _bx, by, r in blobs)
-        # Precomputed flat pure-Python hash tables for this variant (bend-independent, zero NumPy)
-        cell_lum: List[float] = []
-        cell_gap: List[bool] = []
-        h41: List[bool] = []
-        h31_keep: List[bool] = []
-        for y in range(TREE_H):
-            yy = y >> 1
-            ysh = yy & 1
-            for x in range(TREE_W):
-                c = dress_hash((x + ysh) >> 1, yy, 11 + variant)
-                cell_lum.append(((c & 0xFF) / 255.0 - 0.5) * 0.46)
-                cell_gap.append(((c >> 8) & 7) == 0)
-                h41.append((dress_hash(x, y, 41 + variant) & 7) == 0)
-                h31_keep.append((dress_hash(x, y, 31 + variant) & 7) != 0)
-        self._cell_lum = cell_lum
-        self._cell_gap = cell_gap
-        self._h41 = h41
-        self._h31_keep = h31_keep
 
     def leaves_box(self) -> Tuple[int, int, int, int]:
         """Where its leaves come loose, relative to the anchor: the crown's lower half."""
@@ -209,220 +144,13 @@ def tree_sprite(world: str, variant: int, step: int, flip: bool) -> pygame.Surfa
     hit = _TREES.get(key)
     if hit is None:
         if flip:
-            hit = pygame.transform.flip(tree_sprite(world, variant, -step, False), True, False)
+            hit = plants.mirrored(tree_sprite(world, variant, -step, False))
         else:
-            hit = _bake_tree(key[0], key[1], step / BEND_HALF_STEPS)
+            reach, tall = step / BEND_HALF_STEPS * 3.4, float(-tree_shape(key[1]).crown_top)
+            img = plants.art(f"tree-{key[0]}", "tree", key[1])
+            hit = plants.swayed(img, TREE_AY, lambda up: reach * (up / tall) ** 1.6)
         _TREES[key] = hit
     return hit
-
-
-def _bake_tree(world: str, variant: int, bend: float) -> pygame.Surface:
-    shape = tree_shape(variant)
-    crown = SAKURA_CROWN if shape.sakura else CROWNS[world]
-    bark = SAKURA_BARK if shape.sakura else BARK[world]
-    w_px, h_px = TREE_W, TREE_H
-    ax, ay = TREE_AX, TREE_AY
-    buf = bytearray(w_px * h_px * 4)
-    span = float(shape.crown_base - shape.crown_top)
-    inv_top = 1.0 / float(-shape.crown_top)
-    bend34 = bend * 3.4
-    sqrt = math.sqrt
-    crown_top = shape.crown_top
-    shifts = [bend34 * (((ay - y) * inv_top) ** 1.6) if y < ay else 0.0 for y in range(h_px)]
-
-    def put(x: int, y: int, col: _RGB) -> None:
-        if 0 <= x < w_px and 0 <= y < h_px:
-            o = (y * w_px + x) << 2
-            buf[o] = col[0]
-            buf[o + 1] = col[1]
-            buf[o + 2] = col[2]
-            buf[o + 3] = 255
-
-    # 1. Trunk: flared roots, bark lit from the left, grooves and a knot
-    knot = round(shape.trunk_h * 0.42)
-    lean = shape.lean
-    for i in range(shape.trunk_h + 1):
-        t = i / shape.trunk_h
-        half = shape.base_half + (shape.top_half - shape.base_half) * t**0.6
-        if i < 4:
-            half += (4 - i) ** 1.4 * 0.55  # roots spread into the ground
-        yi = ay - i
-        cx = ax + lean * i + (shifts[yi] if 0 <= yi < h_px else bend34 * max(0.0, i * inv_top) ** 1.6)
-        x0, x1 = round(cx - half), round(cx + half)
-        wdt = max(2, x1 - x0)
-        for x in range(x0, x0 + wdt):
-            k = x - x0
-            if k == 0 or k == wdt - 1:
-                col = bark[0]
-            else:
-                u = (k + 0.5) / wdt
-                v = 3.5 - u * 2.7
-                rel = round(x - cx)
-                g = dress_hash(rel + 64, (i + rel * 3) // 4, 5 + variant)
-                if g & 3 == 0:
-                    v -= 1.1  # a groove in the bark
-                elif g & 7 == 1:
-                    v += 0.7  # a ridge catching light
-                col = bark[max(1, min(3, round(v + _BAYER[i & 1][x & 1] * 0.6 - 0.3)))]
-            put(x, yi, col)
-        if i == knot:
-            kx = round(cx + 0.5)
-            put(kx, yi, bark[0])
-            put(kx + 1, yi, bark[0])
-            put(kx, yi - 1, bark[3])
-    # Branches, thick near the trunk: bark on top, shadow beneath
-    for h0, ex, ey, thick in shape.branches:  # (height on the trunk, end x, end y, thickness)
-        yi0 = ay - h0
-        bx0 = lean * h0 + (shifts[yi0] if 0 <= yi0 < h_px else bend34 * max(0.0, h0 * inv_top) ** 1.6)
-        by0 = -h0
-        n = max(1, round(max(abs(ex - bx0), abs(ey - by0))))
-        for j in range(n + 1):
-            t = j / n
-            ry = by0 + (ey - by0) * t
-            sh = bend34 * ((-ry) * inv_top) ** 1.6 if ry < 0 else 0.0
-            x = round(ax + bx0 + (ex - bx0) * t + sh * t)
-            y = round(ay + ry)
-            w = thick if t < 0.6 else 1
-            for d in range(w):
-                put(x, y - d, bark[2] if d == w - 1 else bark[1])
-            put(x, y + 1, bark[0])
-
-    # 2. Crown: iterate circle chords per blob into flat 1D buffers (pure Python, pixel-exact)
-    n_px = w_px * h_px
-    best_d = [-1.0] * n_px
-    second_d = [-1.0] * n_px
-    best_nx = [0.0] * n_px
-    best_ny = [0.0] * n_px
-    hit_indices: List[int] = []
-    min_y_lim = max(0, ay + crown_top - 2)
-    max_y_lim = min(h_px - 1, ay + shape.crown_base + 2)
-
-    for bx, by, r in shape.blobs:
-        r2 = r * r
-        inv_r = 1.0 / r
-        y0 = max(min_y_lim, ay + by - r)
-        y1 = min(max_y_lim, ay + by + r)
-        for y in range(y0, y1 + 1):
-            dy = (y - ay) - by
-            rem = r2 - dy * dy
-            if rem < 0:
-                continue
-            dx_max = sqrt(rem)
-            cx_f = ax + shifts[y] + bx
-            x0 = max(0, math.ceil(cx_f - dx_max))
-            x1 = min(w_px - 1, math.floor(cx_f + dx_max))
-            row = y * w_px
-            ny = dy * inv_r
-            for x in range(x0, x1 + 1):
-                dx = x - cx_f
-                d2 = dx * dx + dy * dy
-                if d2 > r2:
-                    continue
-                depth = 1.0 - sqrt(d2) * inv_r
-                idx = row + x
-                bd = best_d[idx]
-                if bd < 0.0:
-                    best_d[idx] = depth
-                    best_nx[idx] = dx * inv_r
-                    best_ny[idx] = ny
-                    hit_indices.append(idx)
-                elif depth > bd:
-                    second_d[idx] = bd
-                    best_d[idx] = depth
-                    best_nx[idx] = dx * inv_r
-                    best_ny[idx] = ny
-                elif depth > second_d[idx]:
-                    second_d[idx] = depth
-
-    cell_lum = shape._cell_lum
-    cell_gap = shape._cell_gap
-    h41 = shape._h41
-    h31_keep = shape._h31_keep
-    lum_arr = [0.0] * n_px
-    for idx in hit_indices:
-        ry_i = (idx // w_px) - ay
-        lum = 0.6 - 0.5 * (best_nx[idx] * 0.55 + best_ny[idx] * 0.8)
-        t_bot = (ry_i - crown_top) / span - 0.4
-        if t_bot > 0.0:
-            lum -= 0.42 * t_bot
-        sd = second_d[idx]
-        if sd >= 0.0:
-            diff = best_d[idx] - sd
-            if diff < 0.14:
-                lum -= 0.4 * (1.0 - diff / 0.14)  # the crease where two clumps meet
-        lum += cell_lum[idx]
-        if cell_gap[idx] and best_d[idx] > 0.2:
-            lum -= 0.45  # a gap between the leaves, the shade within
-        lum_arr[idx] = lum
-
-    # Single leaves sticking out of the rim (sorted so overwrites match exact (y, x) order)
-    hit_indices.sort()
-    c0, c1 = crown[0], crown[1]
-    for idx in hit_indices:
-        x = idx % w_px
-        col = c1 if lum_arr[idx] > 0.55 else c0
-        if x + 1 < w_px:
-            nb = idx + 1
-            if best_d[nb] < 0.0 and h41[nb]:
-                o = nb << 2
-                buf[o] = col[0]
-                buf[o + 1] = col[1]
-                buf[o + 2] = col[2]
-                buf[o + 3] = 255
-        if x > 0:
-            nb = idx - 1
-            if best_d[nb] < 0.0 and h41[nb]:
-                o = nb << 2
-                buf[o] = col[0]
-                buf[o + 1] = col[1]
-                buf[o + 2] = col[2]
-                buf[o + 3] = 255
-        if idx >= w_px:
-            nb = idx - w_px
-            if best_d[nb] < 0.0 and h41[nb]:
-                o = nb << 2
-                buf[o] = col[0]
-                buf[o + 1] = col[1]
-                buf[o + 2] = col[2]
-                buf[o + 3] = 255
-
-    h37, h29, bayer, parity = _tree_common_tables()
-    blossom = shape.blossom
-    for idx in hit_indices:
-        x = idx % w_px
-        edge = (
-            x == 0
-            or x == w_px - 1
-            or idx < w_px
-            or idx >= n_px - w_px
-            or best_d[idx + 1] < 0.0
-            or best_d[idx - 1] < 0.0
-            or best_d[idx + w_px] < 0.0
-            or best_d[idx - w_px] < 0.0
-        )
-        lum = lum_arr[idx]
-        if edge:
-            if not h31_keep[idx]:
-                continue  # a notch: the rim is leaves, not a line
-            col = c0 if (lum < 0.85 or parity[idx]) else c1
-        else:
-            ci = round(lum * 4.0 + bayer[idx])
-            if ci < 0:
-                ci = 0
-            elif ci > 4:
-                ci = 4
-            if ci == 4 and h37[idx]:
-                ci = 3  # highlights only here and there
-            col = crown[ci]
-            if blossom and ci >= 3 and h29[idx]:
-                col = BLOSSOM[ci - 3]
-        o = idx << 2
-        buf[o] = col[0]
-        buf[o + 1] = col[1]
-        buf[o + 2] = col[2]
-        buf[o + 3] = 255
-
-    return pygame.image.frombytes(bytes(buf), (w_px, h_px), "RGBA")
 
 
 def leaf_colors(world: str, variant: int) -> Tuple[_RGB, ...]:
@@ -439,11 +167,9 @@ def leaf_colors(world: str, variant: int) -> Tuple[_RGB, ...]:
 # Crystal groups
 # ---------------------------------------------------------------------------
 
-CRYSTAL_W, CRYSTAL_H = 40, 26
-CRYSTAL_AX, CRYSTAL_AY = 20, 25
+CRYSTAL_W, CRYSTAL_H, CRYSTAL_AX, CRYSTAL_AY = plants.CELLS["crystal"]
 CRYSTAL_VARIANTS = 3
 FLASH_STEPS = 3  # resting, bright, white-hot
-_CRYSTALS: Dict[Tuple[str, str, int, int], pygame.Surface] = {}
 
 
 def crystal_kind(world: str, tx: int, ty: int) -> str:
@@ -454,166 +180,24 @@ def crystal_kind(world: str, tx: int, ty: int) -> str:
 
 
 def crystal_sprite(world: str, kind: str, variant: int, flash: int) -> pygame.Surface:
-    key = (world, kind, variant % CRYSTAL_VARIANTS, max(0, min(FLASH_STEPS - 1, flash)))
-    hit = _CRYSTALS.get(key)
-    if hit is None:
-        hit = _CRYSTALS[key] = _bake_crystal(*key)
-    return hit
-
-
-def _bake_crystal(world: str, kind: str, variant: int, flash: int) -> pygame.Surface:
-    rng = random.Random(4231 + variant)  # baking only
-    white = (255, 255, 255)
-    mix = (0.0, 0.24, 0.45)[flash]
-    pal = tuple(_lerp(c, white, mix * (0.6 if i == 0 else 1.0)) for i, c in enumerate(CRYSTALS[kind]))
-    rock = CRYSTAL_ROCK.get(world, CRYSTAL_ROCK["cave"])
-    surf = pygame.Surface((CRYSTAL_W, CRYSTAL_H), pygame.SRCALPHA)
-    ax, ay = CRYSTAL_AX, CRYSTAL_AY
-    count = 3 + variant
-    shards = []
-    for k in range(count):
-        t = k / (count - 1) - 0.5
-        x = round(t * 22) + rng.randint(-1, 1)
-        h = round(19 - abs(t) * 18) + rng.randint(-2, 2)
-        shards.append((x, max(6, h), rng.choice((3, 4, 5)), t * 0.5 + rng.uniform(-0.08, 0.08)))
-    shards.sort(key=lambda s: s[1])  # the short ones in front of the tall
-    shards = shards[::-1]
-    for sx, h, w, lean in shards:
-        for i in range(h):
-            t = i / max(1, h - 1)
-            half = (w / 2.0) * (1.0 - max(0.0, (t - 0.62) / 0.38))
-            cx = ax + sx + lean * i
-            x0, x1 = math.floor(cx - half), math.ceil(cx + half)
-            y = ay - 2 - i
-            for x in range(x0, x1 + 1):
-                if x == x0 or x == x1:
-                    col = pal[0]
-                elif x < cx:
-                    col = pal[2]
-                else:
-                    col = pal[1]
-                if x == round(cx - half * 0.35) and 0.15 < t < 0.8:
-                    col = pal[3]  # the glint
-                _px(surf, x, y, col)
-            if half < 0.8:
-                _px(surf, round(cx), y, pal[3] if i == h - 1 else pal[2])
-    # The rock they grow from
-    for x in range(ax - 15, ax + 16):
-        h = dress_hash(x, variant, 83)
-        _px(surf, x, ay, rock[0])
-        _px(surf, x, ay - 1, rock[1 + (h & 1)])
-        if abs(x - ax) < 12 and h & 6 == 0:
-            _px(surf, x, ay - 2, rock[1])
-    return surf
+    rock = world if world in CRYSTAL_OF_WORLD else "cave"
+    flash = max(0, min(FLASH_STEPS - 1, flash))
+    return plants.art(f"crystal-{rock}-{kind}", "crystal", variant % CRYSTAL_VARIANTS * FLASH_STEPS + flash)
 
 
 # ---------------------------------------------------------------------------
 # Stone lanterns
 # ---------------------------------------------------------------------------
 
-LANTERN_W, LANTERN_H = 13, 19
-LANTERN_AX, LANTERN_AY = 6, 18
+LANTERN_W, LANTERN_H, LANTERN_AX, LANTERN_AY = plants.CELLS["lantern"]
 LANTERN_STYLES = 2  # 0: a stone toro, 1: a red paper chochin hanging from a post
-CHOCHIN_LIGHT_DX = 3  # where the chochin hangs, right of its post
-_LANTERNS: Dict[Tuple[str, int, int, int], pygame.Surface] = {}
-_CHOCHIN = ((58, 18, 20), (140, 30, 30), (198, 52, 42), (236, 104, 66), (255, 176, 112), (255, 222, 168))
-_WOOD = ((46, 28, 22), (86, 56, 38), (122, 84, 56))
+CHOCHIN_LIGHT_DX = plants.CHOCHIN_LIGHT_DX
 
 
 def lantern_sprite(world: str, flicker: int, flare: int, style: int = 0) -> pygame.Surface:
-    key = (world if world in STONE else "sky", flicker & 1, max(0, min(1, flare)), style % LANTERN_STYLES)
-    hit = _LANTERNS.get(key)
-    if hit is None:
-        hit = _LANTERNS[key] = _bake_chochin(*key[:3]) if key[3] else _bake_toro(*key[:3])
-    return hit
-
-
-def _bake_toro(world: str, flicker: int, flare: int) -> pygame.Surface:
-    """A stone toro, Kasuga style: base, post, fire chamber with a moon window, wide upturned roof, onion finial."""
-    st = STONE[world]
-    moss = (62, 112, 64) if world == "sky" else (120, 112, 64)
-    surf = pygame.Surface((LANTERN_W, LANTERN_H), pygame.SRCALPHA)
-    ax, ay = LANTERN_AX, LANTERN_AY
-
-    def row(y: int, x0: int, x1: int, top: bool = False) -> None:
-        """A course of stone, lit from the left, its ends outlined."""
-        for x in range(x0, x1 + 1):
-            if x in (x0, x1):
-                col = st[0]
-            elif top:
-                col = st[3] if x < 0 else st[2]
-            else:
-                col = st[2] if x <= (x0 + x1) // 2 - 1 else st[1]
-            _px(surf, ax + x, ay + y, col)
-
-    row(0, -3, 3)  # base, two steps
-    row(-1, -3, 3, top=True)
-    row(-2, -2, 2, top=True)
-    for y in range(-7, -2):  # the post, a ring round its middle
-        row(y, -1, 1, top=y == -5)
-    _px(surf, ax - 2, ay - 5, st[0])
-    _px(surf, ax + 2, ay - 5, st[0])
-    row(-8, -3, 3, top=True)  # the platform
-    for y in range(-12, -8):  # fire chamber: stone pillars, a paper window with a crescent moon
-        _px(surf, ax - 2, ay + y, st[1])
-        _px(surf, ax + 2, ay + y, st[0])
-    lit = FLAME[2] if flare else FLAME[1]
-    for y in (-11, -10):
-        for x in (-1, 0, 1):
-            _px(surf, ax + x, ay + y, lit if (x == 0 or flicker) else FLAME[0])
-    _px(surf, ax + 1, ay - 11, st[1])  # the moon cut out of the window
-    row(-9, -2, 2)
-    row(-12, -2, 2, top=True)
-    row(-13, -5, 5, top=True)  # the roof: wide, its eaves sweeping up
-    row(-14, -4, 4, top=True)
-    _px(surf, ax - 6, ay - 14, st[2])  # the eaves' tips
-    _px(surf, ax + 6, ay - 14, st[1])
-    row(-15, -2, 2, top=True)
-    row(-16, -1, 1, top=True)  # the onion finial (hoju)
-    _px(surf, ax, ay - 17, st[3])
-    _px(surf, ax, ay - 18, st[2])
-    for x, y in ((-2, -1), (2, 0), (-4, -13), (3, -14)):  # a little moss
-        _px(surf, ax + x, ay + y, moss)
-    return surf
-
-
-def _bake_chochin(world: str, flicker: int, flare: int) -> pygame.Surface:
-    """A red paper chochin, black-capped, hanging from the arm of a wooden post."""
-    st = STONE[world]
-    surf = pygame.Surface((LANTERN_W, LANTERN_H), pygame.SRCALPHA)
-    ax, ay = LANTERN_AX, LANTERN_AY
-    px0 = -3  # the post
-    for x in range(px0 - 1, px0 + 3):  # a stone foot
-        _px(surf, ax + x, ay, st[0] if x in (px0 - 1, px0 + 2) else st[2])
-    for y in range(-18, 0):
-        _px(surf, ax + px0, ay + y, _WOOD[2])
-        _px(surf, ax + px0 + 1, ay + y, _WOOD[1])
-    _px(surf, ax + px0, ay - 18, _WOOD[0])  # the post's top
-    for x in range(px0 - 1, 6):  # the arm, a bracket under it
-        _px(surf, ax + x, ay - 17, _WOOD[1] if x > px0 + 1 else _WOOD[2])
-    _px(surf, ax + px0 + 2, ay - 16, _WOOD[0])
-    cx = CHOCHIN_LIGHT_DX
-    _px(surf, ax + cx, ay - 16, _CHOCHIN[0])  # the cord
-    # body: black caps, red paper ribs, lit from within
-    rows = {-15: (cx - 1, cx + 1), -14: (cx - 2, cx + 2), -13: (cx - 3, cx + 3), -12: (cx - 3, cx + 3)}
-    rows.update({-11: (cx - 3, cx + 3), -10: (cx - 3, cx + 3), -9: (cx - 2, cx + 2), -8: (cx - 1, cx + 1)})
-    inner = 5 if flare else 4
-    for y, (x0, x1) in rows.items():
-        for x in range(x0, x1 + 1):
-            if y in (-15, -8):
-                col = _CHOCHIN[0]  # the caps
-            elif x in (x0, x1):
-                col = _CHOCHIN[1]
-            elif y in (-13, -11) and (x + flicker) % 2:
-                col = _CHOCHIN[2]  # a rib of the frame
-            else:
-                d = abs(x - cx) + abs(y + 11.5) * 0.7
-                col = _CHOCHIN[inner] if d < 1.2 else _CHOCHIN[3] if d < 2.6 else _CHOCHIN[2]
-            _px(surf, ax + x, ay + y, col)
-    _px(surf, ax + cx, ay - 12, _CHOCHIN[0])  # a brushed mark on the paper
-    _px(surf, ax + cx, ay - 7, (214, 168, 72))  # the tassel
-    _px(surf, ax + cx, ay - 6, (178, 120, 52))
-    return surf
+    sheet = f"lantern-{'desert' if world == 'desert' else 'sky'}"
+    index = style % LANTERN_STYLES * 4 + (flicker & 1) * 2 + max(0, min(1, flare))
+    return plants.art(sheet, "lantern", index)
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
-"""Pixel art for the level hazards and moving elements (enemy kinds: tools/gen_enemy_art.py).
+"""Art of the level hazards, moving elements and item blocks, at two pixel densities.
 
-Hazards & moving elements (scripts/hazards.py), in the palette of the stone tiles:
+Drawn with the limbs, shapes and light of the figures (tools/gen_figures.py), at two
+pixels per game pixel for HD graphics (data/images_hd) and at one (data/images):
 
     tiles/spikes/0-3.png               spikes pointing up, down, left, right (16x16)
     tiles/crumble/0-1.png              crumbling block, whole and cracked (16x16)
@@ -11,310 +12,356 @@ Hazards & moving elements (scripts/hazards.py), in the palette of the stone tile
     tiles/sawblade_spin/0-3.png        spinning sawblade rotation frames (20x20)
     tiles/spring/0-3.png               editor icons: up, down, left, right spring (16x16)
     tiles/spring_anim/0-11.png         4 facings x 3 states (rest, compressed, extended) (16x16)
+    tiles/item_block/0-1.png           item block: full, and opened (16x16)
+    tiles/collectables/heart/0.png     the editor's heart (16x16)
 
-Pure black (0, 0, 0) is the transparency colorkey (AssetManager).
+Whatever way a hazard faces, the light comes from above and in front.
 
 Usage:
-    python tools/gen_hazard_art.py
+    python tools/gen_hazard_art.py [--preview PATH [--low]]
 """
 
 from __future__ import annotations
 
+import argparse
 import math
-import os
+from typing import Callable
 
-from PIL import Image, ImageDraw
+from gen_figures import GOLD, HIGH, LOW, Canvas, rgb, sheet, write
+import numpy as np
+from PIL import Image
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMG_DIR = os.path.join(REPO, "data", "images")
+STEEL = rgb("3a4260", "66718f", "98a5bc", "ccd6e4", "ffffff")
+IRON = rgb("14142a", "22243c", "343a5a", "4c5678", "707c9c")
+CLAY = rgb("4a2a26", "744234", "9c5e44", "c07e58", "e0a67a")
+MORTAR = rgb("2e1a20", "3c2228")
+EMBER = rgb("7a2418", "d0481e", "ff8a2c", "ffd060", "fff6cc")
+CYAN = rgb("145078", "1f8cb8", "4cd4ee", "b4f8ff")
+CRIMSON = rgb("5c1428", "98203a", "d83e48", "ff7a64")
+WOOD = rgb("3c241e", "5e3a2a", "845438", "a8744c", "c8986a")
 
-OUTLINE = (20, 16, 32)
-STEEL = (219, 224, 231)
-STEEL_BRIGHT = (244, 248, 255)
-STEEL_SHADE = (163, 172, 190)
-STEEL_DARK = (92, 100, 122)
-STONE = (57, 58, 86)
-STONE_DARK = (38, 36, 58)
-STONE_LIGHT = (103, 112, 139)
-CLAY = (150, 104, 66)
-CLAY_DARK = (96, 62, 40)
-CLAY_LIGHT = (196, 150, 98)
-EMBER = (232, 106, 36)
-CRIMSON = (224, 62, 62)
-CRIMSON_DARK = (146, 32, 44)
-GOLD = (242, 198, 68)
-GOLD_LIGHT = (255, 236, 146)
-GOLD_DARK = (168, 120, 38)
-CYAN = (94, 216, 238)
-CYAN_DIM = (48, 136, 170)
+TURNS = (0.0, math.pi, -math.pi / 2, math.pi / 2)  # facing up, down, left, right
+Draw = Callable[[Canvas], None]
 
 
-def _rotations(up: Image.Image) -> list[Image.Image]:
-    """The up-facing tile and its down, left, right turns (variant order)."""
-    return [
-        up,
-        up.transpose(Image.Transpose.ROTATE_180),
-        up.transpose(Image.Transpose.ROTATE_90),
-        up.transpose(Image.Transpose.ROTATE_270),
-    ]
+def tile(draw: Draw, scale: float, turn: float = 0.0, w: int = 32, h: int = 32) -> Image.Image:
+    c = Canvas(scale, w, h, turn, ((w - 1) / 2, (h - 1) / 2))
+    c.x, c.y = np.round(c.x, 6), np.round(c.y, 6)  # a quarter turn is exact
+    draw(c)
+    c.keep |= c.on
+    return c.image()
 
 
-def spikes() -> Image.Image:
-    """Four steel spikes on a base plate, points up, in the lower half."""
-    img = Image.new("RGB", (16, 16), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rectangle((0, 14, 15, 15), fill=STONE_DARK)
-    d.line((0, 14, 15, 14), fill=STONE_LIGHT)
-    for i in range(4):
-        x = i * 4
-        d.line((x + 1, 7, x + 1, 13), fill=STEEL)  # lit side, up to the tip
-        d.line((x + 2, 9, x + 2, 13), fill=STEEL_SHADE)
-        d.line((x, 11, x, 13), fill=STEEL_SHADE)
-        d.line((x + 3, 12, x + 3, 13), fill=OUTLINE)
-    return img
+def grain(c: Canvas, seed: int, size: float = 1.0) -> np.ndarray:
+    """Noise from -1 to 1 fixed to the drawing, in cells of `size` pixels."""
+    x, y = np.floor(c.x / size).astype(int), np.floor(c.y / size).astype(int)
+    v = np.sin(x * 12.9898 + y * 78.233 + seed * 37.719) * 43758.5453
+    return (v - np.floor(v)) * 2 - 1
 
 
-def crumble(cracked: bool) -> Image.Image:
-    """A block of loose clay bricks; cracked: split wide open, about to fall."""
-    img = Image.new("RGB", (16, 16), CLAY)
-    d = ImageDraw.Draw(img)
-    d.rectangle((0, 0, 15, 15), outline=CLAY_DARK)
-    d.line((1, 1, 14, 1), fill=CLAY_LIGHT)
-    for y in (5, 10):
-        d.line((1, y, 14, y), fill=CLAY_DARK)
-    for x, y0, y1 in ((7, 1, 4), (4, 6, 9), (11, 6, 9), (7, 11, 14)):
-        d.line((x, y0, x, y1), fill=CLAY_DARK)
-    if cracked:
-        crack = [(3, 0), (5, 3), (4, 6), (7, 8), (6, 11), (9, 13), (8, 15)]
-        d.line(crack, fill=OUTLINE)
-        d.line([(12, 0), (11, 4), (13, 7)], fill=OUTLINE)
-        d.line([(1, 9), (3, 12)], fill=OUTLINE)
-    return img
+def box(c: Canvas, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
+    return (c.x >= x0) & (c.x < x1) & (c.y >= y0) & (c.y < y1)
 
 
-def flamejet() -> Image.Image:
-    """A stone block with a soot-black nozzle opening up and a glowing mouth."""
-    img = Image.new("RGB", (16, 16), STONE)
-    d = ImageDraw.Draw(img)
-    d.rectangle((0, 0, 15, 15), outline=STONE_DARK)
-    d.rectangle((1, 4, 14, 14), fill=STONE_DARK)
-    d.line((1, 4, 14, 4), fill=STONE_LIGHT)
-    d.rectangle((5, 0, 10, 3), fill=STONE_LIGHT)
-    d.rectangle((6, 0, 9, 2), fill=OUTLINE)
-    d.line((7, 0, 8, 0), fill=EMBER)
-    for x in (3, 12):
-        d.point((x, 9), fill=STONE_LIGHT)  # rivets
-    return img
+def bevel(c: Canvas, x0: float, y0: float, x1: float, y1: float, ramp, flat=0.5, edge=2.0, contact=0.0, extra=0.0):
+    """A plate with raised edges, each lit by where it faces."""
+    mask = box(c, x0, y0, x1, y1)
+    near = np.stack([c.x - x0, x1 - 1 - c.x, c.y - y0, y1 - 1 - c.y])
+    lx, ly = c.light
+    lit = np.array([-lx, lx, -ly, ly])[np.argmin(near, axis=0)]
+    tone = np.where(near.min(axis=0) < edge - 0.5, flat + 0.36 * lit, flat) + extra
+    c.put(mask, tone, ramp, contact)
 
 
-def moving_platform_segment(part: str) -> Image.Image:
-    """16x10 riveted bronze/steel moving platform segment ('left', 'mid', 'right')."""
-    img = Image.new("RGB", (16, 10), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    x0 = 1 if part == "left" else 0
-    x1 = 14 if part == "right" else 15
-
-    # Dark outline chassis
-    d.rectangle((x0, 0, x1, 8), fill=OUTLINE)
-    if part == "left":
-        d.line((0, 1, 0, 7), fill=OUTLINE)
-    if part == "right":
-        d.line((15, 1, 15, 7), fill=OUTLINE)
-
-    # Golden/bronze non-slip top deck
-    d.line((x0, 1, x1, 1), fill=GOLD_LIGHT)
-    d.line((x0, 2, x1, 2), fill=GOLD)
-    d.line((x0, 3, x1, 3), fill=GOLD_DARK)
-
-    # Riveted steel undercarriage
-    d.rectangle((x0, 4, x1, 7), fill=STONE)
-    d.line((x0, 4, x1, 4), fill=STONE_LIGHT)
-    d.line((x0, 7, x1, 7), fill=STONE_DARK)
-    for rx in (3, 8, 12):
-        if x0 + 1 <= rx <= x1 - 1:
-            d.point((rx, 5), fill=STEEL)
-            d.point((rx, 6), fill=STONE_DARK)
-
-    # Recessed cyan hover-glow strip along underside (seamless across middle tiles)
-    gx0 = max(x0 + 2, 2) if part == "left" else 0
-    gx1 = min(x1 - 2, 13) if part == "right" else 15
-    d.line((gx0, 8, gx1, 8), fill=CYAN_DIM)
-    gx0_in = gx0 + 1 if part == "left" else 0
-    gx1_in = gx1 - 1 if part == "right" else 15
-    d.line((gx0_in, 9, gx1_in, 9), fill=CYAN)
-    return img
+def disc(c: Canvas, x: float, y: float, r: float, ramp, contact=0.4) -> None:
+    c.limb([(x, y), (x + 0.1, y)], [r, r], ramp, contact=contact)
 
 
-def moving_platform_icon(mode: int) -> Image.Image:
-    """16x16 editor icon for moving_platform (0=horiz, 1=vert, 2=diag)."""
-    img = Image.new("RGB", (16, 16), (0, 0, 0))
-    seg = moving_platform_segment("mid")
-    img.paste(seg, (0, 0))
-    d = ImageDraw.Draw(img)
-    # Crisp direction cue below the platform bar for editor clarity
-    if mode == 0:  # horizontal <->
-        d.line((3, 13, 12, 13), fill=CYAN)
-        d.point((4, 12), fill=CYAN)
-        d.point((4, 14), fill=CYAN)
-        d.point((11, 12), fill=CYAN)
-        d.point((11, 14), fill=CYAN)
-    elif mode == 1:  # vertical ^v
-        d.line((8, 10, 8, 15), fill=CYAN)
-        d.point((7, 11), fill=CYAN)
-        d.point((9, 11), fill=CYAN)
-        d.point((7, 14), fill=CYAN)
-        d.point((9, 14), fill=CYAN)
-    else:  # diagonal /
-        d.line((4, 15, 11, 10), fill=CYAN)
-        d.point((10, 10), fill=CYAN)
-        d.point((11, 11), fill=CYAN)
-    return img
+# --- spikes ---------------------------------------------------------------------
 
 
-def sawblade_frame(angle_deg: float, size: int = 20) -> Image.Image:
-    """Spinning metallic circular sawblade of `size`x`size` at `angle_deg`."""
-    img = Image.new("RGB", (size, size), (0, 0, 0))
-    px = img.load()
-    cx = (size - 1) * 0.5
-    cy = (size - 1) * 0.5
-    r_outer = size * 0.48
-    r_body = size * 0.34
-    r_inner = size * 0.20
-    r_hub = size * 0.13
-    teeth = 8
-    rot = math.radians(angle_deg)
+def spikes(c: Canvas) -> None:
+    """Four forged spikes on an iron bar, a short one between each two."""
+    for x in (8, 16, 24):
+        c.shape([(x - 2.6, 28), (x - 0.5, 18.5), (x - 0.5, 28)], STEEL, 0.5)
+        c.shape([(x - 0.5, 28), (x - 0.5, 18.5), (x + 1.8, 28)], STEEL, 0.2)
+    lx = c.light[0]
+    for k, x in enumerate((3.5, 11.5, 19.5, 27.5)):
+        tip = (x, 13.0 + (k % 2))
+        c.shape([(x - 3.6, 28), tip, (x, 28)], STEEL, 0.66 - 0.24 * lx, (0, -0.012), 0.45)
+        far = tip if c.scale == 1 else (x, tip[1] + 6)  # one pixel wide at the point
+        c.shape([(x, 28), far, (x + 3.6, 28)], STEEL, 0.42 + 0.24 * lx, (0, -0.012))
+        c.shape([(x - 0.8, 24), tip, (x + 0.6, 22)], STEEL[3:], 0.9)
+    bevel(c, 0, 27, 32, 32, IRON, 0.55, 1.5)
+    for x in (7, 15, 23, 31):
+        disc(c, x, 29.5, 1.0, STEEL[1:4], 0.4)
 
-    for y in range(size):
-        for x in range(size):
-            dx = x - cx
-            dy = y - cy
-            dist = math.hypot(dx, dy)
-            if dist > r_outer + 0.3:
-                continue
-            ang = math.atan2(dy, dx) + rot
-            # Sawtooth radial profile (asymmetric shark-fin teeth)
-            tooth_phase = (ang * teeth / math.tau) % 1.0
-            tooth_r = r_body + (r_outer - r_body) * (tooth_phase**0.65)
-            if dist <= r_hub:
-                col = EMBER if (dx + dy) < 0 else CRIMSON
-            elif dist <= r_inner:
-                col = OUTLINE if dist > r_inner - 1.0 else CRIMSON_DARK
-            elif dist <= r_body:
-                # Metallic sheen angled top-left -> bottom-right
-                if dist > r_body - 1.1:
-                    col = OUTLINE
-                elif dx + dy < -1.5:
-                    col = STEEL_BRIGHT
-                elif dx + dy < 2.0:
-                    col = STEEL
+
+# --- crumbling block -------------------------------------------------------------
+
+
+def crumble(cracked: bool) -> Draw:
+    def draw(c: Canvas) -> None:
+        """Loose clay bricks, worn round at their corners."""
+        c.put(box(c, 0, 0, 32, 32), np.full(c.x.shape, 0.3), MORTAR)
+        rows = ((1, 10, (1, 15, 31)), (11, 20, (1, 9, 23, 31)), (21, 31, (1, 17, 31)))
+        n = 0
+        for y0, y1, cuts in rows:
+            for x0, x1 in zip(cuts, cuts[1:]):
+                n += 1
+                left, right = x0, x1 - (0 if x1 == 31 else 1)
+                cx, cy, hw, hh = (left + right - 1) / 2, (y0 + y1 - 1) / 2, (right - left) / 2, (y1 - y0) / 2
+                dx, dy = np.abs(c.x - cx) / hw, np.abs(c.y - cy) / hh
+                mask = (dx < 1) & (dy < 1) & (dx**5 + dy**5 < 1.3)
+                rise = -(c.y - cy) / hh * 0.17 + (c.x - cx) / hw * 0.04
+                edge = np.where((c.y - y0 < 1.5) & mask, 0.16, 0) - np.where((y1 - 1 - c.y < 1.5) & mask, 0.12, 0)
+                tone = 0.5 + 0.07 * math.sin(n * 2.4) + rise + edge
+                c.put(mask, tone + (0.05 * grain(c, 3, 2) if c.scale == 1 else 0), CLAY)
+        if cracked:
+            for points in (
+                [(6, 0), (10, 7), (8, 13), (15, 17), (13, 23), (18, 27), (16, 32)],
+                [(25, 0), (22, 8), (27, 15), (24, 19)],
+                [(0, 18), (5, 22), (4, 27)],
+            ):
+                c.limb([(x + 1.4, y + 0.4) for x, y in points], [0.7] * len(points), CLAY[3:], contact=0)
+                widths = [1.3 if k % 2 else 0.9 for k in range(len(points))]
+                c.limb(points, widths, rgb("190d16"), contact=0)
+
+    return draw
+
+
+# --- flame jet ---------------------------------------------------------------------
+
+
+def flamejet(c: Canvas) -> None:
+    """An iron-bound block with a brass nozzle, embers glowing in its throat."""
+    bevel(c, 0, 0, 32, 32, IRON, 0.5, 2.5, extra=0.05 * grain(c, 5, 2) if c.scale == 1 else 0.0)
+    bevel(c, 4, 12, 28, 28, IRON, 0.36, 1.5)
+    for y in (16, 20, 24):  # louvres, warm behind
+        c.put(box(c, 7, y - 1, 25, y + 1), 0.15 + 0.35 * (1 - np.abs(c.x - 15.5) / 9), EMBER[:3])
+        c.put(box(c, 7, y + 1, 25, y + 2), np.full(c.x.shape, 0.75), IRON)
+    for x, y in ((3.5, 28), (27.5, 28), (3.5, 10), (27.5, 10)):
+        disc(c, x, y, 1.3, STEEL[:4], 0.4)
+    bevel(c, 7, 0, 25, 9, GOLD, 0.5, 2.0, contact=0.5)
+    c.put(box(c, 7, 6, 25, 7), np.full(c.x.shape, 0.1), GOLD)
+    c.put(box(c, 11, 0, 21, 6), np.full(c.x.shape, 0.0), IRON[:1])
+    glow = 1 - np.hypot((c.x - 15.5) / 5.5, (c.y + 0.5) / 5.5)
+    c.put(box(c, 11, 0, 21, 6) & (glow > 0.12), glow * 1.05, EMBER)
+
+
+# --- moving platform -----------------------------------------------------------------
+
+
+def platform(part: str) -> Draw:
+    def draw(c: Canvas) -> None:
+        """A brass deck on a riveted steel frame, floating on a strip of light."""
+        x0, x1 = (1.0 if part == "left" else -4), (31.0 if part == "right" else 36)
+        # rounded ends
+        end = np.zeros(c.x.shape)
+        if part == "left":
+            end = np.clip(4 - c.x, 0, 4)
+        if part == "right":
+            end = np.clip(c.x - 27, 0, 4)
+        inside = (c.x >= x0) & (c.x < x1)
+        deck = inside & (c.y >= np.floor(end * end / 8)) & (c.y < 7)
+        c.put(deck, 0.95 - c.y * 0.13, GOLD)
+        c.put(deck & (np.mod(c.x + c.y, 8) < 2) & (c.y >= 2) & (c.y < 5), 0.62 - c.y * 0.1, GOLD)
+        frame = inside & (c.y >= 7) & (c.y < 16 - np.floor(end * end / 5))
+        c.put(frame, 0.72 - (c.y - 7) * 0.075, IRON)
+        c.put(frame & (c.y < 8), np.full(c.x.shape, 0.0), IRON)
+        for x in (4.5, 15.5, 26.5):
+            disc(c, x, 11.0, 1.4, STEEL[1:], 0.4)
+        lamp = (c.x >= (6 if part == "left" else -4)) & (c.x < (26 if part == "right" else 36))
+        c.put(lamp & (c.y >= 15) & (c.y < 17), np.full(c.x.shape, 0.9), CYAN)
+        c.put(lamp & (c.y >= 17) & (c.y < 19), np.full(c.x.shape, 0.55), CYAN)
+
+    return draw
+
+
+def platform_icon(mode: int) -> Draw:
+    def draw(c: Canvas) -> None:
+        platform("mid")(c)
+        a, b = (((6, 26), (25, 26)), ((15.5, 21), (15.5, 31)), ((8, 30), (23, 21)))[mode]
+        c.limb([a, b], [1.1, 1.1], CYAN[2:], contact=0)
+        for p, q in ((a, b), (b, a)):
+            d = math.atan2(q[1] - p[1], q[0] - p[0])
+            for turn in (-0.7, 0.7):
+                c.limb([p, (p[0] + 4 * math.cos(d + turn), p[1] + 4 * math.sin(d + turn))], [1.0, 1.0], CYAN[2:], 0)
+
+    return draw
+
+
+# --- sawblade --------------------------------------------------------------------------
+
+
+def saw(turn: float, size: float = 40.0) -> Draw:
+    def draw(c: Canvas) -> None:
+        """A hooked steel blade with four slots and a brass hub."""
+        mid, k = (size - 1) / 2, size / 40
+        dx, dy = (c.x - mid) / k, (c.y - mid) / k
+        r, a = np.hypot(dx, dy), np.arctan2(dy, dx) - turn
+        lean = (dx * 0.42 + dy * -0.91) / np.maximum(r, 0.1)  # how much a rim faces the light
+        phase = np.mod(a * 8 / math.tau, 1.0)
+        tooth = 14.2 + 5.2 * (1 - phase) ** 0.7
+        blade = r <= tooth
+        c.put(blade, 0.5 + 0.2 * lean + np.where(r > tooth - 1.3, 0.24, 0) - np.where(phase > 0.86, 0.3, 0), STEEL)
+        # brushed steel: light lies on it in two opposite fans that do not turn
+        fan = np.cos(2 * (np.arctan2(dy, dx) + 0.9))
+        c.put(r <= 13.4, 0.5 + 0.24 * fan + 0.03 * np.sin(r * 4), STEEL)
+        c.put((r <= 14.2) & (r > 13.2), 0.3 - 0.2 * lean, STEEL)
+        for n in range(4):
+            b = n * math.pi / 2 + turn + 0.4
+            at = [(mid + k * q * math.cos(b + s), mid + k * q * math.sin(b + s)) for q, s in ((11.2, 0.0), (8.6, 0.28))]
+            c.limb(at, [1.3 * k, 1.0 * k], IRON[:2], contact=0)
+        disc(c, mid, mid, 5.6 * k, IRON, 0.4)
+        disc(c, mid, mid, 4.2 * k, GOLD, 0)
+        b = turn * 2 + 0.6
+        disc(c, mid + 2.1 * k * math.cos(b), mid + 2.1 * k * math.sin(b), 0.9 * k, GOLD[:1], 0)
+        disc(c, mid - 2.1 * k * math.cos(b), mid - 2.1 * k * math.sin(b), 0.9 * k, GOLD[:1], 0)
+
+    return draw
+
+
+def saw_icon(mode: int) -> Draw:
+    def draw(c: Canvas) -> None:
+        saw(mode * math.pi / 16, 32)(c)
+        ends = {0: ((3, 29), (28, 29)), 1: ((29, 3), (29, 28)), 3: ((2, 29), (11, 20))}.get(mode)
+        if ends:
+            c.limb(list(ends), [1.1, 1.1], EMBER[2:4], contact=0.5)
+
+    return draw
+
+
+# --- spring -----------------------------------------------------------------------------
+
+
+def spring(state: int) -> Draw:
+    def draw(c: Canvas) -> None:
+        """A coil on a bolted foot under a red cushion with a brass rim."""
+        top = {0: 14.0, 1: 20.0, 2: 4.0}[state]
+        low, high = 26.0, top + 7.0
+        turns = 3
+        for back in (True, False):
+            for n in range(turns):
+                y0 = low + (high - low) * n / turns
+                y1 = low + (high - low) * (n + 1) / turns
+                mid = (y0 + y1) / 2
+                if back:
+                    c.limb([(23.0, mid), (8.0, y1)], [1.1, 1.1], STEEL[:3], contact=0.2)
                 else:
-                    col = STEEL_SHADE
-            elif dist <= tooth_r:
-                if tooth_phase > 0.72:
-                    col = STEEL_BRIGHT
-                elif tooth_phase > 0.35:
-                    col = STEEL_SHADE
-                else:
-                    col = OUTLINE
-            else:
-                continue
-            px[x, y] = col
-    return img
+                    c.limb([(8.0, y0), (23.0, mid)], [1.6, 1.6], STEEL[1:], contact=0.45)
+        bevel(c, 2, 26, 30, 32, IRON, 0.5, 1.5, contact=0.5)
+        for x in (6.0, 25.0):
+            disc(c, x, 29.0, 1.2, STEEL[1:], 0.4)
+        c.limb([(6.0, top + 4.4), (25.0, top + 4.4)], [3.0, 3.0], CRIMSON, contact=0.5)
+        c.limb([(4.6, top + 2.2), (26.4, top + 2.2)], [2.3, 2.3], GOLD, contact=0.35)
+        for x in (12.0, 15.5, 19.0):  # an arrow the way it throws
+            c.limb([(x, top + 2.9 - 0.9 * (x == 15.5)), (15.5, top + 1.6)], [0.6, 0.6], GOLD[:1], contact=0)
+
+    return draw
 
 
-def sawblade_icon(mode: int) -> Image.Image:
-    """16x16 editor icon for sawblade (0=horiz, 1=vert, 2=static, 3=diag)."""
-    img = sawblade_frame(mode * 11.25, size=16)
-    d = ImageDraw.Draw(img)
-    if mode == 0:
-        d.line((1, 14, 14, 14), fill=EMBER)
-    elif mode == 1:
-        d.line((14, 1, 14, 14), fill=EMBER)
-    elif mode == 3:
-        d.line((1, 14, 5, 10), fill=EMBER)
-    return img
+# --- item block ----------------------------------------------------------------------------
+
+MARK = [
+    "..QQQQ..",
+    ".QQQQQQ.",
+    "QQQ..QQQ",
+    "QQ....QQ",
+    "....QQQQ",
+    "...QQQQ.",
+    "...QQQ..",
+    "...QQ...",
+    "........",
+    "...QQ...",
+    "...QQ...",
+]
+MARK_LOW = [".QQ.", "Q..Q", "..QQ", ".QQ.", "....", ".QQ."]
 
 
-def spring_up(state: int) -> Image.Image:
-    """16x16 up-facing spring pad: state 0=rest, 1=compressed, 2=extended boing."""
-    img = Image.new("RGB", (16, 16), (0, 0, 0))
-    d = ImageDraw.Draw(img)
+def item_block(spent: bool) -> Draw:
+    def draw(c: Canvas) -> None:
+        ramp = WOOD if spent else GOLD
+        c.put(box(c, 0, 0, 32, 32), np.full(c.x.shape, 0.0), IRON[:1])
+        c.put(box(c, 1, 1, 31, 31), 0.5 + (15.5 - c.y) * 0.004, WOOD if spent else GOLD)
+        bevel(c, 1, 1, 31, 31, ramp, 0.52, 2.5)
+        if spent:  # an open crate, dark inside
+            bevel(c, 6, 6, 26, 26, IRON[:3], 0.3, 2.0, contact=0.4)
+            c.put(box(c, 8, 8, 24, 24), 0.55 - (c.y - 8) * 0.028, WOOD[:3])
+            c.put(box(c, 8, 8, 24, 11), np.full(c.x.shape, 0.0), IRON[:1])
+            for x in (13, 19):
+                c.put(box(c, x - 1, 11, x, 24), np.full(c.x.shape, 0.0), WOOD[:1])
+        else:
+            sheen = np.mod(c.x + c.y * 0.6, 64)
+            c.put(box(c, 5, 5, 27, 27), 0.62 - (c.y - 5) * 0.012 + np.where((sheen > 13) & (sheen < 18), 0.14, 0), GOLD)
+            grid = MARK if c.scale == 1 else MARK_LOW
+            c.stamp(grid, {"Q": GOLD[0]}, (16.5, 17.5), contact=0)
+            c.stamp(grid, {"Q": (255, 255, 246)}, (15.5, 16.0) if c.scale == 1 else (15.5, 15.5), contact=0)
+        for x in (3.5, 27.5):
+            for y in (3.5, 27.5):
+                disc(c, x, y, 1.3, STEEL[1:], 0.45)
 
-    # Dark stone base plate bolted to the ground (y=13..15)
-    d.rectangle((1, 13, 14, 15), fill=STONE_DARK)
-    d.line((2, 13, 13, 13), fill=STONE_LIGHT)
-    d.point((3, 14), fill=STEEL_SHADE)
-    d.point((12, 14), fill=STEEL_SHADE)
-
-    # Top pad height by animation state
-    pad_y = 7 if state == 0 else (10 if state == 1 else 2)
-
-    # Steel zig-zag coil between pad bottom and base top
-    coil_top = pad_y + 3
-    coil_bot = 12
-    if coil_bot >= coil_top:
-        steps = max(2, coil_bot - coil_top)
-        for i in range(steps + 1):
-            y = coil_top + i
-            # Alternate left-right diagonals
-            t = i / max(1, steps)
-            x = int(round(5 + 5 * (0.5 + 0.5 * math.sin(t * math.pi * 3.0))))
-            d.line((4, y, 11, y), fill=OUTLINE) if i % 2 == 0 else None
-            d.rectangle((min(x, 10), y, min(x + 2, 11), y), fill=STEEL)
-            d.point((max(4, x - 1), y), fill=STEEL_SHADE)
-
-    # Golden/crimson high-visibility bouncy bumper cap
-    d.rectangle((1, pad_y, 14, pad_y + 3), fill=OUTLINE)
-    d.line((2, pad_y, 13, pad_y), fill=GOLD_LIGHT)
-    d.line((2, pad_y + 1, 13, pad_y + 1), fill=GOLD)
-    d.line((2, pad_y + 2, 13, pad_y + 2), fill=CRIMSON)
-    d.line((2, pad_y + 3, 13, pad_y + 3), fill=CRIMSON_DARK)
-    # Center chevron highlight pointing up
-    d.point((7, pad_y + 1), fill=STEEL_BRIGHT)
-    d.point((8, pad_y + 1), fill=STEEL_BRIGHT)
-    return img
+    return draw
 
 
-def spring_anim_frames() -> list[Image.Image]:
-    """12 frames: 4 facings (UP, DOWN, LEFT, RIGHT) x 3 states (rest, compressed, extended)."""
-    by_state = [_rotations(spring_up(s)) for s in (0, 1, 2)]
-    out: list[Image.Image] = []
-    for facing in range(4):
-        for state in range(3):
-            out.append(by_state[state][facing])
-    return out
+# --- heart -----------------------------------------------------------------------------------
 
 
-def hazards() -> list[str]:
-    written = []
-    sets = {
-        "spikes": _rotations(spikes()),
-        "crumble": [crumble(False), crumble(True)],
-        "flamejet": _rotations(flamejet()),
-        "moving_platform": [moving_platform_icon(m) for m in range(3)],
-        "moving_platform_body": [
-            moving_platform_segment("left"),
-            moving_platform_segment("mid"),
-            moving_platform_segment("right"),
-        ],
-        "sawblade": [sawblade_icon(m) for m in range(4)],
-        "sawblade_spin": [sawblade_frame(i * 11.25, size=20) for i in range(4)],
-        "spring": _rotations(spring_up(0)),
-        "spring_anim": spring_anim_frames(),
+def outline(c: Canvas, color=(58, 28, 34)) -> None:
+    ring = np.zeros_like(c.on)
+    ring[1:] |= c.on[:-1]
+    ring[:-1] |= c.on[1:]
+    ring[:, 1:] |= c.on[:, :-1]
+    ring[:, :-1] |= c.on[:, 1:]
+    ring &= ~c.on
+    if c.scale == 1:
+        c.rgb[ring] = color
+        c.on |= ring
+
+
+def heart(c: Canvas) -> None:
+    """The heart that gives a life back, in the middle of a 14x12 picture."""
+    heart_at(c, 6.5, 5.6, 1.0)
+
+
+def heart_at(c: Canvas, x: float, y: float, k: float) -> None:
+    ramp = rgb("8a1438", "d02848", "f4505c", "ff8c84", "fff0e8")
+    dx, dy = (c.x - x) / (5.6 * k), (y - c.y + 1.2 * k) / (5.2 * k)
+    shape = (dx * dx + dy * dy - 0.62) ** 3 - 1.25 * dx * dx * dy**3
+    c.put(shape <= 0, 0.5 + 0.25 * dy - 0.05 * dx, ramp[:4])
+    c.limb([(x - 2.8 * k, y - 1.7 * k), (x - 2.0 * k, y - 2.4 * k)], [0.8 * k, 0.7 * k], ramp[4:], contact=0)
+    outline(c, (70, 14, 40))
+
+
+def art(scale: float) -> dict[str, list[Image.Image]]:
+    facing = [tile(spikes, scale, t) for t in TURNS]
+    return {
+        "tiles/spikes": facing,
+        "tiles/crumble": [tile(crumble(k), scale) for k in (False, True)],
+        "tiles/flamejet": [tile(flamejet, scale, t) for t in TURNS],
+        "tiles/moving_platform": [tile(platform_icon(m), scale) for m in range(3)],
+        "tiles/moving_platform_body": [tile(platform(p), scale, 0.0, 32, 20) for p in ("left", "mid", "right")],
+        "tiles/sawblade": [tile(saw_icon(m), scale) for m in range(4)],
+        "tiles/sawblade_spin": [tile(saw(i * math.pi / 16), scale, 0.0, 40, 40) for i in range(4)],
+        "tiles/spring": [tile(spring(0), scale, t) for t in TURNS],
+        "tiles/spring_anim": [tile(spring(s), scale, t) for t in TURNS for s in range(3)],
+        "tiles/item_block": [tile(item_block(k), scale) for k in (False, True)],
+        "tiles/collectables/heart": [tile(lambda c: heart_at(c, 15.5, 14.5, 2.2), scale)],
     }
-    for name, images in sets.items():
-        folder = os.path.join(IMG_DIR, "tiles", name)
-        os.makedirs(folder, exist_ok=True)
-        for i, img in enumerate(images):
-            path = os.path.join(folder, f"{i}.png")
-            img.save(path)
-            written.append(path)
-    return written
 
 
 def main() -> None:
-    written = hazards()
-    print(f"wrote {len(written)} images")
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--preview", default=None, help="write a montage here instead")
+    ap.add_argument("--low", action="store_true", help="preview at one pixel per game pixel")
+    args = ap.parse_args()
+    if args.preview:
+        sheet(art(0.5 if args.low else 1.0), 8 if args.low else 4).save(args.preview)
+        return
+    for root, scale in ((HIGH, 1.0), (LOW, 0.5)):
+        for folder, images in art(scale).items():
+            for i, image in enumerate(images):
+                write(image, root, f"{folder}/{i}.png")
 
 
 if __name__ == "__main__":

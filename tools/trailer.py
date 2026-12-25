@@ -409,7 +409,7 @@ class Extras:
         pass
 
     def step_ghost(self):
-        pass  # a puppet steps when it is drawn
+        pass
 
     def render_ghost(self, surface, offset):
         for puppet in self.puppets:

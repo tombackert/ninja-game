@@ -3,7 +3,7 @@
 A level's world follows from its background image (map meta_data
 "background"). Each world brings
 
-- parallax layers (tools/gen_parallax.py): strips that scroll at a fraction
+- parallax layers (tools/gen_backdrops.py): strips that scroll at a fraction
   of the camera speed, between the sky and the clouds
 - ambient particles: motes, sand or dust that drift through the picture,
   most behind the level and some in front of it
@@ -51,7 +51,8 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import gpu_renderer, hd, web_runtime
+from scripts import gpu_renderer, hd, ruins, web_runtime
+from scripts.settings import settings
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -112,7 +113,7 @@ WORLDS: Dict[str, dict] = {
         "layers": [
             {"depth": 0.05, "y": 200, "anchor": "bottom"},
             {"depth": 0.12, "y": 180, "anchor": "bottom"},
-            {"depth": 0.30, "y": 290, "anchor": "bottom"},
+            {"depth": 0.30, "y": 272, "anchor": "bottom"},
         ],
         "particles": {
             "kind": "streak",
@@ -128,7 +129,7 @@ WORLDS: Dict[str, dict] = {
         "background": "background-mars.png",
         "layers": [
             {"depth": 0.05, "y": 170, "anchor": "bottom"},
-            {"depth": 0.13, "y": 140, "anchor": "bottom"},
+            {"depth": 0.13, "y": 126, "anchor": "bottom"},
             {"depth": 0.30, "y": 290, "anchor": "bottom"},
         ],
         "particles": {
@@ -333,7 +334,7 @@ class _Layer:
         top, bottom = max(0, box.top - 1), min(h, box.bottom + 1)
         self.rows = (top, bottom - top)
         area = pygame.Rect(0, top, w, bottom - top)
-        self.part = hd.derive(img.subsurface(area), img, lambda art: _rows(art, area, w))
+        self.part = hd.derive(img.subsurface(area), img, lambda art: _rows(art, area, w), once=True)
 
 
 def _rows(art: pygame.Surface, area: pygame.Rect, width: int) -> pygame.Surface:
@@ -461,6 +462,19 @@ class Atmosphere:
         self._foliage = None
         self._living = None
 
+    def read_fine_art(self, background: pygame.Surface) -> None:
+        """Read the big fine pictures while the level loads: in the first drawn frame,
+        with everything else that is new to the GPU, they would make a long one. (In the
+        browser it is the loading frame that is the longer one.)"""
+        if web_runtime.is_web() or not (gpu_renderer.active() and settings.hd_graphics):
+            return
+        self._ensure()
+        hd.twin(background)
+        for layer in self._layers or ():
+            hd.twin(layer.img)
+        if self.world in ruins.WORLDS:
+            hd.twin(ruins.sheet_of(self.world))
+
     # -- setup (lazy: the first rendered frame) --------------------------------
 
     def _ensure(self) -> None:
@@ -471,7 +485,8 @@ class Atmosphere:
         am = AssetManager.get()
         if self.owns_background:
             # Without the asset's black colorkey: an opaque blit is a plain copy
-            self._bg = am.get_image(self.background).copy()
+            whole = am.get_image(self.background)
+            self._bg = hd.derive(whole.copy(), whole, pygame.Surface.copy)
             self._bg.set_colorkey(None)
             self._bg_fill = tuple(pygame.transform.average_color(self._bg)[:3])
         self._layers = []

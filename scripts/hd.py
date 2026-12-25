@@ -9,6 +9,7 @@ is uploaded, once:
 - art drawn at that density (data/images_hd/, the same path as in data/images/,
   twice the size; AssetManager hands it to `drawn`): that picture, turned,
   flipped or tinted like the art (`derive`);
+- pictures drawn in code (`painted`): drawn again, at that density;
 - other art: Scale2x (EPX), which rounds staircase edges without blur or new
   colours;
 - light (drawn with a blend flag: glows, light pools, the vignette): as it is,
@@ -55,20 +56,39 @@ def drawn(art: pygame.Surface, rel_path: str) -> None:
 
 def _load(path: str) -> pygame.Surface:
     raw = pygame.image.load(path)
-    clear = raw.get_flags() & pygame.SRCALPHA or raw.get_colorkey() is not None
-    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA if clear else 0, 32)
+    if raw.get_flags() & pygame.SRCALPHA:
+        out = raw.convert(32, pygame.SRCALPHA)  # (13 times as fast as a blit)
+        out.set_alpha(255)  # (`convert` turns blending off)
+        return out
+    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA if raw.get_colorkey() is not None else 0, 32)
     out.blit(raw, (0, 0))
     return out
 
 
 def derive(
-    out: pygame.Surface, art: pygame.Surface, change: Callable[[pygame.Surface], pygame.Surface]
+    out: pygame.Surface, art: pygame.Surface, change: Callable[[pygame.Surface], pygame.Surface], once: bool = False
 ) -> pygame.Surface:
     """Note that `out` is `art` after `change`, so that its twin is `art`'s after the
     same change (which must keep the scale); returns `out`. Without a drawn twin
-    `out` keeps the machine-made one."""
+    `out` keeps the machine-made one. `once`: nothing else is made from `art`,
+    so its twin need not be kept."""
     if art in _DRAWN:
-        _DRAWN[out] = lambda: change(twin(art))
+
+        def make() -> pygame.Surface:
+            fine = twin(art)
+            if once:
+                _TWINS.pop(art, None)
+            return change(fine)
+
+        _DRAWN[out] = make
+    return out
+
+
+def painted(paint: Callable[..., pygame.Surface], *args) -> pygame.Surface:
+    """A picture drawn in code: `paint(k, *args)` draws it at `k` pixels per game
+    pixel, now at 1 and at `DENSITY` when it is first shown with HD graphics."""
+    out = paint(1, *args)
+    _DRAWN[out] = lambda: paint(DENSITY, *args)
     return out
 
 
@@ -105,4 +125,4 @@ def texture_source(surf: pygame.Surface) -> Tuple[pygame.Surface, int]:
     return _TWINS.get(surf) or _make(surf), DENSITY
 
 
-__all__ = ["DENSITY", "DenseSurface", "derive", "drawn", "drawn_twin", "plain", "texture_source", "twin"]
+__all__ = ["DENSITY", "DenseSurface", "derive", "drawn", "drawn_twin", "painted", "plain", "texture_source", "twin"]

@@ -1415,7 +1415,7 @@ class Player(PhysicsEntity):
             self.game.particles.append(
                 Particle(
                     self.game,
-                    "particle",
+                    "drop",
                     self.rect().midtop,
                     velocity=[math.cos(angle) * speed, math.sin(angle) * speed],
                     frame=rng.randint(0, 7),

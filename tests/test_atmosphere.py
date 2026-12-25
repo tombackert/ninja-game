@@ -106,7 +106,7 @@ def test_particles_hold_still_during_hitstop():
 
 def test_layers_have_no_single_pixel_lines():
     """The layers are drawn as coarse as the tiles: every pixel belongs to a
-    2x2 block of its color (tools/gen_parallax.py, _clean)."""
+    2x2 block of its color (tools/gen_backdrops.py, tools/gen_sky_art.py)."""
     for world in WORLDS:
         for i in range(len(WORLDS[world]["layers"])):
             img = pygame.image.load(os.path.join(ROOT, "data", "images", "parallax", world, f"{i}.png"))
