@@ -667,40 +667,12 @@ def _bake_sky_pagoda(am: object) -> Tuple[pygame.Surface, List[_LightAnchor]]:
     _draw_mountain_ridge(surf, _wy(194), 28, 0.019, 1.2, (98, 40, 66), rim_color=(232, 128, 86))
     _draw_mountain_ridge(surf, _wy(210), 16, 0.029, 3.4, (72, 28, 52), rim_color=(188, 90, 74))
 
-    # 4. Seamless merged sea of sunset clouds (unified backlit rim + soft layered cloud silhouette)
-    back_puffs = [
-        (42, 208, 22),
-        (76, 200, 20),
-        (112, 206, 22),
-        (150, 200, 19),
-        (192, 204, 24),
-        (234, 200, 19),
-        (272, 206, 22),
-        (308, 200, 20),
-        (344, 208, 22),
-    ]
-    for px_w, py_w, r in back_puffs:
-        pygame.draw.circle(surf, (238, 152, 98), (_wx(px_w), _wy(py_w) - 2), r)
-    for px_w, py_w, r in back_puffs:
-        pygame.draw.circle(surf, (150, 62, 76), (_wx(px_w), _wy(py_w) + 1), r)
-    pygame.draw.rect(surf, (150, 62, 76), (16, _wy(208), STAGE_W - 32, STAGE_H - _wy(208)))
-
-    front_puffs = [
-        (30, 222, 18),
-        (64, 218, 20),
-        (104, 222, 19),
-        (146, 219, 20),
-        (192, 222, 22),
-        (238, 219, 20),
-        (280, 222, 19),
-        (320, 218, 20),
-        (354, 222, 18),
-    ]
-    for px_w, py_w, r in front_puffs:
-        pygame.draw.circle(surf, (206, 114, 86), (_wx(px_w), _wy(py_w) - 2), r)
-    for px_w, py_w, r in front_puffs:
-        pygame.draw.circle(surf, (108, 42, 64), (_wx(px_w), _wy(py_w) + 1), r)
-    pygame.draw.rect(surf, (108, 42, 64), (16, _wy(222), STAGE_W - 32, STAGE_H - _wy(222)))
+    # 4. The sea of clouds of the Sky Islands at dusk, its two banks one behind the other
+    for layer, foot, shift in ((1, 236, 70), (3, 232, 210)):
+        bank = am.get_image(f"parallax/dusk/{layer}.png")  # type: ignore[attr-defined]
+        bank = pygame.transform.scale(bank, (bank.get_width() // 2, bank.get_height() // 2))  # drawn in 2x2 blocks
+        for x in range(-shift, STAGE_W, bank.get_width()):
+            surf.blit(bank, (x, _wy(foot) - bank.get_height()))
     # Soft warm horizon mist over cloud base
     cloud_base = pygame.Surface((STAGE_W, 30), pygame.SRCALPHA)
     for y in range(30):
