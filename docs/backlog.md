@@ -59,7 +59,6 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - **Languages**: only English exists; `data/strings.json` and `scripts/localization.py` are ready for more. Add German and a language option
 - **Faster and smoother online play**: find and fix what still feels laggy on real links (prediction errors, snaps, view age), measured with `tools/mp_netbench.py`
 - **Rework the online Shadow Duel**: settle the scope at the start
-- **Pictures on the way into every world**: only the Sky Islands have them; one picture each for the later worlds (`tools/gen_story_art.py`, `docs/story.md`)
 - **World map** for level selection (Super Mario Bros style), drawn as the Dragon Road
 - **Menu**: group the modes (Solo / Online / Shadow Duel) and show the equipped gear
 - Swimming: head-first dive animation, dedicated dive input, gradual breath recharge

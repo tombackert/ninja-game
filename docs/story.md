@@ -95,15 +95,15 @@ Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scri
 ## Adding Something
 
 - **A level:** nothing to do. The lines on the cards belong to a place in the chapter, not to a map (`level_line` in `scripts/story.py`), so the order of the story stays when levels move.
-- **A world:** another stretch of the Dragon Road. Write its first line, `story.chapter_<n>.1` in `data/strings.json`. If it goes between two others, the lines of the chapters after it move up a number.
-- **A boss:** the guardian of that world's gate. It wears the Red Clan's seal, speaks before the fight and is free after it. Its level gets the line `story.chapter_<n>.end`. The last boss is the exception: no seal, but a will of its own.
+- **A world:** another stretch of the Dragon Road. Write its first line, `story.chapter_<n>.1` in `data/strings.json`. If it goes between two others, the lines of the chapters after it move up a number. The way into the next world is a scene of two pictures after the chapter's last level: its name in `AFTER_CHAPTER` and `SCENES` (`scripts/states/story.py`), its words as `story.<scene>.<picture>`, its pictures in `tools/gen_road_art.py`.
+- **A boss:** the guardian of that world's gate. It wears the Red Clan's seal, speaks before the fight and is free after it. Its level gets the line `story.chapter_<n>.end`. The scene after the chapter then follows the fight by itself; a picture of the freed guardian can go in front, as in `gate_open`. The last boss is the exception: no seal, but a will of its own.
 - **A skin:** somebody who lost or left something and joins the ninja. Two short sentences in the shop, and if it fits, a line in the world they come from.
 
 ## Where It Is Told Today
 
-- **Pictures** before the first level and after the Gatekeeper (`scripts/states/story.py`)
+- **Pictures** before the first level and on the way from every world into the next, two each (`scripts/states/story.py`). With every world one more companion walks along, and the white fox is always somewhere ahead
 - **A line on the level card:** on every level of the Sky Islands, on the first level of every other world and where somebody joins
 - **Conversations** with the guardians (`scripts/story.py`)
 - **The shop:** every skin's text
 
-Not in the game yet: the other guardians, pictures on the way into the later worlds, and the ending. The ending comes with the last boss.
+Not in the game yet: the other guardians and the ending. The ending comes with the last boss.

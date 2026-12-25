@@ -8,8 +8,9 @@ first level, and how the Gatekeeper's level ends.
     gate_open/0  the Gatekeeper bows, the way down lies open
     gate_open/1  the stairs into the dark
 
-Each is two layers that move at different speeds: back (BACK_W wide) and front
-(FRONT_W, with a clear background), drawn at two densities (tools/art_canvas.py).
+The ways into the later worlds are in tools/gen_road_art.py. Each picture is two
+layers that move at different speeds: back (BACK_W wide) and front (FRONT_W, with
+a clear background), drawn at two densities (tools/art_canvas.py).
 
 Usage:
     python tools/gen_story_art.py [--preview PATH]
@@ -21,7 +22,8 @@ import argparse
 import math
 import os
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Callable, Optional
 
 import numpy as np
 from PIL import Image
@@ -166,49 +168,91 @@ NINJA_POSES = {
         "arm": ((0, -16.6), (-5.4, -17.6)), "arm2": ((8.6, -17.6), (13, -20)),
         "blade": ((-1.6, -26), (6.4, -13)), "wind": 1.15,
     },
+    "walk": {
+        "hip": (0, -12.8), "neck": (1.4, -21.8), "head": (2.2, -25.8),
+        "far": ((3.8, -7.4), (6, -0.6)), "near": ((-0.8, -6.8), (-6, -0.9)),
+        "arm": ((-2.2, -17), (-3.6, -12.2)), "arm2": ((4.6, -17.2), (7.4, -13.6)),
+        "blade": ((-4, -26), (6, -12)), "wind": 0.95,
+    },
+    "sit": {
+        "hip": (0, -3), "neck": (1.2, -12), "head": (2.2, -16),
+        "far": ((7, -8.4), (10.4, -0.4)), "near": ((5.4, -7.6), (8, -0.4)),
+        "arm": ((1.6, -7), (6.2, -7.4)), "arm2": ((3.6, -7.6), (8, -8.6)),
+        "blade": ((-4.6, -15.6), (3.4, -2)), "wind": 0.7,
+    },
 }  # fmt: skip
 
 
-def ninja(cv: Canvas, x: float, y: float, s: float, pose: str, flip: bool = False) -> None:
-    """The ninja, feet at (x, y), about 30 px * `s` tall: stand, kneel, leap."""
+@dataclass(frozen=True)
+class Look:
+    """What somebody who moves like the ninja wears; None: they have none."""
+
+    suit: list
+    wrap: list  # forearms and shins
+    hand: list
+    sash: list
+    head: Callable  # (cv, x, y, s, f): the head's middle, the size, 1 or -1 for right or left
+    scarf: Optional[list] = None
+    collar: Optional[list] = None
+    arms: Optional[list] = None  # of another color than the suit
+    legs: Optional[list] = None
+    sword: bool = False
+    back: Optional[Callable] = None  # (cv, at, s, f, pose): behind the figure, `at` places its px
+    front: Optional[Callable] = None  # over the figure, under its near arm
+
+
+def ninja(cv: Canvas, x: float, y: float, s: float, pose: str, flip: bool = False, look: Optional[Look] = None) -> None:
+    """The ninja, feet at (x, y), about 30 px * `s` tall, in one of `NINJA_POSES`;
+    with a `look` somebody else."""
+    look = look or WIND_CLAN
     f = -1 if flip else 1
 
     def at(dx: float, dy: float):
         return x + dx * f * s, y + dy * s
 
     p = NINJA_POSES[pose]
-    dark = NINJA[:4]
-    cv.limb((at(*p["hip"]), at(*p["far"][0]), at(*p["far"][1])), (2.2 * s, 1.8 * s, 1.1 * s), dark, 0.4, -0.12)
-    cv.limb((at(*p["neck"]), at(*p["arm2"][0]), at(*p["arm2"][1])), (1.7 * s, 1.4 * s, 1.0 * s), dark, 0.4, -0.12)
-    hilt, tip = at(*p["blade"][0]), at(*p["blade"][1])
-    cv.limb((hilt, tip), (0.55 * s, 0.75 * s), NINJA, 0.5, 0.05)
-    guard = (hilt[0] + (tip[0] - hilt[0]) * 0.26, hilt[1] + (tip[1] - hilt[1]) * 0.26)
-    cv.ball(*guard, 1.3 * s, 1.3 * s, GOLD, 0.4)
+    legs, arms = look.legs or look.suit, look.arms or look.suit
+    if look.back:
+        look.back(cv, at, s, f, p)
+    cv.limb((at(*p["hip"]), at(*p["far"][0]), at(*p["far"][1])), (2.2 * s, 1.8 * s, 1.1 * s), legs[:4], 0.4, -0.12)
+    cv.limb((at(*p["neck"]), at(*p["arm2"][0]), at(*p["arm2"][1])), (1.7 * s, 1.4 * s, 1.0 * s), arms[:4], 0.4, -0.12)
+    if look.sword:
+        hilt, tip = at(*p["blade"][0]), at(*p["blade"][1])
+        cv.limb((hilt, tip), (0.55 * s, 0.75 * s), look.suit, 0.5, 0.05)
+        guard = (hilt[0] + (tip[0] - hilt[0]) * 0.26, hilt[1] + (tip[1] - hilt[1]) * 0.26)
+        cv.ball(*guard, 1.3 * s, 1.3 * s, GOLD, 0.4)
     hx, hy = at(*p["head"])
-    for k, drop in enumerate((0.0, 1.5)):  # the headband's long ends
+    for k, drop in enumerate((0.0, 1.5) if look.scarf else ()):  # the headband's long ends
         pts = []
         for i in range(10):
             t = i / 9
             wave = math.sin(t * 5.4 + k * 0.9) * 2.2 * t
             fall = (1 - abs(p["wind"])) * 9 * t
             pts.append((hx - (3 + p["wind"] * (17 - 4 * k) * t) * s * f, hy + (-1.5 + drop * t + wave + fall) * s))
-        cv.limb(pts, [(1.0 + 0.5 * math.sin(i / 9 * math.pi)) * s * (1 - 0.5 * i / 9) for i in range(10)], SCARF, 0.35)
-    cv.limb((at(*p["neck"]), at(*p["hip"])), (3.0 * s, 2.7 * s), NINJA, 0.5)
-    collar = at(p["neck"][0] + 1.4, p["neck"][1] + 1.2)
-    cv.limb((at(p["neck"][0] - 0.6, p["neck"][1] - 1), collar), (1.3 * s, 0.5 * s), CLOTH, 0.4)
+        cv.limb(
+            pts, [(1.0 + 0.5 * math.sin(i / 9 * math.pi)) * s * (1 - 0.5 * i / 9) for i in range(10)], look.scarf, 0.35
+        )
+    cv.limb((at(*p["neck"]), at(*p["hip"])), (3.0 * s, 2.7 * s), look.suit, 0.5)
+    if look.collar:
+        collar = at(p["neck"][0] + 1.4, p["neck"][1] + 1.2)
+        cv.limb((at(p["neck"][0] - 0.6, p["neck"][1] - 1), collar), (1.3 * s, 0.5 * s), look.collar, 0.4)
     sash = at(p["hip"][0], p["hip"][1] - 1.4)
     cv.put(
-        cv.box(sash[0] - 2.8 * s, sash[1], 5.6 * s, 1.5 * s) & (cv.alpha > 0), CLOTH, 0.5 + 0.1 * (cv.x - sash[0]) / s
+        cv.box(sash[0] - 2.8 * s, sash[1], 5.6 * s, 1.5 * s) & (cv.alpha > 0),
+        look.sash,
+        0.5 + 0.1 * (cv.x - sash[0]) / s,
     )
-    cv.limb((at(*p["hip"]), at(*p["near"][0]), at(*p["near"][1])), (2.4 * s, 2.0 * s, 1.2 * s), NINJA, 0.5)
+    cv.limb((at(*p["hip"]), at(*p["near"][0]), at(*p["near"][1])), (2.4 * s, 2.0 * s, 1.2 * s), legs, 0.5)
     for (kx, ky), (ax, ay), lit in ((*p["far"], -0.25), (*p["near"], 0.1)):  # bound shins
         shin = (at(kx + (ax - kx) * 0.4, ky + (ay - ky) * 0.4), at(kx + (ax - kx) * 0.86, ky + (ay - ky) * 0.86))
-        cv.limb(shin, (1.7 * s, 1.35 * s), CLOTH, 0.4, lit)
-    cv.limb((at(*p["neck"]), at(*p["arm"][0]), at(*p["arm"][1])), (1.9 * s, 1.5 * s, 1.1 * s), NINJA, 0.5)
+        cv.limb(shin, (1.7 * s, 1.35 * s), look.wrap, 0.4, lit)
+    if look.front:
+        look.front(cv, at, s, f, p)
+    cv.limb((at(*p["neck"]), at(*p["arm"][0]), at(*p["arm"][1])), (1.9 * s, 1.5 * s, 1.1 * s), arms, 0.5)
     (ex, ey), (wx, wy) = p["arm"]
-    cv.limb((at(ex + (wx - ex) * 0.4, ey + (wy - ey) * 0.4), at(wx, wy)), (1.45 * s, 1.25 * s), CLOTH, 0.4)
-    cv.ball(*at(wx + (wx - ex) * 0.2, wy + (wy - ey) * 0.2), 1.05 * s, 1.05 * s, PALE, 0.5)
-    ninja_head(cv, hx, hy, s, f)
+    cv.limb((at(ex + (wx - ex) * 0.4, ey + (wy - ey) * 0.4), at(wx, wy)), (1.45 * s, 1.25 * s), look.wrap, 0.4)
+    cv.ball(*at(wx + (wx - ex) * 0.2, wy + (wy - ey) * 0.2), 1.05 * s, 1.05 * s, look.hand, 0.5)
+    look.head(cv, hx, hy, s, f)
 
 
 def ninja_head(cv: Canvas, x: float, y: float, s: float, f: int) -> None:
@@ -221,6 +265,9 @@ def ninja_head(cv: Canvas, x: float, y: float, s: float, f: int) -> None:
         cv.flat(cv.box(x + eye * s * f - 0.45 * s, y - 0.35 * s, 0.9 * s, 1.25 * s), (24, 18, 40))
     cv.put(head & (np.abs(cv.y - y + 1.45 * s) < 0.85 * s), SCARF, 0.7 - 0.3 * (cv.y > y - 1.2 * s))
     cv.ball(x - 3.3 * s * f, y - 1.4 * s, 0.95 * s, 0.95 * s, SCARF, 0.4)
+
+
+WIND_CLAN = Look(NINJA, CLOTH, PALE, CLOTH, ninja_head, scarf=SCARF, collar=CLOTH, sword=True)
 
 
 def raider(cv: Canvas, x: float, y: float, s: float, stride: float, load: str = "") -> None:
@@ -586,12 +633,10 @@ SCENES = {
 }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--preview", help="write all pictures on one sheet")
-    args = ap.parse_args()
+def paint(scenes: dict, preview: Optional[str] = None) -> None:
+    """Save the pictures of `scenes`; `preview`: all of them on one sheet, too."""
     sheet = []
-    for scene, pictures in SCENES.items():
+    for scene, pictures in scenes.items():
         for i, (back, front) in enumerate(pictures):
             save(f"story/{scene}/{i}_back.png", BACK_W, H, back)
             save(f"story/{scene}/{i}_front.png", FRONT_W, H, front)
@@ -599,15 +644,22 @@ def main() -> None:
             out = layers[0].convert("RGB").crop((40, 0, 1320, 720))
             out.paste(layers[1], (-80, 0), layers[1])
             sheet.append(out)
-    save("story/face/ninja.png", FACE, FACE, ninja_face)
-    save("story/face/boss.png", FACE, FACE, boss_face)
-    save("story/face/boss_free.png", FACE, FACE, lambda cv: boss_face(cv, sealed=False))
-    if args.preview:
+    if preview:
         out = Image.new("RGB", (2560, 720 * ((len(sheet) + 1) // 2)))
         for i, img in enumerate(sheet):
             out.paste(img, (i % 2 * 1280, i // 2 * 720))
-        out.save(args.preview)
+        out.save(preview)
     print("pictures:", len(sheet))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--preview", help="write all pictures on one sheet")
+    args = ap.parse_args()
+    paint(SCENES, args.preview)
+    save("story/face/ninja.png", FACE, FACE, ninja_face)
+    save("story/face/boss.png", FACE, FACE, boss_face)
+    save("story/face/boss_free.png", FACE, FACE, lambda cv: boss_face(cv, sealed=False))
 
 
 if __name__ == "__main__":

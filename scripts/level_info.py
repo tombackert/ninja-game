@@ -119,6 +119,12 @@ def level_number(level) -> int:
     return in_chapter.index(info.id) + 1
 
 
+def ends_chapter(level) -> bool:
+    """Whether `level` is the last one of its chapter."""
+    info = level_info(level)
+    return bool(info.chapter) and chapters()[info.chapter - 1].level_ids[-1] == info.id
+
+
 def medal_for_time(level, time_ms: int | float | None) -> Optional[str]:
     """Return 'gold', 'silver', 'bronze', or None for a recorded best time."""
     if time_ms is None:
