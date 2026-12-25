@@ -2,10 +2,11 @@
 
 Every world has a background (640x480, its top 640x360 is shown; it does not
 move) and two or three strips, 640 px wide and tileable, that scroll at a share
-of the camera's speed (scripts/atmosphere.py holds their depths and positions):
+of the camera's speed (scripts/atmosphere.py holds their depths and positions).
+Light, haze and clouds come from tools/art_air.py:
 
     desert   pyramids in the haze; buttes, a palace by an oasis; dunes, a caravan
-    mars     a shield volcano; mesas, a rocket and domes left behind; craters
+    mars     a shield volcano; mesas, needles and an arch of rock; craters
     lagoon   karst towers on the horizon; palm islands, huts on stilts, a boat
     deep     reefs, a whale, a drowned temple; a kelp forest and a wreck
     cave     far stalactites and stalagmites; nearer columns, crystals, mushrooms
@@ -28,6 +29,9 @@ from typing import Callable
 from gen_figures import HIGH, LOW, rgb, write
 import numpy as np
 from PIL import Image
+
+import art_air as air
+from art_canvas import Canvas
 
 W = 640
 
@@ -107,27 +111,40 @@ def field(x: np.ndarray, y: np.ndarray, cell: float, seed: int) -> np.ndarray:
     return a * (1 - t) + b * t
 
 
-def sky(s: Scene, stops, bands: int) -> None:
-    """Bands of color from the top down."""
-    band = np.minimum(np.floor(s.y / 360 * bands) / (bands - 1) * 360, 360)
-    for c in range(3):
-        s.rgb[..., c] = np.interp(band, [p[0] for p in stops], [p[1][c] for p in stops]).round()
-    s.on[:] = True
+def light(s: Scene, x: float, y: float, r: float, color, halo, reach: float = 300, share: float = 0.5) -> None:
+    """The sun: its disc, a bright ring around it, and its light in the air."""
+    air.glow(s, x, y, reach, halo, share)
+    air.glow(s, x, y, r * 2.4, halo, 0.55, 1.0, 5)
+    s.put(np.hypot(s.x - x, s.y - y) <= r, [color])
 
 
-def sun(s: Scene, x: float, y: float, r: float, color, halo, rings=((2.3, 0.1), (1.75, 0.16), (1.32, 0.3))) -> None:
-    d = np.hypot(s.x - x, s.y - y)
-    for size, share in rings:
-        s.veil(d <= r * size, halo, share)
-    s.put(d <= r, [color])
+def rock_arch(s: Scene, cx: float, base: float, half: float, high: float, leg: float, tones, seed: int, side: float = 1,
+              courses: float = 0.0) -> None:  # fmt: skip
+    """Rock that wind or water has cut through, lit from the right; `courses`: the
+    share of the beds that show as dark lines."""
+    d = s.dx(cx) + 3 * side * np.sin((s.y - base) / high * 2.4)
+    up = (base - s.y) / high
+    worn = field(s.x, s.y, 15, seed) - 0.5
+    lump = 0.13 * (noise(s.y * 4, 40, seed + 5) - 0.5) + 0.05 * (noise(s.x, 9, seed + 6, False) - 0.5)
+    out = (np.abs(d / half) ** 2.6 + np.clip(up, 0, 9) ** 2.6) ** (1 / 2.6) + lump
+    into = np.hypot(d / (half - leg), up * high / (high - leg * 1.25)) + 0.16 * worn
+    m = (out < 1) & (into > 1) & (s.y < base) & (up > 0)
+    shade = 0.46 + 0.3 * d / half + 0.26 * (noise(s.x + 0.2 * s.y, 7, seed + 2, False) - 0.5)
+    under = (into < 1.17) & (up > 0.1)
+    s.put(m, tones, np.where(under, shade - 0.3, shade))
+    for i in range(round(courses * 6)):
+        y = base - high * (0.18 + 0.15 * i) + 2 * noise(s.x, 40, seed + 8 + i)
+        s.put(m & (np.abs(s.y - y) < 0.8) & (noise(s.x, 15, seed + 20 + i) > 0.4), tones[:1])
+    s.put(m & (out > 0.955) & (up > 0.5) & (d > -half * 0.8), tones[-1:])
 
 
-def mist(s: Scene, x: float, y: float, length: float, thick: float, color, share: float) -> None:
-    """Long bands of haze with round ends."""
-    for dx, dy, part in ((0, 0, 1.0), (-0.2, -0.95, 0.52), (0.22, 0.95, 0.44)):
-        half = length * part / 2
-        reach = np.maximum(np.abs(s.dx(x + dx * length)) - half + thick / 2, 0)
-        s.veil(np.hypot(reach, s.y - y - dy * thick) <= thick / 2, color, share)
+def boulders(s: Scene, spots, tones, seed: int = 1) -> None:
+    """Stones that lie on the ground: (x, foot, radius) each."""
+    for i, (x, y, r) in enumerate(spots):
+        d = s.dx(x)
+        round_ = np.hypot(d / r, (s.y - y) / (r * 0.78)) + 0.22 * (noise(s.x * 2 + s.y, 9, seed + i, False) - 0.5)
+        m = (round_ < 1) & (s.y < y)
+        s.put(m, tones, 0.5 + 0.4 * (d * 0.6 - (s.y - y + r * 0.4)) / r)
 
 
 # --- desert --------------------------------------------------------------------
@@ -205,9 +222,13 @@ def desert_far(s: Scene) -> None:
     butte(s, 372, 92, 156, 40, far, 11)
     butte(s, 520, 74, 158, 58, far, 21)
     butte(s, 604, 108, 156, 24, far, 31)
-    hill = 158 - 12 * noise(s.x, 107, 5) - 5 * noise(s.x, 40, 6)
-    s.put(s.y >= hill, [rock[1]])
-    s.put((s.y >= hill) & (s.y < hill + 1.6), [rock[3]])
+    air.haze(s, 74, 158, (240, 226, 204), 0.72)
+    for base, seed, tones in ((158, 5, rock[1:]), (168, 7, [rock[2], rock[3], (240, 218, 180)])):
+        hill = base - 12 * noise(s.x, 107, seed) - 5 * noise(s.x, 40, seed + 1)
+        s.put(s.y >= hill, tones[:1])
+        s.put((s.y >= hill) & (s.y < hill + 1.6), tones[-1:])
+        air.haze(s, base - 6, base + 24, (244, 222, 184), 0.6, s.y >= hill)
+    s.put(s.y >= 194, [(243, 221, 184)])
 
 
 def desert_mid(s: Scene) -> None:
@@ -218,6 +239,7 @@ def desert_mid(s: Scene) -> None:
     butte(s, 158, 108, 180, 20, rock, 47, 0.4)
     butte(s, 470, 84, 180, 30, rock, 53)
     butte(s, 560, 36, 182, 46, rock, 59, 0.6)
+    air.haze(s, 116, 186, (236, 190, 136), 0.5)
     s.put(s.y >= ground, [rock[2]])
     s.put((s.y >= ground) & (s.y < ground + 2), [rock[4]])
     # the palace: a wall with towers, a dome, dark doorways
@@ -263,30 +285,37 @@ def desert_near(s: Scene) -> None:
 
 
 def desert_sky(s: Scene) -> None:
-    sky(s, ((0, one("3f93dc")), (190, one("8cc8ee")), (300, one("d6e6e4")), (360, one("f8e6c4"))), 18)
-    for x, y, n, t, a in (
-        (150, 62, 230, 5, 0.2),
-        (430, 128, 300, 6, 0.22),
-        (70, 186, 260, 6, 0.26),
-        (560, 214, 240, 5, 0.3),
-    ):
-        mist(s, x, y, n, t, (255, 252, 240), a)
-    sun(s, 520, 70, 27, (255, 249, 222), (255, 240, 196))
+    air.gradient(
+        s, ((0, one("2f86d6")), (120, one("66b0e6")), (220, one("aed8ea")), (290, one("ecead6")), (360, one("fbe4bc")))
+    )
+    light(s, 520, 70, 26, (255, 250, 228), (255, 244, 208), 330, 0.62)
+    rng = np.random.default_rng(12)
+    white = rgb("bcd9e8", "cde2ea", "deeaea", "eef2ea")
+    for x, foot, wide, high, r in ((60, 226, 104, 24, 8), (330, 238, 150, 34, 10), (212, 247, 84, 15, 7),
+                                   (600, 246, 92, 18, 7)):  # fmt: skip
+        air.cumulus(s, rng, x, foot, wide, high, r, white, 1, 2, foot + 2)
+    air.haze(s, 206, 300, one("f4e6c8"), 0.75)
+    for x, y, length, thick, share in ((150, 56, 250, 9, 0.34), (392, 122, 230, 7, 0.3), (66, 150, 210, 7, 0.32),
+                                       (590, 168, 230, 8, 0.36), (300, 28, 180, 5, 0.24)):  # fmt: skip
+        air.wisp(s, x, y, length, thick, (255, 253, 244), share, x + y)
 
 
 # --- Mars ------------------------------------------------------------------------
 
 
 def mars_sky(s: Scene) -> None:
-    sky(s, ((0, one("c9714f")), (150, one("e09a68")), (280, one("f2c08a")), (360, one("fbdcaa"))), 18)
-    for x, y, n, t, a in (
-        (420, 60, 260, 5, 0.14),
-        (120, 120, 300, 6, 0.16),
-        (520, 176, 280, 6, 0.2),
-        (240, 226, 320, 6, 0.24),
-    ):
-        mist(s, x, y, n, t, (255, 226, 184), a)
-    sun(s, 452, 96, 13, (255, 252, 244), (206, 226, 236))
+    air.gradient(
+        s, ((0, one("a84f42")), (110, one("cb7552")), (220, one("e6a470")), (300, one("f5c994")), (360, one("fbdeb0")))
+    )
+    rng = np.random.default_rng(31)
+    for _ in range(46):  # stars that the thin air lets through
+        x, y, share = rng.uniform(0, W), 118 * rng.random() ** 1.5, rng.uniform(0.25, 0.65)
+        s.veil((np.abs(s.x - x) < 0.5) & (np.abs(s.y - y) < 0.5), (255, 232, 206), share * (1 - y / 150))
+    # the small, cold sun: the dust scatters blue around it
+    light(s, 452, 92, 13, (255, 253, 246), (212, 220, 226), 190, 0.5)
+    for x, y, length, thick, share in ((410, 44, 260, 8, 0.2), (110, 150, 270, 9, 0.24), (540, 168, 260, 9, 0.28),
+                                       (270, 214, 300, 9, 0.3), (20, 232, 200, 7, 0.28)):  # fmt: skip
+        air.wisp(s, x, y, length, thick, (255, 228, 190), share, x + y)
     moon = rgb("d8a488", "ecc4a4", "fae0c4")
     for x, y, r in ((120, 58, 19), (196, 104, 7)):
         d = np.hypot(s.x - x, s.y - y)
@@ -311,9 +340,13 @@ def mars_far(s: Scene) -> None:
     s.put(m & (u < 0.075) & (s.y < 52), tones[:1])
     for cx, half, high, seed in ((455, 52, 26, 5), (560, 66, 20, 7)):  # the rims of old craters
         butte(s, cx, 150 - high, 158, half, tones, seed, 0.5)
-    hill = 158 - 10 * noise(s.x, 80, 14) - 4 * noise(s.x, 25, 15)
-    s.put(s.y >= hill, [tones[1]])
-    s.put((s.y >= hill) & (s.y < hill + 1.5), [tones[3]])
+    air.haze(s, 70, 160, (246, 202, 152), 0.66)
+    for base, seed, color in ((158, 14, tones[2]), (172, 16, tones[1])):
+        hill = base - 10 * noise(s.x, 80, seed) - 4 * noise(s.x, 25, seed + 1)
+        s.put(s.y >= hill, [color])
+        s.put((s.y >= hill) & (s.y < hill + 1.5), [mix(color, (255, 224, 180), 0.35)])
+        air.haze(s, base - 4, base + 22, (240, 186, 138), 0.5, s.y >= hill)
+    s.put(s.y >= 196, [(224, 164, 122)])
 
 
 def mars_mid(s: Scene) -> None:
@@ -321,6 +354,8 @@ def mars_mid(s: Scene) -> None:
     ground = 196 - 8 * noise(s.x, 91, 3) - 4 * noise(s.x, 27, 4)
     butte(s, 70, 84, 200, 34, rock, 71)
     butte(s, 128, 132, 200, 18, rock, 77, 0.35)
+    rock_arch(s, 462, 200, 66, 88, 25, rock, 91, 1, 0.8)
+    butte(s, 545, 152, 200, 17, rock, 83, 0.4)
     for cx, top, half in ((292, 74, 15), (314, 112, 12), (330, 146, 10), (596, 60, 18), (618, 118, 12)):  # needles
         t = np.clip((s.y - top) / (198 - top), 0, 1)
         d = s.dx(cx) + 3 * np.sin(t * 3 + cx) - 3 * math.sin(cx)
@@ -330,38 +365,11 @@ def mars_mid(s: Scene) -> None:
         flute = noise(s.x + 0.1 * s.y, 5, cx + 1, False) - 0.5
         s.put(m, rock, 0.45 + 0.36 * d / np.maximum(edge, 1) + 0.3 * flute)
         s.put(m & (np.mod(t * 7, 1) < 0.05) & (t < 0.65), rock[:1])
+    air.haze(s, 118, 204, (226, 146, 104), 0.46)
+    boulders(s, ((228, 197, 7), (240, 198, 4), (376, 198, 6), (520, 197, 5), (512, 198, 3), (180, 198, 5)), rock, 5)
     s.put(s.y >= ground, [rock[1]])
     s.put((s.y >= ground) & (s.y < ground + 2), [rock[3]])
-    hull = rgb("7d5a62", "a8848a", "d4b4ae", "f2dcd0")
-    # the rocket that never took off again
-    x, base, top = 446, 192, 104
-    t = np.clip((s.y - top) / (base - 10 - top), 0, 1)
-    edge = 9 * np.minimum(np.sqrt(np.clip(t * 3.4, 0, 1)), 1.06 - 0.22 * np.clip(t - 0.62, 0, 1))
-    lean = (base - s.y) * 0.07
-    d = s.x - x - lean
-    m = (np.abs(d) < edge) & (s.y >= top) & (s.y < base - 10)
-    s.put(m, hull, 0.5 + 0.42 * d / 9)
-    s.put(m & (t < 0.2), rgb("8c3a34", "bc5240", "e07c54"), 0.5 + 0.5 * d / 9)
-    s.put(m & (np.abs(s.y - 150) < 2), rgb("8c3a34", "bc5240"), 0.5 + 0.5 * d / 9)
-    s.put(np.hypot(d, s.y - 134) < 3.4, [hull[0]])
-    s.put(np.hypot(d, s.y - 134) < 2.2, rgb("5cc0c8"))
-    for side in (-1, 1):
-        fin = [(x + side * 8 + 3, base - 34), (x + side * 17 + 1, base - 8), (x + side * 18, base + 3)]
-        s.line(fin, 1.8, 1.6, rgb("8c3a34", "bc5240"), 0.0 if side < 0 else 0.9)
-    s.put((np.abs(d) < 5) & (s.y >= base - 10) & (s.y < base - 5), [hull[0]])
-    # and those who came with it lived here
-    for cx, r in ((500, 17), (529, 11)):
-        dx, dy = s.x - cx, s.y - 194
-        dome = (np.hypot(dx, dy) < r) & (dy < 0)
-        s.put(dome, hull, 0.44 + 0.4 * dx / r - 0.2 * dy / r)
-        rib = np.abs(np.mod(np.arctan2(dy, dx), math.pi / 5) - math.pi / 10) < 0.035
-        s.put(dome & (rib | (np.abs(np.hypot(dx, dy) - r * 0.62) < 0.45)), [hull[0]])
-    s.put((s.x >= 510) & (s.x < 522) & (s.y >= 188) & (s.y < 194), [hull[1]])
-    s.put((s.x >= 497) & (s.x < 503) & (s.y >= 187) & (s.y < 194), rgb("5a3440"))
-    s.put(np.hypot(s.x - 509, s.y - 185) < 1.4, rgb("7ce0e0"))
-    s.line([(541, 194), (541, 172)], 0.6, 0.5, [hull[1]])
-    s.put(np.hypot(s.x - 541, s.y - 171) < 1.3, rgb("7ce0e0"))
-    s.put((s.y >= 194) & (s.x > 430) & (s.x < 560), [rock[1]])
+    air.haze(s, 190, 226, rock[0], 0.4, s.y >= ground + 2)
     s.put(s.y >= 232, [rock[1]])
 
 
@@ -394,27 +402,53 @@ HORIZON = 318
 
 
 def lagoon_sky(s: Scene) -> None:
-    sky(s, ((0, one("22a2e2")), (180, one("6ecdf0")), (300, one("c0ecee")), (360, one("ecf8e4"))), 18)
-    for x, y, n, t, a in (
-        (250, 90, 260, 5, 0.22),
-        (560, 150, 250, 6, 0.26),
-        (120, 202, 300, 6, 0.32),
-        (420, 246, 330, 7, 0.38),
-    ):
-        mist(s, x, y, n, t, (255, 255, 250), a)
-    sun(s, 470, 76, 26, (255, 252, 230), (255, 252, 214))
-    sea = rgb("7fd8dc", "4fc0d4", "33a6c8", "2790bc", "207cae")
-    m = s.y >= HORIZON
-    s.put(m, sea, np.clip((s.y - HORIZON) / 44, 0, 0.99))
-    s.put(m & (s.y < HORIZON + 1.2), rgb("c8f2ec"))
+    air.gradient(
+        s,
+        (
+            (0, one("1696dc")),
+            (130, one("4cbcec")),
+            (240, one("96dcf2")),
+            (HORIZON, one("e2f6ea")),
+            (360, one("ecf8e4")),
+        ),
+    )
+    light(s, 470, 76, 25, (255, 253, 234), (255, 252, 220), 330, 0.6)
+    rng = np.random.default_rng(29)
+    far, near = rgb("a4dcf0", "b8e5f2", "cceff4", "e0f6f6"), rgb("a0d8ee", "bde6f3", "dcf4f7", "f6fcf8")
+    # the trade wind's clouds, all with their feet at one height
+    for x, foot, wide, high, r, tones in ((250, 300, 220, 46, 11, far), (520, 302, 180, 36, 10, far),
+                                          (30, 300, 150, 34, 10, far), (110, 288, 190, 84, 15, near),
+                                          (372, 290, 150, 56, 12, near), (604, 286, 150, 66, 13, near)):  # fmt: skip
+        air.cumulus(s, rng, x, foot, wide, high, r, tones, 1, 3, HORIZON)
+    air.haze(s, 232, HORIZON - 4, one("e0f5ea"), 0.82)
+    for x, y, length, thick, share in ((220, 52, 270, 9, 0.36), (586, 150, 220, 8, 0.36), (90, 128, 210, 7, 0.32),
+                                       (330, 104, 160, 5, 0.26)):  # fmt: skip
+        air.wisp(s, x, y, length, thick, (255, 255, 252), share, x + y)
+    lagoon_water(s, HORIZON)
+
+
+def lagoon_water(s: Scene, top: float = 0) -> None:
+    """The open sea from its horizon at row `top`: light on it, thickest under the sun."""
+    down = s.y - top
+    m = down >= 0
+    deep = ((0, one("a4e4e2")), (5, one("66cdd8")), (18, one("38aece")), (42, one("1f80b6")))
+    step = np.floor(down / 1.5) * 1.5
+    tone = np.dstack([np.interp(step, [d[0] for d in deep], [d[1][c] for d in deep]) for c in range(3)])
+    s.put(m, [deep[0][1]])
+    s.rgb[m] = tone.round()[m]
+    for i in range(9):  # swell
+        y = 4 + i * 4.6
+        line = np.abs(down - y - 0.7 * np.sin(s.x / 640 * math.tau * (9 - i // 2) + i * 2)) < 0.3 + i * 0.07
+        s.veil(line & (noise(s.x, 26 + 5 * i, 50 + i) > 0.42), (20, 96, 156), 0.3)
+    s.put(m & (down < 1.2), rgb("d6f6ee"))
     rng = np.random.default_rng(3)
-    for _ in range(150):  # light on the water, thickest under the sun
-        y = HORIZON + 2 + 40 * rng.random() ** 1.5
-        spread = 24 + (y - HORIZON) * 3
+    for _ in range(150):
+        y = 2 + 40 * rng.random() ** 1.5
+        spread = 24 + y * 3
         x = 470 + rng.normal() * spread if rng.random() < 0.5 else rng.uniform(0, W)
-        half = rng.uniform(1.5, 5) * (0.6 + (y - HORIZON) / 40)
+        half = rng.uniform(1.5, 5) * (0.6 + y / 40)
         s.put(
-            (np.abs(s.x - x) < half) & (np.abs(s.y - y) < 0.55),
+            (np.abs(s.x - x) < half) & (np.abs(down - y) < 0.55),
             rgb("bdf0ea", "fffbe0"),
             0.9 if abs(x - 470) < spread else 0.1,
         )
@@ -445,6 +479,7 @@ def lagoon_far(s: Scene) -> None:
         karst(s, cx, top, half, stone, green, 10 + i * 5)
     low = 80 - 5 * noise(s.x, 64, 3) * (noise(s.x, 107, 4) > 0.5)
     s.put((s.y >= low) & (s.y < 80), green[:1])
+    air.haze(s, 34, 80, (206, 240, 236), 0.55, s.y < 80)
 
 
 def island(s: Scene, cx: float, half: float, high: float, tones, seed: int, base: float = 80) -> None:
@@ -496,26 +531,42 @@ def lagoon_near(s: Scene) -> None:
 
 
 def deep_sky(s: Scene) -> None:
-    sky(s, ((0, one("2f97bf")), (120, one("1f6f9e")), (250, one("154d7c")), (360, one("0e3560"))), 20)
-    for x, w, lean, a in (
-        (60, 26, 0.5, 0.12),
-        (150, 54, 0.52, 0.12),
-        (300, 18, 0.5, 0.1),
-        (370, 70, 0.54, 0.13),
-        (560, 34, 0.5, 0.11),
-    ):
-        d = s.x - x - s.y * lean
-        reach = 250 + 60 * noise(s.x, 40, w)
-        for part, extra in ((1.0, 1.0), (0.5, 0.9)):
-            for end, share in ((1.0, 0.45), (0.72, 0.55)):
-                s.veil(
-                    (np.abs(d) < w * part / 2 * (0.7 + s.y / 400)) & (s.y < reach * end),
-                    (156, 226, 238),
-                    a * share * extra,
-                )
-    for y0, seed in ((300, 5), (330, 6)):
-        ridge = y0 - 26 * noise(s.x, 71, seed) - 8 * noise(s.x, 21, seed + 4)
-        s.put(s.y >= ridge, [mix(one("154d7c"), one("0e3560"), (y0 - 290) / 50)])
+    air.gradient(
+        s, ((0, one("48b4d0")), (40, one("2f97bf")), (130, one("1f70a0")), (250, one("154d7c")), (360, one("0d3460")))
+    )
+    for y0, seed, tone in (
+        (286, 5, one("185585")),
+        (308, 6, one("144a78")),
+        (334, 7, one("103d69")),
+    ):  # hills of the sea bed
+        ridge = y0 - 44 * noise(s.x, 91, seed) - 12 * noise(s.x, 29, seed + 4) - 4 * noise(s.x, 11, seed + 8, False)
+        m = s.y >= ridge
+        s.put(m, [tone])
+        s.veil(m & (s.y < ridge + 1.5), (86, 168, 200), 0.16)
+        air.haze(s, y0 - 20, y0 + 40, one("154d7c"), 0.5, m)
+    for x, w, lean, a in ((36, 30, 0.5, 0.2), (150, 58, 0.52, 0.2), (268, 20, 0.5, 0.18), (352, 74, 0.54, 0.22),
+                          (476, 24, 0.52, 0.18), (566, 40, 0.5, 0.2)):  # fmt: skip
+        d = np.abs(s.x - x - s.y * lean) / (w / 2 * (0.6 + s.y / 330))
+        reach = np.clip(1 - np.floor(s.y / 3) * 3 / (250 + w), 0, 1) ** 1.15
+        for part in (1.0, 0.72, 0.4):  # brighter toward its middle
+            air.blend(s, (d < part) & (reach > 0), (170, 232, 240), a * 0.5 * reach)
+    for i in range(7):  # the surface, seen from below
+        y = 2 + i * 4.4 + 2.2 * np.sin(s.x / 640 * math.tau * (5 + i) + i * 1.9)
+        band = np.abs(s.y - y) < (3.4 - i * 0.36) * (noise(s.x, 34, 60 + i) - 0.3)
+        s.veil(band, (206, 246, 248), 0.4 - i * 0.045)
+
+
+def shoal(s: Scene, x: float, y: float, wide: float, count: int, tones, seed: int) -> None:
+    """Small fish that swim together, to the left."""
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        a, r = rng.uniform(0, math.tau), rng.random() ** 0.6
+        fx, fy = x + math.cos(a) * r * wide, y + math.sin(a) * r * wide * 0.3 - math.cos(a) * r * 3
+        long = rng.uniform(2.4, 3.6)
+        d, up = s.dx(fx), s.y - fy
+        body = np.hypot(d / long, up / (long * 0.36)) < 1
+        tail = (d > long * 0.7) & (d < long * 1.6) & (np.abs(up) < (d - long * 0.6) * 0.75)
+        s.put(body | tail, tones, 0.9 if rng.random() > 0.6 else 0.1)
 
 
 def kelp(s: Scene, x: float, base: float, high: float, tones, seed: int, size: float = 1.0) -> None:
@@ -562,19 +613,15 @@ def whale(s: Scene, x: float, y: float, tones) -> None:
 
 
 def deep_far(s: Scene) -> None:
-    rock = rgb("174f7c", "1c5a88", "246896", "3580aa")
     ground = 178 - 18 * noise(s.x, 91, 31) - 6 * noise(s.x, 29, 32)
     whale(s, 470, 62, rgb("1b5784", "2f79a6", "4a96bc", "0e3560"))
-    # an arch the sea has cut
-    for cx, half, high, leg in ((120, 56, 104, 15), (330, 36, 62, 11)):
-        d = s.dx(cx)
-        out = np.hypot(d / half, (s.y - 178) / high) + 0.05 * (noise(s.x + s.y * 2, 13, 33) - 0.5)
-        inn = np.hypot(d / (half - leg), (s.y - 178) / (high - leg * 1.3)) + 0.09 * (noise(s.x * 2 + s.y, 15, 34) - 0.5)
-        m = (out < 1) & (inn > 1) & (s.y < 182)
-        s.put(m, rock, 0.4 + 0.34 * d / half - 0.25 * (s.y - 178) / high * 0.4 + 0.3 * (noise(s.x, 8, 35) - 0.5))
-        s.put(m & (out > 0.965) & (d > -half * 0.6), [rock[3]])
+    shoal(s, 250, 78, 34, 26, rgb("2a719c", "4a98bc"), 3)
+    shoal(s, 40, 112, 22, 14, rgb("2a719c", "4a98bc"), 9)
+    stone = rgb("1c5b88", "266c98", "347fa9", "4a98bc")
+    for cx, half, high, leg in ((120, 62, 112, 22), (330, 40, 68, 15)):  # arches the sea has cut
+        rock_arch(s, cx, 182, half, high, leg, stone, round(cx))
     # the drowned temple
-    x, g = 548, 172
+    x, g, rock = 548, 172, stone
     for i, (half, y) in enumerate(((50, g), (44, g - 6), (38, g - 12))):
         s.put((np.abs(s.x - x) < half) & (s.y >= y - 6) & (s.y < y + 8), rock, 0.3 if i % 2 else 0.6)
         s.put((np.abs(s.x - x) < half) & (s.y >= y - 6) & (s.y < y - 5), [rock[3]])
@@ -584,15 +631,20 @@ def deep_far(s: Scene) -> None:
         s.put((np.abs(s.x - x - dx) < 4.2) & (s.y >= g - 18 - high) & (s.y < g - 16 - high), [rock[3]])
     s.put((s.x > x - 36) & (s.x < x + 14) & (s.y >= g - 66) & (s.y < g - 58), rock, 0.6)
     gable = (s.y - g + 82) / 16
-    s.put((np.abs(s.x - x + 11) < 25 * gable) & (gable > 0) & (gable < 1), rock, np.where(s.x > x - 11, 0.9, 0.3))
+    pediment = (np.abs(s.x - x + 11) < 25 * gable) & (gable > 0) & (gable < 1)
+    s.put(pediment, rock, 0.6)
+    s.put(pediment & (np.abs(s.x - x + 11) > 25 * gable - 2.4), [rock[3]])
+    air.haze(s, 96, 190, (30, 94, 140), 0.42)
+    rock = rgb("174f7c", "1c5a88", "246896", "3580aa")
     s.put(s.y >= ground, [rock[1]])
     s.put((s.y >= ground) & (s.y < ground + 1.8), [rock[3]])
+    air.haze(s, 172, 214, (18, 70, 110), 0.7, s.y >= ground + 2)
     leaf = rgb("1c5a88", "2a7296")
     for i, (kx, high) in enumerate(
         ((22, 74), (40, 52), (212, 88), (232, 60), (250, 72), (404, 70), (420, 46), (616, 58))
     ):
         kelp(s, kx, 176, high, leaf, i)
-    s.put(s.y >= 228, [rock[1]])
+    s.put(s.y >= 228, [(18, 70, 110)])
 
 
 def deep_near(s: Scene) -> None:
@@ -631,6 +683,8 @@ def deep_near(s: Scene) -> None:
     s.put(rag & (s.y > g - 79 + (s.x - x + 27) * 0.16), rock, 0.55 + 0.2 * np.sin(s.x / 4))
     s.put(s.y >= top, [rock[1]])
     s.put((s.y >= top) & (s.y < top + 2), [rock[3]])
+    air.haze(s, 146, 200, rock[0], 0.8, s.y >= top + 2)
+    boulders(s, ((14, 157, 8), (206, 158, 7), (218, 160, 4), (426, 160, 6), (452, 158, 5), (612, 158, 8)), rock, 7)
     leaf = rgb("0f3f62", "1a5a78")
     kelps = (
         (132, 120),
@@ -652,7 +706,7 @@ def deep_near(s: Scene) -> None:
     for _ in range(24):
         bx = rng.uniform(0, W)
         s.put(np.hypot(s.dx(bx), s.y - rng.uniform(142, 158)) < rng.uniform(0.8, 1.5), glow, rng.choice((0.1, 0.9)))
-    s.put(s.y >= 206, [rock[1]])
+    s.put(s.y >= 206, [mix(rock[1], rock[0], 0.8)])
 
 
 # --- cave ------------------------------------------------------------------------
@@ -662,11 +716,12 @@ def spike(s: Scene, cx: float, root: float, length: float, half: float, tones, s
     """A stalactite (`length` > 0, down from `root`) or stalagmite, lit from the right."""
     t = (s.y - root) / length
     d = s.dx(cx) - 1.5 * np.sin(t * 4 + seed)
-    ring = 0.1 * np.sin(t * abs(length) / 3.2 + seed)
-    edge = half * np.clip(1 - t, 0, 1) ** power * (1 + ring) + 0.7
+    ring = np.sin(t * abs(length) / 4.6 + 2.2 * np.sin(t * 5 + seed) + seed)  # where the water made it grow by turns
+    edge = half * np.clip(1 - t, 0, 1) ** power * (1 + 0.06 * ring) + 0.7
     m = (np.abs(d) < edge) & (t >= -0.1) & (t < 1)
     side = d / np.maximum(edge, 0.5)
-    s.put(m, tones, 0.42 + 0.4 * side + 0.16 * (np.sin(t * abs(length) / 3.2 + seed) > 0.72))
+    run = noise(s.x + 0.1 * s.y, 5, seed % 97) - 0.5
+    s.put(m, tones, 0.42 + 0.4 * side + 0.2 * run + 0.1 * (ring > 0.8))
 
 
 def crystals(s: Scene, x: float, base: float, size: float, tones, up: float = 1.0) -> None:
@@ -698,40 +753,55 @@ CYAN = rgb("2c5878", "4486a4", "86ccd8")
 VIOLET = rgb("4c3a78", "7458a8", "b090dc")
 
 
+def pillar(s: Scene, x: float, wide: float, roof: float, floor: float, tones, seed: int) -> None:
+    """Rock that has grown together from roof and floor, lit from the right."""
+    t = np.clip((s.y - roof) / (floor - roof), 0, 1) * 2 - 1
+    d = s.dx(x) - 5 * np.sin(s.y / 47 + seed) - 2 * np.sin(s.y / 19 + seed * 2)
+    ring = noise(s.y * 2, 11, seed)
+    edge = wide * (0.42 + 1.5 * np.abs(t) ** 3.2 + 0.1 * ring)
+    m = np.abs(d) < edge
+    fold = noise(s.x + 5 * np.sin(s.y / 31), 6, seed + 1) - 0.5
+    s.put(m, tones, 0.44 + 0.34 * d / edge + 0.3 * fold)
+
+
 def cave_wall(s: Scene) -> None:
-    """A great hall: rock on rock into the distance, the farthest in a pale haze."""
-    sky(s, ((0, one("4c4058")), (170, one("5a4c64")), (360, one("332a40"))), 14)
-    haze = np.hypot((s.x - 330) / 300, (s.y - 190) / 170)
-    for r, a in ((1.0, 0.1), (0.72, 0.12), (0.46, 0.14)):
-        s.veil(haze + 0.12 * (noise(s.x, 53, 3) - 0.5) < r, (132, 116, 140), a)
-    depths = rgb("5e5068", "4e4259", "3e344a", "302838")
-    for i, tone in enumerate(depths):
-        n = 71 - i * 9
-        roof = 14 + i * 13 - 8 * (i == 0) + (54 - 6 * i) * noise(s.x, n, 60 + i) * noise(s.x, n * 2.3, 70 + i) * 1.5
-        roof = roof + 5 * noise(s.x, 11, 80 + i, False)
-        floor = (
-            336 - i * 11 - 52 * noise(s.x, n, 90 + i) * noise(s.x, n * 2.1, 95 + i) - 5 * noise(s.x, 13, 85 + i, False)
-        )
-        light = mix(tone, (150, 134, 156), 0.2)
-        order = np.clip((s.x - 30) % 640, 0, 640)
-        gap = 0.5 + 0.5 * np.sin(order / 640 * math.tau * (2 + i) + i * 2.1)
-        waist = 0.05 * np.abs((s.y - 180) / 180) ** 2 + 0.012 * np.sin(s.y / 9 + i) + 0.01 * np.sin(s.y / 23)
-        pillar = (gap > 0.955 - 0.012 * i - waist) & (s.y < 400)
-        if i in (1, 2):
-            s.put(pillar, [tone])
-            s.put(pillar & ~np.roll(pillar, -round(2.2 * s.k), 1), [light])
-        s.put((s.y < roof - 26) | (s.y >= floor + 36 + 10 * i), [tone])
-        if i < 2:
-            continue
-        s.put(
-            ((s.y < roof - 26) & (s.y >= roof - 28)) | ((s.y >= floor + 36 + 10 * i) & (s.y < floor + 37.8 + 10 * i)),
-            [light],
-        )
-    for x, w, a in ((214, 30, 0.1), (252, 12, 0.08), (438, 22, 0.07)):  # daylight through a crack
-        d = np.abs(s.x - x - s.y * 0.2)
-        s.veil((d < w * (0.4 + s.y / 420)) & (s.y < 300), (190, 206, 224), a)
-    for x, y, size, tones in ((96, 330, 20, CYAN), (560, 322, 24, VIOLET), (372, 344, 14, CYAN)):
-        crystals(s, x, y, size, [mix(t, (70, 58, 84), 0.45) for t in tones])
+    """A great hall: rock before rock, the farthest pale in the light that falls in."""
+    air.gradient(s, ((0, one("4a3e58")), (170, one("6a5a76")), (300, one("4e415c")), (360, one("382e46"))))
+    air.glow(s, 330, 176, 330, (150, 134, 166), 0.42, 1.5)
+    air.glow(s, 330, 170, 160, (178, 166, 190), 0.2, 1.4)
+    pillars = (((150, 9), (246, 6), (436, 8), (530, 5)), ((44, 15), (330, 10), (586, 13)), ((196, 20), (486, 24)))
+    for i, base in enumerate((one("6c5c78"), one("564863"), one("41364e"))):
+        n = 91 - i * 11
+        roof = 12 + i * 12 + (70 - 14 * i) * noise(s.x, n, 60 + i) * noise(s.x, n * 1.7, 70 + i)
+        roof = roof + 9 * noise(s.x, 17, 80 + i) * noise(s.x, 6, 83 + i, False)
+        floor = 326 - i * 8 - (62 - 12 * i) * noise(s.x, n, 90 + i) * noise(s.x, n * 1.6, 95 + i)
+        floor = floor - 7 * noise(s.x, 19, 85 + i) * noise(s.x, 7, 88 + i, False)
+        tones = [mix(base, (30, 22, 40), 0.3), base, mix(base, (170, 150, 176), 0.14), mix(base, (186, 166, 190), 0.32)]
+        for k, (x, wide) in enumerate(pillars[i]):
+            pillar(s, x, wide, 20 + 10 * i, 322 - 6 * i, tones, 7 * i + k + 3)
+        for k in range(9 - i):  # teeth of the roof and the floor
+            rng = np.random.default_rng(300 + 40 * i + k)
+            x, long = (k + rng.uniform(0.1, 0.9)) * W / (9 - i), rng.uniform(22, 60)
+            at = np.argmin(np.abs(s.x[0] - x))
+            spike(s, x, float(roof[0, at]) - 3, long, long * 0.14, tones, k, 1.2)
+            x = (k + rng.uniform(0.1, 0.9)) * W / (9 - i)
+            at = np.argmin(np.abs(s.x[0] - x))
+            spike(s, x, float(floor[0, at]) + 3, -long * 1.1, long * 0.17, tones, k + 5, 1.2)
+        rock = (s.y < roof) | (s.y >= floor)
+        s.put(rock, [base])
+        s.put((s.y >= floor) & (s.y < floor + 1.7), tones[3:])
+        s.put((s.y < roof) & (s.y >= roof - 1.7), tones[:1])
+        air.haze(s, 250, 350, (44, 36, 54), 0.34)
+        if i < 2:  # the air between it and the next
+            air.glow(s, 330, 180, 300, (144, 128, 160), 0.16, 1.2)
+    for x, w, a in ((206, 34, 0.26), (262, 13, 0.2), (438, 24, 0.22)):  # daylight through cracks
+        d = np.abs(s.x - x - s.y * 0.2) / (w * (0.4 + s.y / 420))
+        reach = np.clip(1 - np.floor(s.y / 3) * 3 / 318, 0, 1) ** 0.9
+        for part in (1.0, 0.7, 0.38):
+            air.blend(s, (d < part) & (reach > 0), (206, 214, 230), a * 0.42 * reach)
+    for x, y, size, tones in ((96, 322, 20, CYAN), (560, 316, 24, VIOLET), (372, 332, 14, CYAN)):
+        air.glow(s, x, y - size * 0.5, size * 3, tones[2], 0.34, 1.3)
+        crystals(s, x, y, size, [mix(t, (70, 58, 84), 0.3) for t in tones])
 
 
 def cave_far_top(s: Scene) -> None:
@@ -761,11 +831,15 @@ def cave_far_floor(s: Scene) -> None:
     for i in range(20):
         x = (i + rng.uniform(0.1, 0.9)) * W / 20
         spike(s, x, 168, -(rng.uniform(20, 38) if i % 3 else rng.uniform(56, 92)), rng.uniform(5, 10), tones, i)
-    for x, size, look in ((70, 24, CYAN), (300, 20, VIOLET), (492, 26, CYAN)):
+    spots = ((70, 24, CYAN), (300, 20, VIOLET), (492, 26, CYAN))
+    for x, size, look in spots:
         crystals(s, x, 164, size, [mix(t, tones[1], 0.3) for t in look])
     s.put(s.y >= top, [tones[1]])
     s.put((s.y >= top) & (s.y < top + 1.7), [tones[3]])
-    s.put(s.y >= 190, [tones[1]])
+    for x, size, look in spots:
+        air.glow(s, x, 158, size * 2.6, look[1], 0.4, 1.3)
+    air.haze(s, 168, 192, tones[0], 0.8)
+    s.put(s.y >= 194, [mix(tones[1], tones[0], 0.8)])
 
 
 def cave_near(s: Scene) -> None:
@@ -777,14 +851,16 @@ def cave_near(s: Scene) -> None:
     for i in range(12):
         x = (i + rng.uniform(0.1, 0.9)) * W / 12
         spike(s, x, 214, -(rng.uniform(26, 50) if i % 3 else rng.uniform(80, 130)), rng.uniform(7, 13), tones, i)
-    crystals(s, 232, 206, 40, VIOLET)
-    crystals(s, 566, 208, 32, CYAN)
-    stem, cap = rgb("4a5868"), rgb("1f6a78", "35a0a0", "84e4cc")
-    for x, size in ((338, 24), (356, 15), (322, 13), (64, 20), (78, 12), (620, 14)):
-        mushroom(s, x, 208, size, stem, cap)
     s.put(s.y >= top, [tones[1]])
     s.put((s.y >= top) & (s.y < top + 2), [tones[3]])
-    s.put(s.y >= 232, [tones[1]])
+    for x, size, look in ((232, 40, VIOLET), (566, 32, CYAN)):
+        air.glow(s, x, 200, size * 2.8, look[1], 0.5, 1.3)
+        crystals(s, x, 212, size, look)
+    stem, cap = rgb("4a5868"), rgb("1f6a78", "35a0a0", "84e4cc")
+    for x, size in ((338, 24), (356, 15), (322, 13), (64, 20), (78, 12), (620, 14)):
+        mushroom(s, x, 212, size, stem, cap)
+    air.haze(s, 212, 236, tones[0], 0.8)
+    s.put(s.y >= 236, [mix(tones[1], tones[0], 0.8)])
 
 
 # --- clouds ----------------------------------------------------------------------
@@ -795,32 +871,31 @@ CLOUDS = {  # never quite white: the ninja is
     "clouds-mars": rgb("cd8a66", "dc9f76", "e9b88c", "f4d0a6"),
     "clouds-lagoon": rgb("86cee6", "acdfec", "d0f0f4", "eafafa"),
 }
-PUFFS = (  # (w, h, puffs: x, y above the flat foot, radius)
-    (66, 28, ((10, 3, 7), (20, 7, 9), (32, 11, 11.5), (43, 8, 10), (52, 4, 7.5), (59, 2, 5))),
-    (44, 18, ((7, 2, 5), (15, 6, 6.5), (24, 7, 7.5), (32, 4, 6.5), (38, 1.5, 4))),
-)
+SHAPES = (  # (w, h, the outline, what stands before it: x, y above the foot, radius of each ball)
+    (66, 28,
+     ((6, 1.5, 3.5), (12, 5, 6), (20, 9, 7), (24, 13, 5), (31, 13.5, 8.5), (39, 12, 6), (45, 9, 7), (53, 5, 6),
+      (60, 2, 4)),
+     ((22, 1, 5), (29, 3.5, 5.5), (36, 2, 5), (42, 0, 4))),
+    (44, 18,
+     ((5, 1, 3), (10, 3.5, 4.5), (17, 7, 5.5), (24, 7.5, 5.8), (31, 4.5, 5), (37, 1.5, 3.5)),
+     ((15, 0, 3.5), (20, 1.8, 4), (25, 0, 3.5))),
+)  # fmt: skip
 
 
 def cloud(index: int, tones, k: float) -> Image.Image:
-    w, h, puffs = PUFFS[index]
-    ys, xs = np.mgrid[0 : round(h * k), 0 : round(w * k)]
-    x, y = (xs + 0.5) / k, (ys + 0.5) / k
-    foot = h - 3.0
-    on = np.zeros(x.shape, bool)
-    tone = np.zeros(x.shape)
-    for px, up, r in sorted(puffs, key=lambda p: p[2], reverse=True):
-        d = np.hypot(x - px, y - foot + up)
-        m = (d < r) & (y < foot)
-        lit = 0.62 - (y - foot + up) / r * 0.3 + (x - px) / r * 0.16
-        tone = np.where(m, np.where(on, np.maximum(tone * 0.92, lit), lit), tone)
-        on |= m
-    tone = np.where(y > foot - 4 - 2 * np.sin(x * 0.4), np.minimum(tone, 0.45), tone)
-    tone = np.where(y > foot - 1.6, 0.1, tone)
-    tail = (np.abs(x - w * 0.56) < w * 0.24) & (y >= foot + 0.5) & (y < foot + 2.0)
-    on |= tail
-    tone = np.where(tail, 0.1, tone)
-    step = np.clip((tone * 4).astype(int), 0, 3)
-    return Image.fromarray(np.dstack([np.array(tones, np.uint8)[step], on.astype(np.uint8) * 255]))
+    """One that drifts by, with a level foot."""
+    w, h, outline, front = SHAPES[index]
+    cv = Canvas(w, h, k)
+    foot = h - 3
+    edges = [air.Outline([air.Puff(x, foot - up, r) for x, up, r in part], []) for part in (outline, front)]
+    on = air.cloud(cv, edges[0], tones, 1, 0.26, foot)
+    billow = edges[1]
+    near = on & air.balls(cv, billow)
+    cv.put(near, tones[1:2])
+    cv.put(near & air.balls(cv, billow, -0.2, 0.32), tones[:1])
+    for x, half in ((w * 0.42, w * 0.2), (w * 0.7, w * 0.08)):  # what trails under it
+        cv.put((np.abs(cv.x - x) < half) & (np.abs(cv.y - h + 1.5) < 0.5), tones[:1])
+    return cv.image()
 
 
 # --- output ----------------------------------------------------------------------
@@ -829,7 +904,7 @@ Draw = Callable[[Scene], None]
 STRIPS: dict[str, list[tuple[int, Draw]]] = {
     "desert": [(200, desert_far), (220, desert_mid), (160, desert_near)],
     "mars": [(200, mars_far), (240, mars_mid), (160, mars_near)],
-    "lagoon": [(96, lagoon_far), (96, lagoon_near)],
+    "lagoon": [(44, lagoon_water), (96, lagoon_far), (96, lagoon_near)],
     "deep": [(240, deep_far), (220, deep_near)],
     "cave": [(140, cave_far_top), (200, cave_far_floor), (240, cave_near)],
 }
@@ -888,7 +963,7 @@ def main() -> None:
             write(coarse(draw, h), LOW, f"parallax/{world}/{i}.png")
     if args.only in (None, "clouds"):
         for folder, tones in CLOUDS.items():
-            for i in range(len(PUFFS)):
+            for i in range(len(SHAPES)):
                 write(cloud(i, tones, 2), HIGH, f"{folder}/cloud_{i + 1}.png")
                 write(cloud(i, tones, 1), LOW, f"{folder}/cloud_{i + 1}.png")
 
