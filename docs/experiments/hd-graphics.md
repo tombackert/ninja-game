@@ -26,15 +26,19 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 - **Memory** on the desktop, after the sky, cave and water slices: about 245 MB off, 320 MB on; 303-319 MB before HD graphics. Shortly after a level starts, images it has not drawn leave the GPU (`GPUContext.trim`).
 
 ## Art drawn at 2x
-**Branch:** `add/hd-art`. A trial: the default ninja, the red gunner, the gun, and the ground of the sky islands and caves (`grass`, `stone`).
+**Branch:** `add/hd-art`. All of the world is drawn by scripts, each picture at two densities; no art from elsewhere.
 
-- **`data/images_hd/`** mirrors `data/images/` at twice the size. Where a file is there, it is the twin of the plain image (`hd.drawn`), everything else keeps its Scale2x twin. Images made from others at run time (mirrored, dash ghosts, white flashes, boots) make their twin from the drawn one (`hd.derive`).
-- **Figures** (`tools/gen_figures.py`): a posed skeleton per frame, drawn as shaded shapes at 40x44, and from the same poses at 20x22 for HD off and the software renderer. The frames grew by 3 px on each side and 4 px at the top for the headband; the hitbox did not change. The other skins are still made from the old ninja, now in `tools/art/ninja/`.
-- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles, looked up by position, and edges laid over it wherever a tile meets the air. Detail belongs to the edges: the inside is kept to a few half tones, with clods or open joints only in places, so figures and edges stand out. Where an edge runs into a wall it tapers off. The ground is drawn into the render chunks, so a finished chunk costs what it did before. Boulders, roots, fossils and crystals (`deep/`) are redrawn too.
-- All of it is drawn by these scripts; no art from elsewhere.
+- **`data/images_hd/`** mirrors `data/images/` at twice the size. Where a file is there, it is the twin of the plain image (`hd.drawn`), everything else keeps its Scale2x twin. Images made from others at run time (mirrored, bent, cut from a sheet, dash ghosts, white flashes, boots) make their twin from the drawn one (`hd.derive`); pictures drawn in code are drawn again at 2x (`hd.painted`).
+- **One style:** ramps of five or six tones that shift in hue, light from above, dark outlines on what matters for play. Detail belongs to figures, edges and surfaces; large inner areas and the backdrops stay calm, so the figures stand out.
+- **Figures** (`tools/gen_figures.py`, `gen_skins.py`, `gen_enemy_art.py`): a posed skeleton per frame, drawn as shaded shapes at 40x44, and from the same poses at 20x22 for HD off and the software renderer. The hitboxes did not change.
+- **Ground** (`scripts/ground.py`, `tools/gen_ground.py`): one seamless picture of 16x12 tiles per kind, looked up by position, and edges laid over it wherever a tile meets the air. It is drawn into the render chunks, so a finished chunk costs what it did before.
+- **Plants, crystals, lanterns** (`scripts/plants.py`, `tools/gen_plants.py`): one upright picture each; bending moves its rows sideways.
+- **Ruins** (`scripts/ruins.py`, `tools/gen_ruins.py`): a sheet per world with pillars, walls, an arch and a landmark, drawn into chunks behind the level.
+- **Backdrops** (`tools/gen_backdrops.py`): sky, two or three tileable strips and clouds per world.
+- **Weapons, gear, traps, coins, small decor, water, particles**: `tools/gen_pixel_art.py`, `gen_hazard_art.py`, `gen_small_decor.py`.
 
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
-- Lettering, menus and the figures in them stay as they were.
-- Not redrawn yet: the other skins and enemies, the other worlds' ground, pillars, ruins, plants, spikes and items. Level thumbnails and the trailer show the old art.
+- Lettering, menu panels and the logo stay as they were.
+- Not redrawn yet: the sky and the strips of the sky islands (`tools/gen_parallax.py`), and the Shadow Duel arenas. The trailer and the pictures in `docs/media/` show the old art.
 - Measured on one Apple M1 only. Windows, Linux, Firefox, phones and integrated Intel graphics are open.
