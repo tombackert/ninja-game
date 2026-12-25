@@ -132,7 +132,7 @@ AI logic is decoupled from Entity classes using a **Strategy Pattern**.
 - **Hazards** (`scripts/hazards.py`, `HazardSystem` built per level load): spikes (hurt, not solid), crumbling blocks (fall `CRUMBLE_DELAY` frames after a step, come back later) and flame jets (burn on a beat: `period`, `on`, `phase` tile fields). Their clock counts ticks since the level was (re)loaded, so every attempt starts on the same beat. Which crumbling blocks fall depends on where players stand, so they are state, not a function of the clock: each block stepped on is a `Crack` (the tick it cracked), snapshots carry the cracks (`crumbles`) and the tilemap follows them (`settle_crumbles`). The route planner sees spikes; `tools/worlds/hazard_check.py` checks a planned route against flames and crumbling blocks.
 
 ### Boss fights (`scripts/boss.py`)
-A map names its boss in `map_data.boss` (`Level.boss` in the builder): kind, the hall's air and its two gates. `Game.boss` is built on every load and updated in `Game.step()`, a state machine with fixed timings that reads the ninja's place and draws no random numbers, so a fight replays exactly; `tests/test_boss.py` plays it with `tests/boss_bot.py`. The gates are solid through `Tilemap.set_barrier`, apart from the map's tiles. Each `Phase` lists its cycle of attacks and their timing; a hit counts at any time of the fight and breaks off what he is doing. While he fights, the camera holds the hall (`Boss.camera`), the HUD shows his bar (`GameHUD._render_boss_bar`) and his own track plays (`GameState._boss_music`). A respawn starts the fight anew with a shorter entrance; once beaten he stays beaten for the run. A boss level is marked `solo` in `data/levels.json` and left out online (`list_online_levels`), and it plays without a ghost. The hall (`scripts/shrine_hall.py`) brings its own walls, roof and lanterns; the map's tiles and plants keep out of it (`Tilemap.is_bare`). Art: `tools/gen_boss_art.py`, `tools/gen_hall_art.py`; sounds and music: `tools/gen_audio.py`.
+A map names its boss in `map_data.boss` (`Level.boss` in the builder): kind, the hall's air and its two gates. `Game.boss` is built on every load and updated in `Game.step()`, a state machine with fixed timings that reads the ninja's place and draws no random numbers, so a fight replays exactly; `tests/test_boss.py` plays it with `tests/boss_bot.py`. The gates are solid through `Tilemap.set_barrier`, apart from the map's tiles. Each `Phase` lists its cycle of attacks and their timing; a hit counts at any time of the fight and breaks off what he is doing. While he fights, the camera holds the hall (`Boss.camera`), the HUD shows his bar (`GameHUD._render_boss_bar`) and his own track plays (`GameState._boss_music`). A respawn starts the fight anew with a shorter entrance; once beaten he stays beaten for the run. A boss level is marked `solo` in `data/levels.json` and left out online (`list_online_levels`), and it plays without a ghost. The hall (`scripts/shrine_hall.py`) brings its own walls, roof and lanterns; the map's tiles and plants keep out of it (`Tilemap.is_bare`). Art: `tools/gen_boss_art.py`, `tools/gen_hall_art.py`; sounds: `tools/gen_sfx.py`, music: `tools/gen_audio.py`.
 
 ### Story (`scripts/story.py`, `scripts/states/story.py`)
 Three ways to tell it, all with their words in `data/strings.json`:
@@ -150,10 +150,13 @@ The first chapter's sky, shrines and boss and all story pictures are painted by 
 `scripts/audio_service.py`: Centralized audio management.
 - **Singleton Pattern:** `AudioService.get()` for global access.
 - **Volume Management:** Synced with `settings.json` (music_volume, sound_volume).
-- **Per-Sound Scaling:** Individual volume multipliers (e.g., ambience=0.2, hit=0.8).
+- **Per-Sound Scaling:** `BASE_VOLUME` puts every effect at its loudness relative to a jump (`python tools/gen_sfx.py balance`).
+- **Takes:** Effects heard over and over have several files (`TAKES`: `jump.wav`, `jump_2.wav`, ...); `play()` picks another one each time. Combos climb through files of their own (`coin_c1.wav`, ...).
+- **Footsteps:** `Player.update` plays one in the pictures of the run where a foot comes down (`RUN_CONTACTS`); `STEP_SFX` maps the tile under the ninja to grass, stone, sand or wood.
+- **Sources:** `tools/gen_sfx.py` builds effects and ambiences from the recordings in `tools/sounds/` (licences: `data/sfx/CREDITS.md`), `tools/gen_audio.py` synthesizes the music.
 - **Audio Ducking:** Temporary music volume reduction during sound effects.
 - **Headless Fallback:** Null audio driver for CI environments.
-- **Pre-registered Sounds:** jump, dash, hit, shoot, ambience, collect.
+- **Pre-registered Sounds:** `SFX_NAMES`; `sfx_files()` lists every file with all takes and combo pitches.
 
 ---
 ## 7. Localization (i18n)
