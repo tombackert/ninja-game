@@ -515,14 +515,12 @@ def render_card(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
 
 
 def _story_line(game) -> str:
-    """What the story says about the level, if it does ("story.level_<id>" of data/strings.json)."""
+    """What the story says as the level starts, if it does (scripts/story.py)."""
     if getattr(game, "_card_text", None) and game._card_text[1] != card_lines(game.level)[1]:
         return ""  # the card says something else
-    from scripts.localization import LocalizationService
+    from scripts.story import level_line
 
-    key = f"story.level_{game.level}"
-    line = LocalizationService.get().translate(key)
-    return "" if line == key else line
+    return level_line(game.level)
 
 
 _CACHE: dict = {}  # the card's band and texts, built once

@@ -32,7 +32,8 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 ### 3. Boss fights at the chapter finales
 The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). The other finales are long levels without a boss.
 - Let testers play him: how many tries, what kills them (`boss` and `shockwave` in the death log), whether the hint is enough. Tune `PHASES`
-- Then one per chapter, if the trial is fun; RL-trained bosses later
+- Then one per chapter, if the trial is fun; who guards which gate is in `docs/story.md`. RL-trained bosses later
+- The last boss brings the ending: pictures of the way home (`docs/story.md`)
 - Online he is left out (`list_online_levels`); the server would have to run him
 - Done when the trial boss is beaten by testers and asked for again
 
@@ -58,7 +59,8 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - **Languages**: only English exists; `data/strings.json` and `scripts/localization.py` are ready for more. Add German and a language option
 - **Faster and smoother online play**: find and fix what still feels laggy on real links (prediction errors, snaps, view age), measured with `tools/mp_netbench.py`
 - **Rework the online Shadow Duel**: settle the scope at the start
-- **World map** for level selection (Super Mario Bros style)
+- **Pictures on the way into every world**: only the Sky Islands have them; one picture each for the later worlds (`tools/gen_story_art.py`, `docs/story.md`)
+- **World map** for level selection (Super Mario Bros style), drawn as the Dragon Road
 - **Menu**: group the modes (Solo / Online / Shadow Duel) and show the equipped gear
 - Swimming: head-first dive animation, dedicated dive input, gradual breath recharge
 - More moves to learn (basic roll and air flip are done)

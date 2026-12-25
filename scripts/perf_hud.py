@@ -40,7 +40,7 @@ HITCH_MS = 25.0
 # Window for the worst interval (frames, ~1 s at 60 FPS)
 WORST_WINDOW = 60
 
-_task_info = None  # macOS: (task_info, own task port, mach_task_basic_info struct type)
+_task_info = None  # macOS: (task_info, own task port, task_vm_info struct type)
 
 # Main-loop timings recorded by app.py around update() and pygame.display.flip().
 # Kept at module scope so app.py never has to reach into state-specific renderers.
@@ -74,14 +74,16 @@ def reset_loop_timings() -> None:
     _loop_flip_is_cpu = True
 
 
-def current_rss_mb() -> float | None:
-    """Resident set size of this process right now, in MB (None where unknown).
+def current_memory_mb() -> float | None:
+    """Memory this process uses right now, in MB (None where unknown).
 
-    getrusage() only has the peak (ru_maxrss), which never goes down.
+    On macOS its footprint, as in the Activity Monitor: the resident size leaves out
+    what the system has compressed, so on a busy Mac it can fall while the game takes
+    more. getrusage() only has the peak (ru_maxrss), which never goes down.
     """
     try:
         if sys.platform == "darwin":
-            return _mach_resident_bytes() / (1024 * 1024)
+            return _mach_footprint_bytes() / (1024 * 1024)
         if sys.platform.startswith("linux"):
             with open("/proc/self/statm") as f:
                 return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
@@ -90,33 +92,31 @@ def current_rss_mb() -> float | None:
     return None
 
 
-def _mach_resident_bytes() -> int:
+def _mach_footprint_bytes() -> int:
     global _task_info
     import ctypes
 
     if _task_info is None:
 
-        class MachTaskBasicInfo(ctypes.Structure):
+        class TaskVMInfo(ctypes.Structure):  # <mach/task_info.h>, up to its revision 1
             _pack_ = 4
             _fields_ = [
                 ("virtual_size", ctypes.c_uint64),
-                ("resident_size", ctypes.c_uint64),
-                ("resident_size_max", ctypes.c_uint64),
-                ("user_time", ctypes.c_int32 * 2),
-                ("system_time", ctypes.c_int32 * 2),
-                ("policy", ctypes.c_int32),
-                ("suspend_count", ctypes.c_int32),
+                ("region_count", ctypes.c_int32),
+                ("page_size", ctypes.c_int32),
+                ("resident_to_compressed", ctypes.c_uint64 * 16),  # resident_size ... compressed_lifetime
+                ("phys_footprint", ctypes.c_uint64),
             ]
 
         libc = ctypes.CDLL(None)  # libSystem is loaded into every process
         task = ctypes.c_uint32.in_dll(libc, "mach_task_self_").value
-        _task_info = (libc.task_info, task, MachTaskBasicInfo)
+        _task_info = (libc.task_info, task, TaskVMInfo)
     task_info, task, info_type = _task_info
     info = info_type()
     count = ctypes.c_uint32(ctypes.sizeof(info_type) // 4)
-    if task_info(task, 20, ctypes.byref(info), ctypes.byref(count)) != 0:  # 20: MACH_TASK_BASIC_INFO
+    if task_info(task, 22, ctypes.byref(info), ctypes.byref(count)) != 0:  # 22: TASK_VM_INFO
         raise OSError("task_info failed")
-    return info.resident_size
+    return info.phys_footprint
 
 
 @dataclass
@@ -133,8 +133,7 @@ class PerformanceSample:
         fps (float | None): Instantaneous Frames Per Second as reported by the game clock.
         theor_fps (float | None): Theoretical maximum FPS possible based solely on work_ms
             (1000 / work_ms). Helps identify potential performance ceiling.
-        memory_rss (float | None): Resident Set Size (RSS) memory usage in Megabytes.
-            Indicates physical RAM currently used by the process.
+        memory_rss (float | None): Memory in use in megabytes (current_memory_mb).
         asset_count (int | None): Total count of loaded AssetManager resources (Images + Sounds).
             Useful for tracking asset leaks or loading spikes.
         interval_ms (float | None): Real time since the previous frame started (what the
@@ -273,7 +272,7 @@ class PerformanceHUD:
             self._visible_sample = self._staging_sample
 
     def _collect_sys_stats(self) -> tuple[float | None, int | None]:
-        mem = current_rss_mb()
+        mem = current_memory_mb()
         assets = None
 
         try:
