@@ -1,4 +1,11 @@
-"""The story told inside a level: conversations and the boss's name.
+"""The story told inside a level: a line on its card, conversations and the boss's name.
+
+What the story is, what is fixed in it and what stays open: docs/story.md.
+
+The lines on the level cards (`level_line`) belong to a place in a chapter, not
+to a map: "story.chapter_<chapter>.<place>", the place from 1, and
+"story.chapter_<chapter>.end" for its last level. A level can be rebuilt, moved
+or replaced, and the chapter still tells the same story in the same order.
 
 A conversation (`SCENES`) holds the game: `say` puts a `Talk` on `Game.talk`,
 GameState stops the world and the run's clock, hands it the keys and draws it
@@ -34,6 +41,25 @@ INK = (20, 14, 30)
 RED = (206, 44, 52)
 GOLD = (255, 214, 102)
 TITLE_IN, TITLE_HOLD, TITLE_OUT = 16, 74, 20
+
+
+def level_line(level) -> str:
+    """What the story says as `level` starts; "" for most levels."""
+    from scripts.level_info import chapters, level_info, level_number
+    from scripts.localization import LocalizationService
+
+    info = level_info(level)
+    if not info.chapter:
+        return ""
+    places = [str(level_number(level))]
+    if chapters()[info.chapter - 1].level_ids[-1] == info.id:
+        places.insert(0, "end")
+    for place in places:
+        key = f"story.chapter_{info.chapter}.{place}"
+        line = LocalizationService.get().translate(key)
+        if line != key:
+            return line
+    return ""
 
 
 class Talk:
@@ -227,4 +253,4 @@ def render_title(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
     return area
 
 
-__all__ = ["SCENES", "Talk", "render_talk", "render_title", "say", "wrap"]
+__all__ = ["SCENES", "Talk", "level_line", "render_talk", "render_title", "say", "wrap"]
