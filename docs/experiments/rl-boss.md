@@ -38,7 +38,15 @@ Fights the ninja wins on three lives (1000 fights a cell, ±3 points at most; `u
 2. **A policy that may do anything to win is dull.** `unruled` keeps away, waits, and in the last phase calls ghost fire in about 3 of 4 decisions; he hardly ever charges, because that leaves him dazed. `paced` leaps or charges in 97 % of his attacks. The rules of `mixed` cure this.
 3. **With rules he is as hard as the script, but not predictable.** `mixed` wins as often as the fixed cycle and the fight lasts longer. The policy does earn its place: picking at random under the same rules is 18 points easier for an average ninja.
 4. **Every boss can be learned.** A ninja that trains against one boss beats him nearly always, so none is impossible.
-5. **The script has a hole.** The trained ninja beats the boss on `main` in 8 seconds without losing a life (60 of 60 fights): after each hit he hops away, harmless but open, and it lands on his head again.
+5. **The script had a hole.** The trained ninja beats the boss on `main` in 8 seconds without losing a life (60 of 60 fights): after each hit he hops away, harmless but open, and it lands on his head again. Closed in pull request 215; the table was measured before that.
+
+## Decision
+Tom chose `mixed` on 2026-12-26: the guardian of the next world is led by a policy that picks the attacks, not one that steers him. He is built in a session of his own, from `main`, not from this branch. What to keep from the trial:
+
+- The attacks, their warnings and the breaks after them are written by hand and stay the same whatever the policy does.
+- The rules of `MixedBoss.allowed`: the attack that leaves him open comes at least every 4th time, none comes twice running, no endless waiting or hopping. Without them he is dull (finding 2).
+- He hops away from a hit blinking, and no other counts until he lands, as the Gatekeeper does.
+- After every change of an attack: train again, measure against the scripted ninjas, and let a new ninja train against him to look for a hole. Then let people play him; nobody has yet.
 
 ## What it would take
 The hall, the pictures, the attacks and their warnings are the same work as for a scripted boss. On top come the rules, a training run after every change of an attack (minutes) and a measurement. A scripted boss needs none of that and is easier to tune, one number at a time.
