@@ -718,11 +718,6 @@ def boss_sfx() -> dict[str, np.ndarray]:
     d = 0.42
     out["boss_charge"] = growl(np.random.default_rng(63), d, 120, 190, 1.0) * gate(d, R, 0.03, 0.2)
 
-    # A blow that glances off: struck iron
-    d = 0.32
-    ring = sum(g * osc("sine", f, d, R) for f, g in ((1180, 0.5), (1873, 0.35), (2710, 0.22), (3960, 0.12)))
-    out["boss_guard"] = mix(ring * decay(d, R, 0.07), lowpass(noise(np.random.default_rng(64), 0.03), 3) * 0.4)
-
     # A hit that counts: a crunch and a yelp
     rng = np.random.default_rng(65)
     punch = osc("square", sweep(300, 60, 0.14, R, 0.4), 0.14, R) * decay(0.14, R, 0.05)
@@ -2054,7 +2049,6 @@ TARGET_DB = {
     "boss_roar": 4.0,
     "boss_slam": 1.4,
     "boss_charge": 0.0,
-    "boss_guard": -3.0,
     "boss_hurt": 4.0,
     "boss_defeat": 2.8,
     "gate": 1.0,

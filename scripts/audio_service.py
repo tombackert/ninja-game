@@ -60,7 +60,7 @@ SFX_NAMES = [
     # micro-feedback SFX
     "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
     # boss fights
-    "boss_roar", "boss_slam", "boss_charge", "boss_guard", "boss_hurt", "boss_defeat", "gate",
+    "boss_roar", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate",
     "taiko", "bell", "ghost_fire", "blade", "smoke",
 ]  # fmt: skip
 
@@ -100,7 +100,6 @@ BASE_VOLUME = {
     "boss_roar": 0.853,
     "boss_slam": 0.996,
     "boss_charge": 0.557,
-    "boss_guard": 0.154,
     "boss_hurt": 0.511,
     "boss_defeat": 0.994,
     "gate": 0.583,

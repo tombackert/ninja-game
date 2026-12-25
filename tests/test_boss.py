@@ -113,15 +113,54 @@ def test_the_same_inputs_play_the_same_fight():
     assert run() == run()
 
 
-def test_a_hit_counts_only_while_he_is_dazed_and_only_once(game):
+STATES = ("rest", "crouch", "leap", "recover", "hop", "aim", "call", "wind_up", "charge", "turn", "dazed")
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_hit_counts_whatever_he_is_doing_but_only_once(game, state):
+    _enter_hall(game)
+    b = game.boss
+    assert not b.strike() and b.hp == HITS  # not before the fight begins
+    _hold(game, INTRO + 5)
+    b._enter(state)
+    assert b.strike() and b.hp == HITS - 1 and b.state == "hurt"
+    assert not b.strike() and b.hp == HITS - 1  # he still reels from the first
+
+
+@pytest.mark.parametrize("hp", [HITS, 1])
+def test_struck_in_the_air_he_falls_to_the_floor(game, hp):
     _enter_hall(game)
     b = game.boss
     _hold(game, INTRO + 5)
-    assert not b.strike() and b.hp == HITS  # glances off
-    assert "boss_guard" in game.audio.played
-    _daze(game)
-    assert b.strike() and b.hp == HITS - 1
-    assert not b.strike() and b.hp == HITS - 1
+    b.hp = hp
+    game.player.lives = 9
+    while b.state != "leap" or b.t < b.jump[2] // 2:
+        _hold(game, 1)
+    assert b.floor - b.y > 60
+    assert b.strike() and b.state == ("hurt" if hp > 1 else "defeat")
+    before = b.y
+    while b.y < b.floor:
+        _hold(game, 1)
+        assert b.y >= before and b.t < bossfight.HURT
+        before = b.y
+    assert not b.waves  # only a leap he finishes shakes the floor
+
+
+def test_a_hit_does_not_start_his_attacks_from_the_first_again(game):
+    """Else a ninja who strikes often would only ever see him leap."""
+    _enter_hall(game)
+    b = game.boss
+    _hold(game, INTRO + 5)
+    game.player.lives = 9
+    seen = []
+    for _ in range(600):
+        _hold(game, 1)
+        if b.state in ("crouch", "wind_up") and b.strike():
+            seen.append(b.step)
+            if len(seen) == 1:
+                continue
+            break
+    assert seen == [1, 2]
 
 
 @pytest.mark.parametrize("how", ["dash", "stomp", "shot", "blade"])
