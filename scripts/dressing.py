@@ -13,7 +13,7 @@ straight lines. Two things break them up, with no map placing anything:
   islands, pebbles on stone, cacti and bones in the desert, rocks on Mars,
   weed and coral on the reef); under some of those with air below, one
   hangs (roots and vines, stalactites, kelp). The sprites come from
-  tools/gen_dressing.py (data/images/dressing/) and from the decor sprites
+  tools/gen_small_decor.py (data/images/dressing/) and from the decor sprites
   (data/images/tiles/decor/), picked by a hash of the tile's position, so
   a level looks the same on every start and machine. This module says
   which sprite a tile would get (`top_pick_at`, `under_pick_at`,
@@ -33,6 +33,8 @@ import os
 from typing import Dict, Optional, Tuple
 
 import pygame
+
+from scripts import hd
 
 DRESSING_DIR = os.path.join("data", "images", "dressing")
 DECOR_DIR = os.path.join("data", "images", "tiles", "decor")
@@ -279,9 +281,11 @@ def _strip(rel_path: str) -> list:
         return []
     out = []
     for i in range(sheet.get_width() // 16):
-        frame = sheet.subsurface((i * 16, 0, 16, 16)).copy()
-        frame.set_colorkey((0, 0, 0))
-        out.append(frame)
+
+        def cut(picture: pygame.Surface, k: int = hd.DENSITY, i: int = i) -> pygame.Surface:
+            return picture.subsurface((i * 16 * k, 0, 16 * k, 16 * k)).copy()
+
+        out.append(hd.derive(cut(sheet, 1), sheet, cut))
     return out
 
 

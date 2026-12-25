@@ -593,7 +593,7 @@ class DuelGameState(State):
 
     def _load_tile_assets(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        for key in ("stone", "grass", "sand", "mars", "decor", "large_decor"):
+        for key in ("stone", "grass", "sand", "mars", "decor"):
             try:
                 out[key] = self.am.get_image_frames(f"tiles/{key}")
             except Exception:

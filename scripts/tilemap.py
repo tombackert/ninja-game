@@ -67,7 +67,7 @@ BANNER_TILES = {"flag", "checkpoint"}
 # Drawn dynamically (HazardSystem.render, banners.py) rather than baked into static chunks
 DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"} | BANNER_TILES
 
-# Decor that maps used to place by hand (tiles/decor, tiles/large_decor). All
+# Decor that maps used to place by hand ("decor", "large_decor"). All
 # decor is planned from the tiles now (scripts/decor.py), so a map that still
 # holds some (an old save) loads without it.
 HAND_DECOR = frozenset(("decor", "large_decor"))

@@ -75,6 +75,7 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
         "enemy/run": partial(am.get_animation, "entities/enemy/run", img_dur=4),
         "particle/leaf": partial(am.get_animation, "particles/leaf", img_dur=20, loop=False),
         "particle/particle": partial(am.get_animation, "particles/particle", img_dur=6, loop=False),
+        "particle/drop": partial(am.get_animation, "particles/drop", img_dur=6, loop=False),
         "particle/bubble": partial(am.get_animation, "particles/bubble", img_dur=7, loop=False),
         "breath": partial(am.get_image, "breath.png"),
         "breath-low": partial(am.get_image, "breath-low.png"),
