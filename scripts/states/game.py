@@ -518,7 +518,7 @@ class GameState(State):
         if boss is None or g.dead or not self._initialized_audio:
             return
         if boss.fighting and not boss.awake:
-            if boss.t == 1:
+            if g.audio.music_level > 0:  # (a pause turns it up again)
                 g.audio.dim_music(0.0, 30)
             return
         if boss.awake != self._boss_playing:

@@ -552,6 +552,11 @@ class AudioService:
         """Temporarily lower music volume."""
         self._duck_target = intensity
 
+    @property
+    def music_level(self) -> float:
+        """Where dim_music holds the music, or takes it (1 = full)."""
+        return self._dim_target
+
     def dim_music(self, level: float, frames: int = 0) -> None:
         """Hold the music at `level` (1 = full), reached in `frames` frames of update()."""
         self._dim_target = max(0.0, min(1.0, level))

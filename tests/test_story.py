@@ -11,6 +11,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from scripts import story  # noqa: E402
+from scripts.audio_service import AudioService  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
 from scripts.level_info import level_info  # noqa: E402
 from scripts.localization import LocalizationService  # noqa: E402
@@ -164,6 +165,19 @@ def test_esc_ends_a_conversation_without_the_pause_menu(monkeypatch):
     state.handle(press)
     _run(state, 2)
     assert game.talk is None and state.manager.current is state
+
+
+def test_a_pause_does_not_break_the_silence_before_the_fight(monkeypatch):
+    state, game = _level(monkeypatch)
+    audio = AudioService()
+    monkeypatch.setattr(game, "audio", audio)
+    state._initialized_audio = True
+    game.boss._enter("intro")
+    state._boss_music(game)
+    assert audio.music_level == 0
+    audio.dim_music(1.0, 12)  # as PauseState does when it closes
+    state._boss_music(game)
+    assert audio.music_level == 0
 
 
 def test_both_speakers_have_a_face_in_the_box(monkeypatch):
