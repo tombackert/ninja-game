@@ -25,12 +25,13 @@ phase's cycle of attacks (`Phase.cycle`):
             dash through him (he only hits a log): he runs into the wall and
             is dazed
 
-Only while he is dazed does a hit count, and only one: a dash, a landing on
-his head, a blade or a shot. At any other time they glance off, harmless to
-both; touching him then costs a life, except where he recovers (HARMLESS).
-From phase to phase he is faster; in the last the lanterns burn with ghost
-light, he leaps twice and turns round once to charge again, and a heart drops
-into the hall. The last hit burns the seal: he kneels, bows and opens the way.
+A hit counts at any time of the fight: a dash, a landing on his head, a blade
+or a shot. It breaks off what he is doing; while he reels from it no other
+counts (UNHURT), then he hops away. Any other touch costs a life, except where
+he recovers or sits dazed (HARMLESS). From phase to phase he is faster; in the
+last the lanterns burn with ghost light, he leaps twice and turns round once to
+charge again, and a heart drops into the hall. The last hit burns the seal: he
+kneels, bows and opens the way.
 
 `Boss.update` is part of `Game.step()`: fixed timings and the ninja's
 position, no random numbers. Dust, chips and shaking draw from Python's
@@ -74,7 +75,7 @@ class Phase:
     stars: int
     wind_up: int  # warning before a charge ...
     charge: float  # ... and its speed
-    dazed: int  # open to a hit
+    dazed: int  # sits at the wall after a charge
     flames: int = 0  # how often ghost fire rises
 
 
@@ -108,7 +109,7 @@ FLAME_WARN, FLAME_BURN = 48, 34  # sparks on the floor, then the fire
 FLAME_EVERY = 60  # frames from one row of them to the next
 FLAME_W, FLAME_H = 14, 50
 COINS, BOUNCES = 30, 3  # the shower at the end; how often a coin bounces
-GUARD_COOLDOWN = 30
+FALL = 0.3  # how fast he comes down when he is hit in the air (px a frame, each frame)
 GRACE = 24  # who stood in him while he was harmless has this long to step aside
 
 WAVE_W, WAVE_H = 10, 12
@@ -126,12 +127,14 @@ POSES = (
 EFFECTS = ("gate", "wave", "wave_rage", "marker", "daze", "ghost", "spark", "log", "lantern")
 
 SOUNDS = (
-    "boss_roar", "boss_slam", "boss_charge", "boss_guard", "boss_hurt", "boss_defeat", "gate", "taiko", "bell",
+    "boss_roar", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate", "taiko", "bell",
     "ghost_fire", "blade", "smoke",
 )  # fmt: skip
 
 # States in which he does not hurt on touch
 HARMLESS = {"wait", "intro", "recover", "hop", "turn", "dazed", "hurt", "roar", "defeat", "gone"}
+# ... and in which no hit counts
+UNHURT = {"wait", "intro", "hurt", "roar", "defeat", "gone"}
 
 GATE_FRAMES = 14  # a gate falls shut in this time and rises in three times it
 
@@ -265,7 +268,6 @@ class Boss:
         self.finish_side = 1  # which way the last blow goes
         self.title = 0  # frames his name shows (scripts/story.py)
         self.flash = 0  # frames he shows white after a hit
-        self.guard = 0  # frames until a blow can glance off again
         self.grace = 0  # frames in which touching him is still harmless (GRACE)
         self.again = 0  # leaps or charges still to come in this attack
         self.after = "rest"  # what follows a hop
@@ -313,7 +315,6 @@ class Boss:
         """One tick, after the players moved (Game.step)."""
         self.tick += 1
         self.flash = max(0, self.flash - 1)
-        self.guard = max(0, self.guard - 1)
         if self.state in HARMLESS:
             self.grace = GRACE
         else:
@@ -574,49 +575,52 @@ class Boss:
 
     # Hits
     def strike(self) -> bool:
-        """A blow lands on him: it counts while he is dazed, else it glances off."""
-        if self.state == "dazed":
-            self.hp -= 1
-            self.flash = 8
-            self._sparks(16)
-            self.game.hitstop = max(8, self.game.hitstop)
-            self._shake(20)
-            self._sound("blade")
-            ninja = self.game.player.rect()
-            side = 1 if ninja.centerx <= self.x else -1  # the way the blow goes
-            middle = self.rect().center
-            self.slashes = [
-                Slash(*middle, 0.5 * side, 96 * side),
-                Slash(middle[0], middle[1] - 4, -0.7 * side, 70 * side),
-            ]
-            if self.hp <= 0:
-                self.waves, self.flames = [], []
-                self._sound("boss_defeat")
-                self.game.hitstop = FINISH
-                self.finish_side = side
-                self.game.boss_beaten = self.beaten = True
-                self._enter("defeat")
-            else:
-                self.slow = SLOW
-                self._sound("boss_hurt")
-                self._enter("hurt")
-            return True
-        if self.fighting and self.state not in ("intro", "hurt", "roar") and not self.guard:
-            self.guard = GUARD_COOLDOWN
-            self._sound("boss_guard")
-            self._sparks(5)
-            emit_popup(self.game, "GUARD", (self.x, self.rect().top - 8), WHITE)
-        return False
+        """A blow lands on him; True if it counts."""
+        if self.state in UNHURT:
+            return False
+        self.hp -= 1
+        self.flash = 8
+        self._sparks(16)
+        self.game.hitstop = max(8, self.game.hitstop)
+        self._shake(20)
+        self._sound("blade")
+        ninja = self.game.player.rect()
+        side = 1 if ninja.centerx <= self.x else -1  # the way the blow goes
+        middle = self.rect().center
+        self.slashes = [
+            Slash(*middle, 0.5 * side, 96 * side),
+            Slash(middle[0], middle[1] - 4, -0.7 * side, 70 * side),
+        ]
+        if self.hp <= 0:
+            self.waves, self.flames = [], []
+            self._sound("boss_defeat")
+            self.game.hitstop = FINISH
+            self.finish_side = side
+            self.game.boss_beaten = self.beaten = True
+            self._enter("defeat")
+        else:
+            self.slow = SLOW
+            self._sound("boss_hurt")
+            self._enter("hurt")
+        return True
 
     def slashed(self, area: pygame.Rect) -> bool:
         """The ninja's blade sweeps `area` (scripts/weapons/sword.py)."""
-        return self.state != "wait" and self.rect().colliderect(area) and self.strike()
+        return self.rect().colliderect(area) and self.strike()
+
+    def _fall(self) -> None:
+        """Down to the floor, if the blow met him in the air."""
+        if self.y < self.floor:
+            self.y = min(float(self.floor), self.y + max(0, self.t) * FALL)
+            if self.y == self.floor:
+                dust.landing(self.game, (self.x, self.floor), 0.8)
 
     def _hurt(self, player, phase) -> None:
+        self._fall()
         if self.t < HURT:
             return
-        self.step = 0
         if self.hp % HITS_PER_PHASE == 0:  # his next phase
+            self.step = 0
             self._sound("boss_roar")
             self._shake(24)
             self._enter("roar")
@@ -678,6 +682,7 @@ class Boss:
 
     # The end
     def _defeat(self, player, phase) -> None:
+        self._fall()
         if self.t == 1:  # back from the picture of the last blow
             self.flash = 4
             self._shake(24)

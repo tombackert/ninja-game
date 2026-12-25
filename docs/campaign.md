@@ -53,7 +53,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 6 | Cloud Gardens | Overgrown islands with stone towers | A long course mixing climbs, hops and enemies |
 | 7 | The Arch | A great arch of floating platforms | Platform arcs, a first small labyrinth |
 | 8 | Sky Labyrinths | The largest island course | Two labyrinths and a long drop to the END island |
-| 42 | The Last Shrine | An oni guards the way underground | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, one each time he runs into a wall. Single player only (`solo` in `data/levels.json`) |
+| 42 | The Last Shrine | An oni guards the way underground | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 2: Underground (9-10)
 
