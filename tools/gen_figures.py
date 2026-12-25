@@ -1,6 +1,7 @@
-"""The default ninja and the red gunner, drawn at two pixel densities.
+"""The default ninja and the red gunner, drawn at two pixel densities, and what the
+other figures are drawn with (tools/gen_skins.py, tools/gen_enemy_art.py).
 
-Both figures are posed skeletons: a pose says where the joints are, this file
+The figures are posed skeletons: a pose says where the joints are, this file
 draws limbs, cloth and head on them. So every frame of every animation has the
 same proportions, light and colors, and one pose gives two pictures:
 
@@ -14,8 +15,7 @@ A frame is 20x22 game pixels, like the skins'; the old 14x18 frame sits at
 pixels (40x44). Frame counts and timings are those of game.py; hitboxes do not
 depend on the art. The light comes from above and in front.
 
-The skins are still drawn over the plain template in tools/art/ninja/
-(tools/gen_skins.py), not over these frames.
+The skins are the ninja's poses in another `Outfit`.
 
 Usage:
     python tools/gen_figures.py [--preview PATH]
@@ -24,8 +24,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass, field
 import math
 import os
+from typing import Callable, Optional
 
 import numpy as np
 from PIL import Image
@@ -67,6 +69,7 @@ class Canvas:
         self.w, self.h = round(w * scale), round(h * scale)
         self.rgb = np.zeros((self.h, self.w, 3), np.uint8)
         self.on = np.zeros((self.h, self.w), bool)
+        self.keep = np.zeros((self.h, self.w), bool)  # `image` leaves these alone
         ys, xs = np.mgrid[0 : self.h, 0 : self.w]
         x, y = (xs + 0.5) / scale - 0.5, (ys + 0.5) / scale - 0.5
         # A turned picture (the roll): look the pose up where each pixel came from
@@ -146,7 +149,7 @@ class Canvas:
         # No single pixel sticks out of the outline (the tip of a turned head)
         pad = np.pad(self.on, 1).astype(int)
         around = pad[:-2, 1:-1] + pad[2:, 1:-1] + pad[1:-1, :-2] + pad[1:-1, 2:]
-        self.on &= around > 1
+        self.on &= (around > 1) | self.keep
         # Pure black is the transparency color of the game's images
         out = self.rgb.copy()
         out[self.on & (out.sum(axis=2) == 0)] = (1, 1, 1)
@@ -218,7 +221,9 @@ def swap(rows: list[str], changes: dict) -> list[str]:
     return [changes.get(i, row) for i, row in enumerate(rows)]
 
 
-def ribbon(c: Canvas, base: Point, angle: float, length: float, wave: float, phase: float, ramp, width=1.7) -> None:
+def ribbon(
+    c: Canvas, base: Point, angle: float, length: float, wave: float, phase: float, ramp, width=1.7, contact=0.35
+) -> None:
     """A strip of cloth in the wind: from `base`, `angle` degrees clockwise
     from straight down (90: straight back), swinging `wave` pixels."""
     a = math.radians(angle)
@@ -233,13 +238,68 @@ def ribbon(c: Canvas, base: Point, angle: float, length: float, wave: float, pha
             (base[0] + along[0] * length * t + across[0] * swing, base[1] + along[1] * length * t + across[1] * swing)
         )
         radii.append(width * (1 - 0.35 * t))
-    c.limb(points, radii, ramp, contact=0.35)
+    c.limb(points, radii, ramp, contact)
 
 
-def leg(c: Canvas, hip: Point, foot: Point, near: bool, toe: float = 0.0, bend: float = 1.0) -> None:
+class Rig:
+    """Where the parts of a posed figure are, for what an outfit adds to it."""
+
+    def __init__(self, p: dict, neck: float = 15.4, face: float = 0.9) -> None:
+        self.pose = p
+        self.hip = p["hip"]
+        lean = p.get("lean", 0.0)
+        a = math.radians(lean)
+        self.up, self.fwd = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
+        nod = p.get("nod", (0.0, 0.0))
+        at = self.body(neck, face)
+        self.head = (at[0] + nod[0], at[1] + nod[1])
+        self.tilt = math.radians(p.get("tilt", lean * 0.45))
+        self.angle, self.length, self.wave, self.phase = p["tails"]
+        self.anim, self.i, self.n = p.get("anim", "idle"), p.get("i", 0), p.get("n", 1)
+
+    def body(self, u: float, f: float) -> Point:
+        """`u` pixels up the spine from the hip, `f` in front of it."""
+        return self.hip[0] + self.up[0] * u + self.fwd[0] * f, self.hip[1] + self.up[1] * u + self.fwd[1] * f
+
+    def on_head(self, x: float, y: float) -> Point:
+        """`x` right of and `y` below the middle of the head, turned with it."""
+        ct, st = math.cos(self.tilt), math.sin(self.tilt)
+        return self.head[0] + x * ct - y * st, self.head[1] + x * st + y * ct
+
+
+@dataclass(frozen=True)
+class Outfit:
+    """What a ninja wears: color ramps (`far` is the shaded far side), the drawn head
+    and what comes on top."""
+
+    colors: dict
+    head: list
+    head_low: list
+    eyes: dict = field(default_factory=dict)
+    eyes_low: dict = field(default_factory=dict)
+    suit: list = field(default_factory=lambda: SUIT)
+    suit_far: list = field(default_factory=lambda: SUIT_FAR)
+    legs: Optional[list] = None  # trousers of another color
+    legs_far: Optional[list] = None
+    wrap: list = field(default_factory=lambda: CLOTH)
+    wrap_far: list = field(default_factory=lambda: CLOTH_FAR)
+    boot: list = field(default_factory=lambda: SUIT)
+    boot_far: list = field(default_factory=lambda: SUIT_FAR)
+    hand: list = field(default_factory=lambda: SKIN)
+    collar: Optional[list] = field(default_factory=lambda: CLOTH)
+    sash: list = field(default_factory=lambda: CLOTH)
+    neck: list = field(default_factory=lambda: CLOTH)
+    scarf: Optional[list] = field(default_factory=lambda: SCARF)  # the headband's knot and tails
+    back: Optional[Callable] = None  # (canvas, rig): drawn behind the figure
+    chest: Optional[Callable] = None  # over the torso, under head and near arm
+    front: Optional[Callable] = None  # over all of it
+
+
+def leg(c: Canvas, o: Outfit, hip: Point, foot: Point, near: bool, toe: float = 0.0, bend: float = 1.0) -> None:
     """Loose trousers, a wrapped shin and a split-toed boot; `toe` turns the foot (degrees, up)."""
     knee = joint(hip, foot, 5.4, 5.6, bend)
-    suit, wrap, boot = (SUIT, CLOTH, SUIT) if near else (SUIT_FAR, CLOTH_FAR, SUIT_FAR)
+    legs, legs_far = o.legs or o.suit, o.legs_far or o.suit_far
+    suit, wrap, boot = (legs, o.wrap, o.boot) if near else (legs_far, o.wrap_far, o.boot_far)
     shin = (knee[0] + (foot[0] - knee[0]) * 0.35, knee[1] + (foot[1] - knee[1]) * 0.35)
     c.limb([hip, knee], [3.1, 2.7], suit)
     c.limb([shin, foot], [1.75, 1.6], wrap, contact=0.3)
@@ -248,58 +308,61 @@ def leg(c: Canvas, hip: Point, foot: Point, near: bool, toe: float = 0.0, bend: 
     c.limb([(foot[0] - 0.7, foot[1] + 0.2), tip], [1.75, 1.35], boot, contact=0.3)
 
 
-def arm(c: Canvas, shoulder: Point, hand: Point, near: bool, bend: float = -1.0) -> None:
+def arm(c: Canvas, o: Outfit, shoulder: Point, hand: Point, near: bool, bend: float = -1.0) -> None:
     elbow = joint(shoulder, hand, 4.6, 4.8, bend)
-    suit, wrap, skin = (SUIT, CLOTH, SKIN) if near else (SUIT_FAR, CLOTH_FAR, SKIN[:3])
+    suit, wrap, skin = (o.suit, o.wrap, o.hand) if near else (o.suit_far, o.wrap_far, o.hand[:3])
     wrist = (elbow[0] + (hand[0] - elbow[0]) * 0.8, elbow[1] + (hand[1] - elbow[1]) * 0.8)
     c.limb([shoulder, elbow], [2.5, 2.0], suit)
     c.limb([elbow, wrist], [1.7, 1.5], wrap, contact=0.3)
     c.limb([wrist, hand], [1.4, 1.5], skin, contact=0.0)
 
 
-def ninja(c: Canvas, p: dict) -> None:
+def ninja(c: Canvas, p: dict, o: Optional[Outfit] = None) -> None:
     """Draw a pose: `hip`, `lean` (degrees forward), `near`/`far` foot, `hand`/`far_hand`,
     `tails` (angle, length, wave, phase), `eyes`, `tilt` of the head."""
-    hip, lean = p["hip"], p.get("lean", 0.0)
-    a = math.radians(lean)
-    up, fwd = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
-
-    def body(u: float, f: float) -> Point:
-        """`u` pixels up the spine from the hip, `f` in front of it."""
-        return hip[0] + up[0] * u + fwd[0] * f, hip[1] + up[1] * u + fwd[1] * f
-
-    neck = body(8.6, 0.2)
-    nod = p.get("nod", (0.0, 0.0))
-    head = (body(15.4, 0.9)[0] + nod[0], body(15.4, 0.9)[1] + nod[1])
-    tilt = math.radians(p.get("tilt", lean * 0.45))
+    o = o or NINJA
+    rig = Rig(p)
+    body, head = rig.body, rig.head
+    angle, length, wave, phase = p["tails"]
+    if o.back is not None:
+        o.back(c, rig)
 
     # The headband's knot sits at the back of the head
-    ct, st = math.cos(tilt), math.sin(tilt)
+    ct, st = math.cos(rig.tilt), math.sin(rig.tilt)
     knot = (head[0] - 7.2 * ct + 1.2 * st, head[1] - 7.2 * st - 1.2 * ct)
-    angle, length, wave, phase = p["tails"]
-    ribbon(c, knot, angle - 15, length * 0.86, wave, phase + 1.3, SCARF[:3], 1.5)
-    ribbon(c, knot, angle, length, wave, phase, SCARF, 1.75)
+    if o.scarf is not None:
+        ribbon(c, knot, angle - 15, length * 0.86, wave, phase + 1.3, o.scarf[:3], 1.5)
+        ribbon(c, knot, angle, length, wave, phase, o.scarf, 1.75)
 
-    arm(c, body(7.6, 2.0), p["far_hand"], False, p.get("far_elbow", -1.0))
-    leg(c, body(0.0, 1.5), p["far"], False, p.get("far_toe", 0.0), p.get("far_knee", 1.0))
-    leg(c, body(0.0, -1.5), p["near"], True, p.get("toe", 0.0), p.get("knee", 1.0))
+    arm(c, o, body(7.6, 2.0), p["far_hand"], False, p.get("far_elbow", -1.0))
+    leg(c, o, body(0.0, 1.5), p["far"], False, p.get("far_toe", 0.0), p.get("far_knee", 1.0))
+    leg(c, o, body(0.0, -1.5), p["near"], True, p.get("toe", 0.0), p.get("knee", 1.0))
 
-    c.limb([body(0.2, 0), body(3.2, 0), body(7.0, 0.1)], [4.0, 4.1, 4.9], SUIT)
-    # Crossed collar: white lining, open towards the front
-    c.limb([body(9.8, -0.8), body(6.0, 2.2)], [0.85, 0.6], CLOTH[:4], contact=0.3, bias=0.12)
-    c.limb([body(9.6, 3.4), body(5.4, 1.4)], [0.85, 0.6], CLOTH[:4], contact=0.3, bias=0.12)
+    c.limb([body(0.2, 0), body(3.2, 0), body(7.0, 0.1)], [4.0, 4.1, 4.9], o.suit)
+    if o.collar is not None:
+        # Crossed collar: white lining, open towards the front
+        c.limb([body(9.8, -0.8), body(6.0, 2.2)], [0.85, 0.6], o.collar[:4], contact=0.3, bias=0.12)
+        c.limb([body(9.6, 3.4), body(5.4, 1.4)], [0.85, 0.6], o.collar[:4], contact=0.3, bias=0.12)
+    if o.chest is not None:
+        o.chest(c, rig)
     # Sash with a loose end that swings with the headband
-    ribbon(c, body(1.6, -3.4), min(75, angle * 0.6), 5.2, wave * 0.6, phase, CLOTH, 1.2)
-    c.shape([body(3.1, -4.4), body(3.1, 4.4), body(0.6, 4.3), body(0.6, -4.3)], CLOTH, 0.62, (0.05, -0.1), 0.45)
+    ribbon(c, body(1.6, -3.4), min(75, angle * 0.6), 5.2, wave * 0.6, phase, o.sash, 1.2)
+    c.shape([body(3.1, -4.4), body(3.1, 4.4), body(0.6, 4.3), body(0.6, -4.3)], o.sash, 0.62, (0.05, -0.1), 0.45)
 
-    c.limb([neck, body(9.6, 0.4)], [2.6, 2.6], CLOTH[:3], contact=0.0)
+    c.limb([body(8.6, 0.2), body(9.6, 0.4)], [2.6, 2.6], o.neck[:3], contact=0.0)
     eyes = p.get("eyes", "open")
     if c.scale == 1:
-        c.stamp(swap(NINJA_HEAD, EYES[eyes]), NINJA_COLORS, head, tilt)
+        c.stamp(swap(o.head, o.eyes.get(eyes, {})), o.colors, head, rig.tilt)
     else:
-        c.stamp(swap(NINJA_HEAD_LOW, EYES_LOW[eyes]), NINJA_COLORS, head, tilt)
-    c.limb([knot, (knot[0] + 1.0 * ct, knot[1] + 1.0 * st)], [1.5, 1.4], SCARF, contact=0.4)
-    arm(c, body(7.4, -2.2), p["hand"], True, p.get("elbow", -1.0))
+        c.stamp(swap(o.head_low, o.eyes_low.get(eyes, {})), o.colors, head, rig.tilt)
+    if o.scarf is not None:
+        c.limb([knot, (knot[0] + 1.0 * ct, knot[1] + 1.0 * st)], [1.5, 1.4], o.scarf, contact=0.4)
+    arm(c, o, body(7.4, -2.2), p["hand"], True, p.get("elbow", -1.0))
+    if o.front is not None:
+        o.front(c, rig)
+
+
+NINJA = Outfit(NINJA_COLORS, NINJA_HEAD, NINJA_HEAD_LOW, EYES, EYES_LOW)
 
 
 def stride(phase: float, reach: float, lift: float) -> tuple[Point, float]:
@@ -403,24 +466,28 @@ def ninja_poses() -> dict[str, list[dict]]:
             )
         )  # fmt: skip
     out["swim"] = swim
+    for name, poses in out.items():
+        for i, pose in enumerate(poses):
+            pose.update(anim=name, i=i, n=len(poses))
     return out
 
 
 ROLL_FRAMES = 16  # even steps of a full turn, clockwise (Player._advance_roll)
 
 
-def ninja_frames(scale: float) -> dict[str, list[Image.Image]]:
+def ninja_frames(scale: float, outfit: Optional[Outfit] = None) -> dict[str, list[Image.Image]]:
     out = {}
     for name, poses in ninja_poses().items():
         out[name] = []
         for pose in poses:
             c = Canvas(scale)
-            ninja(c, pose)
+            ninja(c, pose, outfit)
             out[name].append(c.image())
     # The tuck turned about its middle, in square frames; the game puts the
     # lowest pixel on the ground (Player.sprite_pos)
+    tuck = ninja_poses()["tuck"][0]
     c = Canvas(1)
-    ninja(c, ninja_poses()["tuck"][0])
+    ninja(c, tuck, outfit)
     x0, y0, x1, y1 = c.image().getbbox()
     middle = ((x0 + x1 - 1) / 2, (y0 + y1 - 1) / 2)
     side = 2 * math.ceil((math.hypot(x1 - x0, y1 - y0) + 3) / 2 / 2) * 2
@@ -430,50 +497,53 @@ def ninja_frames(scale: float) -> dict[str, list[Image.Image]]:
         c = Canvas(scale, side, side, math.tau * i / ROLL_FRAMES, (half, half))
         c.x += middle[0] - half
         c.y += middle[1] - half
-        ninja(c, ninja_poses()["tuck"][0])
+        ninja(c, tuck, outfit)
         out["roll"].append(c.image())
     return out
 
 
 # --- the red gunner -------------------------------------------------------
 
+INDIGO = rgb("343c68", "4c5a8e", "7084b8")
+
 GUNNER_COLORS = {
     "n": HAIR[0], "N": HAIR[1], "m": HAIR[2], "M": HAIR[3], "L": HAIR[4],
-    "B": BONE[3], "W": BONE[4], "b": BONE[2], "v": BONE[1], "V": BONE[0],
-    "E": (30, 14, 34), "e": (255, 92, 64), "R": KIMONO[2], "r": KIMONO[1], "o": KIMONO[3],
+    "s": SKIN[1], "S": SKIN[2], "E": (26, 22, 48), "k": (120, 66, 66),
+    "c": (52, 60, 104), "C": (76, 90, 142), "D": (112, 132, 184),
 }  # fmt: skip
 
+# A topknot, big eyes under calm brows and a blue cloth over the nose
 GUNNER_HEAD = [
     "....nNNNNNN.....",
     "..nNNmMMLMmNn...",
     ".nNNmMMMMMMmNNn.",
     ".nNNmmmMMMmmNNn.",
-    "nNNNNmmmNNNNbBB.",
-    "nNNNNNNNNvbBRBB.",
-    "nNNNrrNvbBBBRBB.",
-    "nNNNooRRRRRBRRRR",
-    ".nNNvrEEEBBBEEE.",
-    ".nNNvbbEeEBEeEB.",
-    ".nNVvbbBBrrBBBB.",
-    "..nNVvbbRRRRRB..",
-    "...nVvbREWEWER..",
-    "....VVvvbbbbb...",
+    "nNNNNmmmmmNNNSS.",
+    "nNNNNNNNNNsSSSS.",
+    "nNNNNNNsSSSSSSS.",
+    "nNNNsSkkkSSSkkk.",
+    ".nNNsSSEESSSEES.",
+    ".nNNsSSEESSSEES.",
+    ".ncCCCCDDDDDDDD.",
+    "..ncCCCCCDDDDDC.",
+    "...ncCCCCCCCCC..",
+    "....cccCCCCc....",
 ]
 GUNNER_EYES = {
     "open": {},
-    "blink": {8: ".nNNvrbBBBBBBBB.", 9: ".nNNvbbEEEBEEEB."},
-    "glance": {9: ".nNNvbbeEEBeEEB."},
+    "blink": {8: ".nNNsSSSSSSSSSS.", 9: ".nNNsSkkkSSSkkk."},
+    "glance": {8: ".nNNsSEESSSEESS.", 9: ".nNNsSEESSSEESS."},
 }
 GUNNER_HEAD_LOW = [
     ".NMMMMN.",
     "NNmMMmNn",
-    "NNNvBRBB",
-    "NorRRRRR",
-    "nNvEBBEB",
-    ".nvbBBB.",
-    "..VvbR..",
+    "NNNNNsSS",
+    "nNsSSSSS",
+    "nNsESSE.",
+    ".cCCDDD.",
+    "..cCCC..",
 ]
-GUNNER_EYES_LOW = {"open": {}, "glance": {}, "blink": {4: "nNvvBBvB"}}
+GUNNER_EYES_LOW = {"open": {}, "glance": {4: "nNEsSES."}, "blink": {4: "nNskSsk."}}
 
 # The gun in its hands, two pixels per game pixel of data/images/gun.png
 GUN = [
@@ -511,11 +581,11 @@ def gunner(c: Canvas, p: dict) -> None:
     nod = p.get("nod", (0.0, 0.0))
     head = (body(15.2, 0.7)[0] + nod[0], body(15.2, 0.7)[1] + nod[1])
     angle, wave, phase = p["wind"]
-    # Topknot, tied in red, and the loose ends of the mask's cord
+    # Topknot, tied in red, and the loose ends of the cloth over its face
     crown = (head[0] - 3.4, head[1] - 6.2)
     ribbon(c, (crown[0] - 0.6, crown[1] - 1.2), angle + 22, 7.4, wave, phase, HAIR, 2.0)
     c.limb([(crown[0] - 1.2, crown[1] - 1.2), (crown[0] + 0.6, crown[1] + 0.4)], [1.5, 1.7], SCARF, 0.3)
-    ribbon(c, (head[0] - 6.6, head[1] + 0.8), angle - 22, 7.8, wave, phase + 1.0, SCARF[:4], 1.25)
+    ribbon(c, (head[0] - 6.4, head[1] + 2.6), angle - 22, 7.4, wave, phase + 1.0, INDIGO, 1.25)
 
     def trouser(at: Point, foot: Point, near: bool, toe: float) -> None:
         cloth, guard = (KIMONO, LEATHER) if near else (KIMONO_FAR, LEATHER[:4])
@@ -629,6 +699,9 @@ def generate() -> None:
                 for i, frame in enumerate(frames):
                     number = f"{i:02d}" if len(frames) > 9 else str(i)
                     write(frame, root, f"entities/{folder}/{name}/{number}.png")
+            if root == LOW:  # the editor's spawner tiles: the hitbox column of the first frame
+                box, tile = ((6, 7, 14, 22), 0) if folder == "player/default" else ((7, 7, 13, 22), 1)
+                write(sets["idle"][0].crop(box), LOW, f"tiles/spawners/{tile}.png")
     write(gun(), HIGH, "gun.png")
     # The page's loading screen steps through the run (packaging/web.tmpl)
     run = ninja_frames(1.0)["run"]
