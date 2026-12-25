@@ -82,8 +82,8 @@ def test_he_can_be_beaten_with_run_jump_and_dash(game, delay):
     frames = fight(game, delay)
     assert frames is not None, (game.boss.state, game.boss.hp)
     assert 45 * 60 < frames < 100 * 60
-    assert game.boss_beaten and not game.boss.way_out.shut
-    _hold(game, 60)
+    assert game.boss_beaten and game.boss.way_out.shut
+    _hold(game, bossfight.THANKS + 5)
     assert not game.tilemap.solid_check(game.boss.way_out.rect.center)
 
 
@@ -175,6 +175,26 @@ def test_the_reward_and_the_way_out(game):
     assert len(game.cm.coin_list) + game.cm.coins == coins + bossfight.COINS
     lying = [c for c in game.cm.coin_list if b.arena.colliderect(c.rect)]
     assert lying and all(c.rect.bottom <= b.floor for c in lying)
+
+
+def test_he_speaks_when_the_coins_lie_still_and_then_opens_the_gates(game):
+    b = game.boss
+    b.hp = 1
+    _daze(game)
+    game.talks = True
+    b.strike()
+    game.player.pos[:] = [b.arena.right - 10.0, b.arena.bottom - 15.0]
+    for _ in range(bossfight.DEFEAT + bossfight.THANKS + 5):
+        assert game.talk is None
+        game.movement = [False, True]  # (in a hurry to the flag)
+        game.step()
+        if game.talk is not None:
+            break
+    assert game.talk.scene == "boss_after" and not b.coins and not game.endpoint
+    assert b.way_out.shut and game.player.rect().right <= b.arena.right
+    game.talk = None
+    _hold(game, 1)
+    assert not b.way_out.shut and not b.way_in.shut
 
 
 def test_a_respawn_starts_the_fight_again_but_not_after_the_victory(game):

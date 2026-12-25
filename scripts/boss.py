@@ -100,8 +100,8 @@ FALLING = 0.55  # share of a leap after which he comes down
 STAR_SPEEDS = (1.3, 2.0, 2.8, 0.7, 3.5)  # the fan; the first `Phase.stars` of them
 STAR_LIFT, STAR_GRAVITY = -1.2, 0.06
 FINISH = 58  # the picture of the last blow holds this long
-DEFEAT = 104  # from the last hit until he is free and the gates open
-THANKS = 80  # until he speaks after that
+DEFEAT = 104  # from the last hit until he is free
+THANKS = 130  # until he speaks after that: the last coin lies still. Then he opens the gates
 SLOW = 22  # frames in slow motion (half speed) after a hit, less after a dodged charge
 FLAME_GAP = 64  # px between two pillars of ghost fire
 FLAME_WARN, FLAME_BURN = 48, 34  # sparks on the floor, then the fire
@@ -326,8 +326,12 @@ class Boss:
         self._effects()
         if self.state == "gone":
             self.t += 1
-            if self.t == THANKS and not self.game.dead:
+            if self.t == THANKS:
                 story.say(self.game, "boss_after")
+            elif self.t == THANKS + 1:
+                self.way_in.set(False)
+                self.way_out.set(False)
+                self._sound("gate")
             return
         player = self.game.player
         if not self.game.dead:
@@ -688,9 +692,6 @@ class Boss:
         self._sound("bell")
         self._petals()
         self._spill_coins()
-        self.way_in.set(False)
-        self.way_out.set(False)
-        self._sound("gate")
         self._enter("gone")
 
     def _drop_heart(self) -> None:

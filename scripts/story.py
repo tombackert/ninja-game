@@ -27,6 +27,7 @@ LETTERS = 0.9  # letters a frame
 OPEN = 10  # frames the box slides in
 
 BOX = (420, 62)  # at the HUD's resolution
+BOX_GAP = 9  # under it: the box ends below the feet of those who talk in the hall
 FACE = 44
 PAPER = (246, 238, 222)
 INK = (20, 14, 30)
@@ -157,7 +158,7 @@ def render_talk(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
 
     k = ease_out_cubic(min(1.0, talk.open / OPEN))
     w, h = BOX
-    box = pygame.Rect((surface.get_width() - w) // 2, round(surface.get_height() - (h + 14) * k), w, h)
+    box = pygame.Rect((surface.get_width() - w) // 2, round(surface.get_height() - (h + BOX_GAP) * k), w, h)
     surface.fill((*INK, 236), box)
     pygame.draw.rect(surface, RED, box, 1)
     pygame.draw.rect(surface, (*PAPER, 90), box.inflate(-4, -4), 1)
