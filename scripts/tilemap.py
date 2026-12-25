@@ -355,7 +355,8 @@ class Tilemap:
         itself: a boss's hall (scripts/shrine_hall.py), the scenery's places."""
         if self.boss:
             x0, y0, x1, y1 = self.boss["arena"]
-            if x0 - 3 <= x <= x1 + 3 and y0 - 7 <= y <= y1 + 1:
+            side = 6 if y < y0 else 3  # the roof reaches out over the walls
+            if x0 - side <= x <= x1 + side and y0 - 7 <= y <= y1 + 1:
                 return True
         return any(abs(x - sx) <= 2 and sy - 5 <= y <= sy for _, sx, sy in self.scenery)
 

@@ -10,7 +10,7 @@ data/images_hd/ruins), its cells listed in `ruins.CELLS`:
     low<tiles>_<variant>         the last courses of a wall
     wall<tiles>_<variant>        a wall two tiles high
     arch<tiles>, gate<tiles>     an open archway two and three tiles high
-    mark                         the world's landmark, three tiles by three
+    mark                         the world's landmark, three tiles by three (none on Mars)
 
     desert  sandstone and gold                mars    the steel of an abandoned base
     lagoon  marble, coral and weed            deep    black basalt with glowing signs
@@ -441,38 +441,6 @@ def obelisk(c: Canvas, lk: Look, w: int, base: int) -> None:
     drift(c, 2, 90, 58, base, 8, lk.growth)
 
 
-def dish(c: Canvas, lk: Look, w: int, base: int) -> None:
-    """The antenna that nobody answers any more."""
-    mid, hub = 46, base - 50
-    block(c, mid - 17, base - 10, mid + 18, base, lk.stone, 0.42)
-    block(c, mid - 12, base - 16, mid + 13, base - 9, lk.stone, 0.54)
-    for dx in (-10, 10):
-        c.limb([(mid + dx, base - 15), (mid + dx * 0.25, hub + 4)], [1.8, 1.5], lk.stone[1:], contact=0.4)
-    for t in (0.3, 0.62):
-        y, r = base - 15 - t * 33, 10 - t * 7.5
-        c.limb([(mid - r, y), (mid + r, y)], [1.1, 1.1], lk.stone[2:], contact=0.3)
-    # the bowl looks up to the left; behind it, its ribs
-    a = -0.62
-    ux, uy = math.cos(a), math.sin(a)
-    u = (c.x - mid) * ux + (c.y - hub) * uy
-    v = -(c.x - mid) * uy + (c.y - hub) * ux
-    reach = 27.0
-    back = (np.abs(u) <= reach) & (v <= 4 - (u / reach) ** 2 * 13 + 3) & (v >= -9)
-    c.put(back & (v >= 4 - (u / reach) ** 2 * 13 - 1), 0.42 + u * 0.007, lk.stone, 0.5)
-    bowl = np.hypot(u / reach, (v + 9.0) / 5.2)
-    c.put(bowl <= 1, 0.62 - u * 0.009 + (v + 9) * 0.03, lk.stone, 0.4)
-    c.put((bowl <= 1) & (bowl > (0.88 if c.scale == 1 else 0.8)), np.full(c.x.shape, 0.9), lk.stone)
-    if c.scale == 1:
-        seam = np.mod(np.arctan2((v + 9) / 5.2, u / reach), math.pi / 4) < 0.09
-        flat(c, (bowl <= 0.86) & seam, lk.stone, 0.36)
-    tip = (mid + 16 * uy * 1.0, hub - 26 * ux)
-    for s in (-14, 14):
-        c.limb([(mid + ux * s - uy * -9, hub + uy * s - ux * 9), tip], [0.9, 0.8], lk.stone[2:], contact=0.2)
-    c.limb([tip, (tip[0] + 0.1, tip[1])], [2.6, 2.6], lk.trim, contact=0.5)
-    c.limb([(tip[0] - 0.5, tip[1] - 0.6), (tip[0], tip[1] - 0.6)], [1.1, 1.1], lk.glow[1:], contact=0)
-    drift(c, 4, 92, 24, base, 7, lk.growth)
-
-
 def colonnade(c: Canvas, lk: Look, w: int, base: int) -> None:
     """Three marble columns that still carry a piece of their beam."""
     block(c, 4, base - 8, w - 4, base, lk.stone, 0.46)
@@ -567,7 +535,7 @@ def terrace(c: Canvas, lk: Look, w: int, base: int) -> None:
     moss(c, 8, 24, base - 86, lk.growth, 2, 24)
 
 
-MARKS = {"sky": terrace, "desert": obelisk, "mars": dish, "lagoon": colonnade, "deep": idol, "cave": tomb}
+MARKS = {"sky": terrace, "desert": obelisk, "lagoon": colonnade, "deep": idol, "cave": tomb}
 
 
 # --- pillars -------------------------------------------------------------------
@@ -747,6 +715,8 @@ def draw_sheet(world: str, scale: float) -> Image.Image:
     k = round(scale * 2)
     out = Image.new("RGBA", (SHEET[0] * k, SHEET[1] * k))
     for name, cell in CELLS.items():
+        if name == "mark" and world not in MARKS:
+            continue
         c = Canvas(scale, cell.w * 2, cell.h * 2)
         piece(world, name)(c)
         c.keep |= c.on

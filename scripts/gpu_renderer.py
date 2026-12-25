@@ -52,7 +52,9 @@ _FACTOR_ZERO = 1
 _FACTOR_ONE = 2
 _FACTOR_ONE_MINUS_SRC_ALPHA = 6
 _FACTOR_DST_ALPHA = 9
+_FACTOR_ONE_MINUS_DST_ALPHA = 10
 _OP_ADD = 1
+_OP_REV_SUBTRACT = 3
 _OP_MINIMUM = 4
 
 # Bounds for cached GPU textures uploaded from immutable pygame.Surfaces
@@ -167,6 +169,19 @@ class GPUContext:
         )
         renderer.draw_blend_mode = self.blend_premultiplied
         renderer.draw_blend_mode = self._add_by_dst_alpha
+        renderer.draw_blend_mode = BLEND_NONE
+        # Optional: an opaque fill with it turns an alpha of a into 2a - 1, so what
+        # is at most half opaque is gone (draw_outline_from)
+        self._drop_faint: Optional[int] = None
+        try:
+            mode = renderer.compose_custom_blend_mode(
+                (_FACTOR_ZERO, _FACTOR_ONE, _OP_ADD),
+                (_FACTOR_ONE_MINUS_DST_ALPHA, _FACTOR_ONE, _OP_REV_SUBTRACT),
+            )
+            renderer.draw_blend_mode = mode
+            self._drop_faint = mode
+        except Exception:
+            pass
         renderer.draw_blend_mode = BLEND_NONE
         # Optional SDL_BLENDOPERATION_MINIMUM mode for capped additive glow clusters
         # (OpenGL ES 2 / WebGL1 rejects MIN when bound to draw_blend_mode, so probe it now).
@@ -344,7 +359,7 @@ class GPUContext:
         """``surf`` (for dense targets) on the GPU alone, to draw from: its pixels
         need no longer be kept in main memory."""
         entry = self._tex_entry(surf, dense=True)
-        return GPUSurface(self, (entry[2], entry[3]), target=entry[1], density=entry[9])
+        return GPUSurface(self, (entry[2], entry[3]), target=entry[1], density=entry[9], straight=True)
 
     def circle_surface(self, color: Tuple[int, int, int, int], radius: int, width: int = 0) -> pygame.Surface:
         """Cached small circle sprite so GPU callers never allocate per frame."""
@@ -426,13 +441,17 @@ class GPUContext:
 class GPUSurface:
     """``pygame.Surface``-like wrapper backed by an SDL2 GPU render target or backbuffer."""
 
-    __slots__ = ("ctx", "_size", "_target", "density")
+    __slots__ = ("ctx", "_size", "_target", "density", "straight")
 
-    def __init__(self, ctx: GPUContext, size: Tuple[int, int], target: Any = None, density: int = 1) -> None:
+    def __init__(
+        self, ctx: GPUContext, size: Tuple[int, int], target: Any = None, density: int = 1, straight: bool = False
+    ) -> None:
         self.ctx = ctx
         self._size = (int(size[0]), int(size[1]))
         self._target = target
         self.density = density  # texture pixels per pixel of ``size``, each way
+        # An uploaded picture; the colors on a target are multiplied by their alpha
+        self.straight = straight
 
     # Surface-compatible geometry / metadata -----------------------------
     def get_size(self) -> Tuple[int, int]:
@@ -457,6 +476,11 @@ class GPUSurface:
         if self._target is not None:
             return pygame.SRCALPHA
         return pygame.FULLSCREEN if self.ctx.fullscreen else 0
+
+    def _over(self) -> int:
+        """The blend mode that puts this surface over another. Plain alpha would
+        multiply a target's colors by their alpha twice, which darkens them."""
+        return BLEND_ALPHA if self.straight else self.ctx.blend_premultiplied
 
     # Drawing primitives -------------------------------------------------
     def fill(self, color: Any, rect: Any = None, special_flags: int = 0) -> pygame.Rect:
@@ -586,7 +610,7 @@ class GPUSurface:
             elif special_flags in (pygame.BLEND_RGB_MULT, pygame.BLEND_MULT):
                 mode = BLEND_MOD
             else:
-                mode = BLEND_ALPHA
+                mode = source._over()
             return self._draw_texture(tex, sw, sh, dx, dy, area, mode, 255, density=source.density)
 
         if source.get_width() <= 0 or source.get_height() <= 0:
@@ -656,7 +680,7 @@ class GPUSurface:
                 if tex is None:
                     continue
                 sw, sh = src._size
-                mode = BLEND_ADD if is_add else (BLEND_MOD if is_mult else BLEND_ALPHA)
+                mode = BLEND_ADD if is_add else (BLEND_MOD if is_mult else src._over())
                 tex.blend_mode = mode
                 tex.alpha = 255
                 tex.color = _WHITE
@@ -832,13 +856,21 @@ class GPUSurface:
 
         Draws ``src`` in solid black onto a transparent render target at the
         four cardinal offsets (union without double-blending), then blends that
-        mask once onto ``self`` at ``alpha``.
+        mask once onto ``self`` at ``alpha``. As in software (scripts/ui.py), what
+        is at most half opaque, such as a beam of light, has no outline.
         """
         src_tex = src._target
         if src_tex is None:
             return
         ctx = self.ctx
         sw, sh = src._size
+        if ctx._drop_faint is not None:
+            solid = ctx.target_surface("world_solid", (sw, sh), src.density)
+            solid.draw_scaled(src, (0, 0, sw, sh))
+            ctx.renderer.draw_blend_mode = ctx._drop_faint
+            ctx.renderer.draw_color = (0, 0, 0, 255)
+            ctx.renderer.fill_rect((0, 0, sw, sh))
+            src_tex = solid._target
         out_rt = ctx.target_surface("world_outline", (sw, sh), src.density)
         ctx.bind_target(out_rt._target, out_rt.density)
         ren = ctx.renderer

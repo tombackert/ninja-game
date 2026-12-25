@@ -46,6 +46,7 @@ SHEET_DIR = os.path.join(ROOT, "out", "thumbnails")
 # Hand-picked frames (run tick) where the score picks a dull one.
 PICKS: dict[int, int] = {
     22: 640,  # Kelp Currents: under the surface between the rock islands, not on the dry start rock
+    26: 1500,  # the fortress with its windows and gate, not the bare rock at the start
     30: 750,  # The Colossus: the dark steps of his foot; the score's pick looked like The Hourglass
 }
 

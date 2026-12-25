@@ -13,6 +13,7 @@ import pytest  # noqa: E402
 from game import Game  # noqa: E402
 from scripts import boss as bossfight  # noqa: E402
 from scripts.boss import EFFECTS, HITS, HITS_PER_PHASE, INTRO, LOOKS, POSES, SOUNDS  # noqa: E402
+from scripts.shrine_hall import solid_cells  # noqa: E402
 from scripts.training_env import TrainingEnv, _SilentAudio, _SilentReplay  # noqa: E402
 from tests.boss_bot import BossBot, fight  # noqa: E402
 
@@ -264,6 +265,14 @@ def test_a_dash_through_his_charge_leaves_a_log(game):
         if b.log:
             break
     assert b.log and p.lives == 3 and "smoke" in game.audio.played
+
+
+def test_nothing_grows_under_the_roof_of_the_hall(game):
+    """Its eaves are solid, but no ground: a broken pillar and a vine hung from them."""
+    tm = game.tilemap
+    left, top, right, _ = tm.boss["arena"]
+    eaves = [(x, y) for x, y in solid_cells(tm.boss["arena"]) if not left <= x <= right]
+    assert eaves and all(tm.is_bare(x, y + 1) for x, y in eaves if y < top)
 
 
 def test_nobody_leaves_the_hall_over_its_roof(game):

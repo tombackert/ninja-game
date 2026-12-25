@@ -93,7 +93,7 @@ def choose(world: str, tiles: int, room: int, pick: int) -> Tuple[str, str, int]
     (kind, piece, its height in tiles)."""
     side = (pick >> 3) & 1
     if room >= 3 and tiles >= 3:
-        if pick % 8 < 2:
+        if pick % 8 < 2 and world != "mars":
             return "ruin_wall", "mark", 3
         if pick % 8 < 5:
             return "arch", f"gate{tiles}", 3

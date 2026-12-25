@@ -50,7 +50,9 @@ def draw(
     fill, edges = sheets(kind, density)
     s = 16 * density
     blit, get = dst.blit, grid.get
-    blit(fill, at, (x % FILL_W * s, y % FILL_H * s, s, s))
+    # The finer edges dip a pixel between their tufts and stones: air shows there, not the inside
+    dip = 0 if (x, y - 1) in grid else density // 2
+    blit(fill, (at[0], at[1] + dip), (x % FILL_W * s, y % FILL_H * s + dip, s, s - dip))
 
     def same(dx: int, dy: int) -> bool:
         tile = get((x + dx, y + dy))

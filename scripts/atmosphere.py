@@ -68,15 +68,19 @@ MAX_SHIFT_Y = 60
 # y: top of the strip on screen while the camera is where it settles at the
 # level's start. anchor: "bottom" strips continue in their bottom color
 # below, "top" strips in their top color above (caves), "free" ones end.
+# drift: px a frame that the strip moves to the left by itself (clouds).
+# clouds_behind: the layers are land or sea down to the bottom of the picture, so
+# the clouds drift behind them (elsewhere they pass in front).
 WORLDS: Dict[str, dict] = {
     "sky": {
         "grade": {"tint": (255, 250, 244), "haze": (130, 220, 246), "haze_a": 0.05, "vignette": 0.18},
         "glow_scale": 0.72,
         "background": "background-big.png",
         "layers": [
-            {"depth": 0.06, "y": 20, "anchor": "free"},
-            {"depth": 0.10, "y": 250, "anchor": "bottom"},
-            {"depth": 0.22, "y": 60, "anchor": "free"},
+            {"depth": 0.05, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 218, "anchor": "bottom", "drift": 0.02},
+            {"depth": 0.20, "y": 60, "anchor": "free"},
+            {"depth": 0.28, "y": 296, "anchor": "bottom", "drift": 0.045},
         ],
         "particles": {
             "kind": "petal",
@@ -93,9 +97,10 @@ WORLDS: Dict[str, dict] = {
         "glow_scale": 1.0,
         "background": "background-dusk.png",
         "layers": [
-            {"depth": 0.06, "y": 20, "anchor": "free"},
-            {"depth": 0.10, "y": 250, "anchor": "bottom"},
-            {"depth": 0.22, "y": 60, "anchor": "free"},
+            {"depth": 0.05, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 218, "anchor": "bottom", "drift": 0.02},
+            {"depth": 0.20, "y": 60, "anchor": "free"},
+            {"depth": 0.28, "y": 296, "anchor": "bottom", "drift": 0.045},
         ],
         "particles": {
             "kind": "petal",
@@ -110,6 +115,7 @@ WORLDS: Dict[str, dict] = {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
         "glow_scale": 0.75,
         "background": "background-desert.png",
+        "clouds_behind": True,
         "layers": [
             {"depth": 0.05, "y": 200, "anchor": "bottom"},
             {"depth": 0.12, "y": 180, "anchor": "bottom"},
@@ -127,6 +133,7 @@ WORLDS: Dict[str, dict] = {
         "grade": {"tint": (255, 234, 220), "haze": (240, 186, 140), "haze_a": 0.12, "vignette": 0.2},
         "glow_scale": 0.92,
         "background": "background-mars.png",
+        "clouds_behind": True,
         "layers": [
             {"depth": 0.05, "y": 170, "anchor": "bottom"},
             {"depth": 0.13, "y": 126, "anchor": "bottom"},
@@ -144,8 +151,11 @@ WORLDS: Dict[str, dict] = {
         "grade": {"tint": (250, 255, 255), "haze": (150, 214, 236), "haze_a": 0.05, "vignette": 0.16},
         "glow_scale": 0.78,
         "background": "background-lagoon.png",
+        "clouds_behind": True,
         "layers": [
-            # On the background's horizon, which does not move: no vertical parallax
+            # The water once more, before the clouds. Everything here lies on the
+            # background's horizon, which does not move: no vertical parallax
+            {"depth": 0.0, "y": 318, "anchor": "bottom", "ydepth": 0.0},
             {"depth": 0.03, "y": 238, "anchor": "free", "ydepth": 0.0},
             {"depth": 0.07, "y": 238, "anchor": "free", "ydepth": 0.0},
         ],
@@ -313,13 +323,14 @@ def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, Li
 
 
 class _Layer:
-    __slots__ = ("img", "depth", "ydepth", "y", "anchor", "fill", "rows", "part")
+    __slots__ = ("img", "depth", "ydepth", "y", "drift", "anchor", "fill", "rows", "part")
 
     def __init__(self, img: pygame.Surface, spec: dict) -> None:
         self.img = img
         self.depth = spec["depth"]
         self.ydepth = spec.get("ydepth", spec["depth"] * 0.5)
         self.y = spec["y"]
+        self.drift = spec.get("drift", 0.0)
         self.anchor = spec.get("anchor", "free")
         # The color the strip continues in past its anchored edge
         self.fill = None
@@ -425,6 +436,7 @@ class Atmosphere:
         self.spec = WORLDS[self.look]
         self.background = background or "background-big.png"
         self.light = self.spec.get("light")
+        self.clouds_behind = bool(self.spec.get("clouds_behind"))
         # Grade as two fills: multiply by tint * (1 - a), then add haze * a
         grade = self.spec.get("grade") or {}
         a = grade.get("haze_a", 0.0)
@@ -510,7 +522,7 @@ class Atmosphere:
         iw = layer.img.get_width()
         ref_y = scroll[1] if self._ref_y is None else self._ref_y
         dy = max(-MAX_SHIFT_Y, min(MAX_SHIFT_Y, (scroll[1] - ref_y) * layer.ydepth))
-        return (-scroll[0] * layer.depth) % iw - iw, layer.y - dy
+        return (-scroll[0] * layer.depth - self.frame * layer.drift) % iw - iw, layer.y - dy
 
     @staticmethod
     def _draw_strip(
@@ -885,8 +897,10 @@ class Atmosphere:
         out: pygame.Surface,
         scroll: Tuple[float, float],
         home_y: Optional[float] = None,
+        clouds=None,
     ) -> None:
-        """Draw background and parallax layers onto the opaque `out` buffer."""
+        """Draw background, `clouds` (where they are behind the layers) and parallax
+        layers onto the opaque `out` buffer."""
         self._ensure()
         if self._ref_y is None:
             self._ref_y = scroll[1] if home_y is None else home_y
@@ -921,6 +935,8 @@ class Atmosphere:
             out.blit(bg, (bx, by))
         else:
             out.fill(self._bg_fill)
+        if clouds is not None and self.clouds_behind:
+            clouds.render(out, offset=(math.floor(scroll[0]), math.floor(scroll[1])))
         for layer in self._layers or ():
             x, y = self._place(layer, scroll)
             if sh < VIEW_H:

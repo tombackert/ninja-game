@@ -88,7 +88,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Profiling panel in the game
 
 ## Open Experiments
-- **2x art, the rest**: HD graphics (`docs/experiments/hd-graphics.md`) shows art drawn at twice the pixel density nearly everywhere. Still old: the sky islands' backdrop and the Shadow Duel arenas
+- **2x art, the rest**: HD graphics (`docs/experiments/hd-graphics.md`) shows art drawn at twice the pixel density nearly everywhere. Still old: the Shadow Duel arenas
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`

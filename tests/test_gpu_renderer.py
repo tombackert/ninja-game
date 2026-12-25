@@ -243,6 +243,10 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
     assert len(outline_draws) == 4
     assert len(dst_draws) == 1
     assert outline_rt._target.alpha == 180
+    # ... of what is more than half opaque: a beam of light has no outline
+    solid = ctx.target_surface("world_solid", (160, 90))
+    assert {op[2] for op in outline_draws} == {solid._target}
+    assert ("fill_rect", solid._target, (0, 0, 160, 90), (0, 0, 0, 255), ctx._drop_faint) in ren.ops
 
     # CPU pygame.Surface falls through cleanly to pygame.draw.*
     cpu = pygame.Surface((32, 32), pygame.SRCALPHA)
@@ -253,6 +257,19 @@ def test_gpu_surface_primitives_outline_and_cpu_fallthrough() -> None:
     assert cpu.get_at((1, 1)) == (255, 0, 0, 255)
     assert cpu.get_at((10, 2)) == (0, 255, 0, 255)
     assert cpu.get_at((20, 20)) == (0, 0, 255, 255)
+
+
+def test_a_target_is_not_multiplied_by_its_alpha_twice() -> None:
+    """A half transparent light drawn on a target came out dark on the next one."""
+    ctx, _ = _make_ctx((320, 180))
+    dst, light = ctx.target_surface("dst", (64, 64)), ctx.target_surface("light", (32, 32))
+    picture = pygame.Surface((32, 32), pygame.SRCALPHA)
+    uploaded = ctx.uploaded(picture)
+    for draw in (lambda src: dst.blit(src, (0, 0)), lambda src: dst.fblits([(src, (0, 0))])):
+        draw(light)
+        assert light._target.blend_mode == ctx.blend_premultiplied
+        draw(uploaded)  # as it was loaded: its colors are whole
+        assert uploaded._target.blend_mode == gpu_renderer.BLEND_ALPHA
 
 
 def test_asset_manager_flattens_rgba_without_display_surface(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
