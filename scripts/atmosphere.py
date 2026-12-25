@@ -428,8 +428,9 @@ class Atmosphere:
 
     def read_fine_art(self, background: pygame.Surface) -> None:
         """Read the big fine pictures while the level loads: in the first drawn frame,
-        with everything else that is new to the GPU, they would make a long one."""
-        if not (gpu_renderer.active() and settings.hd_graphics):
+        with everything else that is new to the GPU, they would make a long one. (In the
+        browser it is the loading frame that is the longer one.)"""
+        if web_runtime.is_web() or not (gpu_renderer.active() and settings.hd_graphics):
             return
         self._ensure()
         hd.twin(background)
