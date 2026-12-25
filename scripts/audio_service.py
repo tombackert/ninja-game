@@ -59,6 +59,9 @@ SFX_NAMES = [
     "crumble", "spring",
     # micro-feedback SFX
     "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
+    # boss fights
+    "boss_roar", "boss_slam", "boss_charge", "boss_guard", "boss_hurt", "boss_defeat", "gate",
+    "taiko", "bell", "ghost_fire", "blade", "smoke",
 ]  # fmt: skip
 
 # Loudness of each effect relative to the sound volume setting. Measured via
@@ -93,6 +96,19 @@ BASE_VOLUME = {
     "wall_slide": 0.072,
     "enemy_telegraph": 0.121,
     "enemy_hop": 0.16,
+    # Boss fights
+    "boss_roar": 0.853,
+    "boss_slam": 0.996,
+    "boss_charge": 0.557,
+    "boss_guard": 0.154,
+    "boss_hurt": 0.511,
+    "boss_defeat": 0.994,
+    "gate": 0.583,
+    "taiko": 0.84,
+    "bell": 0.177,
+    "ghost_fire": 0.201,
+    "blade": 0.239,
+    "smoke": 0.397,
 }
 
 # Ambient loop base levels relative to sound_volume
@@ -145,10 +161,12 @@ LEGACY_DEFAULT_MUSIC = "data/music/music_0.wav"
 DEFAULT_MUSIC = "data/music/music_sky.ogg"
 MENU_MUSIC = "data/music/music_menu.ogg"
 FINALE_MUSIC = "data/music/music_finale.ogg"
+BOSS_MUSIC = "data/music/music_boss.ogg"  # while a boss fight lasts (GameState._boss_music)
 
 WORLD_MUSIC = {
     "background-big.png": "data/music/music_sky.ogg",
     "background.png": "data/music/music_sky.ogg",
+    "background-dusk.png": "data/music/music_sky.ogg",
     "background-cave.png": "data/music/music_cave.ogg",
     "background-desert.png": "data/music/music_desert.ogg",
     "background-mars.png": "data/music/music_mars.ogg",
@@ -159,6 +177,7 @@ WORLD_MUSIC = {
 WORLD_AMBIENCE = {
     "background-big.png": "ambience_sky",
     "background.png": "ambience_sky",
+    "background-dusk.png": "ambience_sky",
     "background-cave.png": "ambience_cave",
     "background-desert.png": "ambience_desert",
     "background-mars.png": "ambience_mars",
@@ -532,6 +551,11 @@ class AudioService:
     def trigger_ducking(self, duration: float = 0.5, intensity: float = 0.3) -> None:
         """Temporarily lower music volume."""
         self._duck_target = intensity
+
+    @property
+    def music_level(self) -> float:
+        """Where dim_music holds the music, or takes it (1 = full)."""
+        return self._dim_target
 
     def dim_music(self, level: float, frames: int = 0) -> None:
         """Hold the music at `level` (1 = full), reached in `frames` frames of update()."""

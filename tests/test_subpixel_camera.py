@@ -25,6 +25,8 @@ def _setup():
     # world shift without them
     g.atmosphere.vignette_strength = 0
     g.atmosphere.glow_scale = 0
+    g.atmosphere._ensure()
+    g.atmosphere._motes_front = []  # petals drift past the world at their own speed
     return g, Renderer(show_perf=False)
 
 

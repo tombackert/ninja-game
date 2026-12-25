@@ -14,7 +14,7 @@ from tools.worlds.hearts import route_states  # noqa: E402
 from tools.worlds.mapfile import MapLevel  # noqa: E402
 from tools.worlds.route import load_plan  # noqa: E402
 
-LEVELS = range(42)
+LEVELS = range(43)
 # Levels whose banner comes a little before the general limit of 0.3 of the route
 EARLY = {
     2: 0.25,  # 8 s long: the way to the banner lost half a second to a better plan

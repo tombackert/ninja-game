@@ -365,7 +365,8 @@ class ReplayManager:
             first, second = ("best", "last") if mode == "best" else ("last", "best")
             source = self._replay(level_str, first) or self._replay(level_str, second)
 
-            if source:
+            # (against a boss a ghost would fight one who is not there)
+            if source and getattr(self.game, "boss", None) is None:
                 self.ghost = ReplayGhost(self.game, source)
                 self.ghost.reset()
 

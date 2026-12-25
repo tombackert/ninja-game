@@ -13,7 +13,7 @@ import pygame
 
 from scripts import hd
 
-WORLDS = ("sky", "desert", "mars", "lagoon", "deep", "cave")
+WORLDS = ("desert", "mars", "lagoon", "deep", "cave")  # (the sky islands: scripts/shrine.py)
 SHAFT_H = 176
 SHAFT_SPARE = 16  # px of the shaft's strip a pillar of full height leaves over
 

@@ -64,7 +64,7 @@ from scripts.entity_id import EntityIDGenerator
 from scripts.hazards import HazardSystem
 from scripts.input_buffer import InputBuffer
 from scripts.item_blocks import PlayerItemBlocks
-from scripts.level_cache import list_levels
+from scripts.level_cache import list_online_levels
 from scripts.projectile_system import ProjectileSystem
 from scripts.safe_start import start_zones
 from scripts.tilemap import Tilemap
@@ -288,7 +288,7 @@ class HeadlessGame:
 
     def next_level_id(self) -> int:
         """Next level in campaign order, wrapping back to the first after the finale."""
-        levels = list_levels()
+        levels = list_online_levels()
         if not levels:
             return self.level
         try:
@@ -299,7 +299,7 @@ class HeadlessGame:
 
     def prev_level_id(self) -> int:
         """Previous level in campaign order, wrapping to the finale from the first."""
-        levels = list_levels()
+        levels = list_online_levels()
         if not levels:
             return self.level
         try:
@@ -434,7 +434,7 @@ class HeadlessGame:
         """Host switches the staged level while in lobby or finished results."""
         if self.phase not in ("lobby", "finished"):
             return False
-        levels = list_levels()
+        levels = list_online_levels()
         if levels and target_level not in levels:
             return False
         if target_level == self.level and self.phase == "lobby":

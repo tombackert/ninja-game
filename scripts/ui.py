@@ -338,6 +338,9 @@ class UI:
             UI.render_backdrop_elements(game, render_scroll, dst)
         if atmosphere is not None:
             atmosphere.render_trees(game.display, game.tilemap, render_scroll)
+        boss = getattr(game, "boss", None)
+        if boss is not None:
+            boss.render_back(game.display, render_scroll)
         game.tilemap.render(game.display, offset=render_scroll)
         banners.render(game.display, game, render_scroll)
         if getattr(game.tilemap, "water", None):
@@ -345,6 +348,8 @@ class UI:
         if atmosphere is not None:
             atmosphere.render_fixtures(game.display, game.tilemap, render_scroll)
             atmosphere.render_foliage(game.display, game.tilemap, render_scroll)
+        if boss is not None:
+            boss.render_hall(game.display, render_scroll)
         # Dynamic hazards & moving elements (flames, moving platforms, sawblades, springs)
         hazards = getattr(game, "hazards", None)
         if hazards is not None and getattr(hazards, "has_renderables", bool(getattr(hazards, "jets", None))):
@@ -357,11 +362,15 @@ class UI:
         # Enemies
         for enemy in game.enemies:
             enemy.render(game.display, offset=render_scroll)
+        if boss is not None:
+            boss.render(game.display, render_scroll)
 
         if not game.dead:
             for player in game.players:
                 if player.lives > 0:
                     player.render(game.display, offset=render_scroll)
+        if boss is not None:
+            boss.render_over(game.display, render_scroll)
 
         # Projectiles (render only; simulation handled by ProjectileSystem)
         for img, dx, dy in game.projectiles.get_draw_commands():
@@ -387,6 +396,8 @@ class UI:
 
         # Collectables update & render
         game.cm.render(game.display, offset=render_scroll)
+        if boss is not None and boss.finishing:
+            boss.render_finish(game.display)
 
         # Display silhouette: pixels with alpha > 127 become (0, 0, 0, 180).
         # On WebGL GPU targets, compose the 4-direction union on a GPU render

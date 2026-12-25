@@ -1,4 +1,5 @@
-"""Pillars and ruins behind the ground of every world, at two pixel densities.
+"""Pillars and ruins behind the ground of every world but the sky islands
+(tools/gen_shrine_art.py), at two pixel densities.
 
 scripts/background_arch.py decides where they stand, scripts/ruins.py puts them
 there. One sheet for each world (data/images/ruins, and twice as fine in
@@ -11,9 +12,9 @@ data/images_hd/ruins), its cells listed in `ruins.CELLS`:
     arch<tiles>, gate<tiles>     an open archway two and three tiles high
     mark                         the world's landmark, three tiles by three
 
-    sky     pale limestone and ivy            desert  sandstone and gold
-    mars    the steel of an abandoned base    lagoon  marble, coral and weed
-    deep    black basalt with glowing signs   cave    hewn rock, iron and candles
+    desert  sandstone and gold                mars    the steel of an abandoned base
+    lagoon  marble, coral and weed            deep    black basalt with glowing signs
+    cave    hewn rock, iron and candles
 
 They stand farther back than the ground: softer in contrast and tinted by the
 air (or water) of their world.
@@ -267,7 +268,7 @@ def broken_top(w: int, h: int, base: int, seed: int) -> Callable[[float], float]
 
 
 def wall(world: str, tiles: int, high: int, variant: int) -> Callable[[Canvas], None]:
-    seed = tiles * 100 + high + variant * 7 + WORLDS.index(world) * 1000
+    seed = tiles * 100 + high + variant * 7 + (WORLDS.index(world) + 1) * 1000
 
     def draw(c: Canvas) -> None:
         lk = look(world)
@@ -349,7 +350,7 @@ def opening(c: Canvas, world: str, mid: float, half: float, spring: float, base:
 
 
 def arch(world: str, tiles: int, high: int) -> Callable[[Canvas], None]:
-    seed = tiles * 100 + high + 40 + WORLDS.index(world) * 1000
+    seed = tiles * 100 + high + 40 + (WORLDS.index(world) + 1) * 1000
 
     def draw(c: Canvas) -> None:
         """An open gate in the last piece of its wall: one sees through it."""

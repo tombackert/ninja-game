@@ -73,6 +73,7 @@ def jobs(scenes: list[str], modes: list[str], seconds: float) -> list[dict]:
                 "sound_volume": 0,
                 "selected_level": level,
                 "playable_levels": {str(level): True},
+                "story_seen": True,  # Play goes straight into the level
                 "ghost_enabled": False,
                 "hd_graphics": mode == "hd",
             }

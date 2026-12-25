@@ -285,7 +285,7 @@ def test_background_arch_anchoring_invariants_and_no_floating_structures():
     features = arch.chunk_features(0, 0) + arch.chunk_features(1, 0)
 
     full_pillars = [f for f in features if f.kind == "pillar_full"]
-    walls = [f for f in features if f.kind in ("ruin_wall", "arch", "torii", "bulkhead")]
+    walls = [f for f in features if f.kind in ("ruin_wall", "arch", "torii", "bulkhead", "wall", "fence", "banner")]
     assert full_pillars, "expected ceiling-to-floor pillars between ty=3 and ty=8"
     assert walls, "expected ruin walls / arches / torii behind wide platforms"
 

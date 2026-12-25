@@ -1,0 +1,203 @@
+"""The story (scripts/story.py, scripts/states/story.py): pictures before chapter 1
+and after its boss, conversations in the fight, a line on every level card."""
+
+import os
+
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+os.environ["NINJA_GAME_TESTING"] = "1"
+
+import pygame  # noqa: E402
+import pytest  # noqa: E402
+
+from scripts import story  # noqa: E402
+from scripts.audio_service import AudioService  # noqa: E402
+from scripts.input_router import InputRouter  # noqa: E402
+from scripts.level_info import level_info  # noqa: E402
+from scripts.localization import LocalizationService  # noqa: E402
+from scripts.settings import settings  # noqa: E402
+from scripts.states.base import State, StateManager  # noqa: E402
+from scripts.states.game import GameState  # noqa: E402
+from scripts.states.story import AFTER_LEVEL, FADE, SCENES, StoryState, next_level_state, opening_or  # noqa: E402
+
+BOSS_LEVEL = 42
+LEVELS = [name[:-5] for name in os.listdir("data/maps") if name[:-5].isdecimal()]
+
+
+def _words(key):
+    text = LocalizationService.get().translate(key)
+    assert text and text != key, key
+    return text
+
+
+@pytest.fixture(autouse=True)
+def _settings(monkeypatch):
+    pygame.init()
+    monkeypatch.setattr(settings, "_story_seen", False)
+    monkeypatch.setattr(settings, "_selected_level", 0)
+    monkeypatch.setattr(settings, "flush", lambda: None)
+
+
+def _run(state, frames):
+    for _ in range(frames):
+        state.update(1 / 60)
+
+
+def test_every_page_has_its_pictures_and_words():
+    for scene, pages in SCENES.items():
+        for page in range(len(pages)):
+            _words(f"story.{scene}.{page + 1}")
+            for part in ("back", "front"):
+                for root, k in (("data/images", 1), ("data/images_hd", 2)):
+                    size = pygame.image.load(f"{root}/story/{scene}/{page}_{part}.png").get_size()
+                    assert size == ((680 if part == "back" else 720) * k, 360 * k)
+    for face in ("ninja", "boss", "boss_free"):
+        assert pygame.image.load(f"data/images_hd/story/face/{face}.png").get_width() == 2 * story.FACE
+    for scene, speakers in story.SCENES.items():
+        for line, speaker in enumerate(speakers):
+            _words(f"talk.{scene}.{line + 1}")
+            _words(f"talk.{speaker}")
+
+
+def test_every_level_of_the_first_chapter_tells_a_part():
+    first = [level for level in map(int, LEVELS) if level_info(level).chapter == 1]
+    assert BOSS_LEVEL in first and len(first) == 11
+    for level in first:
+        _words(f"story.level_{level}")
+
+
+def test_the_opening_comes_once_before_the_first_chapter(monkeypatch):
+    class Next(State):
+        pass
+
+    opening = opening_or(Next)
+    assert isinstance(opening, StoryState) and opening.scene == "opening"
+    assert not settings.story_seen
+    opening.on_enter(None)
+    assert settings.story_seen and isinstance(opening_or(Next), Next)
+    # Who is already further on is not held up
+    monkeypatch.setattr(settings, "_story_seen", False)
+    monkeypatch.setattr(settings, "_selected_level", 9)
+    assert isinstance(opening_or(Next), Next)
+
+
+def test_the_boss_level_leads_to_the_caves_through_the_open_gate():
+    assert AFTER_LEVEL == {BOSS_LEVEL: "gate_open"}
+    assert next_level_state(BOSS_LEVEL, State).scene == "gate_open"
+    assert type(next_level_state(8, State)) is State
+
+
+def test_a_key_shows_the_line_and_the_next_one_turns_the_page():
+    manager, after = StateManager(), State()
+    scene = StoryState("opening", lambda: after)
+    manager.set(scene)
+    for page in range(len(SCENES["opening"])):
+        assert scene.page == page
+        _run(scene, 40)
+        assert 0 < scene._shown() < len(scene.words)
+        scene.handle_actions(["menu_select"])
+        assert scene._shown() >= len(scene.words) and not scene.leaving
+        scene.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)])
+        assert manager.current is scene
+        _run(scene, FADE + 1)
+    assert manager.current is after
+
+
+def test_esc_leaves_the_story_and_it_goes_on_by_itself():
+    router = InputRouter()
+    escape = router.process([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)], "StoryState")
+    for leave in (lambda s: s.handle_actions(escape), lambda s: _run(s, 4000)):
+        manager, after = StateManager(), State()
+        scene = StoryState("opening", lambda: after)
+        manager.set(scene)
+        leave(scene)
+        if manager.current is scene:
+            _run(scene, FADE + 1)
+        assert manager.current is after
+
+
+@pytest.mark.parametrize("size", [(640, 360), (1280, 720)])
+def test_it_is_drawn_from_edge_to_edge(size):
+    surface = pygame.Surface(size)
+    for scene, pages in SCENES.items():
+        state = StoryState(scene, State)
+        for _ in pages:
+            _run(state, 60)
+            state.render(surface)
+            row = size[1] // 2
+            assert any(surface.get_at((0, y))[:3] != (0, 0, 0) for y in range(row, row + 40))
+            assert any(surface.get_at((size[0] - 1, y))[:3] != (0, 0, 0) for y in range(row, row + 40))
+            state.leaving = FADE
+            if state.page + 1 < len(pages):
+                _run(state, 1)
+
+
+# --- conversations ------------------------------------------------------------------
+def _level(monkeypatch):
+    monkeypatch.setattr(settings, "_selected_level", BOSS_LEVEL)
+    manager = StateManager()
+    state = GameState()
+    manager.set(state)
+    return state, state.game
+
+
+def test_a_conversation_holds_the_game_and_its_clock(monkeypatch):
+    state, game = _level(monkeypatch)
+    _run(state, 5)
+    story.say(game, "boss_before")
+    before = (game.boss.t, game.timer.current_time, tuple(game.player.pos))
+    _run(state, 60)
+    assert (game.boss.t, game.timer.current_time, tuple(game.player.pos)) == before
+    for _ in story.SCENES["boss_before"]:
+        for _ in range(2):  # the whole line, then the next
+            state.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN)])
+        _run(state, 1)
+    assert game.talk is None
+
+
+def test_esc_ends_a_conversation_without_the_pause_menu(monkeypatch):
+    state, game = _level(monkeypatch)
+    _run(state, 5)
+    story.say(game, "boss_before")
+    _run(state, 5)
+    press = [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)]
+    state.handle_actions(InputRouter().process(press, "GameState"))
+    state.handle(press)
+    _run(state, 2)
+    assert game.talk is None and state.manager.current is state
+
+
+def test_a_pause_does_not_break_the_silence_before_the_fight(monkeypatch):
+    state, game = _level(monkeypatch)
+    audio = AudioService()
+    monkeypatch.setattr(game, "audio", audio)
+    state._initialized_audio = True
+    game.boss._enter("intro")
+    state._boss_music(game)
+    assert audio.music_level == 0
+    audio.dim_music(1.0, 12)  # as PauseState does when it closes
+    state._boss_music(game)
+    assert audio.music_level == 0
+
+
+def test_both_speakers_have_a_face_in_the_box(monkeypatch):
+    state, game = _level(monkeypatch)
+    surface = pygame.Surface((640, 360))
+    for scene, speakers in story.SCENES.items():
+        story.say(game, scene)
+        game.player.skin = 0 if scene == "boss_before" else 2
+        for _ in speakers:
+            _run(state, 12)
+            box = story.render_talk(surface, game)
+            assert surface.get_rect().contains(box)
+            game.talk.next()
+            assert len(story.wrap(game.talk.text, 8, story.BOX[0] - story.FACE - 40)) <= 2
+            game.talk.next()
+
+
+def test_nobody_talks_where_nobody_reads():
+    from game import Game
+
+    game = Game()
+    story.say(game, "boss_before")
+    assert game.talk is None

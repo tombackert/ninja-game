@@ -6,7 +6,7 @@ import os
 import pygame
 import pytest
 
-from scripts.atmosphere import WORLDS, Atmosphere, vignette, world_for
+from scripts.atmosphere import WORLDS, Atmosphere, look_for, vignette, world_for
 from scripts.renderer import Renderer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,11 +26,12 @@ def test_every_map_background_has_a_world():
         with open(os.path.join(ROOT, "data", "maps", name)) as f:
             meta = json.load(f).get("meta_data", {})
         bg = meta.get("background")
-        world = world_for(bg)
+        look = look_for(bg)
         # An unknown background falls back to the sky: only the default may
         if bg is not None:
-            assert WORLDS[world]["background"] == bg, name
-        seen.add(world)
+            assert WORLDS[look]["background"] == bg, name
+        assert world_for(bg) in WORLDS
+        seen.add(look)
     assert seen == set(WORLDS)
 
 
@@ -105,7 +106,7 @@ def test_particles_hold_still_during_hitstop():
 
 def test_layers_have_no_single_pixel_lines():
     """The layers are drawn as coarse as the tiles: every pixel belongs to a
-    2x2 block of its color (tools/gen_parallax.py, _clean)."""
+    2x2 block of its color (tools/gen_backdrops.py, tools/gen_sky_art.py)."""
     for world in WORLDS:
         for i in range(len(WORLDS[world]["layers"])):
             img = pygame.image.load(os.path.join(ROOT, "data", "images", "parallax", world, f"{i}.png"))

@@ -6,6 +6,7 @@ import pygame
 from scripts.asset_manager import AssetManager, LazyAssetMap
 from scripts.audio_service import AudioService
 from scripts.atmosphere import Atmosphere
+from scripts.boss import EFFECTS, LOOKS, POSES, make_boss
 from scripts.clouds import Clouds
 from scripts.checkpoints import celebrate as celebrate_checkpoint
 from scripts.checkpoints import find_checkpoints
@@ -100,6 +101,14 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
                 loaders[f"enemy/{kind}/{action}"] = partial(
                     am.get_animation, rel_dir, img_dur=img_dur, loop=loop and not once
                 )
+    # The bosses, the gates of their halls and their effects (tools/gen_boss_art.py)
+    for look in LOOKS:
+        for pose in POSES:
+            loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
+    for name in EFFECTS:
+        loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
+    for name in ("back", "front"):
+        loaders[f"boss/hall/{name}"] = partial(am.get_image, f"entities/boss/hall/{name}.png")
     # Register every store skin's animation set lazily (only equipped / used skins decode)
     for skin_path in CollectableManager.SKIN_PATHS:
         base = f"entities/player/{skin_path}"
@@ -280,6 +289,13 @@ class Game:
         self.hazards = HazardSystem(self.tilemap)
         # Mario-style Item Blocks (run powerups)
         self.item_blocks = ItemBlockSystem(self.tilemap)
+
+        # A boss and the gates of his hall. Beaten once, he stays beaten for the
+        # run; met once, his entrance is short
+        if not respawn:
+            self.boss_beaten = self.boss_met = False
+        self.boss = make_boss(self)
+        self.talk = None
 
         # Checkpoints (their banners stay hoisted through a respawn: the tiles are kept)
         self.checkpoints = find_checkpoints(self.tilemap)
@@ -500,6 +516,10 @@ class Game:
         if item_blocks is not None and not self.dead:
             item_blocks.update(self.players, self)
 
+        boss = getattr(self, "boss", None)
+        if boss is not None:
+            boss.update(self.players)
+
         self.particle_system.update()
         self.cm.update(self.player.rect())
 
@@ -539,6 +559,9 @@ class Game:
         self.display_2 = pygame.Surface(buf_size, pygame.SRCALPHA)
         return True
 
+    boss = None  # the level's boss fight (scripts/boss.py)
+    talk = None  # a conversation that holds the game (scripts/story.py)
+
     # Whom the camera follows instead of the player (co-op bubble: the teammate)
     camera_target = None
 
@@ -557,6 +580,11 @@ class Game:
         and stops once it arrives, so the picture stands still more often.
         """
         self.sync_camera_zoom()
+        hall = self.boss.camera if self.boss is not None else None
+        if hall is not None:  # a boss fight: the picture holds the whole hall
+            self.scroll[0] += (hall[0] - self.view_w / 2 - self.scroll[0]) / CAMERA_EASE_FRAMES
+            self.scroll[1] += (hall[1] - self.view_h / 2 - self.scroll[1]) / CAMERA_EASE_FRAMES
+            return
         target = self.camera_target or self.player
         cx = target.rect().centerx - self.view_w / 2
         cy = target.rect().centery - self.view_h / 2

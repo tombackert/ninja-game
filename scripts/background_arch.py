@@ -4,10 +4,12 @@ Render-only and strictly deterministic: drawn onto ``game.display_2`` behind the
 solid tiles (no foreground outline; under water they get its light and tint, in
 the dark worlds they are lit by ``compose_lit``).
 
-- **What they look like**: sprites, at one or two pixels per game pixel
-  (scripts/ruins.py): sandstone with painted bands in the desert, the steel of
-  an abandoned base on Mars, marble and coral in the lagoon, basalt with
-  glowing signs in the deep, hewn rock and iron in the caves.
+- **What they look like**: sprites, at one or two pixels per game pixel: a
+  Japanese shrine's pillars, torii, garden walls, bamboo fences and clan banners
+  on the sky islands (scripts/shrine.py); elsewhere (scripts/ruins.py) sandstone
+  with painted bands in the desert, the steel of an abandoned base on Mars,
+  marble and coral in the lagoon, basalt with glowing signs in the deep, hewn
+  rock and iron in the caves.
 - **Anchored to real geometry**: every pillar hangs from a real solid ceiling
   tile (reaching a solid floor tile within 2..10 tiles, or ending broken off
   under wide floating platforms); every ruin rests on a contiguous open-top
@@ -30,7 +32,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import hd, ruins
+from scripts import hd, ruins, shrine
 from scripts.tilemap import PHYSICS_TILES
 
 # Game view size in base pixels (matches atmosphere.VIEW_W / VIEW_H)
@@ -172,6 +174,7 @@ class BackgroundArchSystem:
         world = self.world if self.world in ruins.WORLDS else "sky"
         surf: Optional[pygame.Surface] = None
         features: List[ArchFeature] = []
+        bare = getattr(tm, "is_bare", None)  # a boss hall brings its own walls and pillars
 
         def new_chunk() -> pygame.Surface:
             kind = pygame.Surface if density == 1 else hd.DenseSurface
@@ -181,7 +184,19 @@ class BackgroundArchSystem:
             assert surf is not None  # the caller made it
             mid = px * ts + ts // 2 - chunk_wx
             top, bottom = (ty_top + 1) * ts - chunk_wy, ty_bot * ts - chunk_wy
-            ruins.pillar(surf, world, mid, top, bottom, whole, _tile_hash(px, ty_top, 131), density)
+            pick = _tile_hash(px, ty_top, 131)
+            if world == "sky":
+                shrine.pillar(surf, mid, top, bottom, whole, pick, density)
+            else:
+                ruins.pillar(surf, world, mid, top, bottom, whole, pick, density)
+
+        # 0. Scenery set by hand (map_data["scenery"])
+        for sprite, sx, ground in getattr(tm, "scenery", None) or ():
+            left, top = (sx - 3) * ts - chunk_wx, (ground - 6) * ts - chunk_wy
+            if left < chunk_px and left + 7 * ts > 0 and top < chunk_px and top + 7 * ts > 0:
+                if surf is None:
+                    surf = new_chunk()
+                shrine.stand(surf, sprite, left, 7 * ts, ground * ts - chunk_wy, density)
 
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly
@@ -195,7 +210,7 @@ class BackgroundArchSystem:
                 px = rx0 + margin
                 while px <= rx1 - margin:
                     h_step = _tile_hash(px, ty_top, 101)
-                    if x0 - 1 <= px <= x1 + 1:
+                    if x0 - 1 <= px <= x1 + 1 and not (bare is not None and bare(px, ty_top + 1)):
                         # Scan downward 2..MAX_PILLAR_SPAN tiles for a solid floor
                         floor_ty: Optional[int] = None
                         if solid_tiles is not None:
@@ -247,7 +262,8 @@ class BackgroundArchSystem:
                     # Tasteful ~32% density so parallax and sky breathe
                     if (h & 0xFF) < 82:
                         seg_end = seg_x + seg_w - 1
-                        if seg_end >= x0 - 1 and seg_x <= x1 + 1:
+                        here = seg_end >= x0 - 1 and seg_x <= x1 + 1
+                        if here and not (bare is not None and bare(seg_x, ty_floor - 1)):
                             # Compute open headroom above every tile in the segment (1..3 tiles)
                             col_heights: List[int] = []
                             for tx in range(seg_x, seg_end + 1):
@@ -264,12 +280,18 @@ class BackgroundArchSystem:
                                         break
                                 col_heights.append(open_h)
 
-                            kind, piece, high = ruins.choose(world, seg_w, min(col_heights), h >> 10)
+                            if world == "sky":
+                                kind, piece, high = shrine.choose(seg_w, min(col_heights), h >> 10)
+                            else:
+                                kind, piece, high = ruins.choose(world, seg_w, min(col_heights), h >> 10)
                             if ty_floor - high <= y1 and ty_floor >= y0:
                                 if surf is None:
                                     surf = new_chunk()
                                 left, ground = seg_x * ts - chunk_wx, ty_floor * ts - chunk_wy
-                                ruins.stand(surf, world, piece, left, seg_w * ts, ground, density)
+                                if world == "sky":
+                                    shrine.stand(surf, piece, left, seg_w * ts, ground, density)
+                                else:
+                                    ruins.stand(surf, world, piece, left, seg_w * ts, ground, density)
                                 if x0 <= seg_x <= x1 and y0 <= ty_floor - 1 <= y1:
                                     features.append(ArchFeature(kind, seg_x, seg_end, ty_floor - high, ty_floor))
                         seg_x += seg_w + 2 + ((h >> 6) % 3)

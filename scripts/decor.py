@@ -175,6 +175,9 @@ class DecorPlan:
             self._grid = None
             self._solid_tiles = None
         self._water = getattr(tilemap, "water", None) or {}
+        # places kept free of decor (Tilemap.is_bare), None if the map has none
+        by_hand = getattr(tilemap, "boss", None) or getattr(tilemap, "scenery", None)
+        self._bare = tilemap.is_bare if by_hand else None
         # big prop -> the ground kinds it stands on in this world (empty: none grow here)
         self._ground: Dict[str, Collection[str]] = {
             "tree": ("grass",) if world in TREE_WORLDS else (),
@@ -376,7 +379,10 @@ class DecorPlan:
         key = (cx, cy)
         hit = self._chunks.get(key)
         if hit is None:
-            hit = self._chunks[key] = self._build(cx, cy)
+            hit = self._build(cx, cy)
+            if self._bare is not None:
+                hit = [p for p in hit if not self._bare(p.tx, p.ty)]
+            self._chunks[key] = hit
         return hit
 
     def props_in(self, x0: float, y0: float, x1: float, y1: float, reach: int = REACH) -> List[Prop]:
@@ -408,6 +414,7 @@ class DecorPlan:
                 for i in build_foliage_chunk(self.tilemap, self.world, cx, cy)
                 if (i.tx, i.ty)
                 not in (hung if i.kind == "vine" else set() if i.hang else trunks if i.kind == "bush" else taken)
+                and not (self._bare is not None and self._bare(i.tx, i.ty))
             ]
             self._foliage[key] = hit
         return hit
@@ -487,7 +494,9 @@ class DecorPlan:
         from scripts import living_decor as ld
 
         h = dressing.dress_hash(tx, ty, _SALT_TREE + 1)
-        variant = (h >> 1) % (ld.TREE_VARIANTS if self.world == "sky" else ld.SAKURA)  # cherries: the sky's
+        variant = (h >> 1) % ld.SAKURA
+        if self.world == "sky" and (h >> 9) % 8 < 5:  # the sky islands are in blossom
+            variant = ld.SAKURA
         flip = bool(h & 1)
         gx, gy = tx * TS + TS // 2, ty * TS  # where the trunk meets the ground
         lx, ly, lw, lh = ld.tree_shape(variant).leaves_box()

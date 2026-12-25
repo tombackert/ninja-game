@@ -54,6 +54,24 @@ def white_silhouette(img: pygame.Surface, flip: bool = False) -> pygame.Surface:
     return out
 
 
+_SILHOUETTES: dict = {}
+
+
+def silhouette(img: pygame.Surface, color: tuple[int, int, int]) -> pygame.Surface:
+    """The visible pixels of ``img`` in one ``color`` (cached; holds ``img`` to keep its id alive)."""
+    key = (id(img), color)
+    hit = _SILHOUETTES.get(key)
+    if hit is None or hit[0] is not img:
+
+        def fill(picture: pygame.Surface) -> pygame.Surface:
+            rgba = pygame.Surface(picture.get_size(), pygame.SRCALPHA)
+            rgba.blit(picture, (0, 0))
+            return pygame.transform.solid_overlay(rgba, (*color, 255))
+
+        hit = _SILHOUETTES[key] = (img, hd.derive(fill(img), img, fill))
+    return hit[1]
+
+
 def _color_vibrancy(rgb: tuple[int, int, int]) -> int:
     r, g, b = rgb
     hi = max(r, g, b)
@@ -371,6 +389,7 @@ def emit_enemy_death_fx(
 
 
 __all__ = [
+    "silhouette",
     "DisintegrationShard",
     "EnemyDisintegration",
     "FLASH_FRAMES",

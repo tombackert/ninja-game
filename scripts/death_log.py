@@ -112,7 +112,7 @@ def record_death(game, restart: bool) -> None:
 
 def record_hit(game, player, absorbed: bool = False, cause: str = "bullet") -> None:
     """A hit that cost a life (or the shield): cause "bullet", "star",
-    "spikes", "flame" or "enemy" (touch)."""
+    "spikes", "flame", "enemy" (touch), "boss" (touch) or "shockwave"."""
     log = _of(game)
     if log is not None and player is getattr(game, "player", None):
         log.record_event("hit", cause=cause, absorbed=bool(absorbed), lives=_lives(player))

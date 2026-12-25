@@ -439,6 +439,7 @@ CARD_RISE = 18
 CARD_HOLD = 96
 CARD_OUT = 22
 CARD_FRAMES = CARD_IN + CARD_RISE + CARD_HOLD + CARD_OUT
+STORY_HOLD = 90  # the card stays this much longer with a line of the story on it
 
 
 def card_lines(level) -> tuple[str, str]:
@@ -454,17 +455,21 @@ def card_lines(level) -> tuple[str, str]:
 def render_card(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
     """Draw the level card on the HUD layer (game resolution); return the area drawn on."""
     age = getattr(game, "level_card", None)
-    if age is None or age < CARD_IN or age >= CARD_FRAMES:
+    if age is None or age < CARD_IN:
+        return None
+    story = _story_line(game)
+    hold = CARD_HOLD + (STORY_HOLD if story else 0)
+    if age >= CARD_IN + CARD_RISE + hold + CARD_OUT:
         return None
     from scripts.ui import UI
 
     a = age - CARD_IN
     if a < CARD_RISE:
         k = ease_out_cubic(a / CARD_RISE)
-    elif a < CARD_RISE + CARD_HOLD:
+    elif a < CARD_RISE + hold:
         k = 1.0
     else:
-        k = 1 - ease_in_cubic((a - CARD_RISE - CARD_HOLD) / CARD_OUT)
+        k = 1 - ease_in_cubic((a - CARD_RISE - hold) / CARD_OUT)
     if k <= 0:
         return None
     small, big = getattr(game, "_card_text", None) or (None, None)
@@ -474,17 +479,17 @@ def render_card(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
 
     w = surface.get_width()
     cy = round(game.BASE_H * 0.3 + (1 - k) * 8)
-    band_h = 46
-    band = _CACHE.get(("band", w))
+    band_h = 64 if story else 46
+    band = _CACHE.get(("band", w, band_h))
     if band is None:
         # A dark band that fades out to both sides
-        band = _CACHE[("band", w)] = pygame.Surface((w, band_h), pygame.SRCALPHA)
+        band = _CACHE[("band", w, band_h)] = pygame.Surface((w, band_h), pygame.SRCALPHA)
         for x in range(0, w, 4):
             edge = 1 - abs(x + 2 - w / 2) / (w / 2)
             band.fill((8, 10, 18, int(150 * min(1.0, edge * 2.2))), (x, 0, 4, band_h))
     alpha = int(255 * k)
     band.set_alpha(alpha)
-    top = cy - band_h // 2
+    top = cy - 23
     surface.blit(band, (0, top))
     area = pygame.Rect(0, top, w, band_h)
 
@@ -503,7 +508,21 @@ def render_card(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
         y = lrect.centery
         gpu_renderer.draw_line(surface, color, (lrect.left - 8 - reach, y), (lrect.left - 8, y))
         gpu_renderer.draw_line(surface, color, (lrect.right + 7, y), (lrect.right + 7 + reach, y))
+    if story:
+        line = _outlined(UI.get_font(8), story, (246, 238, 222), alpha)
+        surface.blit(line, line.get_rect(center=(w // 2, cy + 26)))
     return area
+
+
+def _story_line(game) -> str:
+    """What the story says about the level, if it does ("story.level_<id>" of data/strings.json)."""
+    if getattr(game, "_card_text", None) and game._card_text[1] != card_lines(game.level)[1]:
+        return ""  # the card says something else
+    from scripts.localization import LocalizationService
+
+    key = f"story.level_{game.level}"
+    line = LocalizationService.get().translate(key)
+    return "" if line == key else line
 
 
 _CACHE: dict = {}  # the card's band and texts, built once

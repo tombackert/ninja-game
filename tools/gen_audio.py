@@ -687,6 +687,101 @@ def enemy_hop(rng) -> np.ndarray:
     return lowpass(buf, 2)
 
 
+def boss_sfx() -> dict[str, np.ndarray]:
+    """The boss fight (scripts/boss.py): the oni's voice and club, the hall's gate."""
+    R = SFX_RATE
+
+    def noise(rng, dur):
+        return rng.uniform(-1, 1, samples(dur, R))
+
+    def growl(rng, dur, high, low, curve=0.7):
+        """A throat: a detuned saw-like pair, roughened by a fast flutter, with breath over it."""
+        t = np.arange(samples(dur, R)) / R
+        flutter = 1 + 0.10 * np.sin(2 * np.pi * 27 * t) + 0.05 * np.sin(2 * np.pi * 41 * t)
+        f = sweep(high, low, dur, R, curve) * flutter
+        voice = osc("square", f, dur, R, 0.35) * 0.5 + osc("triangle", f * 0.503, dur, R) * 0.8
+        voice *= 0.72 + 0.28 * np.sign(np.sin(2 * np.pi * 33 * t))
+        return lowpass(voice, 7) + lowpass(noise(rng, dur), 11) * 0.35
+
+    out: dict[str, np.ndarray] = {}
+
+    d = 1.0
+    out["boss_roar"] = growl(np.random.default_rng(61), d, 210, 72) * gate(d, R, 0.05, 0.55)
+
+    # The club or his whole weight on stone: a deep thump, a crack, falling grit
+    rng = np.random.default_rng(62)
+    thump = osc("sine", sweep(120, 34, 0.42, R, 0.5), 0.42, R) * decay(0.42, R, 0.13)
+    crack = lowpass(noise(rng, 0.12), 3) * decay(0.12, R, 0.022)
+    grit = lowpass(noise(rng, 0.45), 14) * decay(0.45, R, 0.12)
+    out["boss_slam"] = mix(thump * 1.1, crack * 0.6, grit * 0.45)
+
+    d = 0.42
+    out["boss_charge"] = growl(np.random.default_rng(63), d, 120, 190, 1.0) * gate(d, R, 0.03, 0.2)
+
+    # A blow that glances off: struck iron
+    d = 0.32
+    ring = sum(g * osc("sine", f, d, R) for f, g in ((1180, 0.5), (1873, 0.35), (2710, 0.22), (3960, 0.12)))
+    out["boss_guard"] = mix(ring * decay(d, R, 0.07), lowpass(noise(np.random.default_rng(64), 0.03), 3) * 0.4)
+
+    # A hit that counts: a crunch and a yelp
+    rng = np.random.default_rng(65)
+    punch = osc("square", sweep(300, 60, 0.14, R, 0.4), 0.14, R) * decay(0.14, R, 0.05)
+    crunch = lowpass(noise(rng, 0.16), 4) * decay(0.16, R, 0.04)
+    yelp = growl(rng, 0.38, 330, 130, 0.5) * gate(0.38, R, 0.02, 0.24)
+    out["boss_hurt"] = mix(lowpass(punch, 4), crunch * 0.6, seq(silence(0.05, R), yelp * 0.8))
+
+    # The end: a long falling roar over three blows
+    rng = np.random.default_rng(66)
+    fall = growl(rng, 1.5, 260, 40, 0.6) * gate(1.5, R, 0.02, 0.9)
+    blows = [seq(silence(at, R), thump * g) for at, g in ((0.0, 1.0), (0.45, 0.8), (0.85, 1.1))]
+    out["boss_defeat"] = mix(fall * 0.8, *blows)
+
+    # The gate: rattling chain, then wood and iron on stone
+    rng = np.random.default_rng(67)
+    links = [seq(silence(0.028 * k, R), lowpass(noise(rng, 0.02), 2) * decay(0.02, R, 0.006)) for k in range(8)]
+    bang = osc("triangle", sweep(170, 60, 0.25, R, 0.5), 0.25, R) * decay(0.25, R, 0.07)
+    iron = osc("sine", 740, 0.3, R) * decay(0.3, R, 0.05) * 0.25
+    out["gate"] = mix(*(x * 0.35 for x in links), seq(silence(0.23, R), mix(bang, iron)))
+
+    # A taiko: the skin drops in pitch, the stick clicks, the barrel hums on
+    rng = np.random.default_rng(68)
+    d = 0.75
+    skin = osc("sine", sweep(132, 66, d, R, 0.22), d, R) * decay(d, R, 0.17)
+    hum = osc("sine", 99, d, R) * decay(d, R, 0.09) * 0.35
+    stick = lowpass(noise(rng, 0.04), 3) * decay(0.04, R, 0.008)
+    out["taiko"] = mix(skin * 1.1, hum, stick * 0.5)
+
+    # A temple bell: partials that are no harmonics, each beating with a twin
+    d = 2.4
+    parts = ((220, 0.5, 0.9), (331, 0.42, 0.7), (467, 0.3, 0.5), (741, 0.2, 0.28), (1103, 0.1, 0.16))
+    ring = sum(
+        g * (osc("sine", f, d, R) + 0.8 * osc("sine", f * 1.004, d, R)) * decay(d, R, tau, attack=0.004)
+        for f, g, tau in parts
+    )
+    out["bell"] = fade_edges(ring + pad_to(lowpass(noise(np.random.default_rng(69), 0.03), 5) * 0.3, len(ring)), R, 40)
+
+    # Ghost fire shoots up: a breath of air with a hollow whistle in it
+    rng = np.random.default_rng(70)
+    d = 0.6
+    air = highpass(lowpass(noise(rng, d), 9), 60) * gate(d, R, 0.03, 0.45)
+    whistle = osc("sine", sweep(240, 620, d, R, 0.5), d, R) * gate(d, R, 0.05, 0.4)
+    out["ghost_fire"] = mix(air * 1.4, whistle * 0.22)
+
+    # A blade: a hiss that rises and is cut off by its own ring
+    rng = np.random.default_rng(71)
+    d = 0.34
+    hiss = highpass(noise(rng, 0.16), 5) * np.linspace(0, 1, samples(0.16, R)) ** 2
+    ring = sum(g * osc("sine", f, d, R) for f, g in ((2960, 0.4), (4430, 0.28), (5870, 0.16))) * decay(d, R, 0.08)
+    out["blade"] = mix(hiss * 0.7, seq(silence(0.09, R), ring))
+
+    # A puff of smoke, and wood that falls on wood
+    rng = np.random.default_rng(72)
+    puff = lowpass(noise(rng, 0.3), 12) * decay(0.3, R, 0.07, attack=0.01)
+    knock = osc("triangle", sweep(520, 400, 0.09, R), 0.09, R) * decay(0.09, R, 0.02)
+    out["smoke"] = mix(puff * 1.2, seq(silence(0.07, R), knock * 0.6), seq(silence(0.3, R), knock * 0.35))
+    return out
+
+
 def make_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     R = SFX_RATE
 
@@ -795,6 +890,8 @@ def make_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     out["step_sand"] = step_sand(np.random.default_rng(33))
     out["enemy_telegraph"] = enemy_telegraph(np.random.default_rng(35))
     out["enemy_hop"] = enemy_hop(np.random.default_rng(36))
+
+    out.update(boss_sfx())
 
     result = {name: fade_edges(normalize(x), R) for name, x in out.items()}
     # wall_slide is a seamless loop — do NOT fade its edges!
@@ -1850,6 +1947,60 @@ def music_finale(rng: np.random.Generator) -> np.ndarray:
     )
 
 
+def music_boss(rng: np.random.Generator) -> np.ndarray:
+    """A boss fight — D Phrygian, 152 bpm: war drums, a grinding low riff, brass that never comes to rest."""
+    s = StereoSong(bpm=152, bars=16)
+    inst = StudioInstruments(s.rate, rng)
+    root = 50  # D3
+    # Riff in 16ths (step, semitones, length): it leans on the flat second
+    riff = [(0, 0, 2), (3, 0, 1), (4, 1, 2), (6, 0, 2), (8, 0, 1), (10, 3, 2), (12, 1, 2), (14, -2, 2)]
+    answer = [(0, 0, 2), (3, 0, 1), (4, 1, 2), (6, 0, 2), (8, 5, 2), (10, 3, 2), (12, 1, 4)]
+    chords = [(0, [0, 3, 7]), (1, [0, 4, 7]), (0, [0, 3, 7]), (-2, [0, 3, 7])]  # Dm, Eb, Dm, Cm
+    call = [
+        [[(0, 12, 6), (6, 13, 2), (8, 12, 4), (12, 8, 4)], [(0, 7, 10), (12, 8, 4)]],
+        [[(0, 13, 6), (6, 15, 2), (8, 13, 4), (12, 12, 4)], [(0, 8, 12)]],
+        [[(0, 12, 4), (4, 15, 4), (8, 17, 4), (12, 15, 4)], [(0, 19, 8), (8, 17, 4), (12, 15, 4)]],
+        [[(0, 13, 4), (4, 12, 4), (8, 10, 4), (12, 8, 4)], [(0, 7, 14)]],
+    ]
+    for i in range(8):
+        bar = i * 2
+        shift, shape = chords[i % 4]
+        tones = [root + shift + t for t in shape]
+        s.put("pad", bar, 0, inst.stereo_pad([*tones, root - 12], s.dur(32), cutoff=1700.0, attack=0.1))
+        for b in range(2):
+            for step, semi, length in riff if b == 0 else answer:
+                s.put("riff", bar + b, step, inst.brass_lead(root - 12 + shift + semi, s.dur(length * 0.9)), 0.9)
+                s.put("bass", bar + b, step, inst.bass(root - 24 + shift + semi, s.dur(length * 0.95), punch=0.9))
+            for k in range(16):
+                note = tones[(k * 2 + b) % 3] + (24 if k % 4 == 3 else 12)
+                pan_pos = 0.6 if k % 2 else -0.6
+                s.put("arp", bar + b, k, inst.koto(note, s.dur(0.9)), 0.55 if k % 4 == 0 else 0.34, pan_pos=pan_pos)
+        if i >= 2:  # two chords of drums and riff first
+            lead = inst.brass_lead if i >= 4 else inst.shakuhachi
+            place_melody(s, lead, bar, call[i % 4], root + 12, bus="lead", gain=0.7)
+        if i >= 6:
+            place_melody(s, inst.shakuhachi, bar, call[i % 4], root + 24, bus="lead", gain=0.4, pan_pos=0.15)
+    for bar in range(s.bars):
+        for step in (0, 6, 8, 11) if bar % 2 == 0 else (0, 3, 8, 10):
+            s.put("drums", bar, step, inst.kick(1.3), 0.95 if step in (0, 8) else 0.65)
+        for step, f0, side in ((0, 72, 0.0), (3, 88, -0.3), (6, 88, 0.3), (10, 80, -0.2), (14, 96, 0.25)):
+            s.put("drums", bar, step, inst.taiko(f0), 0.9 if step == 0 else 0.6, pan_pos=side)
+        for step in (4, 12):
+            s.put("drums", bar, step, inst.snare(), 0.85)
+        if bar % 4 == 3:
+            for j, step in enumerate((10, 11, 12, 13, 14, 15)):
+                s.put("drums", bar, step, inst.taiko(150 - j * 12), 0.5 + 0.07 * j, pan_pos=-0.5 + 0.2 * j)
+        for step in range(0, 16, 2):
+            s.put("hats", bar, step, inst.hat(0.014 if step % 4 else 0.03), 0.4, pan_pos=0.3 if step % 4 else -0.3)
+    return master_stereo(
+        s,
+        {"pad": 0.24, "riff": 0.44, "arp": 0.22, "bass": 0.56, "lead": 0.46, "drums": 0.60, "hats": 0.20},
+        {"lead": lambda x: ping_pong_echo(x, s.rate, s.dur(3), 0.24, 2, 3200.0)},
+        reverb={"decay_s": 1.3, "predelay_s": 0.012, "damp_hz": 4400.0, "wet": 0.20, "seed": 19},
+        target_rms=0.185,
+    )
+
+
 # Tracks: (generator_fn, generate_underwater_version)
 MUSIC = {
     "menu": (music_menu, False),
@@ -1860,6 +2011,7 @@ MUSIC = {
     "sea": (music_sea, True),
     "deep": (music_deep, True),
     "finale": (music_finale, True),
+    "boss": (music_boss, False),
 }
 
 
@@ -1898,6 +2050,19 @@ TARGET_DB = {
     "wall_slide": -13.0,
     "enemy_telegraph": -4.0,
     "enemy_hop": -12.0,
+    # Boss fights
+    "boss_roar": 4.0,
+    "boss_slam": 1.4,
+    "boss_charge": 0.0,
+    "boss_guard": -3.0,
+    "boss_hurt": 4.0,
+    "boss_defeat": 2.8,
+    "gate": 1.0,
+    "taiko": 1.5,
+    "bell": -1.0,
+    "ghost_fire": 0.0,
+    "blade": 1.0,
+    "smoke": -1.0,
 }
 REFERENCE = "jump"
 REFERENCE_VOLUME = 0.7

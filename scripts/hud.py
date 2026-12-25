@@ -330,6 +330,8 @@ class GameHUD:
         self._dash_ready_flash = 0
 
         self._level_pill_cache: Optional[Tuple[object, pygame.Surface]] = None
+        self._boss_hits: Optional[int] = None
+        self._boss_flash = 0  # frames the pip he just lost shows white
 
     def _sync_animations(self, game, lives: int, coins: int, dashing: bool) -> None:
         level = getattr(game, "level", None)
@@ -385,6 +387,7 @@ class GameHUD:
 
     def render(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
         """Draw the complete HUD onto `surface` (640x360) and return the dirty rect."""
+        from scripts import story
         from scripts.transitions import render_card
 
         player = getattr(game, "player", None)
@@ -396,11 +399,18 @@ class GameHUD:
         if not getattr(game, "_paused_freeze", False):
             self._sync_animations(game, lives, coins, dashing)
 
+        if getattr(game, "boss", None) is not None and game.boss.finishing:
+            self.last_rects = []
+            return None
         card_r = render_card(surface, game)
         left_r = self._render_left_stack(game, surface, player, lives)
         level_r = self._render_level_pill(game, surface)
         timer_r = self._render_timer_card(game, surface)
-        self.last_rects: list[pygame.Rect] = [r for r in (card_r, left_r, level_r, timer_r) if r is not None]
+        boss_r = self._render_boss_bar(game, surface)
+        title_r = story.render_title(surface, game)
+        talk_r = story.render_talk(surface, game)
+        drawn = (card_r, left_r, level_r, timer_r, boss_r, title_r, talk_r)
+        self.last_rects = [r for r in drawn if r is not None]
         dirty: Optional[pygame.Rect] = None
         for r in self.last_rects:
             dirty = _union(dirty, r)
@@ -708,6 +718,48 @@ class GameHUD:
         pill_surf = self._level_pill_cache[1]
         pos = ((surface.get_width() - pill_surf.get_width()) // 2, self.MARGIN_Y)
         return surface.blit(pill_surf, pos)
+
+    BOSS_PIP = (26, 7)  # one hit
+
+    def _render_boss_bar(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
+        """Bottom center during a boss fight (scripts/boss.py): his name over one
+        pip per hit he takes, a wider gap between his phases."""
+        boss = getattr(game, "boss", None)
+        if boss is None or not (boss.awake or boss.state == "defeat"):
+            self._boss_hits = None
+            return None
+        from scripts.boss import HITS, HITS_PER_PHASE
+        from scripts.localization import LocalizationService
+
+        if self._boss_hits is not None and boss.hp < self._boss_hits:
+            self._boss_flash = 24
+        self._boss_hits = boss.hp
+        if self._boss_flash and not getattr(game, "_paused_freeze", False):
+            self._boss_flash -= 1
+
+        name = _cached_label(LocalizationService.get().translate(f"boss.{boss.kind}").upper(), 8, TEXT_PRIMARY)
+        pip_w, pip_h = self.BOSS_PIP
+        gaps = [6 if i % HITS_PER_PHASE == 0 else 2 for i in range(1, HITS)]
+        w = HITS * pip_w + sum(gaps) + 2 * 8
+        h = 9 + name.get_height() + pip_h
+        shake = (self._boss_flash // 2 % 2) * 2 - 1 if self._boss_flash > 12 else 0
+        card = pygame.Rect((surface.get_width() - w) // 2 + shake, surface.get_height() - h - 10, w, h)
+        rage = boss.hp <= HITS_PER_PHASE
+        _draw_card(surface, card, inner_border=(255, 120, 84, 220) if rage else PANEL_INNER)
+        surface.blit(name, (card.centerx - name.get_width() // 2, card.y + 3))
+        filled = boss.bar_filled() * HITS  # he rises to full strength pip by pip
+        x, y = card.x + 8, card.bottom - pip_h - 4
+        for i in range(HITS):
+            pip = pygame.Rect(x, y, pip_w, pip_h)
+            if i == boss.hp and self._boss_flash and self._boss_flash // 4 % 2:
+                pygame.draw.rect(surface, (255, 255, 255), pip, border_radius=1)
+            else:
+                part = min(1.0, filled - i) if i < boss.hp else 0.0
+                _draw_mini_bar(surface, pip, part, (255, 116, 60) if rage else (226, 52, 62))
+                if part >= 1.0:
+                    pygame.draw.line(surface, (255, 178, 150), (pip.x + 1, pip.y + 1), (pip.right - 2, pip.y + 1))
+            x += pip_w + (gaps[i] if i < len(gaps) else 0)
+        return card.inflate(4, 2)
 
     def _render_timer_card(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
         """Top-right speedrun timer card with best time and live ahead/behind delta."""

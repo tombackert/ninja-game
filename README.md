@@ -37,7 +37,7 @@ ninja-game
 
 ## Features
 
-<p><img src="https://img.shields.io/badge/levels-42-d96b41?style=flat-square&labelColor=2d3345" alt="42 Levels">&nbsp;<img src="https://img.shields.io/badge/worlds-6-2d3345?style=flat-square&labelColor=1b182b" alt="6 Worlds">&nbsp;<img src="https://img.shields.io/badge/modes-Campaign%20%7C%20Duel%20%7C%20Online-2d3345?style=flat-square&labelColor=1b182b" alt="Modes"></p>
+<p><img src="https://img.shields.io/badge/levels-43-d96b41?style=flat-square&labelColor=2d3345" alt="43 Levels">&nbsp;<img src="https://img.shields.io/badge/worlds-6-2d3345?style=flat-square&labelColor=1b182b" alt="6 Worlds">&nbsp;<img src="https://img.shields.io/badge/modes-Campaign%20%7C%20Duel%20%7C%20Online-2d3345?style=flat-square&labelColor=1b182b" alt="Modes"></p>
 
 <table>
   <tr>
