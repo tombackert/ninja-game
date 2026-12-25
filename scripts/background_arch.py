@@ -13,7 +13,9 @@ the dark worlds they are lit by ``compose_lit``).
 - **Anchored to real geometry**: every pillar hangs from a real solid ceiling
   tile (reaching a solid floor tile within 2..10 tiles, or ending broken off
   under wide floating platforms); every ruin rests on a contiguous open-top
-  solid platform (``>= 3`` tiles wide). Nothing ever floats.
+  solid platform (``>= 3`` tiles wide). Nothing ever floats, and nothing leans
+  on a block that is hit, shoots fire or crumbles away. Where a pillar would
+  stand in an archway, something low stands in front of it instead.
 - **Opaque**: solid stone and metal, a little softer in contrast than the
   ground, so that clouds never show through and the ground stays in front.
 - **Zero simulation RNG**: all placement derives from a pure integer tile hash
@@ -41,6 +43,8 @@ VIEW_W, VIEW_H = 640, 360
 CHUNK_TILES = 16
 # Maximum vertical ceiling-to-floor span for a full support pillar (in tiles)
 MAX_PILLAR_SPAN = 10
+# Solid blocks that are no ground: nothing stands on them or hangs from them
+BLOCK_TILES = frozenset(("crumble", "flamejet", "item_block"))
 # Maximum horizontal run walk so huge solid strips stay O(1) per chunk
 _MAX_RUN_SCAN = 128
 
@@ -158,6 +162,57 @@ class BackgroundArchSystem:
             x = rx1 + 1
         return runs
 
+    def _is_ground(self, tx: int, ty: int) -> bool:
+        """True if the tile there is ground: a block that is hit, shoots fire or
+        crumbles away carries nothing."""
+        tm = self.tilemap
+        solids = getattr(tm, "_solid_tiles", None)
+        tile = solids.get((tx, ty)) if solids is not None else tm.tilemap.get(f"{tx};{ty}")
+        return tile is not None and tile["type"] in PHYSICS_TILES and tile["type"] not in BLOCK_TILES
+
+    def _pillars(
+        self, ty_top: int, x_min: int, x_max: int, solid_tiles: Optional[dict] = None
+    ) -> List[Tuple[int, int, bool]]:
+        """The pillars hanging from tile row ``ty_top`` in columns ``x_min`` to
+        ``x_max``: (column, the row they end above, if they stand on a floor)."""
+        tm = self.tilemap
+        bare = getattr(tm, "is_bare", None)  # a boss hall brings its own walls and pillars
+        found: List[Tuple[int, int, bool]] = []
+        for rx0, rx1 in self._find_horizontal_runs(ty_top, x_min, x_max, check_dy=1, solid_tiles=solid_tiles):
+            run_w = rx1 - rx0 + 1
+            if run_w < 2:
+                continue
+            margin = 1 if run_w >= 3 else 0
+            px = rx0 + margin
+            while px <= rx1 - margin:
+                at, px = px, px + 4 + (_tile_hash(px, ty_top, 101) % 4)  # every 4..7 tiles along ceiling/bridge
+                if not x_min <= at <= x_max or (bare is not None and bare(at, ty_top + 1)):
+                    continue
+                if not self._is_ground(at, ty_top):
+                    continue
+                # Scan downward 2..MAX_PILLAR_SPAN tiles for a solid floor
+                floor_ty: Optional[int] = None
+                for ty in range(ty_top + 2, ty_top + MAX_PILLAR_SPAN + 1):
+                    if (at, ty) in solid_tiles if solid_tiles is not None else _is_solid(tm, at, ty):
+                        floor_ty = ty
+                        break
+                if floor_ty is not None:
+                    # Full ceiling-to-floor column
+                    if self._is_ground(at, floor_ty):
+                        found.append((at, floor_ty, True))
+                elif run_w >= 3 and (_tile_hash(at, ty_top, 109) & 0xFF) < 96:
+                    # Broken hanging ruin column under a floating platform (3..5 tiles)
+                    found.append((at, ty_top + 4 + (_tile_hash(at, ty_top, 113) % 3), False))
+        return found
+
+    def _pillar_behind(self, tx0: int, tx1: int, top: int, floor: int, solid_tiles: Optional[dict]) -> bool:
+        """True if a pillar would show in an arch over ``tx0`` to ``tx1``, from row ``top`` to its ``floor``."""
+        return any(
+            bottom > top
+            for ty_top in range(floor - MAX_PILLAR_SPAN, floor - 1)
+            for _, bottom, _ in self._pillars(ty_top, tx0, tx1, solid_tiles)
+        )
+
     def _build_chunk(self, cx: int, cy: int, density: int = 1) -> _ChunkCacheEntry:
         tm = self.tilemap
         if hasattr(tm, "_ensure_spatial_cache"):
@@ -180,6 +235,9 @@ class BackgroundArchSystem:
             kind = pygame.Surface if density == 1 else hd.DenseSurface
             return kind((chunk_px * density, chunk_px * density), pygame.SRCALPHA)
 
+        def choose(tiles: int, room: int, pick: int) -> Tuple[str, str, int]:
+            return shrine.choose(tiles, room, pick) if world == "sky" else ruins.choose(world, tiles, room, pick)
+
         def draw_pillar(px: int, ty_top: int, ty_bot: int, whole: bool) -> None:
             assert surf is not None  # the caller made it
             mid = px * ts + ts // 2 - chunk_wx
@@ -201,49 +259,14 @@ class BackgroundArchSystem:
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly
         for ty_top in range(y0 - MAX_PILLAR_SPAN, y1 + 1):
-            ceiling_runs = self._find_horizontal_runs(ty_top, x0 - 1, x1 + 1, check_dy=1, solid_tiles=solid_tiles)
-            for rx0, rx1 in ceiling_runs:
-                run_w = rx1 - rx0 + 1
-                if run_w < 2:
-                    continue
-                margin = 1 if run_w >= 3 else 0
-                px = rx0 + margin
-                while px <= rx1 - margin:
-                    h_step = _tile_hash(px, ty_top, 101)
-                    if x0 - 1 <= px <= x1 + 1 and not (bare is not None and bare(px, ty_top + 1)):
-                        # Scan downward 2..MAX_PILLAR_SPAN tiles for a solid floor
-                        floor_ty: Optional[int] = None
-                        if solid_tiles is not None:
-                            for k in range(2, MAX_PILLAR_SPAN + 1):
-                                if (px, ty_top + k) in solid_tiles:
-                                    floor_ty = ty_top + k
-                                    break
-                        else:
-                            for k in range(2, MAX_PILLAR_SPAN + 1):
-                                if _is_solid(tm, px, ty_top + k):
-                                    floor_ty = ty_top + k
-                                    break
-
-                        if floor_ty is not None:
-                            # Full ceiling-to-floor column
-                            if floor_ty > y0 and (ty_top + 1) <= y1:
-                                if surf is None:
-                                    surf = new_chunk()
-                                draw_pillar(px, ty_top, floor_ty, True)
-                                if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
-                                    features.append(ArchFeature("pillar_full", px, px, ty_top, floor_ty))
-                        elif run_w >= 3 and (_tile_hash(px, ty_top, 109) & 0xFF) < 96:
-                            # Broken hanging ruin column under a floating platform (3..5 tiles)
-                            drop = 3 + (_tile_hash(px, ty_top, 113) % 3)
-                            bot_open = ty_top + 1 + drop
-                            if bot_open > y0 and (ty_top + 1) <= y1:
-                                if surf is None:
-                                    surf = new_chunk()
-                                draw_pillar(px, ty_top, bot_open, False)
-                                if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
-                                    features.append(ArchFeature("pillar_broken", px, px, ty_top, bot_open))
-                    # Rhythmic spacing: every 4..7 tiles along ceiling/bridge
-                    px += 4 + (h_step % 4)
+            for px, bottom, whole in self._pillars(ty_top, x0 - 1, x1 + 1, solid_tiles):
+                if bottom > y0 and (ty_top + 1) <= y1:
+                    if surf is None:
+                        surf = new_chunk()
+                    draw_pillar(px, ty_top, bottom, whole)
+                    if x0 <= px <= x1 and y0 <= ty_top + 1 <= y1:
+                        name = "pillar_full" if whole else "pillar_broken"
+                        features.append(ArchFeature(name, px, px, ty_top, bottom))
 
         # 2. Ruined walls, archways and landmarks on open-top platforms
         # Scan up to 4 rows below chunk bottom because walls rise 1..3 tiles upward
@@ -263,7 +286,9 @@ class BackgroundArchSystem:
                     if (h & 0xFF) < 82:
                         seg_end = seg_x + seg_w - 1
                         here = seg_end >= x0 - 1 and seg_x <= x1 + 1
-                        if here and not (bare is not None and bare(seg_x, ty_floor - 1)):
+                        if here and bare is not None and bare(seg_x, ty_floor - 1):
+                            here = False
+                        if here and all(self._is_ground(tx, ty_floor) for tx in range(seg_x, seg_end + 1)):
                             # Compute open headroom above every tile in the segment (1..3 tiles)
                             col_heights: List[int] = []
                             for tx in range(seg_x, seg_end + 1):
@@ -280,10 +305,12 @@ class BackgroundArchSystem:
                                         break
                                 col_heights.append(open_h)
 
-                            if world == "sky":
-                                kind, piece, high = shrine.choose(seg_w, min(col_heights), h >> 10)
-                            else:
-                                kind, piece, high = ruins.choose(world, seg_w, min(col_heights), h >> 10)
+                            room = min(col_heights)
+                            kind, piece, high = choose(seg_w, room, h >> 10)
+                            if kind in ("arch", "torii") and self._pillar_behind(
+                                seg_x, seg_end, ty_floor - high, ty_floor, solid_tiles
+                            ):
+                                kind, piece, high = choose(seg_w, 1, h >> 10)  # something low in front of it
                             if ty_floor - high <= y1 and ty_floor >= y0:
                                 if surf is None:
                                     surf = new_chunk()
@@ -308,8 +335,8 @@ class BackgroundArchSystem:
         # (to whole game pixels)
         bx, by = bbox.x // density, bbox.y // density
         size = (-(-bbox.right // density) - bx) * density, (-(-bbox.bottom // density) - by) * density
-        kind = pygame.Surface if density == 1 else hd.DenseSurface
-        cropped = kind(size, pygame.SRCALPHA)
+        plain = pygame.Surface if density == 1 else hd.DenseSurface
+        cropped = plain(size, pygame.SRCALPHA)
         cropped.blit(surf, (0, 0), (bx * density, by * density, *size))
         return (cropped, chunk_wx + bx, chunk_wy + by)
 
