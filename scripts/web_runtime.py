@@ -198,8 +198,11 @@ def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[
     """Size the page's canvas to the largest box of `size`'s aspect that fits
     the browser viewport, once the page flagged a resize (or when `force`).
 
-    Returns that CSS size in pixels, or None when there was nothing to do
+    Returns how many pixels to draw, or None when there was nothing to do
     (not in a browser, no resize pending, or a viewport too small to read).
+    That is the box's CSS size, but the whole `size` on a phone: its screen has
+    two or three pixels per CSS pixel, and half a picture is hard to read. The
+    browser scales it to the box smoothly.
     """
     win = _browser_window()
     if win is None:
@@ -220,7 +223,8 @@ def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[
         if canvas is not None:
             canvas.style.width = f"{cw}px"
             canvas.style.height = f"{ch}px"
-        return cw, ch
+        dense = float(getattr(win, "devicePixelRatio", 1) or 1) > 1
+        return size if dense and cw < lw else (cw, ch)
     except Exception:
         return None
 

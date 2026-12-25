@@ -659,3 +659,27 @@ def test_web_loading_screen_stays_until_the_first_frame(monkeypatch: pytest.Monk
     asyncio.run(app.run_async([]))
 
     assert calls == ["frame", "loaded", "frame", "frame"]
+
+
+@pytest.mark.parametrize(
+    ("view", "density", "pixels", "box"),
+    [
+        ((863, 360), 2.625, (1280, 720), (640, 360)),  # Pixel 7
+        ((568, 320), 2, (1280, 720), (568, 320)),  # iPhone SE: 1136 pixels, scaled down
+        ((960, 540), 1, (960, 540), (960, 540)),  # a small window on the desktop, as before
+        ((1920, 1080), 1, (1920, 1080), (1920, 1080)),
+        ((1440, 900), 2, (1440, 810), (1440, 810)),
+    ],
+)
+def test_phones_get_the_whole_picture(monkeypatch, view, density, pixels, box) -> None:
+    """A phone's canvas is small in CSS pixels, but its screen shows two or three for each."""
+    canvas = SimpleNamespace(style=SimpleNamespace())
+    page = SimpleNamespace(
+        innerWidth=view[0],
+        innerHeight=view[1],
+        devicePixelRatio=density,
+        document=SimpleNamespace(getElementById=lambda _: canvas),
+    )
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
+    assert web_runtime.fit_canvas((1280, 720), force=True) == pixels
+    assert (canvas.style.width, canvas.style.height) == (f"{box[0]}px", f"{box[1]}px")
