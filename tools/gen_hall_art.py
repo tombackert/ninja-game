@@ -5,7 +5,7 @@
     back    the wall behind the fight: pillars, paper screens, the round window
             on the evening sun, a drum, a rack of spears, hanging scrolls
     lantern 0 dark, 1 lit, 2 ghost light       gate    one leaf of the hall's gates
-    ../../../brush/  characters written with a brush: gate, guard, nin (shinobi)
+    ../../../brush/  characters written with a brush: gate, guard
 
 The hall's air is 320x160: 20 by 10 tiles (tools/worlds/levels/level_42.py).
 
@@ -43,7 +43,7 @@ def dusk(ramp, k: float = 0.16):
 
 
 # --- characters ------------------------------------------------------------------
-# Strokes in a 10x10 box, each a line of points: (gate) (guard) (nin, to endure: the ninja's sign)
+# Strokes in a 10x10 box, each a line of points: (gate) (guard)
 STROKES = {
     "gate": [
         [(1.2, 0.8), (1.1, 5), (1.2, 9.6)],
@@ -68,15 +68,6 @@ STROKES = {
         [(5, 6.1), (5, 9.4)],
         [(2.5, 7.8), (7.5, 7.75)],
         [(2.5, 9.5), (7.5, 9.45)],
-    ],
-    "nin": [
-        [(1.6, 0.9), (7.9, 0.7), (7.6, 3.6), (6.7, 4.9), (5.8, 4.4)],
-        [(4.7, 0.9), (4.0, 3.1), (1.6, 5.2)],
-        [(1.7, 1.9), (2.7, 2.7), (3.3, 3.4)],
-        [(1.7, 6.6), (1.5, 7.9), (0.8, 9.0)],
-        [(3.1, 5.9), (3.3, 8.4), (4.4, 9.5), (6.9, 9.4), (7.5, 8.9), (7.3, 7.8)],
-        [(4.7, 5.6), (5.6, 6.9)],
-        [(7.9, 6.0), (9.0, 7.0), (9.5, 8.0)],
     ],
 }
 
