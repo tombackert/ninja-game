@@ -408,6 +408,9 @@ class Extras:
     def abort_current_run(self):
         pass
 
+    def step_ghost(self):
+        pass
+
     def render_ghost(self, surface, offset):
         for puppet in self.puppets:
             puppet.step_and_render(surface, offset)

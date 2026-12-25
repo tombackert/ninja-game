@@ -36,7 +36,6 @@ The finales are long levels without a boss.
 - Done when the trial boss is beaten by testers and asked for again
 
 ### 4. One consistent look
-- Unify the pixel-art style of the remaining legacy sprites and tiles
 - Richer colours and contrast, sharp scaling without blur, fewer hitches
 - Moving platforms with a Japanese ninja look
 - Go through the campaign level by level with fresh screenshots, first the levels a new player sees
@@ -80,13 +79,13 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Software renderer (`NINJA_GPU=0`): composing open worlds at game resolution, as the web build does, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1), but clouds, parallax and camera move in whole game pixels (`docs/experiments/python-overhead.md`, "Software renderer")
 - Load settings deterministically from memory (remaining singleton and file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py` and `scripts/hud.py`
-- Split `scripts/multiplayer_state.py` and `scripts/background_arch.py`; narrow broad `except Exception` handlers in `scripts/audio_service.py`
+- Split `scripts/multiplayer_state.py`; narrow broad `except Exception` handlers in `scripts/audio_service.py`
 - Update the development tools `black` and `pytest`, which have known vulnerabilities (`pip-audit -r requirements-ci.txt`); players are not affected
 - Shrink the git history (large old WAV and trailer files) if clone size becomes an issue
 - Profiling panel in the game
 
 ## Open Experiments
-- **Hand-drawn 2x art**: HD graphics (`docs/experiments/hd-graphics.md`) draws the world at twice the pixel density from machine-made twins, which round edges but add no detail. Next: art drawn at 2x (the 14x18 ninja at 28x36, tiles at 32x32), file by file via `data/images_hd/`, starting with the player and one world's tiles. The spike with hue-shifted twins is on branch `chore/hd-art-spike` (not on GitHub)
+- **2x art, the rest**: HD graphics (`docs/experiments/hd-graphics.md`) shows art drawn at twice the pixel density nearly everywhere. Still old: the sky islands' backdrop and the Shadow Duel arenas
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`

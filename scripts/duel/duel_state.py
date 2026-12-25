@@ -183,7 +183,11 @@ def _enlarged(img: pygame.Surface, factor: int) -> pygame.Surface:
 @lru_cache(maxsize=512)
 def _silhouette(img: pygame.Surface, color: Tuple[int, int, int, int]) -> pygame.Surface:
     """The shape of `img` in one colour."""
-    return pygame.mask.from_surface(img).to_surface(setcolor=color, unsetcolor=(0, 0, 0, 0))
+
+    def shape(picture: pygame.Surface) -> pygame.Surface:
+        return pygame.mask.from_surface(picture).to_surface(setcolor=color, unsetcolor=(0, 0, 0, 0))
+
+    return hd.derive(shape(img), img, shape)
 
 
 @lru_cache(maxsize=128)
@@ -589,7 +593,7 @@ class DuelGameState(State):
 
     def _load_tile_assets(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        for key in ("stone", "grass", "sand", "mars", "decor", "large_decor"):
+        for key in ("stone", "grass", "sand", "mars", "decor"):
             try:
                 out[key] = self.am.get_image_frames(f"tiles/{key}")
             except Exception:
@@ -923,7 +927,8 @@ class DuelGameState(State):
                 continue
             alpha = max(1, min(255, round(DASH_TRAIL_ALPHA * (1.0 - age / DASH_TRAIL_TICKS))))
             ghost = afterimage(img, alpha)
-            surf.blit(flip_x(ghost) if fl else ghost, (round(tx - ox - 3), round(ty - oy - 3)))
+            left, top = 3 + (img.get_width() - 14) // 2, 3 + img.get_height() - 18
+            surf.blit(flip_x(ghost) if fl else ghost, (round(tx - ox - left), round(ty - oy - top)))
 
         img = self.cur_anim[idx].img()
         flipped = flip_x(img) if f.flip else img

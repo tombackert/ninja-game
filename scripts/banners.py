@@ -25,7 +25,7 @@ import math
 
 import pygame
 
-from scripts import gpu_renderer
+from scripts import gpu_renderer, hd
 from scripts.transitions import clamp01, ease_in_out_cubic, ease_out_back, ease_out_bounce, ease_out_cubic
 
 PAD = 9  # px of room around a cloth for its wave
@@ -88,17 +88,47 @@ def _mix(a, b, t: float) -> tuple[int, int, int]:
     return (round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t), round(a[2] + (b[2] - a[2]) * t))
 
 
-def _crest(surf, center, disc, sign) -> None:
+class _Pen:
+    """Fills boxes given in game pixels on a picture with `k` pixels to each."""
+
+    def __init__(self, w: int, h: int, k: int) -> None:
+        self.k = k
+        self.surf = pygame.Surface((w * k, h * k), pygame.SRCALPHA)
+
+    def fill(self, color, box) -> None:
+        x, y, w, h = box
+        k = self.k
+        left, top = round(x * k), round(y * k)
+        self.surf.fill(color, (left, top, max(1, round((x + w) * k) - left), max(1, round((y + h) * k) - top)))
+
+
+def _crest(surf, center, disc, sign, k: int) -> None:
     """A shuriken on a round field."""
     cx, cy = center
-    pygame.draw.circle(surf, disc, (cx, cy), 6)
-    for y, row in enumerate(CREST):
-        for x, c in enumerate(row):
-            if c == "W":
-                surf.set_at((cx - 4 + x, cy - 4 + y), sign)
+    if k == 1:
+        pygame.draw.circle(surf, disc, (cx, cy), 6)
+        for y, row in enumerate(CREST):
+            for x, c in enumerate(row):
+                if c == "W":
+                    surf.set_at((cx - 4 + x, cy - 4 + y), sign)
+        return
+    mx, my = cx * k + (k - 1) / 2, cy * k + (k - 1) / 2
+    for y in range(surf.get_height()):
+        for x in range(surf.get_width()):
+            dx, dy = x - mx, y - my
+            r = math.hypot(dx, dy)
+            if r > 6.3 * k:
+                continue
+            if r > 5.6 * k:
+                color = _mix(disc, sign, 0.45)  # a stitched rim
+            else:
+                # the blades: a four-pointed star, half of each in the shade
+                reach = 4.9 * k * 0.42 / (1 - 0.58 * abs(math.cos(2 * math.atan2(dy, dx))))
+                color = disc if r > reach or r < 0.8 * k else _mix(sign, disc, 0.0 if dx * dy <= 0 else 0.3)
+            surf.set_at((x, y), color)
 
 
-def _flag_cloth(gold: bool) -> pygame.Surface:
+def _flag_cloth(gold: bool, k: int = 1) -> pygame.Surface:
     """The flag lying flat: a swallowtail with a woven pattern, a trim and a crest."""
     if gold:
         top, bottom, weave, trim, seam = (
@@ -112,45 +142,60 @@ def _flag_cloth(gold: bool) -> pygame.Surface:
     else:
         top, bottom, weave, trim, seam = (232, 52, 58), (188, 28, 52), (246, 84, 78), (250, 200, 84), (120, 14, 38)
         disc, sign = (252, 240, 220), (196, 30, 48)
-    surf = pygame.Surface((FLAG_W, FLAG_H), pygame.SRCALPHA)
-    mid = (FLAG_H - 1) / 2
-    for y in range(FLAG_H):
-        end = FLAG_W - max(0, round(9 - abs(y - mid) * 1.15))
+    w, h = FLAG_W * k, FLAG_H * k
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    mid = (h - 1) / 2
+    for y in range(h):
+        end = w - max(0, round(9 * k - abs(y - mid) * 1.15))
         for x in range(end):
-            color = _mix(top, bottom, y / (FLAG_H - 1))
-            if (x + 2 * (y // 2 % 2) * 2) % 8 == y % 2 * 4 and x > 2:
-                color = weave  # little waves in the weave
-            if y in (0, FLAG_H - 1) or x >= end - 1:
-                color = trim
-            elif y in (1, FLAG_H - 2) or x == end - 2 or x == 0:
+            color = _mix(top, bottom, y / (h - 1))
+            if _woven(x, y, k) and x > 2 * k:
+                color = weave
+            inner = min(y, h - 1 - y, end - 1 - x)
+            if inner < k:
+                color = trim if inner == 0 or k == 1 else _mix(trim, seam, 0.35)
+            elif inner < 2 * k and (k == 1 or inner == k) or x < k:
                 color = seam
             surf.set_at((x, y), color)
-    _crest(surf, (12, 10), disc, sign)
+    _crest(surf, (12, 10), disc, sign, k)
     return surf
 
 
-def _checkpoint_cloth(height: int) -> pygame.Surface:
+def _woven(x: int, y: int, k: int) -> bool:
+    """Whether the weave shows at this pixel: dots, or waves of three arcs where there is room."""
+    if k == 1:
+        return (x + 2 * (y // 2 % 2) * 2) % 8 == y % 2 * 4
+    row = y // 5
+    r = math.hypot((x + row % 2 * 5) % 10 - 4.5, y - row * 5 - 5)
+    return 3.6 <= r < 4.6 or r < 1.6
+
+
+def _checkpoint_cloth(height: int, k: int = 1) -> pygame.Surface:
     """The checkpoint's long banner lying flat: teal, trimmed, with a crest and two bars."""
     top, bottom, weave = (52, 208, 180), (22, 142, 136), (86, 226, 198)
     trim, seam = (240, 250, 240), (12, 92, 96)
-    surf = pygame.Surface((CLOTH_W, height), pygame.SRCALPHA)
-    mid = (CLOTH_W - 1) / 2
-    for y in range(height):
-        for x in range(CLOTH_W):
-            if y >= height - max(0, round(4 - abs(x - mid) * 0.8)):
+    w, h = CLOTH_W * k, height * k
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    mid = (w - 1) / 2
+    for y in range(h):
+        for x in range(w):
+            if y >= h - max(0, round(4 * k - abs(x - mid) * 0.8)):
                 continue  # a notch in the lower edge
-            color = _mix(top, bottom, y / max(1, height - 1))
-            if (y + x // 2 % 2 * 3) % 7 == 0:
-                color = weave
-            if x in (0, CLOTH_W - 1):
-                color = trim
-            elif x in (1, CLOTH_W - 2):
+            color = _mix(top, bottom, y / max(1, h - 1))
+            if _woven(x, y, k) if k > 1 else (y + x // 2 % 2 * 3) % 7 == 0:
+                color = _mix(color, weave, 1.0 if k == 1 else 0.6)
+            inner = min(x, w - 1 - x)
+            if inner < k:
+                color = trim if inner == 0 else _mix(trim, seam, 0.3)
+            elif inner < 2 * k and (k == 1 or inner == k):
                 color = seam
             surf.set_at((x, y), color)
-    _crest(surf, (6, 9), (240, 250, 240), (16, 120, 118))
+    _crest(surf, (6, 9), (240, 250, 240), (16, 120, 118), k)
     for y in (height - 10, height - 8):
         if y > 17:
-            surf.fill(trim, (4, y, 5, 1))
+            surf.fill(trim, (4 * k, y * k, 5 * k, k))
+            if k > 1:
+                surf.fill(seam, (4 * k, y * k + k, 5 * k, 1))
     return surf
 
 
@@ -158,10 +203,10 @@ _CACHE: dict[tuple, pygame.Surface] = {}  # finished pictures (still parts, step
 _CLOTHS: dict[tuple, list[pygame.Surface]] = {}  # flat cloths, by light
 
 
-def _cloth(kind: str, height: int = 0) -> list[pygame.Surface]:
-    key = (kind, height)
+def _cloth(kind: str, height: int = 0, k: int = 1) -> list[pygame.Surface]:
+    key = (kind, height, k)
     if key not in _CLOTHS:
-        flat = _checkpoint_cloth(height) if kind == "checkpoint" else _flag_cloth(kind == "gold")
+        flat = _checkpoint_cloth(height, k) if kind == "checkpoint" else _flag_cloth(kind == "gold", k)
         _CLOTHS[key] = _shades(flat)
     return _CLOTHS[key]
 
@@ -178,20 +223,26 @@ def flag_image(phase: float, swing: float, gilded: float = 0.0, lag: float = 0.0
     gold, `lag` the px its loose end trails behind a flag on the move and
     `white` (0..1) how brightly it flashes.
     """
-    out = pygame.Surface((FLAG_W, FLAG_H + 2 * PAD), pygame.SRCALPHA)
-    red, gold = _cloth("red"), _cloth("gold")
+    return hd.painted(_paint_flag, phase, swing, gilded, lag, white)
+
+
+def _paint_flag(k: int, phase: float, swing: float, gilded: float, lag: float, white: float) -> pygame.Surface:
+    w = FLAG_W * k
+    out = pygame.Surface((w, (FLAG_H + 2 * PAD) * k), pygame.SRCALPHA)
+    red, gold = _cloth("red", k=k), _cloth("gold", k=k)
     edge = gilded * (FLAG_W + 3)
-    for x in range(FLAG_W):
-        t = x / (FLAG_W - 1)
+    for column in range(w):
+        x = column / k
+        t = column / (w - 1)
         a = phase - x * 0.27
         # Folds draw the cloth together: neighbouring lines show the same bit of it
-        src = max(0, min(FLAG_W - 1, round(x + 1.2 * t * t * math.sin(a + 1.1))))
+        src = max(0, min(w - 1, round(column + 1.2 * k * t * t * math.sin(a + 1.1))))
         dy = swing * t * (math.sin(a) + 0.3 * math.sin(2 * a + 0.8)) + 1.6 * t * t + lag * t**1.4
         light = _light_of(math.cos(a) * min(1.0, 0.3 + t))
         if 0 < gilded < 1 and edge - 3 <= x < edge:
             light = 0  # a bright edge where the gold spreads
-        y = PAD + max(-PAD, min(PAD, round(dy)))
-        out.blit((gold if x < edge else red)[light], (x, y), (src, 0, 1, FLAG_H))
+        y = PAD * k + max(-PAD * k, min(PAD * k, round(dy * k)))
+        out.blit((gold if x < edge else red)[light], (column, y), (src, 0, 1, FLAG_H * k))
     if white > 0:
         v = round(210 * min(1.0, white))
         out.fill((v, v, v, 0), special_flags=pygame.BLEND_RGBA_ADD)
@@ -200,46 +251,60 @@ def flag_image(phase: float, swing: float, gilded: float = 0.0, lag: float = 0.0
 
 def _ribbon_image(phase: float, swing: float, gold: bool) -> pygame.Surface:
     """Two thin streamers from the pole's tip, flying to the right."""
-    out = pygame.Surface((30, 26), pygame.SRCALPHA)
+    return hd.painted(_paint_ribbon, phase, swing, gold)
+
+
+def _paint_ribbon(k: int, phase: float, swing: float, gold: bool) -> pygame.Surface:
+    pen = _Pen(30, 26, k)
     colors = (BRASS[0], (255, 255, 255)) if gold else (BRASS[1], (240, 90, 80))
     for n, (length, drop) in enumerate(((28, -0.12), (20, 0.02)) if gold else ((28, 0.22), (20, 0.5))):
-        for x in range(length):
+        for step in range(length * k):
+            x = step / k
             t = x / length
             y = 8 + drop * x * 0.7 + (0.6 + swing) * t * math.sin(phase * (1 if n else 2) - x * 0.42 + n * 2)
             shade = colors[n] if math.cos(phase - x * 0.42 + n * 2) > -0.3 else _mix(colors[n], (60, 20, 30), 0.4)
-            out.fill(shade, (x, round(y), 1, 2 if t < 0.5 else 1))
-    return out
+            pen.fill(shade, (x, round(y * k) / k, 1 / k, 2 if t < 0.5 else 1))
+    return pen.surf
 
 
 def banner_image(height: int, phase: float, down: float = 1.0, swing: float = 1.4, white: float = 0.0):
     """The checkpoint's banner hanging from its crossbar, rolled down as far as
     `down` (0..1), with the rest of it still on the roll."""
-    out = pygame.Surface((CLOTH_W + 2 * PAD, height + 5), pygame.SRCALPHA)
-    cloth = _cloth("checkpoint", height)
-    shown = max(0, min(height, round(height * down)))
-    dx = 0
+    return hd.painted(_paint_banner, height, phase, down, swing, white)
+
+
+def _paint_banner(k: int, height: int, phase: float, down: float, swing: float, white: float) -> pygame.Surface:
+    pen = _Pen(CLOTH_W + 2 * PAD, height + 5, k)
+    out = pen.surf
+    cloth = _cloth("checkpoint", height, k)
+    shown = max(0, min(height * k, round(height * k * down)))
+    dx: float = 0
     for y in range(shown):
-        t = y / height
-        a = phase - y * 0.24
-        dx = round(swing * t * (math.sin(a) + 0.35 * math.sin(2 * a + 1)) + 1.2 * t)
-        out.blit(cloth[_light_of(math.cos(a) * min(1.0, 0.25 + t))], (PAD + dx, y), (0, y, CLOTH_W, 1))
+        t = y / (height * k)
+        a = phase - y / k * 0.24
+        dx = round(k * (swing * t * (math.sin(a) + 0.35 * math.sin(2 * a + 1)) + 1.2 * t))
+        out.blit(cloth[_light_of(math.cos(a) * min(1.0, 0.25 + t))], (PAD * k + dx, y), (0, y, CLOTH_W * k, 1))
     if down < 0.97:
         r = 4 if down < 0.55 else 3
-        _roll(out, (PAD + dx, shown), CLOTH_W, r, ((86, 226, 198), (34, 170, 152), (14, 96, 98)))
+        _roll(pen, (PAD + dx / k, shown / k), CLOTH_W, r, ((86, 226, 198), (34, 170, 152), (14, 96, 98)))
     if white > 0:
         v = round(200 * min(1.0, white))
         out.fill((v, v, v, 0), special_flags=pygame.BLEND_RGBA_ADD)
     return out
 
 
-def _roll(surf, pos, width: int, thick: int, colors) -> None:
+def _roll(pen: _Pen, pos, width: int, thick: int, colors) -> None:
     """A roll of cloth seen from the front."""
     x, y = pos
-    surf.fill(colors[1], (x, y, width, thick))
-    surf.fill(colors[0], (x + 1, y, width - 2, 1))
-    surf.fill(colors[2], (x, y + thick - 1, width, 1))
-    surf.fill(colors[2], (x, y, 1, thick))
-    surf.fill(colors[2], (x + width - 1, y, 1, thick))
+    pen.fill(colors[1], (x, y, width, thick))
+    pen.fill(colors[0], (x + 1, y, width - 2, 1))
+    pen.fill(colors[2], (x, y + thick - 1, width, 1))
+    pen.fill(colors[2], (x, y, 1, thick))
+    pen.fill(colors[2], (x + width - 1, y, 1, thick))
+    if pen.k > 1:  # the layers of the roll at its ends
+        for left in (x, x + width - 1):
+            pen.fill(colors[1], (left + 0.5, y + 1, 0.5, thick - 2))
+        pen.fill(_mix(colors[0], WHITE, 0.4), (x + 2, y + 0.5, width - 4, 0.5))
 
 
 # Still parts ---------------------------------------------------------------
@@ -250,106 +315,140 @@ def _cached(key: tuple, build) -> pygame.Surface:
     return img
 
 
-def _draw_post(surf, x: int, top: int, bottom: int) -> None:
+def _draw_post(pen: _Pen, x: int, top: int, bottom: int) -> None:
     """A 3 px pole with rope windings and brass bands, on a stone foot."""
+    fine = pen.k > 1
     for i in range(3):
-        surf.fill(WOOD[i], (x + i, top, 1, bottom - top))
+        pen.fill(WOOD[i], (x + i, top, 1, bottom - top))
+    if fine:  # rounder, with a rim of light
+        pen.fill(_mix(WOOD[0], WHITE, 0.25), (x + 0.5, top, 0.5, bottom - top))
+        pen.fill(_mix(WOOD[2], (30, 16, 24), 0.4), (x + 2.5, top, 0.5, bottom - top))
     for y in range(top + 9, bottom - 8, 11):  # the grain
-        surf.fill(WOOD[2], (x + 1, y, 1, 3))
+        pen.fill(WOOD[2], (x + 1, y, 0.5 if fine else 1, 3))
+        if fine:
+            pen.fill(WOOD[2], (x + 1.5, y + 4, 0.5, 2.5))
     for y in (top + 1, bottom - 9):
         for i in range(3):
-            surf.fill(BRASS[i], (x + i, y, 1, 2))
+            pen.fill(BRASS[i], (x + i, y, 1, 2))
+        if fine:
+            pen.fill(_mix(BRASS[2], (60, 30, 20), 0.4), (x, y + 1.5, 3, 0.5))
     for y in range(bottom - 15, bottom - 10, 2):  # windings of cord
-        surf.fill(CORD, (x, y, 3, 1))
+        pen.fill(CORD, (x, y, 3, 1))
+        if fine:
+            pen.fill(_mix(CORD, WHITE, 0.3), (x + 0.5, y, 1, 0.5))
+            pen.fill(_mix(CORD, (40, 0, 20), 0.45), (x + 2, y + 0.5, 1, 0.5))
     for n, w in enumerate((7, 11, 13)):  # the foot, in steps
         y = bottom - 5 + (n * 2 if n < 2 else 4)
         left = x + 1 - w // 2
-        surf.fill(STONE[1], (left, y, w, 2 if n < 2 else 1))
-        surf.fill(STONE[0], (left, y, w - 2, 1))
-        surf.fill(STONE[2], (left + w - 2, y, 2, 2 if n < 2 else 1))
-    surf.fill((104, 150, 74), (x - 4, bottom - 2, 2, 1))  # a little moss
-    surf.fill((104, 150, 74), (x + 5, bottom - 4, 1, 1))
+        deep = 2 if n < 2 else 1
+        pen.fill(STONE[1], (left, y, w, deep))
+        pen.fill(STONE[0], (left, y, w - 2, 0.5 if fine else 1))
+        pen.fill(STONE[2], (left + w - 2, y, 2, deep))
+        if fine and n < 2:  # joints
+            pen.fill(STONE[2], (left, y + 1.5, w, 0.5))
+            pen.fill(STONE[2], (left + 2.5 + 3 * n, y + 0.5, 0.5, 1.5))
+    pen.fill((104, 150, 74), (x - 4, bottom - 2, 2, 1))  # a little moss
+    pen.fill((104, 150, 74), (x + 5, bottom - 4, 1, 1))
+    if fine:
+        pen.fill((146, 190, 92), (x - 4, bottom - 2, 1, 0.5))
+        pen.fill((104, 150, 74), (x - 3.5, bottom - 1, 0.5, 0.5))
 
 
 def _pole(height: int) -> pygame.Surface:
-    def build() -> pygame.Surface:
-        surf = pygame.Surface((15, height), pygame.SRCALPHA)
-        _draw_post(surf, 6, 0, height)
-        return surf
+    def paint(k: int) -> pygame.Surface:
+        pen = _Pen(15, height, k)
+        _draw_post(pen, 6, 0, height)
+        return pen.surf
 
-    return _cached(("pole", height), build)
+    return _cached(("pole", height), lambda: hd.painted(paint))
 
 
 def _star(angle: int) -> pygame.Surface:
     """The brass shuriken on the pole's tip, turned by `angle` (0..89 degrees)."""
 
-    def build() -> pygame.Surface:
-        surf = pygame.Surface((15, 15), pygame.SRCALPHA)
+    def paint(k: int) -> pygame.Surface:
+        surf = pygame.Surface((15 * k, 15 * k), pygame.SRCALPHA)
+        mid = (15 * k - 1) / 2
         points = []
         for n in range(8):
             a = math.radians(angle + n * 45)
-            r = 6.6 if n % 2 == 0 else 2.4
-            points.append((7 + r * math.cos(a), 7 + r * math.sin(a)))
+            r = k * (6.6 if n % 2 == 0 else 2.4)
+            points.append((mid + r * math.cos(a), mid + r * math.sin(a)))
         pygame.draw.polygon(surf, BRASS[1], points)
         for n in range(0, 8, 2):  # each blade has a lit and a shaded side
-            pygame.draw.polygon(surf, BRASS[0 if n < 4 else 2], [(7, 7), points[n], points[n - 1]])
-        surf.fill(BRASS[2], (6, 6, 3, 3))
-        surf.set_at((7, 7), (60, 34, 20))
+            pygame.draw.polygon(surf, BRASS[0 if n < 4 else 2], [(mid, mid), points[n], points[n - 1]])
+        surf.fill(BRASS[2], (6 * k, 6 * k, 3 * k, 3 * k))
+        if k > 1:
+            surf.fill(BRASS[0], (6 * k, 6 * k, 3 * k - 1, 1))
+        surf.fill((60, 34, 20), (7 * k, 7 * k, k, k))
         return surf
 
-    return _cached(("star", angle), build)
+    return _cached(("star", angle), lambda: hd.painted(paint))
 
 
 def _post(height: int) -> pygame.Surface:
     """The checkpoint's post with its crossbar (24 px wide, the post at x 6)."""
 
-    def build() -> pygame.Surface:
-        surf = pygame.Surface((26, height), pygame.SRCALPHA)
-        _draw_post(surf, 6, 0, height)
+    def paint(k: int) -> pygame.Surface:
+        pen = _Pen(26, height, k)
+        _draw_post(pen, 6, 0, height)
         for i in range(2):
-            surf.fill(WOOD[i * 2], (0, 3 + i, 25, 1))
+            pen.fill(WOOD[i * 2], (0, 3 + i, 25, 1))
+        if k > 1:
+            pen.fill(_mix(WOOD[0], WHITE, 0.25), (1, 3, 23, 0.5))
+            pen.fill(WOOD[1], (0, 4, 25, 0.5))
         for x in (0, 24):
-            surf.fill(BRASS[1], (x, 2, 1, 4))
-        surf.fill(BRASS[0], (6, 0, 2, 1))
-        surf.fill(CORD, (5, 3, 1, 3))
-        surf.fill(CORD, (9, 3, 1, 3))
-        return surf
+            pen.fill(BRASS[1], (x, 2, 1, 4))
+            if k > 1:
+                pen.fill(BRASS[0], (x, 2, 0.5, 2))
+        pen.fill(BRASS[0], (6, 0, 2, 1))
+        pen.fill(CORD, (5, 3, 1, 3))
+        pen.fill(CORD, (9, 3, 1, 3))
+        return pen.surf
 
-    return _cached(("post", height), build)
+    return _cached(("post", height), lambda: hd.painted(paint))
 
 
 def _lantern(lit: bool) -> pygame.Surface:
-    def build() -> pygame.Surface:
-        surf = pygame.Surface((7, 11), pygame.SRCALPHA)
+    def paint(k: int) -> pygame.Surface:
+        pen = _Pen(7, 11, k)
         paper = (
             ((255, 250, 210), (255, 206, 104), (240, 146, 58))
             if lit
             else ((150, 148, 150), (116, 114, 124), (84, 82, 98))
         )
-        surf.fill((70, 52, 44), (3, 0, 1, 2))
-        surf.fill((48, 36, 40), (2, 2, 3, 1))
-        for y, w in ((3, 5), (4, 7), (5, 7), (6, 7), (7, 5)):
-            left = (7 - w) // 2
-            surf.fill(paper[1], (left, y, w, 1))
-            surf.fill(paper[2], (left + w - 1, y, 1, 1))
-            surf.fill(paper[0], (left + 1, y, max(1, w - 4), 1))
-        surf.fill(paper[2], (1, 5, 5, 1))  # a rib
-        surf.fill((48, 36, 40), (2, 8, 3, 1))
-        surf.fill(CORD, (3, 9, 1, 2))
-        return surf
+        pen.fill((70, 52, 44), (3, 0, 1, 2))
+        pen.fill((48, 36, 40), (2, 2, 3, 1))
+        if k == 1:
+            for y, w in ((3, 5), (4, 7), (5, 7), (6, 7), (7, 5)):
+                left = (7 - w) // 2
+                pen.fill(paper[1], (left, y, w, 1))
+                pen.fill(paper[2], (left + w - 1, y, 1, 1))
+                pen.fill(paper[0], (left + 1, y, max(1, w - 4), 1))
+            pen.fill(paper[2], (1, 5, 5, 1))  # a rib
+        else:
+            for row, w in enumerate((4, 6, 7, 7, 7, 7, 7, 6, 5, 4)):
+                at, start = 3 + row / 2, (7 - w) / 2
+                rib = row % 3 == 2
+                pen.fill(_mix(paper[1], paper[2], 0.6 if rib else 0.0), (start, at, w, 0.5))
+                pen.fill(paper[2], (start + w - 1, at, 1, 0.5))
+                pen.fill(_mix(paper[0], paper[1], 0.6 if rib else 0.0), (start + 1, at, w - 3.5, 0.5))
+        pen.fill((48, 36, 40), (2, 8, 3, 1))
+        pen.fill(CORD, (3, 9, 1, 2))
+        return pen.surf
 
-    return _cached(("lantern", lit), build)
+    return _cached(("lantern", lit), lambda: hd.painted(paint))
 
 
 def _furled() -> pygame.Surface:
     """The checkpoint's cloth rolled up, faded until it is reached."""
 
-    def build() -> pygame.Surface:
-        surf = pygame.Surface((CLOTH_W, 5), pygame.SRCALPHA)
-        _roll(surf, (0, 0), CLOTH_W, 5, ((158, 176, 178), (112, 130, 138), (70, 82, 98)))
-        return surf
+    def paint(k: int) -> pygame.Surface:
+        pen = _Pen(CLOTH_W, 5, k)
+        _roll(pen, (0, 0), CLOTH_W, 5, ((158, 176, 178), (112, 130, 138), (70, 82, 98)))
+        return pen.surf
 
-    return _cached(("furled",), build)
+    return _cached(("furled",), lambda: hd.painted(paint))
 
 
 def _pillar(color) -> pygame.Surface:
@@ -417,6 +516,10 @@ def _wind(game, center) -> int:
         return 0
     away = math.dist(player.rect().center, center)
     return 2 if away < NEAR * 0.45 else 1 if away < NEAR else 0
+
+
+def _mirrored(part: pygame.Surface) -> pygame.Surface:
+    return pygame.transform.flip(part, True, False)
 
 
 def _on_screen(surf, x, y, margin: int = 100) -> bool:
@@ -509,7 +612,7 @@ class FinishFlag:
             )
         for part, y in ((ribbon, top - 7), (img, round(top + self.height(age)) - PAD)):
             if self.side < 0:
-                part = pygame.transform.flip(part, True, False)
+                part = hd.derive(pygame.transform.flip(part, True, False), part, _mirrored)
             surf.blit(part, (x + 2 if self.side > 0 else x - 1 - part.get_width(), y))
         # Two brass rings hold the cloth on the pole
         for dy in (2, FLAG_H - 4):

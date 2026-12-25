@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pygame
 
-from scripts import decor, deep_detail, dressing, gpu_renderer, hd
+from scripts import decor, deep_detail, dressing, gpu_renderer, ground, hd
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -61,29 +61,13 @@ NEIGHBOR_OFFSET = [
 ]
 # Solid tiles (crumble/flamejet: hazards.py, item_block: item_blocks.py)
 PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "crumble", "flamejet", "item_block"}
-AUTOTILE_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck"}
+AUTOTILE_TILES = ground.KINDS
 # The flag and the checkpoint: drawn alive by scripts/banners.py, on the grid or offgrid
 BANNER_TILES = {"flag", "checkpoint"}
 # Drawn dynamically (HazardSystem.render, banners.py) rather than baked into static chunks
 DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"} | BANNER_TILES
 
-# Share (of 256) of the autotiles' flat insides that get a detail overlay
-DETAIL_SHARE = 110
-# Share (of 256) of those details that are a rare find (a bone, a shell, ore)
-RARE_SHARE = 8
-# The detail overlays by tile type, loaded lazily per tileset (Tilemap.tile_detail_for)
-_DETAILS: dict = {}
-
-
-def detail_hash(x: int, y: int) -> int:
-    """Stable pseudo-random 16-bit number for tile (x, y): the low byte decides
-    whether the tile gets a detail, the high byte which one."""
-    h = ((x * 73856093) ^ (y * 19349663)) & 0xFFFFFFFF
-    h = (h * 2654435761) & 0xFFFFFFFF
-    return (h >> 13) & 0xFFFF
-
-
-# Decor that maps used to place by hand (tiles/decor, tiles/large_decor). All
+# Decor that maps used to place by hand ("decor", "large_decor"). All
 # decor is planned from the tiles now (scripts/decor.py), so a map that still
 # holds some (an old save) loads without it.
 HAND_DECOR = frozenset(("decor", "large_decor"))
@@ -108,7 +92,7 @@ class Tilemap:
     _spatial_tilemap_id: int = -1
     _spatial_ts: int = -1
     _chunk_dress = None
-    _deep = None  # strata and multi-tile features in deep ground (scripts/deep_detail.py)
+    _deep = None  # what lies buried in deep ground (scripts/deep_detail.py)
     _chunk_ts: int = -1
     _chunk_tilemap_id: int = -1
     _chunk_tile_len: int = -1
@@ -130,15 +114,13 @@ class Tilemap:
         # Water layer (see scripts/water.py): (tx, ty) -> flow
         self.water = {}
         self._water_renderer = None
-        # Detail overlays for the autotiles' insides (tile_detail), loaded on first render
-        self._details = None
         # Intended route for the planner (map_data.route, tools/worlds/mapfile.py): rows
         # kept as loaded so a save in the editor writes them back unchanged
         self.route = []
         self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
         self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
         self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
-        self._deep = None  # strata and multi-tile features in deep ground, planned with _dress
+        self._deep = None  # what lies buried in deep ground, planned with _dress
         # A fall ends here (px, see kill_line): None until a map is loaded
         self.kill_y = None
         self.enemies = []
@@ -656,45 +638,6 @@ class Tilemap:
         self._dress = None
         self._render_chunks = OrderedDict()
 
-    @staticmethod
-    def _load_detail_strip(rel: str) -> list:
-        from scripts.asset_manager import AssetManager
-
-        try:
-            sheet = AssetManager.get().get_image(rel)
-        except (FileNotFoundError, OSError, pygame.error):
-            return []
-        size = sheet.get_height()
-        out = []
-        for n in range(sheet.get_width() // size):
-            frame = sheet.subsurface((n * size, 0, size, size)).copy()
-            frame.set_colorkey((0, 0, 0))
-            out.append(frame)
-        return out
-
-    @classmethod
-    def preload_tile_detail(cls, kind: str):
-        """Load detail overlays for a single autotile type (cached session-wide)."""
-        if kind not in AUTOTILE_TILES:
-            return None
-        if kind not in _DETAILS:
-            common = cls._load_detail_strip(f"tile_detail/{kind}.png")
-            _DETAILS[kind] = (common, cls._load_detail_strip(f"tile_detail/{kind}-rare.png")) if common else None
-        return _DETAILS[kind]
-
-    def tile_detail_for(self, kind: str):
-        """Detail overlays (common, rare) for `kind`, loaded lazily per tileset."""
-        return self.preload_tile_detail(kind)
-
-    def tile_detail(self):
-        """Overlays for the flat insides of autotiles (tools/gen_tile_detail.py),
-        by tile type: (common overlays, rare finds). Loads any remaining sets."""
-        if self._details is None:
-            for kind in AUTOTILE_TILES:
-                self.preload_tile_detail(kind)
-            self._details = {k: v for k, v in _DETAILS.items() if v is not None}
-        return self._details
-
     def _ensure_offgrid_chunks(self, chunk_px: int) -> dict:
         offgrid = self.offgrid_tiles
         if (
@@ -731,12 +674,9 @@ class Tilemap:
         csurf = None
         watch = []
         has_anim = False
-        autotiles = AUTOTILE_TILES
         dress_get = dress.get
-        shaded = dressing.shaded
         deep = self._deep
         deep_get = deep.get if deep is not None and deep.dresser is dress and deep.tile_grid is tile_grid else None
-        deep_lit = deep_detail.lit
 
         def art(img: pygame.Surface) -> pygame.Surface:
             return img if density == 1 else hd.twin(img)
@@ -796,30 +736,18 @@ class Tilemap:
                 if csurf is None:
                     csurf = new_chunk()
                 at = (px * density, py * density)
-                if d is not None and d[0] is not None and iw == ts and ih == ts:
-                    csurf.blit(shaded(art(image), d[0]), at)
-                else:
-                    csurf.blit(art(image), at)
-                if variant == 8 and ttype in autotiles:
+                if ttype in AUTOTILE_TILES:  # one big picture instead of the tile's own
                     corners = d[0] if d is not None else None
-                    deep_hit = deep_get(x, y, ttype) if deep_get is not None else None
-                    piece = None
-                    if deep_hit is not None:
-                        strata, piece = deep_hit
-                        strata = deep_lit(art(strata), corners, fade=True) if strata is not None else None
-                        if strata is not None:
-                            csurf.blit(strata, at)
-                        if piece is not None:  # a feature replaces the tile's small detail
-                            csurf.blit(deep_lit(art(piece), corners), at)
-                    pair = self.tile_detail_for(ttype) if piece is None else None
-                    if pair is not None:
-                        h = detail_hash(x, y)
-                        if h & 0xFF < DETAIL_SHARE:
-                            common, rare = pair
-                            pick = h >> 8
-                            frames = rare if rare and pick < RARE_SHARE else common
-                            frame = frames[pick % len(frames)]
-                            csurf.blit(shaded(art(frame), d[0] if d is not None else None), at)
+                    masks = ground.draw(csurf, at, tile_grid, x, y, ttype, density)
+                    piece = deep_get(x, y, ttype) if variant == 8 and deep_get is not None else None
+                    if piece is not None:
+                        csurf.blit(art(piece), at)
+                    if corners is not None:
+                        shade = dressing.gradient(corners, ts * density)
+                        csurf.blit(shade, at, special_flags=pygame.BLEND_RGB_MULT)
+                    ground.cut(csurf, at, masks)
+                    continue
+                csurf.blit(art(image), at)
 
         # The small sprites standing on and hanging under the ground (scripts/decor.py);
         # trees, crystals, torches and lanterns live (scripts/living_decor.py).

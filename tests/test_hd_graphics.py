@@ -125,18 +125,26 @@ def test_a_dense_chunk_shows_the_same_ground_as_the_plain_one() -> None:
     w, h = plain.get_size()
     assert dense.get_size() == (w * hd.DENSITY, h * hd.DENSITY)
 
-    # Scale2x only rounds edges: nearly every game pixel is still there, where it was
-    def close(a: pygame.Color, b: pygame.Color) -> bool:
-        return max(abs(a[i] - b[i]) for i in range(4)) <= 12  # (the shades are finer)
-
-    kept = sum(
-        any(close(plain.get_at((x, y)), dense.get_at((2 * x + i, 2 * y + j))) for i in (0, 1) for j in (0, 1))
-        for x in range(w)
-        for y in range(h)
-    )
-    assert kept > 0.98 * w * h
+    # Finer drawn, but the same shape in the same colours, where it was
+    small = pygame.transform.smoothscale(dense, (w, h))
+    same_shape = close = 0
+    for x in range(w):
+        for y in range(h):
+            a, b = plain.get_at((x, y)), small.get_at((x, y))
+            same_shape += (a.a > 127) == (b.a > 127)
+            close += a.a < 128 or max(abs(a[i] - b[i]) for i in range(3)) <= 48
+    assert same_shape > 0.98 * w * h
+    assert close > 0.95 * w * h
     # Both are cached side by side, so the option can change in a level
     assert key in tilemap._render_chunks and (*key, hd.DENSITY) in tilemap._render_chunks
+
+
+def test_shade_runs_on_from_tile_to_tile_without_a_step() -> None:
+    """Neighbours share their corners' shades, so they must also meet in the same gray."""
+    for size in (16, 32):
+        left, right = dressing.gradient((100, 96, 100, 96), size), dressing.gradient((96, 88, 96, 88), size)
+        assert left.get_at((0, 5))[0] == 255  # as bright as the unshaded tile before it
+        assert left.get_at((size - 1, 5)) == right.get_at((0, 5))
 
 
 def test_shade_gradients_of_both_sizes_live_side_by_side() -> None:

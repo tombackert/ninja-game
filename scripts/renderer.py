@@ -474,8 +474,11 @@ class Renderer:
         """The background image (its HD `twin`) over the whole of the GPU frame."""
         src = game.assets["background"]
         if self._bg_view is None or self._bg_view_src is not src:
-            view = src.subsurface((0, 0, min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H))).copy()
+            w, h = min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H)
+            view = src.subsurface((0, 0, w, h)).copy()
             view.set_colorkey(None)
+            k = hd.DENSITY
+            hd.derive(view, src, lambda art: art.subsurface((0, 0, w * k, h * k)).copy(), once=True)
             self._bg_view, self._bg_view_src = view, src
         frame.draw_scaled(self._bg_view, (0, 0, *frame.get_size()), twin=twin)
 

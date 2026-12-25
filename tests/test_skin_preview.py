@@ -39,7 +39,7 @@ def test_stage_fills_its_rect_and_shows_the_ninja():
     surf.fill((1, 2, 3))
     preview.render_stage(surf, surf.get_rect(), held="gun.png")
     assert surf.get_at((0, 0)) != (1, 2, 3)  # sky reaches the corner
-    body = (38, 36, 58)  # the default ninja's suit, standing mid-stage
+    body = (48, 51, 88)  # the default ninja's suit, standing mid-stage
     assert any(surf.get_at((x, y))[:3] == body for x in range(STAGE[0] - 16, STAGE[0] + 16) for y in range(40, 80))
 
 

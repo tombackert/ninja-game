@@ -51,7 +51,7 @@ EXCLUDED_SFX = {"ambience.wav"}
 LOADING_ASSETS = {
     "loading_font.ttf": ROOT / "data" / "font.ttf",
     "loading_logo.png": ROOT / "data" / "images" / "logo.png",
-    # The default skin's run animation as one strip, which CSS steps through
+    # The default skin's run animation as one strip, which CSS steps through (tools/gen_figures.py)
     "loading_ninja.png": ROOT / "packaging" / "loading_ninja.png",
 }
 
@@ -94,7 +94,7 @@ def _ignore_pycache(_directory: str, names: list[str]) -> set[str]:
 
 def _make_favicon(dst: Path) -> bool:
     """Create a crisp 64x64 pixel-art ninja favicon for the browser tab."""
-    src = ROOT / "data" / "images" / "entities" / "player" / "default" / "idle" / "00.png"
+    src = ROOT / "data" / "images_hd" / "entities" / "player" / "default" / "idle" / "00.png"
     if not src.is_file():
         return False
     try:

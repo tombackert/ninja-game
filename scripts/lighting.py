@@ -133,106 +133,16 @@ def radial_glow(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Procedural pixel-art sprites for Cave torches/crystals & Deep-Sea crystals
-# ---------------------------------------------------------------------------
-
-_FIXTURE_PALETTE: Dict[str, Tuple[int, int, int]] = {
-    # Iron/wood torch post
-    "b": (76, 52, 36),  # dark wood
-    "w": (118, 82, 52),  # wood highlight
-    "i": (74, 80, 96),  # iron sconce
-    "I": (118, 126, 144),  # iron highlight
-    # Flame (matches hazards.py palette)
-    "o": (232, 106, 36),  # flame outer
-    "y": (252, 206, 84),  # flame inner
-    "f": (255, 246, 214),  # flame core
-    # Stone base
-    "s": (48, 48, 72),
-    "S": (72, 76, 104),
-}
-
-_TORCH_GRIDS: Tuple[List[str], ...] = (
-    [
-        "................",
-        "................",
-        "................",
-        ".......o........",
-        "......oyo.......",
-        "......oyfo......",
-        "......oyyo......",
-        "......iIIi......",
-        ".......ii.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        "......iwb.......",
-        "......iIIi......",
-        ".....sSSSSs.....",
-    ],
-    [
-        "................",
-        "................",
-        "........o.......",
-        ".......oo.......",
-        "......oyyo......",
-        "......ofyo......",
-        "......oyyo......",
-        "......iIIi......",
-        ".......ii.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        "......iwb.......",
-        "......iIIi......",
-        ".....sSSSSs.....",
-    ],
-    [
-        "................",
-        "................",
-        "................",
-        "......o.........",
-        "......oyoo......",
-        "......oyfo......",
-        "......oyyo......",
-        "......iIIi......",
-        ".......ii.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        ".......wb.......",
-        "......iwb.......",
-        "......iIIi......",
-        ".....sSSSSs.....",
-    ],
-)
-
 _FIXTURE_SPRITES: Optional[Dict[str, Tuple[pygame.Surface, ...]]] = None
 
 
-def _grid_surface(grid: List[str]) -> pygame.Surface:
-    h = len(grid)
-    w = len(grid[0])
-    surf = pygame.Surface((w, h))
-    surf.fill((0, 0, 0))
-    for y, row in enumerate(grid):
-        for x, ch in enumerate(row):
-            col = _FIXTURE_PALETTE.get(ch)
-            if col is not None:
-                surf.set_at((x, y), col)
-    surf.set_colorkey((0, 0, 0))
-    return surf
-
-
 def fixture_sprites() -> Dict[str, Tuple[pygame.Surface, ...]]:
-    """Lazy-built procedural pixel-art frames of the cave torch."""
+    """The frames of the cave torch (drawn by tools/gen_small_decor.py)."""
     global _FIXTURE_SPRITES
     if _FIXTURE_SPRITES is None:
-        _FIXTURE_SPRITES = {
-            "torch": tuple(_grid_surface(g) for g in _TORCH_GRIDS),
-        }
+        from scripts.asset_manager import AssetManager
+
+        _FIXTURE_SPRITES = {"torch": tuple(AssetManager.get().get_image_frames("tiles/torch"))}
     return _FIXTURE_SPRITES
 
 

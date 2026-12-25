@@ -2,7 +2,7 @@ import math
 
 import pygame
 
-from scripts import dust, item_fx
+from scripts import dust, hd, item_fx
 from scripts.combat_fx import emit_enemy_death_fx, white_silhouette
 from scripts.collectableManager import CollectableManager as cm
 from scripts.constants import (
@@ -261,14 +261,27 @@ class PhysicsEntity:
             box = img.get_bounding_rect()
             if not box.w or not box.h:
                 box = img.get_rect()
-            turned = pygame.transform.rotate(img.subsurface(box), -angle)  # nearest pixel: stays crisp
+            fine = hd.drawn_twin(img) if getattr(surf, "density", 1) != 1 else None
+            if fine is None:
+                turned = pygame.transform.rotate(img.subsurface(box), -angle)  # nearest pixel: stays crisp
+            else:
+                k = hd.DENSITY
+                part = pygame.transform.rotate(fine.subsurface((box.x * k, box.y * k, box.w * k, box.h * k)), -angle)
+                w, h = -(-part.get_width() // k), -(-part.get_height() // k)
+                turned = hd.DenseSurface((w * k, h * k), pygame.SRCALPHA)
+                turned.blit(part, ((w * k - part.get_width()) // 2, (h * k - part.get_height()) // 2))
+                x, y = x + box.centerx - w / 2, y + box.centery - h / 2
+                surf.blit(turned, (x, y))
+                return
             surf.blit(turned, (x + box.centerx - turned.get_width() / 2, y + box.centery - turned.get_height() / 2))
             return
         sx, sy = self.squash_scale() if scale is None else scale
         if sx != 1.0 or sy != 1.0:
             w, h = img.get_size()
             nw, nh = max(1, round(w * sx)), max(1, round(h * sy))
-            img = pygame.transform.scale(img, (nw, nh))
+            k = hd.DENSITY
+            scaled = pygame.transform.scale(img, (nw, nh))
+            img = hd.derive(scaled, img, lambda fine: pygame.transform.scale(fine, (nw * k, nh * k)))
             x += (w - nw) / 2
             y += h - nh
         surf.blit(img, (x, y))
@@ -282,12 +295,16 @@ _CONTENT_BOTTOMS: dict = {}
 _FLIPPED_X: dict = {}
 
 
+def _mirror(img: pygame.Surface) -> pygame.Surface:
+    return pygame.transform.flip(img, True, False)
+
+
 def flip_x(img: pygame.Surface) -> pygame.Surface:
     """Horizontally flipped copy of `img` (cached; holds `img` to keep its id alive)."""
     key = id(img)
     hit = _FLIPPED_X.get(key)
     if hit is None or hit[0] is not img:
-        hit = _FLIPPED_X[key] = (img, pygame.transform.flip(img, True, False))
+        hit = _FLIPPED_X[key] = (img, hd.derive(_mirror(img), img, _mirror))
     return hit[1]
 
 
@@ -309,12 +326,16 @@ def afterimage(img: pygame.Surface, alpha: int) -> pygame.Surface:
     key = (id(img), alpha)
     out = _AFTERIMAGES.get(key)
     if out is None:
-        rgba = pygame.Surface(img.get_size(), pygame.SRCALPHA)
-        rgba.blit(img, (0, 0))  # the colorkey leaves the rest clear
         size = (round(img.get_width() * DASH_STRETCH[0]), round(img.get_height() * DASH_STRETCH[1]))
-        out = pygame.transform.scale(rgba, size)
-        out.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-        _AFTERIMAGES[key] = out
+
+        def ghost(picture: pygame.Surface, k: int = hd.DENSITY) -> pygame.Surface:
+            rgba = pygame.Surface(picture.get_size(), pygame.SRCALPHA)
+            rgba.blit(picture, (0, 0))  # the colorkey leaves the rest clear
+            made = pygame.transform.scale(rgba, (size[0] * k, size[1] * k))
+            made.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            return made
+
+        out = _AFTERIMAGES[key] = hd.derive(ghost(img, 1), img, ghost)
     return out
 
 
@@ -1394,7 +1415,7 @@ class Player(PhysicsEntity):
             self.game.particles.append(
                 Particle(
                     self.game,
-                    "particle",
+                    "drop",
                     self.rect().midtop,
                     velocity=[math.cos(angle) * speed, math.sin(angle) * speed],
                     frame=rng.randint(0, 7),

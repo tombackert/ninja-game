@@ -401,11 +401,20 @@ def _hero_sprite(player, scale, density: int) -> pygame.Surface:
     r = player.rect()
     blinking = player.invulnerable
     player.invulnerable = 0  # (no blinking)
-    sprite = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
-    player.render(sprite, offset=(r.x - pad, r.y - pad))
+    size = (r.w + 2 * pad, r.h + 2 * pad)
+    ctx = gpu_renderer.context() if density != 1 else None
+    if ctx is None:
+        sprite = pygame.Surface(size, pygame.SRCALPHA)
+        player.render(sprite, offset=(r.x - pad, r.y - pad))
+        if density != 1:
+            sprite = hd.twin(sprite)
+    else:  # drawn by the GPU as in the level, with the same twins
+        target = ctx.target_surface("hero", size, density)
+        target.fill((0, 0, 0, 0))
+        player.render(target, offset=(r.x - pad, r.y - pad))
+        sprite = target.to_surface(pygame.Surface((size[0] * density, size[1] * density), pygame.SRCALPHA))
+        ctx.release(["hero"])
     player.invulnerable = blinking
-    if density != 1:
-        sprite = hd.twin(sprite)
     outline = sprite.copy()
     outline.fill((0, 0, 0, 127), special_flags=pygame.BLEND_RGBA_SUB)
     outline = pygame.transform.solid_overlay(outline, (0, 0, 0, 180))

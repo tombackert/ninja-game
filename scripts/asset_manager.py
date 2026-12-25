@@ -31,6 +31,7 @@ from typing import Any, Callable, Deque, Dict, Iterator, List, Set, Tuple
 
 import pygame
 
+from scripts import hd
 from scripts.utils import BASE_IMG_PATH, Animation, frame_order
 
 IMG_ROOT = BASE_IMG_PATH  # 'data/images/'
@@ -140,6 +141,7 @@ class AssetManager:
                 raw = opaque
             raw.set_colorkey((0, 0, 0))
             surf = raw
+            hd.drawn(surf, rel_path)
             self._images[rel_path] = surf
         return surf
 
@@ -154,6 +156,7 @@ class AssetManager:
                 raw.set_colorkey((0, 0, 0))
             rgba.blit(raw, (0, 0))
             surf = rgba
+            hd.drawn(surf, rel_path)
             self._images_alpha[rel_path] = surf
         return surf
 
@@ -394,20 +397,19 @@ def schedule_menu_preload(
         rel_dir = t if "/" in t else f"tiles/{t}"
         am.enqueue_preload(f"frames:{rel_dir}", partial(am.get_image_frames, rel_dir))
 
-    from scripts import deep_detail, dressing, living_decor
-    from scripts.tilemap import AUTOTILE_TILES, Tilemap
+    from scripts import deep_detail, dressing, ground, living_decor
 
     for world in worlds_to_warm:
         for name, task in living_decor.preload_tasks(world):
             am.enqueue_preload(name, task)
 
     for t in ordered_tiles:
-        if t in AUTOTILE_TILES:
-            am.enqueue_preload(f"tile_detail:{t}", partial(Tilemap.preload_tile_detail, t))
         if t in dressing.DECOR_TOP:
             am.enqueue_preload(f"dressing:{t}", partial(dressing.sprites_for, t))
         if t in deep_detail.CATALOG:
             am.enqueue_preload(f"deep_detail:{t}", partial(deep_detail.sprites_for, t))
+        if t in ground.KINDS:
+            am.enqueue_preload(f"ground:{t}", partial(ground.sheets, t, hd.DENSITY if settings.hd_graphics else 1))
 
     # 7. Additional enemy kinds (low priority)
     from scripts.enemy_kinds import KINDS

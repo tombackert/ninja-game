@@ -153,10 +153,20 @@ def _mix(a, b, t: float) -> tuple:
 
 def _translucent(img: pygame.Surface, alpha: int) -> pygame.Surface:
     """Colorkeyed asset -> per-pixel alpha copy at `alpha` (fast to blend)."""
-    out = pygame.Surface(img.get_size(), pygame.SRCALPHA)
-    out.blit(img, (0, 0))
-    out.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-    return out
+    return _tiled(img, img.get_width(), alpha)
+
+
+def _tiled(img: pygame.Surface, width: int, alpha: int) -> pygame.Surface:
+    """A row of `img`, `width` game pixels wide, at `alpha`."""
+
+    def lay(picture: pygame.Surface, k: int = hd.DENSITY) -> pygame.Surface:
+        out = pygame.Surface((width * k, picture.get_height()), pygame.SRCALPHA)
+        for x in range(0, width * k, picture.get_width()):
+            out.blit(picture, (x, 0))
+        out.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+        return out
+
+    return hd.derive(lay(img, 1), img, lay)
 
 
 def _streak(length: int, level: int, flow: int) -> pygame.Surface:
@@ -852,38 +862,32 @@ class WaterSurfaceWaves:
                 run.step()
 
 
-def _build_wave_caps() -> tuple[list[pygame.Surface], list[pygame.Surface]]:
-    """Pre-bake 4 animated phases of displaced wave crest columns (normal and whitecap peak)."""
-    normal: list[pygame.Surface] = []
-    peak: list[pygame.Surface] = []
-    for phase in range(4):
-        cap = pygame.Surface((WAVE_STEP, CREST_H), pygame.SRCALPHA)
-        for x in range(WAVE_STEP):
-            cap.set_at((x, 0), CREST_FOAM_COLOR + (SURFACE_ALPHA,))
-            if x == phase:
-                cap.set_at((x, 1), CREST_FOAM_COLOR + (236,))
+def _wave_cap(k: int, phase: int, high: bool) -> pygame.Surface:
+    """One column of a moving wave's crest at `k` pixels per game pixel: foam, then lighter and deeper water."""
+    cap = pygame.Surface((WAVE_STEP * k, CREST_H * k), pygame.SRCALPHA)
+    foam, mid = (1.5, 2.6) if high else (0.9, 1.9)
+    for x in range(WAVE_STEP * k):
+        roll = math.sin(((x + 0.5) / k + phase) * math.tau / WAVE_STEP)
+        for y in range(CREST_H * k):
+            down = (y + 0.5) / k
+            if down < foam + 0.6 * roll or y == 0:
+                color = CREST_FOAM_COLOR + (240,)
+            elif down < mid + 0.6 * roll:
+                color = CREST_MID_COLOR + (224,)
+            elif down < mid + 1.3 + 0.6 * roll:
+                color = CREST_LOW_COLOR + (180,)
             else:
-                cap.set_at((x, 1), CREST_MID_COLOR + (224,))
-            if (x + phase) % 4 < 2:
-                cap.set_at((x, 2), CREST_MID_COLOR + (200,))
-            else:
-                cap.set_at((x, 2), CREST_LOW_COLOR + (212,))
-            if (x + phase) % 2 == 0:
-                cap.set_at((x, 3), CREST_LOW_COLOR + (152,))
-        normal.append(cap)
+                continue
+            cap.set_at((x, y), color)
+    return cap
 
-        hi = pygame.Surface((WAVE_STEP, CREST_H), pygame.SRCALPHA)
-        for x in range(WAVE_STEP):
-            hi.set_at((x, 0), CREST_FOAM_COLOR + (246,))
-            if (x + phase) % 4 < 2:
-                hi.set_at((x, 1), CREST_FOAM_COLOR + (236,))
-            else:
-                hi.set_at((x, 1), CREST_MID_COLOR + (230,))
-            hi.set_at((x, 2), CREST_MID_COLOR + (216,))
-            if (x + phase) % 4 != 3:
-                hi.set_at((x, 3), CREST_LOW_COLOR + (175,))
-        peak.append(hi)
-    return normal, peak
+
+def _build_wave_caps() -> tuple[list[pygame.Surface], list[pygame.Surface]]:
+    """4 animated phases of displaced wave crest columns (normal and whitecap peak)."""
+    return (
+        [hd.painted(_wave_cap, phase, False) for phase in range(4)],
+        [hd.painted(_wave_cap, phase, True) for phase in range(4)],
+    )
 
 
 def _build_drop_sprites() -> dict[tuple[int, int, int], pygame.Surface]:
@@ -1058,14 +1062,7 @@ class WaterRenderer:
                 body.fill(WATER_COLOR + (round(SHALLOW_ALPHA + (DEEP_ALPHA - SHALLOW_ALPHA) * t),), (0, y, w, 1))
             back.fill(_DEEP_BACK_RGBA, (0, grad_h, w, _DEEP_EXTRA_H))
             body.fill(_DEEP_BODY_RGBA, (0, grad_h, w, _DEEP_EXTRA_H))
-            crest = []
-            for frame in crest_frames:
-                strip = pygame.Surface((w, frame.get_height()))
-                strip.fill((0, 0, 0))
-                for x in range(0, w, ts):
-                    strip.blit(frame, (x, 0))
-                strip.set_colorkey((0, 0, 0))
-                crest.append(_translucent(strip, SURFACE_ALPHA))
+            crest = [_tiled(frame, w, SURFACE_ALPHA) for frame in crest_frames]
             wave_caps_normal, wave_caps_peak = _build_wave_caps()
             drop_sprites = _build_drop_sprites()
             streaks = {

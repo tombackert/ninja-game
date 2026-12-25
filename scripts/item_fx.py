@@ -16,6 +16,8 @@ import os
 
 import pygame
 
+from scripts import hd
+
 IMG_DIR = "data/images"
 
 # Weapon in the hand: sprite and the pixel of it the hand holds
@@ -55,23 +57,45 @@ def image(rel: str, flip: bool = False) -> pygame.Surface:
     img = _cache.get(key)
     if img is None:
         if flip:
-            img = pygame.transform.flip(image(rel), True, False)
+            plain = image(rel)
+            img = pygame.transform.flip(plain, True, False)
+            hd.derive(img, plain, lambda fine: pygame.transform.flip(fine, True, False))
         else:
             img = pygame.image.load(os.path.join(IMG_DIR, rel))
             img.set_colorkey((0, 0, 0))
+            hd.drawn(img, rel)
         _cache[key] = img
     return img
+
+
+def turned(img: pygame.Surface, angle: float) -> pygame.Surface:
+    """`img` turned `angle` degrees counter-clockwise about its middle."""
+    out = pygame.transform.rotate(img, angle)
+
+    def fine(picture: pygame.Surface) -> pygame.Surface:
+        big = pygame.transform.rotate(picture, angle)
+        exact = pygame.Surface((out.get_width() * hd.DENSITY, out.get_height() * hd.DENSITY), pygame.SRCALPHA)
+        exact.blit(big, big.get_rect(center=exact.get_rect().center))
+        return exact
+
+    return hd.derive(out, img, fine)
 
 
 def _alpha(img: pygame.Surface, alpha: int) -> pygame.Surface:
     key = ("alpha", id(img), alpha)
     out = _cache.get(key)
     if out is None:
-        out = img.copy()
-        out.set_alpha(alpha)
+        out = _faded(img, alpha)
+        hd.derive(out, img, lambda fine: _faded(fine, alpha))
         _cache[key] = (img, out)  # keep img alive: its id stays unique
         return out
     return out[1]
+
+
+def _faded(img: pygame.Surface, alpha: int) -> pygame.Surface:
+    out = img.copy()
+    out.set_alpha(alpha)
+    return out
 
 
 def blit_pivot(surf, img, pivot, at, angle: float = 0.0) -> None:
@@ -80,11 +104,10 @@ def blit_pivot(surf, img, pivot, at, angle: float = 0.0) -> None:
     if not angle:
         surf.blit(img, (round(at[0] - pivot[0]), round(at[1] - pivot[1])))
         return
-    turned = pygame.transform.rotate(img, angle)
+    leaning = turned(img, angle)
     v = pygame.Vector2(pivot[0] + 0.5 - img.get_width() / 2, pivot[1] + 0.5 - img.get_height() / 2)
     v = v.rotate(-angle)
-    rect = turned.get_rect(center=(round(at[0] - v.x), round(at[1] - v.y)))
-    surf.blit(turned, rect)
+    surf.blit(leaning, leaning.get_rect(center=(round(at[0] - v.x), round(at[1] - v.y))))
 
 
 def hand(rect: pygame.Rect, flip: bool) -> tuple[int, int]:
@@ -334,10 +357,9 @@ def star_image(angle: int, ghost: bool = False) -> pygame.Surface:
     key = ("star", angle, ghost)
     img = _cache.get(key)
     if img is None:
-        img = pygame.transform.rotate(image("star.png"), angle)
+        img = turned(image("star.png"), angle)
         if ghost:
-            img = img.copy()
-            img.set_alpha(80)
+            img = _alpha(img, 80)
         _cache[key] = img
     return img
 
@@ -353,6 +375,13 @@ def boots_overlay(frame: pygame.Surface) -> pygame.Surface:
     hit = _cache.get(key)
     if hit is not None:
         return hit[1]
+    out = hd.derive(_boots(frame, 1), frame, lambda fine: _boots(fine, hd.DENSITY))
+    _cache[key] = (frame, out)
+    return out
+
+
+def _boots(frame: pygame.Surface, k: int) -> pygame.Surface:
+    """The boots over `frame`, which has `k` pixels per game pixel."""
     w, h = frame.get_size()
     out = pygame.Surface((w, h), pygame.SRCALPHA)
     colorkey = frame.get_colorkey()
@@ -364,13 +393,12 @@ def boots_overlay(frame: pygame.Surface) -> pygame.Surface:
     bottoms = [max((y for y in range(h) if solid(x, y)), default=-1) for x in range(w)]
     low = max(bottoms)
     for x, bottom in enumerate(bottoms):
-        if bottom < low - 4:  # not a leg (hair, scarf, a tail end)
+        if bottom < low - 4 * k:  # not a leg (hair, scarf, a tail end)
             continue
-        for depth, part in ((0, "sole"), (1, "shaft"), (2, "cuff")):
+        for depth in range(3 * k):
             y = bottom - depth
             if y >= 0 and solid(x, y):
-                out.set_at((x, y), BOOT[part] + (255,))
-    _cache[key] = (frame, out)
+                out.set_at((x, y), BOOT[("sole", "shaft", "cuff")[depth // k]] + (255,))
     return out
 
 
