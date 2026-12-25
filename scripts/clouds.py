@@ -4,11 +4,13 @@ import weakref
 import pygame
 
 from scripts import gpu_renderer, hd
+from scripts.asset_manager import AssetManager
 
 
 class Cloud:
-    def __init__(self, pos, img, speed, depth):
+    def __init__(self, pos, shape, img, speed, depth):
         self.pos = list(pos)
+        self.shape = shape  # which of the pictures `img` is
         self.img = img
         self.speed = speed
         self.depth = depth
@@ -35,10 +37,13 @@ class Clouds:
         self._sized: weakref.WeakKeyDictionary[pygame.Surface, pygame.Surface] = weakref.WeakKeyDictionary()
 
         for _i in range(count):
+            pos = (random.random() * 99999, random.random() * 99999)
+            shape = random.choice(range(len(cloud_images)))
             self.clouds.append(
                 Cloud(
-                    (random.random() * 99999, random.random() * 99999),
-                    random.choice(cloud_images),
+                    pos,
+                    shape,
+                    cloud_images[shape],
                     random.random() * 0.05 + 0.05,
                     random.random() * 0.6 + 0.2,
                 )
@@ -46,6 +51,14 @@ class Clouds:
 
         # sorting the clouds so front ones moving slower
         self.clouds.sort(key=lambda x: x.depth)
+
+    def set_world(self, world):
+        """In the colors of the sky of `world` (data/images/clouds-<world>, or the plain ones)."""
+        am = AssetManager.get()
+        folder = f"clouds-{world}"
+        images = am.get_image_frames(folder if am.has_image_dir(folder) else "clouds")
+        for cloud in self.clouds:
+            cloud.img = images[cloud.shape]
 
     def update(self):
         for cloud in self.clouds:
@@ -76,8 +89,11 @@ class Clouds:
         """The HD twin of `img` filtered to `size` window pixels, premultiplied."""
         hit = self._sized.get(img)
         if hit is None or hit.get_size() != size:
-            rgba = pygame.Surface(img.get_size(), pygame.SRCALPHA)
-            rgba.blit(img, (0, 0))  # the colorkey leaves the rest clear
-            big = pygame.transform.scale(hd.twin(rgba), (size[0] * 2, size[1] * 2))
+            fine = hd.drawn_twin(img)
+            if fine is None:
+                rgba = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+                rgba.blit(img, (0, 0))  # the colorkey leaves the rest clear
+                fine = hd.twin(rgba)
+            big = pygame.transform.scale(fine, (size[0] * 2, size[1] * 2))
             hit = self._sized[img] = pygame.transform.smoothscale(big.premul_alpha(), size)
         return hit
