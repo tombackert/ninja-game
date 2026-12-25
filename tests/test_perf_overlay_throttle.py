@@ -7,7 +7,7 @@ def test_perf_overlay_throttling(monkeypatch):
     pygame.display.init()
     pygame.font.init()
     # Monkeypatch get_font to avoid relying on external font file in test env
-    UI.get_font = staticmethod(lambda size: pygame.font.SysFont(None, size))  # type: ignore
+    monkeypatch.setattr(UI, "get_font", staticmethod(lambda size: pygame.font.SysFont(None, size)))
     # Ensure clean cache state
     UI._perf_overlay_frame = 0
     UI._perf_overlay_cache = None
