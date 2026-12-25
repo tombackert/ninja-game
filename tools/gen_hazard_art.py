@@ -1,4 +1,4 @@
-"""Art of the level hazards, moving elements, item blocks and coins, at two pixel densities.
+"""Art of the level hazards, moving elements and item blocks, at two pixel densities.
 
 Drawn with the limbs, shapes and light of the figures (tools/gen_figures.py), at two
 pixels per game pixel for HD graphics (data/images_hd) and at one (data/images):
@@ -13,9 +13,7 @@ pixels per game pixel for HD graphics (data/images_hd) and at one (data/images):
     tiles/spring/0-3.png               editor icons: up, down, left, right spring (16x16)
     tiles/spring_anim/0-11.png         4 facings x 3 states (rest, compressed, extended) (16x16)
     tiles/item_block/0-1.png           item block: full, and opened (16x16)
-    collectables/coin/0-9.png          a coin turning once (12x12)
-    gear/coin/0.png                    the coin on the HUD (9x9)
-    tiles/collectables/{coin,heart}/0.png   their editor icons (16x16)
+    tiles/collectables/heart/0.png     the editor's heart (16x16)
 
 Whatever way a hazard faces, the light comes from above and in front.
 
@@ -306,44 +304,7 @@ def item_block(spent: bool) -> Draw:
     return draw
 
 
-# --- coin ------------------------------------------------------------------------------------
-
-
-def coin(step: float, size: float = 24.0) -> Draw:
-    def draw(c: Canvas) -> None:
-        """A round brass coin with a square hole, turning about its upright axis."""
-        mid, radius = (size - 1) / 2, size / 2 - 1.2
-        turn = math.pi * step
-        wide = abs(math.cos(turn))
-        thick = 2.3 * abs(math.sin(turn))
-        side = 1 if math.sin(turn) * math.cos(turn) >= 0 else -1
-        half = max(radius * wide, 0.8)
-        dy = c.y - mid
-
-        def oval(x: float, r: float) -> np.ndarray:
-            return np.hypot((c.x - x) / max(half * r / radius, 0.5), dy / r)
-
-        # The edge: the band between the two faces
-        back, front = mid - side * thick / 2, mid + side * thick / 2
-        lo, hi = min(back, front), max(back, front)
-        reach = np.sqrt(np.clip(1 - (dy / radius) ** 2, 0, 1)) * half
-        edge = (np.abs(dy) <= radius) & (c.x >= lo - reach) & (c.x <= hi + reach)
-        c.put(edge, 0.34 - 0.2 * np.sin(dy / radius * 1.4) + 0.1 * (np.mod(np.floor(dy), 2) == 0), GOLD)
-        d = oval(front, radius)
-        lean = ((c.x - front) / half * 0.42 - dy / radius * 0.91) if wide > 0.12 else -dy / radius
-        c.put(d <= 1, 0.72 + 0.2 * lean, GOLD)
-        c.put(d <= 1 - 2.2 / radius, 0.52 - 0.14 * lean, GOLD)
-        if wide > 0.3:
-            gleam = (c.x - front) / half + dy / radius * 0.5 + math.cos(turn) * 0.9
-            c.put((d <= 1 - 2.2 / radius) & (np.abs(gleam) < 0.2), np.full(c.x.shape, 0.75), GOLD)
-            hole = 0.26 * size / 2
-            rim = (np.abs(c.x - front) <= (hole + 1.3) * wide) & (np.abs(dy) <= hole + 1.3)
-            c.put(rim, 0.6 + 0.3 * lean, GOLD)
-            c.put((np.abs(c.x - front) <= hole * wide) & (np.abs(dy) <= hole), np.full(c.x.shape, 0.0), rgb("4a2430"))
-        # One dark pixel around it: a coin must read on every ground
-        outline(c)
-
-    return draw
+# --- heart -----------------------------------------------------------------------------------
 
 
 def outline(c: Canvas, color=(58, 28, 34)) -> None:
@@ -385,10 +346,7 @@ def art(scale: float) -> dict[str, list[Image.Image]]:
         "tiles/spring": [tile(spring(0), scale, t) for t in TURNS],
         "tiles/spring_anim": [tile(spring(s), scale, t) for t in TURNS for s in range(3)],
         "tiles/item_block": [tile(item_block(k), scale) for k in (False, True)],
-        "tiles/collectables/coin": [tile(coin(0.0, 28), scale, 0.0, 28, 28)],
         "tiles/collectables/heart": [tile(lambda c: heart_at(c, 15.5, 14.5, 2.2), scale)],
-        "gear/coin": [tile(coin(0.0, 18), scale, 0.0, 18, 18)],
-        "collectables/coin": [tile(coin(i / 10), scale, 0.0, 24, 24) for i in range(10)],
     }
 
 

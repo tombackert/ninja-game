@@ -1,6 +1,6 @@
 """Pixel art generator for the store's weapons and gear.
 
-Player skins are drawn by tools/gen_skins.py, coins and item blocks by
+Player skins are drawn by tools/gen_skins.py, item blocks by
 tools/gen_hazard_art.py.
 
 The checkpoint banner (tiles/collectables/checkpoint, furled and hoisted)
