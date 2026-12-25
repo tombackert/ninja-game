@@ -18,6 +18,10 @@ ninja-game          # also: ninja-editor, ninja-server
 - It checks committed `HEAD` only; `--dirty` checks the working tree. `tools/ci.sh lint`, `test` or `online` runs one job.
 - It needs the exact Python in `.python-version`: `pyenv install "$(cat .python-version)"` if missing.
 
+## Story
+
+Read [docs/story.md](docs/story.md) before you write words a player reads or invent a level, a boss or a skin. It says what is fixed and what stays open on purpose.
+
 ## Git and PRs
 
 - Never commit to `main`. It accepts only PRs that are up to date with `main` and have green `lint` and `test`.

@@ -1,7 +1,9 @@
 """The story (scripts/story.py, scripts/states/story.py): pictures before chapter 1
-and after its boss, conversations in the fight, a line on every level card."""
+and after its boss, conversations in the fight, lines on the level cards."""
 
+import json
 import os
+from dataclasses import replace
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -10,18 +12,19 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
+from scripts import level_info as level_info_module  # noqa: E402
 from scripts import story  # noqa: E402
 from scripts.audio_service import AudioService  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
-from scripts.level_info import level_info  # noqa: E402
+from scripts.level_info import chapters, level_info  # noqa: E402
 from scripts.localization import LocalizationService  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.states.base import State, StateManager  # noqa: E402
 from scripts.states.game import GameState  # noqa: E402
 from scripts.states.story import AFTER_LEVEL, FADE, SCENES, StoryState, next_level_state, opening_or  # noqa: E402
+from scripts.ui import UI  # noqa: E402
 
 BOSS_LEVEL = 42
-LEVELS = [name[:-5] for name in os.listdir("data/maps") if name[:-5].isdecimal()]
 
 
 def _words(key):
@@ -59,11 +62,31 @@ def test_every_page_has_its_pictures_and_words():
             _words(f"talk.{speaker}")
 
 
-def test_every_level_of_the_first_chapter_tells_a_part():
-    first = [level for level in map(int, LEVELS) if level_info(level).chapter == 1]
-    assert BOSS_LEVEL in first and len(first) == 11
-    for level in first:
-        _words(f"story.level_{level}")
+def test_every_world_tells_a_part_on_its_level_cards():
+    font = UI.get_font(8)
+    told = []
+    for chapter in chapters():
+        lines = [story.level_line(level) for level in chapter.level_ids]
+        assert lines[0], f"nothing is told on the way into {chapter.name}"
+        assert chapter.number > 1 or all(lines)
+        told += filter(None, lines)
+    assert story.level_line(BOSS_LEVEL) == _words("story.chapter_1.end")
+    assert story.level_line("calibration") == ""
+    assert all(font.size(line)[0] <= 500 for line in told)  # the card's dark band fades out beyond
+    # Every line is told: none is left over from a level that is gone
+    strings = json.load(open("data/strings.json", encoding="utf-8"))["en-US"]
+    assert sorted(told) == sorted(words for key, words in strings.items() if key.startswith("story.chapter_"))
+
+
+def test_the_story_keeps_its_order_when_levels_move(monkeypatch):
+    before = [story.level_line(level) for level in chapters()[0].level_ids]
+    first = chapters()[0]
+    ids = first.level_ids
+    monkeypatch.setattr(level_info_module, "_chapters_cache", list(level_info_module._chapters_cache))
+    moved = (ids[0], ids[3], ids[1], ids[2], *ids[4:])
+    monkeypatch.setattr(level_info_module, "_cache", {level: level_info(level) for level in moved})
+    level_info_module._chapters_cache[0] = replace(first, level_ids=moved)
+    assert [story.level_line(level) for level in moved] == before
 
 
 def test_the_opening_comes_once_before_the_first_chapter(monkeypatch):

@@ -17,13 +17,13 @@ python -m tools.campaign check                # every map listed once, every lis
 
 Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or hand-picked in its `PICKS`), so the finale stays unseen. Locked levels show it pixelated under a padlock.
 
-Levels 1-10 and 41 are hand-drawn maps without a written story; their names and settings here are proposals. Level 0 and levels 11-40 and 42 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
+Levels 1-10 and 41 are hand-drawn maps; their names and settings here are proposals. Level 0 and levels 11-40 and 42 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
 
 ## The Story in Short
 
-The Wind Clan guarded the Dragon Scroll in a shrine over the clouds, until the Red Clan came with fire and took it. Only the youngest ninja is left and follows the trail across the Sky Islands to the last shrine, whose guardian, the Gatekeeper, the thieves have bent to their will with a seal. Freed from it, the oni opens the gate to the caves: the scroll was carried down there. The game tells this much itself, in pictures, on the level cards and in the fight (`scripts/story.py`); the later chapters do not tell their part yet.
+The youngest and last ninja of the Wind Clan follows the stolen Dragon Scroll down the Dragon Road, through every world, and does not stay alone on the way. What is fixed in this story, what stays open on purpose, and who the guardians and the skins are: [story.md](story.md).
 
-A ninja sets out from the floating islands over the clouds, finds the way down into the caves beneath them and, from there, travels to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. The road then leads under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie.
+The road starts on the floating islands over the clouds and leads down into the caves beneath them and, from there, to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. Then it goes under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie.
 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
