@@ -319,12 +319,17 @@ KINDS = {"mixed": MixedBoss, "unruled": UnruledBoss, "free": FreeBoss, "paced": 
 
 
 def trial_state(kind: str):
-    """The game at the gate of the hall, for `ninja-game --boss <kind>`."""
+    """The game at the gate of the hall, for `ninja-game --boss <kind>`. It saves
+    nothing: best times, coins, unlocked levels, replays and the death log stay as they are."""
+    from scripts import save_file
     from scripts.states.game import GameState
 
     os.environ["NINJA_BOSS"] = kind
+    save_file.write = lambda *args, **kwargs: True
     state = GameState(level=LEVEL)
     game = state.game
+    game.replay.commit_run = lambda *args, **kwargs: None
+    game.death_log = None
     game.player.pos[:] = list(game.checkpoints[0].respawn)
     return state
 

@@ -3,8 +3,9 @@
 import numpy as np
 import pytest
 
+from scripts import save_file
 from scripts.boss import Boss
-from scripts.boss_policy import CHARGE_EVERY, CHOICES, KINDS, observe, trial_boss
+from scripts.boss_policy import CHARGE_EVERY, CHOICES, KINDS, observe, trial_boss, trial_state
 from tools.rl.boss.fight import game, play
 from tools.rl.boss.ninjas import make
 
@@ -29,6 +30,17 @@ def test_without_asking_for_a_trial_the_scripted_boss_stands_there(monkeypatch):
 def test_a_trained_boss_fights_to_the_end(kind):
     result = play(kind, make("good", 3), seed=3)
     assert result["win"] or result["lives"] == 0
+
+
+def test_a_trial_starts_at_the_gate_and_saves_nothing(monkeypatch, tmp_path):
+    monkeypatch.setenv("NINJA_BOSS", "")
+    monkeypatch.setattr(save_file, "write", save_file.write)  # (put back after the test)
+    state = trial_state("mixed")
+    assert type(state.game.boss) is KINDS["mixed"]
+    state.update(1 / 60)
+    assert state.game.player.checkpoints_reached  # after a game over the fight goes on from here
+    path = tmp_path / "best_times.json"
+    assert save_file.write(str(path), {"42": 1}) and not path.exists()
 
 
 def test_the_same_seed_plays_the_same_fight():
