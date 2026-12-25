@@ -51,7 +51,8 @@ from typing import Dict, List, Optional, Tuple
 
 import pygame
 
-from scripts import gpu_renderer, hd, web_runtime
+from scripts import gpu_renderer, hd, ruins, web_runtime
+from scripts.settings import settings
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -424,6 +425,18 @@ class Atmosphere:
         self._arch = None
         self._foliage = None
         self._living = None
+
+    def read_fine_art(self, background: pygame.Surface) -> None:
+        """Read the big fine pictures while the level loads: in the first drawn frame,
+        with everything else that is new to the GPU, they would make a long one."""
+        if not (gpu_renderer.active() and settings.hd_graphics):
+            return
+        self._ensure()
+        hd.twin(background)
+        for layer in self._layers or ():
+            hd.twin(layer.part)
+        if self.world in ruins.WORLDS:
+            hd.twin(ruins.sheet_of(self.world))
 
     # -- setup (lazy: the first rendered frame) --------------------------------
 

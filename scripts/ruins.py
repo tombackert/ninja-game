@@ -54,13 +54,18 @@ CELLS, SHEET = _cells()
 _SHEETS: Dict[str, pygame.Surface] = {}
 
 
-def _put(surf: pygame.Surface, world: str, name: str, x: int, y: int, k: int, rows: Tuple[int, int] = (0, 0)) -> None:
-    """Blit piece `name` (or `rows`: from, count) with its top left at (x, y), in game pixels."""
+def sheet_of(world: str) -> pygame.Surface:
     sheet = _SHEETS.get(world)
     if sheet is None:
         from scripts.asset_manager import AssetManager
 
         sheet = _SHEETS[world] = AssetManager.get().get_image_alpha(f"ruins/{world}.png")
+    return sheet
+
+
+def _put(surf: pygame.Surface, world: str, name: str, x: int, y: int, k: int, rows: Tuple[int, int] = (0, 0)) -> None:
+    """Blit piece `name` (or `rows`: from, count) with its top left at (x, y), in game pixels."""
+    sheet = sheet_of(world)
     cell = CELLS[name]
     skip, high = rows if rows[1] else (0, cell.h)
     area = (cell.x * k, (cell.y + skip) * k, cell.w * k, high * k)

@@ -689,6 +689,8 @@ def write(image: Image.Image, root: str, rel: str) -> None:
         flat = Image.new("RGBA", image.size, (0, 0, 0, 255))
         flat.alpha_composite(image)
         image = flat.convert("RGB")
+    elif image.mode == "RGBA" and image.getextrema()[3][0] == 255:  # opaque: quicker to read and to draw
+        image = image.convert("RGB")
     image.save(path, optimize=True)
 
 

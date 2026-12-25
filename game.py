@@ -266,6 +266,7 @@ class Game:
             # The world's parallax layers, ambient particles and light
             # (render-only; built on the first drawn frame)
             self.atmosphere = Atmosphere(background)
+            self.atmosphere.read_fine_art(self.assets["background"])
             self.clouds.set_world(self.atmosphere.world)
 
         # Extract flags

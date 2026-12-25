@@ -56,8 +56,9 @@ def drawn(art: pygame.Surface, rel_path: str) -> None:
 
 def _load(path: str) -> pygame.Surface:
     raw = pygame.image.load(path)
-    clear = raw.get_flags() & pygame.SRCALPHA or raw.get_colorkey() is not None
-    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA if clear else 0, 32)
+    if raw.get_colorkey() is None:
+        return raw.convert(32, raw.get_flags() & pygame.SRCALPHA)
+    out = pygame.Surface(raw.get_size(), pygame.SRCALPHA, 32)
     out.blit(raw, (0, 0))
     return out
 
