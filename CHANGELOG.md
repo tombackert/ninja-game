@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Which version you play:** The title menu now shows the version number, small in the bottom left corner.
+
 ## [v3.7.1](docs/release-notes/v3.7.1.md) — 2026-12-26
 
 - **A closer view:** Camera Zoom in the options has a third step, "Closer". The ninja and the world are about a third bigger, which helps most on a phone. The default stays as it was.
