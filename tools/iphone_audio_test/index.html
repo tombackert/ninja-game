@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio-Test</title>
+<style>
+body { margin: 0; padding: 24px 20px; background: #0a0f1c; color: #e8edf7; font: 17px/1.5 -apple-system, system-ui, sans-serif; }
+main { max-width: 520px; margin: auto; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+p { margin: 0 0 14px; }
+a, button { display: block; width: 100%; box-sizing: border-box; margin: 12px 0; padding: 16px; border: 0; border-radius: 12px; background: #24314f; color: inherit; font: inherit; font-weight: 600; text-align: center; text-decoration: none; }
+.main { background: #7ae0ff; color: #0a0f1c; }
+#ask { display: none; }
+</style>
+<script src="hook.js"></script>
+</head>
+<body>
+<main>
+<h1 id="head"></h1>
+<p id="text"></p>
+<button id="start" class="main" disabled></button>
+<div id="ask">
+<p>Musik läuft? Dann wisch jetzt zum Home-Bildschirm, schau auf die Notch und komm hierher zurück.</p>
+<button data-answer="ja">Notch zeigt Audio</button>
+<button data-answer="nein">Notch ist leer</button>
+<button data-answer="stumm">Ich höre keine Musik</button>
+</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const n = Number(new URLSearchParams(location.search).get("n") || 0);
+const NAMES = ["", "Musik wie in 3.7.4", "Musik und Effekt-Kanal des Spiels", "dazu ein geladener, stummer Clip", "Musik als „ambient“ angemeldet", "Das echte Spiel 3.7.4", "Musik auf die alte Art"];
+document.title = n ? "Test " + n : "Audio-Test";
+$("head").textContent = n > 6 ? "Fertig, danke!" : n ? "Test " + n + " von 6" : "Audio-Test";
+let ctx, element;
+const file = fetch("music_menu.ogg").then((r) => r.arrayBuffer()); // asked for early: a tap allows sound only at once
+let songUrl;
+file.then((bytes) => { songUrl = URL.createObjectURL(new Blob([bytes])); if ($("start")) $("start").disabled = false; });
+
+async function music(target) {
+    target.resume();
+    const buffer = await target.decodeAudioData((await file).slice(0));
+    const source = target.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(target.destination);
+    source.start();
+    report("music started", buffer.duration, target.state);
+}
+
+function clip(seconds) { // a silent WAV file
+    const rate = 22050, size = Math.round(seconds * rate) * 2, view = new DataView(new ArrayBuffer(44 + size));
+    const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    text(0, "RIFF"); view.setUint32(4, 36 + size, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, size, true);
+    return URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+}
+
+const TESTS = {
+    async 1() { ctx = new AudioContext(); await music(ctx); },
+    async 2() {
+        const effects = new AudioContext(), node = effects.createScriptProcessor(1024, 0, 2); // as SDL plays the effects
+        node.onaudioprocess = (e) => { for (let c = 0; c < 2; c++) e.outputBuffer.getChannelData(c).fill(0); };
+        node.connect(effects.destination);
+        window.keep = node;
+        effects.resume();
+        ctx = new AudioContext(); await music(ctx);
+        document.addEventListener("visibilitychange", () => (document.hidden ? effects.suspend() : effects.resume()));
+    },
+    async 3() { element = new Audio(); element.src = clip(0.686712); await TESTS[2](); }, // as Emscripten preloads one
+    async 4() { if (navigator.audioSession) navigator.audioSession.type = "ambient"; await TESTS[2](); },
+    async 6() { element = new Audio(songUrl); element.loop = true; await element.play(); },
+};
+document.addEventListener("visibilitychange", () => { // as the game does it
+    if (ctx) document.hidden ? ctx.suspend() : ctx.resume();
+    if (n === 6 && element) document.hidden ? element.pause() : element.play();
+});
+
+if (!n) {
+    $("text").textContent = "Sechs kurze Tests, zusammen etwa drei Minuten. Bitte vorher das iPhone neu starten, damit die Notch leer ist, und den Stummmodus ausschalten.";
+    $("start").textContent = "Los geht's";
+    $("start").onclick = () => { location.href = "?n=1"; };
+} else if (n > 6) {
+    $("text").textContent = "Die Ergebnisse sind schon angekommen. Du kannst Safari schließen.";
+    $("start").remove();
+    report("DONE");
+} else {
+    $("text").textContent = NAMES[n];
+    $("start").textContent = n === 5 ? "Spiel öffnen" : "Musik starten";
+    if (n === 5) {
+        $("text").textContent = "Das echte Spiel 3.7.4. Warte im Hauptmenü auf die Musik, wisch zum Home-Bildschirm und schau auf die Notch. Geh dann in Safari mit „Zurück“ wieder hierher.";
+        $("ask").style.display = "block";
+        $("ask").querySelector("p").textContent = "Wieder zurück? Was hat die Notch gezeigt?";
+    }
+    $("start").onclick = async () => {
+        if (n === 5) { location.href = "/play/"; return; }
+        $("start").style.display = "none";
+        $("ask").style.display = "block";
+        try { await TESTS[n](); } catch (e) { report("FAILED", String(e)); }
+    };
+    for (const b of document.querySelectorAll("[data-answer]")) {
+        b.onclick = () => {
+            report("ANSWER test", n, NAMES[n], "=", b.dataset.answer);
+            reportState("answered");
+            setTimeout(() => { location.href = "?n=" + (n + 1); }, 300);
+        };
+    }
+}
+</script>
+</body>
+</html>
