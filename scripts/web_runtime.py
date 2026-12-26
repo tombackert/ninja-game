@@ -289,8 +289,8 @@ _REFRESH_PAGE = r"""(async () => {
 def refresh_page() -> bool:
     """Load the page anew if it is from another release than the game (web only).
 
-    An iPhone keeps the page of a Home Screen icon and starts it again after an update,
-    around the new game: v3.7.4 ran in the page of v3.7.3 and lacked its half of the fixes.
+    The browser caches the page and the game apart, so after an update the new game can start
+    in the page of the last release, which lacks its half of the changes.
     Returns whether the page is another one.
     """
     win = _browser_window()
