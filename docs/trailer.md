@@ -25,6 +25,8 @@ python tools/trailer.py --levels
 python tools/trailer.py --itch
 ```
 
+The pictures have HD graphics, as players see the game, and are drawn by the GPU renderer: every render process opens a window. On a Linux machine without a screen, put `xvfb-run -a -s "-screen 0 1920x1080x24"` in front (on four cores and without a real GPU the full trailer takes about 12 minutes, the teaser about 4 minutes). `--sd` renders without HD graphics on the software renderer.
+
 ### Generated Assets (`docs/media/`)
 
 | File | Cut | Purpose |
@@ -108,28 +110,30 @@ python tools/trailer.py --itch
 | 21 | 4 | `L7` (`dev @ 865`) | `CLOSE`, `follow`, `skin=3`, `Rifle`, `fire=(35,)` | `ARMORY / RIFLE` | Verified rifle burst kill |
 | 22 | 4 | `L13` (`plan @ 754`) | `CLOSE`, `follow`, `skin=6`, `Gun`, `Shield`, `fire=(45,)` | `ARMORY / GUN` | Verified gun kill |
 
-### Act 5: Campaign Biomes, Ghost Race & Online Multiplayer (Bars 32–41 · 38 Beats)
+### Act 5: Campaign Biomes, First Boss, Ghost Race & Online Multiplayer (Bars 32–44 · 50 Beats)
 
 | # | Beats | Shot | Camera & Config | Overlay (Bottom Bar) |
 |---|---|---|---|---|
 | 23 | 4 | `L9` (`dev @ 1800`) | `CLOSE`, `follow` | `CAMPAIGN / ROOT CAVES` *(red-earth & green-vine labyrinth)* |
 | 24 | 4 | `L16` (`plan @ 1390`) | `CLOSE`, `follow` | `CAMPAIGN / SANDSTONE CANYONS` |
 | 25 | 4 | `L34` (`plan @ 30`) | `MID` | `CAMPAIGN / ANCIENT MARS` |
-| 26 | 10 | `L4` (`evening @ 1290`) | `MID`, `ghost="dev"`, `race=True` | `RACE YOUR BEST RUN` *(timer in top bar)* |
-| 27 | 8 | `L5` (`best @ 945`) | `MID`, `skin=7`, `tag="YOU"`, rival `"FRIEND"` | `PLAY ONLINE WITH FRIENDS` |
-| 28 | 8 | `L4` (`devlast @ 1590`) | `MID`, `skin=7`, `tag="YOU"`, rival `"FRIEND"` | `HOST AND PLAY ONLINE` |
+| 26 | 5 | `L42` (`boss @ 128`) | `MID` | `THE FIRST BOSS / THE GATEKEEPER` — his leap, and the ninja jumps the shockwave |
+| 27 | 4 | `L42` (`boss @ 4180`) | `MID` | *(same)* — ghost fire in his last phase |
+| 28 | 3 | `L42` (`boss @ 4420`) | `MID` | *(same)* — dash through his charge, he hits a log |
+| 29 | 10 | `L4` (`evening @ 1290`) | `MID`, `ghost="dev"`, `race=True` | `RACE YOUR BEST RUN` *(timer in top bar)* |
+| 30 | 8 | `L5` (`best @ 945`) | `MID`, `skin=7`, `tag="YOU"`, rival `"FRIEND"` | `PLAY ONLINE WITH FRIENDS` |
+| 31 | 8 | `L4` (`devlast @ 1590`) | `MID`, `skin=7`, `tag="YOU"`, rival `"FRIEND"` | `HOST AND PLAY ONLINE` |
 
-### Act 6: Shadow Duel — Neural AI Arenas (Bars 42–50 · 38 Beats)
+### Act 6: Shadow Duel — Neural AI Arenas (Bars 45–50 · 26 Beats)
 
 | # | Beats | DuelShot | Policies & Seed | Zoom / FX | Bottom Bar | Highlights |
 |---|---|---|---|---|---|---|
-| 29 | 12 | Arena 0 (`start=195`) | `v3` (`skin=5`) vs `apprentice` (`skin=2`), `seed=102` | `zoom=1.04`, `flash=True` | `TRAINED NEURAL POLICIES / MOONLIT DOJO` | 4 parries, 2 clashes, counters |
-| 30 | 12 | Arena 1 (`start=45`) | `v3` (`skin=7`) vs `v2` (`skin=2`), `seed=108` | `zoom=1.04` | `DIFFERENT AI POLICIES / TWIN PILLARS` | 4 clashes, 10 dashes, crystal glow |
-| 31 | 14 | Arena 2 (`start=195`) | `v3` (`skin=1`) vs `v2` (`skin=5`), `seed=106` | `zoom=1.04`, `slow=(90,120)` | `SHADOW DUEL / SKY PAGODA` | 3 parries, 3 clashes, golden sunset |
+| 32 | 12 | Arena 0 (`start=195`) | `v3` (`skin=5`) vs `apprentice` (`skin=2`), `seed=102` | `zoom=1.04`, `flash=True` | `TRAINED NEURAL POLICIES / MOONLIT DOJO` | 4 parries, 2 clashes, counters |
+| 33 | 14 | Arena 2 (`start=195`) | `v3` (`skin=1`) vs `v2` (`skin=5`), `seed=106` | `zoom=1.04`, `slow=(90,120)` | `SHADOW DUEL / SKY PAGODA` | 3 parries, 3 clashes, golden sunset |
 
 ### Act 7: Finale Kill Montage & Clean Endcard (Bars 51–60 · 38 Beats)
 
-- **Items 32–41 (20 beats = 10 × 2-beat verified kills, `CLOSE` + `follow`, varied skins, no text):**
+- **Items 34–41 (16 beats = 8 × 2-beat verified kills, `CLOSE` + `follow`, varied skins, no text):**
   1. `L31` (`plan`, @ 1957, Ancient Mars, `skin=1`)
   2. `L4` (`plan`, @ 1416, Sky Islands, `skin=2`)
   3. `L9` (`dev`, @ 2089, Root Caves, `skin=5`)
@@ -138,9 +142,8 @@ python tools/trailer.py --itch
   6. `L26` (`plan`, @ 4722, Buried City, `skin=6`)
   7. `L13` (`plan`, @ 2249, Crate Tower, `skin=7`)
   8. `L21` (`plan`, @ 2594, Coral Lagoon, `skin=0`)
-  9. `L30` (`plan`, @ 1750, The Colossus, `skin=2`)
-  10. `L6` (`dev`, @ 915, Cloud Gardens, `skin=5`)
-- **Item 42 (18 beats):** `Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE))` — Clean `PLAY FREE NOW` endcard.
+- **Item 42 (4 beats):** `L42` (`boss @ 4728`, `MID`) — the last blow against the Gatekeeper, held in front of the sun.
+- **Item 43 (18 beats):** `Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE))` — Clean `PLAY FREE NOW` endcard.
 
 ---
 
@@ -159,8 +162,8 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 | 6 | 4 | `L5` (`evening @ 2672`) | `CLOSE`, `follow`, `skin=2`, `Sword` | Sky Ramparts katana kill |
 | 7 | 4 | `L10` (`dev @ 333`) | `CLOSE`, `follow`, `skin=4`, `Ninja Stars` | Deep Labyrinth shuriken kill |
 | 8 | 4 | `L26` (`plan @ 2245`) | `CLOSE`, `follow`, `skin=3`, `Grapple Hook` | Buried City 164px grapple zip |
-| 9 | 4 | `L7` (`dev @ 865`) | `CLOSE`, `follow`, `skin=6`, `Rifle` | Sky Arch rifle kill |
-| 10 | 4 | `L22` (`plan @ 552`) | `CLOSE`, `follow`, `skin=7` | Kelp Currents sunlit god-rays swim |
+| 9 | 4 | `L42` (`boss @ 4180`) | `MID` | `THE FIRST BOSS / THE GATEKEEPER` — ghost fire |
+| 10 | 4 | `L42` (`boss @ 4728`) | `MID` | The last blow, held in front of the sun |
 | 11 | 8 | `DuelShot` Arena 2 (`start=205`) | `v3` (`skin=1`) vs `apprentice` (`skin=5`), `seed=106`, `zoom=1.18`, `full_frame=True`, `flash=True` | `SHADOW DUEL / NEURAL AI 1V1` clash |
 | 12 | 10 | `Card("end_teaser")` | `bg=L0 WIDE` | Clean `PLAY FREE NOW` endcard |
 
@@ -175,15 +178,19 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 - **Wall-Jump Chains:** `L13` (`plan @ 905`, 8×), `L4` (`evening @ 1620`, 7× Sky Course), `L27` (`plan @ 4174`, 8×).
 - **Grapple Pulls:** `L7` (`dev @ 4650`, `fire=(32,)`, `sync_until=32`).
 - **Weapon Kills:** `L6` (`dev @ 68`, Sword double kill — pair with `gear="Shield"`), `L33` (`plan @ 726`, Mars Ninja Stars), `L7` (`dev @ 867`, Sky Ninja Stars), `L9` (`dev @ 820`, Cave Rifle).
-- **Shadow Duel Seeds:** Arena 0 `seed=106, start=180` (`v3` vs `v2`, 3 parries/2 clashes); Arena 1 `seed=103, start=60` (4 clashes); Arena 2 `seed=104, start=90` (`v3` vs `tactician`, 3 parries/3 clashes).
+- **Kills:** `L30` (`plan @ 1750`, The Colossus), `L6` (`dev @ 915`, Cloud Gardens).
+- **Teaser:** `L7` (`dev @ 865`, `Rifle`, Sky Arch), `L22` (`plan @ 552`, Kelp Currents god rays).
+- **The first boss** (`run="boss"`, the scripted ninja of `tests/boss_bot.py`, counted from his gate): first hit `602`, stars `1606` and `2316`, new phase with a roar `1323` and `2808`, charge in both directions `3460`.
+- **Shadow Duel Seeds:** Arena 1 `seed=108, start=45` (`v3` vs `v2`, 4 clashes, 10 dashes, crystal glow); Arena 0 `seed=106, start=180` (`v3` vs `v2`, 3 parries/2 clashes); Arena 1 `seed=103, start=60` (4 clashes); Arena 2 `seed=104, start=90` (`v3` vs `tactician`, 3 parries/3 clashes).
 
 ---
 
 ## Maintenance Checklist for Future Cuts
 
 - **After map or level edits:** Re-verify kill timestamps and resync drift before rendering.
+- **After changes to the boss fight or its bot:** his moments move, look at the sheet again.
 - **Camera lock:** Keep `g.view_w, g.view_h = view` and `g._sync_camera_zoom = lambda: None` in `Studio.stage()`.
 - **Weapons & Grapple:** Run powerups live on `player.run_weapon` / `run_ammo` / `run_gear` / `run_shield` and re-apply at `f == 0`; add `gear="Shield"` if a pre-cut hit spawns a `"LOST"` popup.
 - **Shadow Duel determinism:** Always call `agent.reset(state.sim, fighter_id)` after assigning custom `LiveDuelAgent` instances.
 - **Inspect sheets first:** Always check `--sheet` before running full `libx264 -preset veryslow` encodes.
-- **GitHub README animation limit:** Keep `docs/media/teaser.webp` strictly under **10 MiB** (`960×540` exact `2×` scale of `480×270` / `3×` of `320×180`, `15 fps`, full 24-bit animated WebP `quality=75`, `minimize_size=True` → `9.3 MiB`).
+- **GitHub README animation limit:** Keep `docs/media/teaser.webp` strictly under **10 MiB** (`960×540` exact `2×` scale of `480×270` / `3×` of `320×180`, `15 fps`, full 24-bit animated WebP `quality=75`, `minimize_size=True` → `9.6 MiB`).
