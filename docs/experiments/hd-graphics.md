@@ -43,5 +43,5 @@ Current numbers for the desktop window and Chromium, off and on, are in [BENCHMA
 ## Limits
 - Scale2x rounds staircase edges. It adds no detail.
 - Lettering, menu panels and the logo stay as they were.
-- Not redrawn yet: the Shadow Duel arenas. The trailer and the pictures in `docs/media/` show the old art.
+- Not redrawn yet: the Shadow Duel arenas.
 - Measured on one Apple M1 only. Windows, Linux, Firefox, phones and integrated Intel graphics are open.
