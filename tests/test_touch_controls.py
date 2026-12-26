@@ -92,13 +92,24 @@ def test_the_page_knows_every_button_and_the_pads_name():
     assert places == set(BUTTONS) - {"pause_toggle"}  # (that one is in the corner)
 
 
-def test_the_build_ships_the_script_of_the_page():
+def test_the_build_ships_the_files_of_the_page(tmp_path):
     spec = importlib.util.spec_from_file_location("ninja_build_web", ROOT / "packaging" / "build_web.py")
     build_web = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build_web)
     tmpl = (ROOT / "packaging" / "web.tmpl").read_text(encoding="utf-8")
-    assert set(re.findall(r'<script src="(\w+\.js)"', tmpl)) == set(build_web.PAGE_SCRIPTS)
-    assert all(src.is_file() for src in build_web.PAGE_SCRIPTS.values())
+    asked = re.findall(r'<(?:script src|link rel="manifest" href)="(\w+\.\w+)"', tmpl)
+    assert set(asked) == set(build_web.PAGE_FILES)
+    assert all(src.is_file() for src in build_web.PAGE_FILES.values())
+
+    # On the Home Screen of a phone it is an app without browser bars, with the ninja as its icon
+    manifest = json.loads(build_web.PAGE_FILES["manifest.json"].read_text(encoding="utf-8"))
+    assert (manifest["display"], manifest["orientation"]) == ("fullscreen", "landscape")
+    assert "start_url" not in manifest  # the page it was added from: itch.io moves it with every version
+    (icon,) = manifest["icons"]
+    assert f'<link rel="apple-touch-icon" href="{icon["src"]}">' in tmpl
+    if importlib.util.find_spec("PIL"):  # (only the build needs it)
+        assert build_web._make_icon(tmp_path / icon["src"], 512)
+        assert pygame.image.load(tmp_path / icon["src"]).get_size() == (512, 512)
 
 
 # --- which controls -----------------------------------------------------------------

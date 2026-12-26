@@ -48,6 +48,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 ## Later
 
 ### Players
+- **A fixed address for the game on the Home Screen**: itch.io gives every version of a browser game [another address](https://itch.io/t/4508614/pwa-support-for-html5-games-2025-edition), so the icon on an iPhone keeps opening the version it was made from. The same page under one address, such as GitHub Pages beside the changelog, would always open the latest one
 - **Item Blocks for every player**: online, a Mystery Item Block opens once per round for everybody and only its opener gets a drop (`PlayerItemBlocks` in `scripts/item_blocks.py`). Let every player open each block once, with a drop from their own Armory
 - **Languages**: only English exists; `data/strings.json` and `scripts/localization.py` are ready for more. Add German and a language option
 - **Faster and smoother online play**: find and fix what still feels laggy on real links (prediction errors, snaps, view age), measured with `tools/mp_netbench.py`
@@ -71,7 +72,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Editor: usage documentation (`editor.py`), route planner from inside the editor, map hot reload
 
 ### Performance and code
-- **The browser build on real devices**: phones can play since the touch controls, but only emulated ones were tested. Measure (`?latency` probe, `docs/experiments/web-input-latency.md`) on an Android phone, an iPhone in Safari, a mid-range Windows laptop, Firefox and a 120 Hz display. If it misses 60 FPS: a quality step without foliage, motes and glows (13-32 % of the GPU frame, `docs/experiments/python-overhead.md`, round 2 #9), or HD graphics off by default there
+- **The browser build on real devices**: phones can play since the touch controls, and an iPhone runs it smoothly. Measure (`?latency` probe, `docs/experiments/web-input-latency.md`) on an Android phone, a mid-range Windows laptop, Firefox and a 120 Hz display. If it misses 60 FPS: a quality step without foliage, motes and glows (13-32 % of the GPU frame, `docs/experiments/python-overhead.md`, round 2 #9), or HD graphics off by default there
 - Software renderer (`NINJA_GPU=0`): composing open worlds at game resolution, as the web build does, would make the sky frame 38 % faster (2.7 -> 1.65 ms on an M1), but clouds, parallax and camera move in whole game pixels (`docs/experiments/python-overhead.md`, "Software renderer")
 - Load settings deterministically from memory (remaining singleton and file-IO assumptions)
 - Consolidate UI rendering helpers across `scripts/ui.py`, `scripts/menu_theme.py` and `scripts/hud.py`

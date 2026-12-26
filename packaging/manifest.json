@@ -1,0 +1,9 @@
+{
+  "name": "Ninja Game",
+  "short_name": "Ninja Game",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0f1c",
+  "theme_color": "#0a0f1c",
+  "icons": [{ "src": "app_icon.png", "sizes": "512x512", "type": "image/png" }]
+}

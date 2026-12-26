@@ -5,6 +5,10 @@
 // The game says what it needs, __ninjaTouch.show(json), and reads the fingers as
 // one more gamepad, __ninjaTouch.pad() (scripts/touch_controls.py, web.tmpl).
 // They come with the first touch and go when a key or a real gamepad is used.
+//
+// The corner button is for the full screen. An iPhone gives a page none
+// (https://bugs.webkit.org/show_bug.cgi?id=206854), only an app on its Home Screen
+// has no browser bars; there the button explains how to put the game on it.
 (function initTouchControls() {
     const PAD = { i: 63, id: "Touch controls", m: "standard" }; // TOUCH_NAME in scripts/input_devices.py
     // Places of the buttons: distance of the edge from the right and bottom, and size,
@@ -21,6 +25,10 @@
     const CORNER = 44; // pause, fullscreen
     const STICK_SIDE = 0.45; // the left part of the screen is the stick's
 
+    const installed = navigator.standalone === true ||
+        Boolean(window.matchMedia && matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches);
+    const viaHomeScreen = /iPhone|iPod/.test(navigator.userAgent) && !document.fullscreenEnabled && !installed;
+
     const only = window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = only;
     let shown = { stick: false, buttons: [] };
@@ -34,7 +42,9 @@
     const css = `
         #touch, #touch * { touch-action: none; user-select: none; -webkit-user-select: none;
             -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-        #touch { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+        #touch { position: fixed; inset: 0; z-index: 1000; pointer-events: none;
+            /* (moves nothing: layout() reads the notch and the round corners from it) */
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
         #touch .zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; }
         #touch .round { position: absolute; box-sizing: border-box; border-radius: 50%;
             background: rgba(10, 15, 28, 0.42); border: 3px solid rgba(118, 226, 255, 0.55);
@@ -48,6 +58,18 @@
             background: rgba(118, 226, 255, 0.6); }
         #touch .turn { position: absolute; top: 24px; left: 0; right: 0; text-align: center;
             color: #96afc8; font: 10px/2 "Press Start 2P", monospace; }
+        #home { position: fixed; inset: 0; z-index: 1000000; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px; padding: 12px;
+            background: rgba(10, 15, 28, 0.95); color: #e8f2fa; text-align: center;
+            font: 10px/1.8 "Press Start 2P", monospace; }
+        #home h1 { margin: 0; font-size: 14px; font-weight: 400; color: #76e2ff; }
+        #home ol { margin: 0; padding: 0 0 0 28px; max-width: 520px; text-align: left; }
+        #home li + li { margin-top: 8px; }
+        #home p { margin: 0; max-width: 520px; color: #96afc8; font-size: 8px; }
+        #home div { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+        #home a, #home button { padding: 12px 18px; border: 0; background: #76e2ff; color: #0a0f1c;
+            font: inherit; text-decoration: none; }
+        #home button { background: #2d3b57; color: #e8f2fa; }
     `;
 
     function make(tag, name, parent) {
@@ -92,7 +114,40 @@
         }
     }
 
+    // How to get the game onto an iPhone's Home Screen. From a page around it
+    // (itch.io) that takes a tab of its own first, where this comes up by itself.
+    function showHomeScreen() {
+        if (document.getElementById("home")) return;
+        const framed = window.top !== window;
+        const panel = make("div", "", document.body);
+        panel.id = "home";
+        make("h1", "", panel).textContent = "Full screen on your iPhone";
+        const steps = make("ol", "", panel);
+        for (const step of [
+            ...(framed ? ["Open the game in its own tab"] : []),
+            "Tap Share. No Share button? Tap ... first",
+            'Choose "Add to Home Screen"',
+            "Start Ninja Game from its new icon",
+        ]) make("li", "", steps).textContent = step;
+        make("p", "", panel).textContent = "Progress is saved separately there, so you start fresh.";
+        const row = make("div", "", panel);
+        if (framed) {
+            const open = make("a", "", row);
+            open.textContent = "Open own tab";
+            open.href = location.href;
+            open.target = "_blank";
+            open.rel = "noopener";
+        }
+        const stay = make("button", "", row);
+        stay.textContent = "Play here";
+        stay.addEventListener("click", () => panel.remove());
+    }
+
     function goFullscreen() {
+        if (viaHomeScreen) {
+            showHomeScreen();
+            return;
+        }
         if (document.fullscreenElement) {
             document.exitFullscreen();
             return;
@@ -127,7 +182,11 @@
         const bar = Math.max(0, w - box.right); // beside the picture
         const above = Math.max(0, box.top);
         const corner = CORNER * unit;
-        const room = corner + 12;
+        const safe = getComputedStyle(layer);
+        const [top, left, right] = [safe.paddingTop, safe.paddingLeft, safe.paddingRight].map((v) => parseFloat(v) || 0);
+        const side = left || right ? 18 : 6; // clear of the round corners of a phone without bars
+        const up = Math.max(side, top + 6);
+        const room = corner + side + 6;
         for (const b of buttons) {
             const place = PLACES[b.id];
             const size = place ? place.size * unit : corner;
@@ -136,8 +195,8 @@
                 b.x = w - place.right * unit - b.r;
                 b.y = h - place.bottom * unit - b.r;
             } else { // top right: in the bar, else under the clock
-                b.x = w - 6 - b.r;
-                b.y = b.r + 6 + (bar >= room || above >= room ? 0 : box.top + box.height * 0.11);
+                b.x = w - side - b.r;
+                b.y = b.r + up + (bar >= room || above >= room ? 0 : box.top + box.height * 0.11);
             }
             put(b.el, b.x, b.y, size);
         }
@@ -145,8 +204,8 @@
         const portrait = h > w;
         turn.hidden = !portrait;
         turn.style.top = `${Math.max(8, box.top - 40)}px`;
-        full.hidden = !document.fullscreenEnabled || !(bar >= room || above >= room);
-        put(full, 6 + corner / 2, 6 + corner / 2, corner);
+        full.hidden = !(document.fullscreenEnabled || viaHomeScreen) || !(bar >= room || above >= room);
+        put(full, side + corner / 2, up + corner / 2, corner);
     }
 
     function refresh() {
@@ -286,5 +345,6 @@
     document.addEventListener("DOMContentLoaded", () => {
         build();
         refresh();
+        if (viaHomeScreen && window.top === window) showHomeScreen();
     });
 })();
