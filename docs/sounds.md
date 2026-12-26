@@ -1,6 +1,6 @@
 # Sounds
 
-Every sound in the game, when it plays, why it is there and what it is made of. A sound that gives the player nothing has no place in the game, so each one has to answer the same question: what would the player miss without it? Read this page before you add, change or remove a sound, and keep it up to date: `tests/test_audio_service.py` fails when a sound is missing here.
+Every sound in the game, when it plays, why it is there and what it is made of. A sound that gives the player nothing has no place in the game, so each one has to answer the same question: what would the player miss without it? Read this page before you add, change or remove a sound, and keep it up to date: `tests/test_audio_service.py` fails when a sound is missing here. The character that every sound has to serve is described in [vibe.md](vibe.md).
 
 ## How a Sound Should Be
 
@@ -187,3 +187,4 @@ Where a sound was open, two versions were made and one was chosen. These are the
 - `spring` was accepted, but no level has a spring pad yet.
 - `boss_hurt` always plays together with `blade`. Check both when one of them changes.
 - Flame jets and saw blades make no sound.
+- The set was accepted before [vibe.md](vibe.md) was written. That page asks for few sounds, with the strike as the clearest of them, and for no streaks. Measure the climb of `hit` and `stomp` and the loudness of `dash` against it when they are next changed.
