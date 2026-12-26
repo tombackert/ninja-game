@@ -157,9 +157,10 @@ class GameState(State):
     def continue_run(self) -> None:
         """Go on from the last checkpoint after a game over, with full lives.
 
-        It counts as one more death of the same run: the clock and the coins
-        go on, the opened banner and the hearts taken stay as they are, and
-        there is no no-death bonus. GameOverState sets this state again."""
+        It counts as one more death of the same run: the clock goes on, the
+        coins go back into the level, the opened banner and the hearts taken
+        stay as they are, and there is no no-death bonus. GameOverState sets
+        this state again."""
         from scripts import death_log
 
         g = self._game

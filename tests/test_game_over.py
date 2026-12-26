@@ -268,7 +268,8 @@ def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
     g = gs.game
     over = sm.current
     assert over.options_keys == ["game_over.continue", "game_over.start_over", "level_complete.menu"]
-    coins, ticks, died = g.cm.coins, g.timer.ticks, gs._deaths_in_run
+    coins, ticks, died = gs._coins_at_start, g.timer.ticks, gs._deaths_in_run
+    assert over.coins == g.cm.coins - coins == 7
     over.render(pygame.Surface((1280, 720)))
     over._age = GameOverState.INTRO
     _press(sm, router, pygame.K_RETURN)
@@ -276,7 +277,8 @@ def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
     assert sm.current is gs and not gs.game_over
     assert g.player.lives == g.start_lives
     assert g.player.pos == list(g.player.respawn_pos) != list(g.level_start)
-    assert g.cm.coins == coins and 0 < ticks <= g.timer.ticks <= ticks + 1
+    assert g.cm.coins == coins  # those of the level are back in it
+    assert 0 < ticks <= g.timer.ticks <= ticks + 1
     assert gs._deaths_in_run > died  # no no-death bonus
     assert g.checkpoints[0].hoisted
     events = [line["event"] for line in death_log.read(MAP_ID, str(deaths))]

@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Coins count once:** After a respawn all coins of the level were back, but the ones you had collected stayed with you as well, so every respawn paid for them again. Now they go back into the level. Coins from a heart or from the first boss stay yours, because those do not come back.
+
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
 - **No pop-up question on the iPhone:** Swiping up to leave the game could touch a link at the bottom of the title menu, and the iPhone asked whether the site may open a pop-up. Links now open only when you tap them.

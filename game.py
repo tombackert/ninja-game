@@ -412,6 +412,10 @@ class Game:
         else:
             self.level_card = None
 
+        if respawn:
+            self.cm.respawned()
+        else:
+            self.cm.run_started()
         self.cm.load_collectables_from_tilemap(self.tilemap)
         # Initialise replay state now that level and player exist
         player_ref = getattr(self, "player", None)
