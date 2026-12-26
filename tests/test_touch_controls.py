@@ -113,6 +113,13 @@ def test_the_build_ships_the_files_of_the_page(tmp_path):
         assert pygame.image.load(tmp_path / icon["src"]).get_size() == (512, 512)
 
 
+def test_an_icon_on_the_home_screen_gets_the_address_that_never_changes():
+    (home,) = re.findall(r'const HOME = "(.+)";', PAGE)
+    assert home == web_runtime.CHANGELOG_URL + "play/"  # beside the changelog on the website
+    pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "unzip -q NinjaGame-web-itch.zip -d _site/play\n" in pages
+
+
 # --- which controls -----------------------------------------------------------------
 
 

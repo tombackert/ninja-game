@@ -29,6 +29,10 @@
 
     const installed = navigator.standalone === true ||
         Boolean(window.matchMedia && matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches);
+    // The page to put on a Home Screen: it always has the latest version (.github/workflows/pages.yml).
+    // itch.io moves the game with every version, so an icon made there stays on the old one.
+    const HOME = "https://tombackert.github.io/ninja-game/play/";
+    const atHome = window.top === window && location.href.startsWith(HOME);
     const viaHomeScreen = /iPhone|iPod/.test(navigator.userAgent) && !document.fullscreenEnabled && !installed;
 
     const only = window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -140,14 +144,13 @@
         return body;
     }
 
-    // How to get the game onto an iPhone's Home Screen. From a page around it
-    // (itch.io) that takes a tab of its own first, where this comes up by itself.
+    // How to get the game onto an iPhone's Home Screen. From anywhere else (itch.io)
+    // that takes a tab with the page for it first, where this comes up by itself.
     function showHomeScreen() {
-        const framed = window.top !== window;
-        const body = showPanel("Full screen on your iPhone", framed ? { text: "Open own tab", url: location.href } : null, "Play here");
+        const body = showPanel("Full screen on your iPhone", atHome ? null : { text: "Open own tab", url: HOME }, "Play here");
         const steps = make("ol", "", body);
         for (const step of [
-            ...(framed ? ["Open the game in its own tab"] : []),
+            ...(atHome ? [] : ["Open the game in its own tab"]),
             "Tap Share. No Share button? Tap ... first",
             'Choose "Add to Home Screen"',
             "Start Ninja Game from its new icon",

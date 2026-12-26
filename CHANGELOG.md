@@ -5,6 +5,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 ## [Unreleased]
 
 - **Which version you play:** The title menu now shows the version number, small in the bottom left corner.
+- **One icon for every version on the iPhone:** Put on your Home Screen, Ninja Game now always opens the latest version and keeps your progress. Before, the icon stayed on the version you made it with, and a new icon started from scratch. If you already have one, make it once more: tap the full screen button in the browser version and follow the steps.
 
 ## [v3.7.1](docs/release-notes/v3.7.1.md) — 2026-12-26
 
