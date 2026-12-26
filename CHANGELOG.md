@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Opened ? blocks look empty again:** With HD Graphics on, a ? block kept its golden look after you had opened it. Now it turns into an empty crate as soon as its item pops out.
+
 ## [v3.7.0](docs/release-notes/v3.7.0.md) — 2026-12-26
 
 - **The first boss:** At the end of the Sky Islands waits the Gatekeeper, an oni with an iron club, in a new level of his own. The lanterns of his shrine light up one by one to the beat of drums, he speaks to you, and then the fight begins: he leaps, throws stars, storms across the hall and calls ghost fire out of the floor. Strike whenever you see an opening, best of all when he has run into the wall and sees stars; after a hit he hops away blinking, and nothing hurts him until he lands; dash through his charge and he hits only a log. Six hits in three phases, each faster than the last, with a health bar, music of his own and a shower of coins for the winner. The level is for single player; if you are already past the Sky Islands, it is open to you right away.
