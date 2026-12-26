@@ -84,6 +84,7 @@ from scripts.settings import settings
 from scripts.state_manager import State
 from scripts.tilemap import Tilemap
 from scripts.ui import UI
+from scripts.ui_widgets import BackButton
 
 # Extra scripted boss profile so players can directly compare RL vs Scripted Bot live!
 SCRIPTED_PROFILE = DifficultyProfile(
@@ -120,6 +121,8 @@ def _key_of(action: str, mouse: bool = False) -> List[Glyph]:
     inputs, family = action_inputs(action, duel=True)
     inp, _ = main_input(action, duel=True)
     named = [i for i in inputs if i in bindings.MOUSE.values() and i != inp][:1] if mouse else []
+    if DEVICES.touch and action == "shoot":
+        return ["touch:katana"]
     return [] if inp is None else [glyph_of(i, family) for i in (inp, *named)]
 
 
@@ -135,6 +138,8 @@ def controls_legend(star: str = "Shuriken") -> List[LegendItem]:
 def leave_key(name: str) -> LegendItem:
     """The key or button that leaves a duel, for the legend."""
     pad = DEVICES.active
+    if DEVICES.touch:
+        return ["touch:leave"], name
     return [f"{pad.family}:start" if pad is not None else "ESC"], name
 
 
@@ -282,6 +287,7 @@ class DuelSetupState(State):
         self.showcase = False  # False = Human vs AI, True = RL v3 vs Tactician Bot live!
         self.row = 0  # 0: Opponent, 1: Arena, 2: Mode, 3: Start
         self.request_back = False
+        self.back = BackButton()
         self.start_request: Optional[Tuple[DifficultyProfile, int, bool]] = None
         self.ready: Optional[DuelGameState] = None  # the duel it asked for, built
         self._tick = 0
@@ -491,12 +497,14 @@ class DuelSetupState(State):
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 66)
         pad = DEVICES.active
         extras: List[LegendItem] = [] if pad else [(["TAB"], "AI Brain HUD")]
-        extras.append((_key_of("restart"), "Rematch"))
-        extras.append(([f"{pad.family}:{menu_buttons(pad.family)[1]}" if pad else "ESC"], "Back"))
+        if not DEVICES.touch:
+            extras.append((_key_of("restart"), "Rematch"))
+            extras.append(([f"{pad.family}:{menu_buttons(pad.family)[1]}" if pad else "ESC"], "Back"))
         ctrl1 = draw_legend(controls_legend(), 10, READY_CYAN)
         ctrl2 = draw_legend(extras, 10, TEXT_MUTED)
         surface.blit(ctrl1, ctrl1.get_rect(centerx=card.centerx, y=card.bottom - 54))
         surface.blit(ctrl2, ctrl2.get_rect(centerx=card.centerx, y=card.bottom - 31))
+        self.back.render(surface)
 
 
 class DuelGameState(State):
@@ -556,6 +564,7 @@ class DuelGameState(State):
         self.request_menu = False
         self.request_setup = False
         self._link_hits: List[Tuple[pygame.Rect, str]] = []
+        self._choices: List[Tuple[pygame.Rect, str]] = []  # what to do after the match, for a finger
         self._hover_pos: Optional[Tuple[int, int]] = None
 
         # What the human player (fighter 0) holds and presses
@@ -646,7 +655,8 @@ class DuelGameState(State):
         """The bar at the bottom: the keys or buttons of the device in use."""
         brain: List[LegendItem] = [] if DEVICES.active else [(["TAB"], "AI Brain")]
         if self.showcase:
-            return [([], "SHOWCASE MODE"), *brain, (_key_of("restart"), "Restart"), leave_key("Menu")]
+            restart: List[LegendItem] = [] if DEVICES.touch else [(_key_of("restart"), "Restart")]
+            return [([], "SHOWCASE MODE"), *brain, *restart, leave_key("Menu")]
         return [*controls_legend(), *brain]
 
     @property
@@ -706,6 +716,11 @@ class DuelGameState(State):
                 if click_link_pill(self._link_hits, e.pos):
                     self._play("menu_select")
                     return
+                choice = next((name for rect, name in self._choices if rect.collidepoint(e.pos)), None)
+                if choice is not None:
+                    self._play("menu_select")
+                    self._choose(choice)
+                    return
             e = bindings.as_key(e)
             if e.type == pygame.KEYDOWN:
                 action = bindings.key_action(e.key, duel=True)
@@ -726,6 +741,14 @@ class DuelGameState(State):
                 self._press(e.key, False)
             elif e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
+
+    def _choose(self, choice: str) -> None:
+        if choice == "rematch":
+            self._restart_match()
+        elif choice == "setup":
+            self.request_setup = True
+        else:
+            self.request_menu = True
 
     def _press(self, key: int, down: bool) -> None:
         """A key of the human fighter: the campaign's own bindings (settings), so
@@ -1228,8 +1251,20 @@ class DuelGameState(State):
             y += 24
 
         draw_divider(surface, card.x + 24, card.right - 24, card.bottom - 52)
-        foot = _render_text(self.end_hint, 12, READY_CYAN)
-        surface.blit(foot, foot.get_rect(centerx=card.centerx, y=card.bottom - 34))
+        self._choices = []
+        if DEVICES.touch:
+            self._choices = draw_link_pills(
+                surface,
+                [("Rematch", "rematch", READY_CYAN), ("Setup", "setup", READY_CYAN), ("Menu", "menu", READY_CYAN)],
+                right=card.centerx,
+                bottom=card.bottom - 9,
+                align="center",
+                font_size=18,
+                gap=20,
+            )
+        else:
+            foot = _render_text(self.end_hint, 12, READY_CYAN)
+            surface.blit(foot, foot.get_rect(centerx=card.centerx, y=card.bottom - 34))
 
         self._link_hits = draw_link_pills(
             surface,

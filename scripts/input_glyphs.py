@@ -4,8 +4,9 @@ A glyph is a text: the label of a key ("SPACE", "UP", "L SHIFT"; the arrow keys
 are drawn as arrows) or, for a controller, "<family>:<button>" as in
 "playstation:south" (scripts/input_devices.py names families and buttons).
 "mouse:1" is a mouse with that button (pygame's number) lit.
-"pad:stick" is the left stick pushed left and right. `draw` makes a small
-surface of the given height; scale it up by whole numbers.
+"pad:stick" is the left stick pushed left and right. "touch:south" is the button
+on a phone's screen, which "touch:<icon>" names by its picture (scripts/touch_controls.py).
+`draw` makes a small surface of the given height; scale it up by whole numbers.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import pygame
 
 from scripts.bindings import MOUSE, Input
 from scripts.input_devices import BUTTON_LABELS, key_label
+from scripts.touch_controls import ICONS, icon_of
 
 Glyph = str
 LegendItem = Tuple[Sequence[Glyph], str]  # the keys or buttons, and what they do
@@ -30,6 +32,7 @@ PAD_SIDE = (34, 40, 58)
 PAD_EDGE = (14, 17, 28)
 PAD_TEXT = (240, 244, 252)
 PAD_LIT = (255, 204, 88)
+TOUCH_RIM = (118, 226, 255)
 MOUSE_LIT = (232, 96, 64)
 ARROWS = {"LEFT", "RIGHT", "UP", "DOWN"}
 FACE = ("south", "east", "west", "north")
@@ -70,6 +73,8 @@ def draw(glyph: Glyph, height: int) -> pygame.Surface:
             surf = _dpad(button[5:].upper(), height)
         elif button == "stick_down":
             surf = _stick(height, down=True)
+        elif family == "touch":
+            surf = _touch_button(ICONS[icon_of(button) or button], height)
         elif button in FACE:
             surf = _face_button(family, button, height)
         elif button:
@@ -181,6 +186,20 @@ def _face_button(family: str, button: str, size: int) -> pygame.Surface:
         pygame.draw.rect(surf, color, (cx - r, cy - r, 2 * r + 1, 2 * r + 1), 1)
     else:
         pygame.draw.polygon(surf, color, [(cx, cy - r - 1), (cx - r, cy + r - 1), (cx + r, cy + r - 1)], 1)
+    return surf
+
+
+def _touch_button(icon: Sequence[str], size: int) -> pygame.Surface:
+    """A button of the on-screen controls; a small one is square, for its icon to fit in."""
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    radius = size // 2 if size >= 18 else 4
+    pygame.draw.rect(surf, TOUCH_RIM, surf.get_rect(), border_radius=radius)
+    pygame.draw.rect(surf, PAD_SIDE, surf.get_rect().inflate(-2, -2), border_radius=radius - 1)
+    left = top = (size - len(icon)) // 2
+    for y, row in enumerate(icon):
+        for x, dot in enumerate(row):
+            if dot == "#":
+                surf.set_at((left + x, top + y), PAD_TEXT)
     return surf
 
 

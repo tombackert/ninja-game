@@ -7,7 +7,7 @@ import json
 import os
 from typing import Dict
 
-from scripts.input_devices import fill_prompts
+from scripts.input_devices import DEVICES, fill_prompts
 from scripts.logger import get_logger
 
 log = get_logger("localization")
@@ -55,7 +55,8 @@ class LocalizationService:
         Returns:
             The formatted localized string, or the key itself if not found.
             ``<select>`` and the like name the button of the device in use
-            (scripts/input_devices.py).
+            (scripts/input_devices.py). On a touch screen a string with
+            ".touch" after its key goes first: it names no keys.
         """
         locale_data = self._strings.get(self._current_locale, {})
         # Fallback to default if missing in current
@@ -63,6 +64,8 @@ class LocalizationService:
             locale_data = self._strings.get(self.DEFAULT_LOCALE, {})
 
         template = locale_data.get(key, key)
+        if DEVICES.touch:
+            template = locale_data.get(f"{key}.touch", template)
         try:
             if args:
                 template = template.format(*args)

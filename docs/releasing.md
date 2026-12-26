@@ -81,6 +81,8 @@ Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by *
    - `.github/workflows/desktop-build.yml` — builds Windows/macOS zips, publishes/updates the GitHub Release using `docs/release-notes/vX.Y.Z.md`, and pushes each zip to its own itch.io channel (`windows`, `mac-arm64`, `mac-intel` of the project in `ITCH_TARGET`) via `butler` when the same secret and variable as the web build are configured.
    - `.github/workflows/web-build.yml` — builds `NinjaGame-web-itch.zip`, attaches it to the GitHub Release, and pushes it live to itch.io via `butler` if repository secret `BUTLER_API_KEY` and repository variable `ITCH_TARGET` (e.g. `tombackert/ninja-game:html5`) are configured.
 
+   Until "Mobile friendly" is ticked in the settings of the project's page, itch.io [warns phone visitors](https://itch.io/updates/better-support-for-mobile-html-games-more) that the game may not work. It has been played on an iPhone, so tick it with the first release that has the touch controls.
+
 ## What the Updater Needs From a Release
 
 Installed games update themselves from the latest GitHub Release (`scripts/updater.py`, `docs/architecture.md` section 18). A release that breaks the updater leaves every player who installs it without further updates, so:

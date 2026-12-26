@@ -54,6 +54,11 @@ LOADING_ASSETS = {
     # The default skin's run animation as one strip, which CSS steps through (tools/gen_figures.py)
     "loading_ninja.png": ROOT / "packaging" / "loading_ninja.png",
 }
+# The page's own files, shipped next to index.html as well.
+PAGE_FILES = {
+    "touch_controls.js": ROOT / "packaging" / "touch_controls.js",
+    "manifest.json": ROOT / "packaging" / "manifest.json",  # the game on a phone's Home Screen
+}
 
 MAIN_PY_TEMPLATE = '''\
 # /// script
@@ -92,8 +97,8 @@ def _ignore_pycache(_directory: str, names: list[str]) -> set[str]:
     return {n for n in names if n in ("__pycache__", ".DS_Store") or n.endswith((".pyc", ".pyo"))}
 
 
-def _make_favicon(dst: Path) -> bool:
-    """Create a crisp 64x64 pixel-art ninja favicon for the browser tab."""
+def _make_icon(dst: Path, size: int = 64) -> bool:
+    """Create a crisp pixel-art ninja icon: for the browser tab, larger for the Home Screen."""
     src = ROOT / "data" / "images_hd" / "entities" / "player" / "default" / "idle" / "00.png"
     if not src.is_file():
         return False
@@ -101,18 +106,18 @@ def _make_favicon(dst: Path) -> bool:
         from PIL import Image
 
         img = Image.open(src).convert("RGBA")
-        # Crop transparent border, scale pixel-crisp into 64x64
+        # Crop transparent border, scale pixel-crisp into the square
         bbox = img.getbbox()
         if bbox:
             img = img.crop(bbox)
-        scale = max(1, 56 // max(img.width, img.height))
+        scale = max(1, size * 7 // 8 // max(img.width, img.height))
         resized = img.resize((img.width * scale, img.height * scale), Image.Resampling.NEAREST)
-        canvas = Image.new("RGBA", (64, 64), (10, 15, 28, 255))
-        canvas.paste(resized, ((64 - resized.width) // 2, (64 - resized.height) // 2), resized)
+        canvas = Image.new("RGBA", (size, size), (10, 15, 28, 255))
+        canvas.paste(resized, ((size - resized.width) // 2, (size - resized.height) // 2), resized)
         canvas.save(dst, optimize=True)
         return True
     except Exception as exc:
-        print(f"[web] skipped favicon generation ({exc})")
+        print(f"[web] skipped {dst.name} ({exc})")
         return False
 
 
@@ -280,7 +285,7 @@ def stage_project(stage_dir: Path, *, optimize: bool = True, itch_url: str = "")
             shutil.copy2(entry, dst)
 
     (stage_dir / "main.py").write_text(MAIN_PY_TEMPLATE, encoding="utf-8")
-    _make_favicon(stage_dir / "favicon.png")
+    _make_icon(stage_dir / "favicon.png")
 
     all_ogg = False
     if optimize:
@@ -358,8 +363,9 @@ def package_itch_zip(web_dir: Path, stage_dir: Path, out_zip: Path, out_dir: Pat
     custom_icon = stage_dir / "favicon.png"
     if custom_icon.is_file():
         shutil.copy2(custom_icon, out_dir / "favicon.png")
-    for name, src in LOADING_ASSETS.items():
+    for name, src in (LOADING_ASSETS | PAGE_FILES).items():
         shutil.copy2(src, out_dir / name)
+    _make_icon(out_dir / "app_icon.png", 512)
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     if out_zip.exists():

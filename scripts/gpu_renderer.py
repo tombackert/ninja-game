@@ -247,17 +247,18 @@ class GPUContext:
     def sync_canvas_size(self, *, force: bool = False) -> bool:
         """Fit SDL window and canvas CSS to the browser viewport at native 16:9.
 
-        Keeping ``window.size == canvas CSS size`` with ``renderer.logical_size``
-        at ``(1280, 720)`` lets SDL2 handle upscaling and mouse coordinates
-        natively in C without Emscripten's CSS double-scaling bug.
+        ``window.size`` is the canvas CSS size, or the whole picture's on a phone
+        (``web_runtime.fit_canvas``). With ``renderer.logical_size`` at
+        ``(1280, 720)`` SDL2 handles upscaling and mouse coordinates natively in C
+        without Emscripten's CSS double-scaling bug.
         """
         from scripts import web_runtime
 
-        css = web_runtime.fit_canvas(self.size, force=force)
-        if css is None or tuple(self.window.size) == css:
+        pixels = web_runtime.fit_canvas(self.size, force=force)
+        if pixels is None or tuple(self.window.size) == pixels:
             return False
         try:
-            self.window.size = css
+            self.window.size = pixels
             self._apply_logical_size()
         except Exception:
             return False
