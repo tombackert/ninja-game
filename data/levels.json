@@ -2,17 +2,17 @@
  "_comment": "Level names and chapters shown in the menu; keep in step with docs/campaign.md. Map files stay numbered (data/maps/<id>.json).",
  "chapters": [
   {"name": "Sky Islands", "levels": [
-   {"id": 0, "name": "Training Grounds", "setting": "A quiet island in the clouds, where the ninja learns to move", "targets": [30, 48, 70]},
-   {"id": 41, "name": "First Steps", "setting": "A small island in the clouds, where the journey starts", "targets": [10, 18, 30]},
+   {"id": 0, "name": "Training Grounds", "setting": "A quiet island in the clouds, where the ninja learns to move", "targets": [45, 65, 90]},
+   {"id": 41, "name": "First Steps", "setting": "A small island in the clouds, where the journey starts", "targets": [13, 20, 32]},
    {"id": 1, "name": "Island Hop", "setting": "Islands drift apart over the void", "targets": [10, 18, 30]},
    {"id": 2, "name": "Broken Bridge", "setting": "A chain of islands where a stone bridge once ran", "targets": [12, 22, 35]},
-   {"id": 3, "name": "The Cliff", "setting": "A stone cliff hanging under the islands", "targets": [30, 50, 75]},
-   {"id": 4, "name": "Sky Course", "setting": "Rock walls standing in the open sky", "targets": [40, 65, 95]},
-   {"id": 5, "name": "The Ramparts", "setting": "Ruined stone walls float in the clouds", "targets": [50, 80, 115]},
-   {"id": 6, "name": "Cloud Gardens", "setting": "Overgrown islands with stone towers", "targets": [40, 65, 95]},
-   {"id": 7, "name": "The Arch", "setting": "A great arch of floating platforms", "targets": [75, 115, 160]},
-   {"id": 8, "name": "Sky Labyrinths", "setting": "The largest island course", "targets": [90, 135, 185]},
-   {"id": 42, "name": "The Last Shrine", "setting": "An oni guards the way underground (finale)", "targets": [90, 115, 150], "solo": true}
+   {"id": 3, "name": "The Cliff", "setting": "A stone cliff hanging under the islands", "targets": [40, 60, 85]},
+   {"id": 4, "name": "Sky Course", "setting": "Rock walls standing in the open sky", "targets": [60, 85, 115]},
+   {"id": 5, "name": "The Ramparts", "setting": "Ruined stone walls float in the clouds", "targets": [70, 100, 135]},
+   {"id": 6, "name": "Cloud Gardens", "setting": "Overgrown islands with stone towers", "targets": [60, 85, 115]},
+   {"id": 7, "name": "The Arch", "setting": "A great arch of floating platforms", "targets": [110, 150, 195]},
+   {"id": 8, "name": "Sky Labyrinths", "setting": "The largest island course", "targets": [110, 155, 205]},
+   {"id": 42, "name": "The Last Shrine", "setting": "An oni guards the way underground (finale)", "targets": [120, 150, 195], "solo": true}
   ]},
   {"name": "Underground", "levels": [
    {"id": 9, "name": "Root Caves", "setting": "Under the islands, earth and stone hold hollow caves", "targets": [80, 125, 170]},

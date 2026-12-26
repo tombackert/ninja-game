@@ -4,6 +4,10 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Skins you have to win:** Somebody is ahead of you in almost every world. The level select shows only an outline, and how many gold medals you still need. Win all gold medals of a world and you catch up: the Pilot, the Miner, the Climber, the Diver, the Nomad or the Astronaut drops in beside you at the end of the level and waits in the Armory from then on. Whoever wins all gold on the whole road turns the ninja's headband to gold. None of these skins is for sale, and none makes you faster.
+- **Fairer gold times on the Sky Islands:** The first world had the hardest gold medals of the game. Nine of its levels now give you more time for every medal, so gold asks for a clean, fast run as in the other worlds.
+- **Gold medals from before December 24:** Until version 3.6.7 the clock started over at a checkpoint, so some old times show only the end of a run. Those gold medals look pale now and do not count for the new skins until you win them again. A gold medal you win from now on stays yours, even if a level changes later.
+
 ## [v3.7.1](docs/release-notes/v3.7.1.md) — 2026-12-26
 
 - **A closer view:** Camera Zoom in the options has a third step, "Closer". The ninja and the world are about a third bigger, which helps most on a phone. The default stays as it was.

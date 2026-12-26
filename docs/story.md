@@ -72,7 +72,7 @@ Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scri
 | Oni | A guardian whose gate fell long ago |
 | Kitsune | A fox spirit, older than the road. Knows how it ends and will not tell |
 
-Some are not for sale (`won` in `SKIN_DEFS`), they have to be won. Each of them has the ninja's own body, one found thing on the head and at most one thing in the wind:
+Some are not for sale (`won` in `SKIN_DEFS`), they have to be won: all gold medals of their world, and all of the campaign for the golden headband (`scripts/companions.py`). They walk ahead of the ninja, and only who is fast enough catches up. Until then the level select shows an outline and says "somebody", never who. Each of them has the ninja's own body, one found thing on the head and at most one thing in the wind:
 
 | Skin | Who they are |
 | --- | --- |
@@ -109,7 +109,7 @@ Some are not for sale (`won` in `SKIN_DEFS`), they have to be won. Each of them 
 - **A level:** nothing to do. The lines on the cards belong to a place in the chapter, not to a map (`level_line` in `scripts/story.py`), so the order of the story stays when levels move.
 - **A world:** another stretch of the Dragon Road. Write its first line, `story.chapter_<n>.1` in `data/strings.json`. If it goes between two others, the lines of the chapters after it move up a number. The way into the next world is a scene of two pictures after the chapter's last level: its name in `AFTER_CHAPTER` and `SCENES` (`scripts/states/story.py`), its words as `story.<scene>.<picture>`, its pictures in `tools/gen_road_art.py`.
 - **A boss:** the guardian of that world's gate. It wears the Red Clan's seal, speaks before the fight and is free after it. Its level gets the line `story.chapter_<n>.end`. The scene after the chapter then follows the fight by itself; a picture of the freed guardian can go in front, as in `gate_open`. The last boss is the exception: no seal, but a will of its own.
-- **A skin:** somebody who lost or left something and joins the ninja. Two short sentences in the shop, and if it fits, a line in the world they come from.
+- **A skin:** somebody who lost or left something and joins the ninja. Two short sentences in the shop, and if it fits, a line in the world they come from. One that has to be won names its world in `won` and gets the line `levels.ahead.<attr>` in `data/strings.json`.
 
 ## Where It Is Told Today
 
@@ -117,5 +117,6 @@ Some are not for sale (`won` in `SKIN_DEFS`), they have to be won. Each of them 
 - **A line on the level card:** on every level of the Sky Islands, on the first level of every other world and where somebody joins
 - **Conversations** with the guardians (`scripts/story.py`)
 - **The shop:** every skin's text
+- **The level select:** who walks ahead in a world, until all its gold medals are won
 
 Not in the game yet: the other guardians and the ending. The ending comes with the last boss.

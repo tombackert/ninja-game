@@ -19,6 +19,9 @@ class ItemDef:
     increment: int = 1  # amount to add on successful purchase
 
 
+EVERY_WORLD = "every world"
+
+
 @dataclass(frozen=True)
 class SkinDef:
     name: str  # item name (store, ownership, equip lists)
@@ -27,7 +30,7 @@ class SkinDef:
     description: str
     attr: str = ""  # ownership counter in collectables.json ("" = always owned)
     price: int = 0
-    won: bool = False  # not for sale; the Armory shows it once it is yours
+    won: str = ""  # not for sale: the world whose gold medals win it, or EVERY_WORLD (scripts/companions.py)
 
 
 # Store order = equip index (settings.selected_skin), so new skins go last.
@@ -96,14 +99,14 @@ SKIN_DEFS: List[SkinDef] = [
         "kitsune",
         3500,
     ),
-    # Not for sale: one companion per world, and the headband turned to gold
+    # Won with gold medals: one companion per world, and the headband turned to gold
     SkinDef(
         "Pilot",
         "pilot",
         "Pilot",
         "The clouds kept her machine. She kept the scarf, and the wind.",
         "pilot",
-        won=True,
+        won="Sky Islands",
     ),
     SkinDef(
         "Miner",
@@ -111,7 +114,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Miner",
         "He dug so deep that he lost the way up. His lamp never went out.",
         "miner",
-        won=True,
+        won="Underground",
     ),
     SkinDef(
         "Climber",
@@ -119,7 +122,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Climber",
         "She reached the top. Behind it stood a higher one.",
         "climber",
-        won=True,
+        won="Journey Across the World",
     ),
     SkinDef(
         "Diver",
@@ -127,7 +130,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Diver",
         "His ship sank without him. He is still looking for it.",
         "diver",
-        won=True,
+        won="The Sea",
     ),
     SkinDef(
         "Nomad",
@@ -135,7 +138,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Nomad",
         "The sand covered the tracks of his caravan. Yours were still fresh.",
         "nomad",
-        won=True,
+        won="The Desert of Kings",
     ),
     SkinDef(
         "Astronaut",
@@ -143,7 +146,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Astronaut",
         "One of the stars is home. She has forgotten which.",
         "astronaut",
-        won=True,
+        won="Ancient Mars",
     ),
     SkinDef(
         "The First",
@@ -151,7 +154,7 @@ SKIN_DEFS: List[SkinDef] = [
         "The First (Golden Headband)",
         "The last of the old clan. The first of the new one.",
         "the_first",
-        won=True,
+        won=EVERY_WORLD,
     ),
 ]
 

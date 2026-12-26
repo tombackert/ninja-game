@@ -111,18 +111,32 @@ class Timer:
             return val
 
     def update_best_time(self):
+        """Save this run's time if it is the best, and its gold medal (scripts/companions.py);
+        returns the best time before, or None if this run was no better."""
+        from scripts.level_info import medal_for_time
+
         current_time = self.elapsed_time
-        old_best = self.get_best_time_value(self.current_level)
+        level = self.current_level
+        old_best = self.get_best_time_value(level)
+        before = self.best_times.get(level)
+        had_gold = isinstance(before, dict) and before.get("gold") is True
+        gold = had_gold or medal_for_time(level, current_time) == "gold"
         if current_time < old_best:
-            self.best_times[self.current_level] = {
+            entry = {
                 "time": current_time,
                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
             self.best_time = current_time
             self.best_time_text = self.format_time(self.best_time)
-            self.save_best_times()
-            return old_best
-        return None
+        elif gold and not had_gold:  # slower than a time from before the clock ran through checkpoints
+            entry = dict(before) if isinstance(before, dict) else {"time": old_best}
+        else:
+            return None
+        if gold:
+            entry["gold"] = True
+        self.best_times[level] = entry
+        self.save_best_times()
+        return old_best if current_time < old_best else None
 
     def save_best_times(self):
         save_file.write(BEST_TIMES_FILE, self.best_times, sort_keys=True)
