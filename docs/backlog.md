@@ -18,6 +18,7 @@ Open work, ordered by return on investment: how much an item gives players and h
 - Watch about five people who do not know the game play levels 0, 41 and 1-3 without help; note where they stop, die or ask. The death log (`data/deaths/`) helps on the desktop, the browser build has none
 - Fix the three biggest obstacles found
 - Ease the levels where testers get stuck, starting with the early ones. Levels still unlock only by clearing the one before: opening the next level after several game overs was considered and rejected
+- Take the climbing tower above the checkpoint out of 1-8 (Cloud Gardens): too complex that early, use it in a later world
 - Root Caves and Deep Labyrinth (levels 9-10) are re-cast; read the death log again after some play. Deep Labyrinth is still the harder of the two
 - Done when most new testers finish level 3 without help
 
