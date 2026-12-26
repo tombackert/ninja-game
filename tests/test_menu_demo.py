@@ -156,7 +156,7 @@ def test_a_clip_starts_where_it_was_cut_and_the_next_follows_after_a_fade():
     demo = menu_demo.MenuDemo([first, second])
     assert demo.game.level == first["level"]
     assert demo.game.player.pos == first["state"]["pos"]
-    for _ in range(len(demo.frames)):
+    for _ in range(len(demo.frames) + 60):  # a kill's hit-stop holds the clip for a few frames
         demo.update()
         if demo.clip is second:
             break

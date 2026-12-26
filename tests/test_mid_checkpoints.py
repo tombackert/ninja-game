@@ -17,9 +17,11 @@ from tools.worlds.route import load_plan  # noqa: E402
 LEVELS = range(43)
 # Levels whose banner comes a little before the general limit of 0.3 of the route
 EARLY = {
-    2: 0.25,  # 8 s long: the way to the banner lost half a second to a better plan
+    2: 0.24,  # 8 s long: a better plan to the banner, and new blocks before the flag
     6: 0.28,  # the way back over the islands got longer without the climb up the tower's outside
 }
+# Banners off the way to the flag, on purpose
+ASIDE = {1}  # 5 s long to the west; the banner is for those who explore the islands in the east
 TILE = 16
 
 
@@ -42,7 +44,7 @@ def test_one_banner_per_level_with_ground_to_come_back_to(level):
     assert (x, y + 1) in solid and solid[(x, y + 1)] not in ("crumble", "flamejet")
 
 
-@pytest.mark.parametrize("level", LEVELS)
+@pytest.mark.parametrize("level", [level for level in LEVELS if level not in ASIDE])
 def test_the_planned_route_touches_the_banner_around_the_middle(level):
     plan = load_plan(level)
     if plan is None:

@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **New line-ups on the Sky Islands:** Nine levels of the first world have their enemies, checkpoints, coins and ? blocks in new places. Fewer gunners shoot from afar, more enemies walk their ledges, and chasers and a star thrower wait in the later levels.
+
 ## [v3.7.2](docs/release-notes/v3.7.2.md) — 2026-12-26
 
 - **Skins you have to win:** Somebody is ahead of you in almost every world. The level select shows only an outline, and how many gold medals you still need. Win all gold medals of a world and you catch up: the Pilot, the Miner, the Climber, the Diver, the Nomad or the Astronaut drops in beside you at the end of the level and waits in the Armory from then on. Whoever wins all gold on the whole road turns the ninja's headband to gold. None of these skins is for sale, and none makes you faster.
