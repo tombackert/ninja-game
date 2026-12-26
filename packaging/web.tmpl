@@ -249,6 +249,7 @@ config = {
     // Intercept HTMLMediaElement.play/pause so pygbag's unguarded media.play()
     // calls don't trigger unhandled NotAllowedError alerts under Safari's
     // autoplay policy; blocked tracks automatically start on the first gesture.
+    // A track that cannot play at all (no OGG before iOS 18.4) stays silent.
     const mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
     const nativePlay = mediaProto && mediaProto.play;
     const nativePause = mediaProto && mediaProto.pause;
@@ -261,13 +262,11 @@ config = {
             if (ret && typeof ret.catch === "function") {
                 return ret.catch((err) => {
                     const name = err && err.name;
-                    if (name === "NotAllowedError" || name === "AbortError") {
-                        if (!closing && name === "NotAllowedError") {
-                            pendingAutoplay.add(this);
-                        }
-                        return;
+                    if (name === "NotAllowedError") {
+                        if (!closing) pendingAutoplay.add(this);
+                    } else if (name !== "AbortError") {
+                        console.warn("cannot play", this.src, err);
                     }
-                    throw err;
                 });
             }
             return ret;
@@ -278,6 +277,19 @@ config = {
             pendingAutoplay.delete(this);
             return nativePause.apply(this, arguments);
         };
+    }
+
+    // An iPhone leaves the volume of a track to its own buttons and ignores this
+    // one (https://bugs.webkit.org/show_bug.cgi?id=241657), but it can be muted.
+    const volume = mediaProto && Object.getOwnPropertyDescriptor(mediaProto, "volume");
+    if (volume && volume.set) {
+        Object.defineProperty(mediaProto, "volume", {
+            ...volume,
+            set(level) {
+                volume.set.call(this, level);
+                this.muted = level === 0;
+            },
+        });
     }
 
     // Registered before pythons.js so browser autoplay/abort rejections and
@@ -326,7 +338,8 @@ config = {
         if (closing || document.hidden) return;
         for (const ctx of allAudioContexts()) {
             try {
-                if (ctx.state === "suspended") {
+                // (iOS calls it "interrupted" after a call or the lock screen)
+                if (ctx.state === "suspended" || ctx.state === "interrupted") {
                     const p = ctx.resume();
                     if (p && typeof p.catch === "function") p.catch(() => {});
                 }
@@ -337,15 +350,13 @@ config = {
             pendingAutoplay.clear();
             for (const el of toPlay) {
                 try {
-                    if (!el.muted) {
-                        const p = nativePlay.call(el);
-                        if (p && typeof p.catch === "function") {
-                            p.catch((err) => {
-                                if (err && err.name === "NotAllowedError" && !closing) {
-                                    pendingAutoplay.add(el);
-                                }
-                            });
-                        }
+                    const p = nativePlay.call(el);
+                    if (p && typeof p.catch === "function") {
+                        p.catch((err) => {
+                            if (err && err.name === "NotAllowedError" && !closing) {
+                                pendingAutoplay.add(el);
+                            }
+                        });
                     }
                 } catch (_) {}
             }

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sys
+import types
 from types import SimpleNamespace
 
 import pygame
@@ -188,6 +190,22 @@ def test_build_web_staging_filters_bloat(tmp_path: Path) -> None:
     assert len(maps) == 43
     assert (stage / "data" / "models" / "shadow_duel_apprentice.npz").is_file()
     assert (stage / "data" / "models" / "shadow_duel_v3.npz").is_file()
+
+
+def test_every_level_finds_its_music_in_the_browser() -> None:
+    """pygbag packs the scripts with every `.wav"` written as `.ogg"`; the maps stay as they are."""
+    root = Path(__file__).resolve().parent.parent
+    source = (root / "scripts" / "audio_service.py").read_text(encoding="utf-8")
+    packed = types.ModuleType("packed_audio_service")
+    sys.modules[packed.__name__] = packed  # (its dataclasses look themselves up there)
+    try:
+        exec(compile(source.replace('.wav"', '.ogg"'), "packed_audio_service.py", "exec"), packed.__dict__)
+    finally:
+        del sys.modules[packed.__name__]
+    for path in (root / "data" / "maps").glob("*.json"):
+        meta = json.loads(path.read_text(encoding="utf-8"))["meta_data"]
+        track = packed.music_for(meta, level=path.stem)
+        assert track.endswith(".ogg") and (root / track).is_file(), (path.name, track)
 
 
 def test_web_fast_renderer_and_page_hidden(monkeypatch: pytest.MonkeyPatch) -> None:

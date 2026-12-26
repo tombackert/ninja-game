@@ -1,4 +1,4 @@
-"""Tests for optional 480x270 Camera Zoom viewport mode (decoupled from 640x360 HUD & physics)."""
+"""Tests for the Camera Zoom viewport modes (decoupled from 640x360 HUD & physics)."""
 
 from __future__ import annotations
 
@@ -43,8 +43,8 @@ def test_camera_zoom_setting_default_validation_and_persistence(tmp_path, monkey
     monkeypatch.setattr(Settings, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     s = Settings()
     assert s.camera_zoom == "close"
-    assert CAMERA_ZOOMS == ("classic", "close")
-    assert CAMERA_ZOOM_SIZES == {"classic": (640, 360), "close": (480, 270)}
+    assert CAMERA_ZOOMS == ("classic", "close", "closer")
+    assert CAMERA_ZOOM_SIZES == {"classic": (640, 360), "close": (480, 270), "closer": (352, 198)}
 
     s.camera_zoom = "classic"
     assert s.camera_zoom == "classic"
@@ -97,8 +97,10 @@ def test_classic_mode_preserves_direct_base_size_override():
     assert g.display.get_size() == (481, 271)
 
 
-def test_renderer_in_classic_and_close_modes_for_open_and_lit_worlds(monkeypatch):
+@pytest.mark.parametrize("zoom", ["close", "closer"])
+def test_renderer_in_classic_and_zoomed_modes_for_open_and_lit_worlds(zoom, monkeypatch):
     window = pygame.Surface((1280, 720))
+    w, h = CAMERA_ZOOM_SIZES[zoom]
 
     # Open world (sky: level 0) and lit worlds (cave: level 10, deep: level 25)
     for level in (0, 10, 25):
@@ -111,15 +113,45 @@ def test_renderer_in_classic_and_close_modes_for_open_and_lit_worlds(monkeypatch
         assert (g.view_w, g.view_h) == (640, 360)
         assert r._hud is not None and r._hud.get_size() == (640, 360)
 
-        monkeypatch.setattr(settings, "_camera_zoom", "close")
+        monkeypatch.setattr(settings, "_camera_zoom", zoom)
         r.render(g, window)
-        assert (g.view_w, g.view_h) == (480, 270)
-        assert g.display.get_size() == (481, 271)
-        assert g.display_2.get_size() == (481, 271)
+        assert (g.view_w, g.view_h) == (w, h)
+        assert g.display.get_size() == (w + 1, h + 1)
+        assert g.display_2.get_size() == (w + 1, h + 1)
         # HUD stays canonical 640x360 for crisp 2x scaling on 1280x720
         assert r._hud is not None and r._hud.get_size() == (640, 360)
         if g.atmosphere.owns_background:
-            assert r._opaque is not None and r._opaque.get_size() == (481, 271)
+            assert r._opaque is not None and r._opaque.get_size() == (w + 1, h + 1)
+
+
+@pytest.mark.parametrize("style", ["classic", "calm"])
+def test_the_closest_view_keeps_a_falling_ninja_in_the_picture(style, monkeypatch):
+    monkeypatch.setattr(settings, "_camera_zoom", "closer")
+    monkeypatch.setattr(settings, "_camera_style", style)
+    g = Game(fullscreen=False, level=0)
+    g.player.pos[1] -= 1200
+    g.snap_camera()
+    below = []
+    while not g.player.collisions["down"]:
+        g.player.air_time = 0  # it would die of the fall
+        g.step()
+        g.update_camera()
+        below.append(g.scroll[1] + g.view_h - g.player.rect().bottom)
+    assert len(below) > 200 and min(below) > 20
+
+
+@pytest.mark.parametrize("zoom", CAMERA_ZOOMS)
+def test_every_view_holds_the_boss_hall(zoom, monkeypatch):
+    monkeypatch.setattr(settings, "_camera_zoom", zoom)
+    g = Game(fullscreen=False, level=42)
+    hall = g.boss.arena
+    monkeypatch.setattr(type(g.boss), "camera", hall.center)
+    for _ in range(300):
+        g.update_camera()
+    left, top = g.scroll
+    assert left <= hall.left and hall.right <= left + g.view_w
+    assert top <= hall.top + 2  # (the edge of its ceiling)
+    assert (hall.bottom - top) / g.view_h < 0.82  # the floor stays clear of his health bar
 
 
 def test_open_world_render_glows_aligns_with_zoomed_viewport():
@@ -176,7 +208,9 @@ def test_options_row_6_toggles_zoom_and_pause_menu_omits_it(monkeypatch):
     opts.update(0.0)
     assert "CLOSE" in opts.widget.options[6]
 
-    opts.handle_actions(["options_left"])
+    opts.handle_actions(["options_right"])
+    assert settings.camera_zoom == "closer"
+    opts.handle_actions(["options_right"])
     assert settings.camera_zoom == "classic"
 
     # PauseState keeps only resume / restart / menu (no camera_zoom entry)
@@ -233,7 +267,7 @@ def test_multiplayer_player_tags_align_with_zoomed_viewport(monkeypatch):
     assert y == int((140 - 50 - 10) * (720 / 270))
 
 
-def test_physics_determinism_identical_across_classic_and_close_zoom(monkeypatch):
+def test_physics_determinism_identical_across_zooms(monkeypatch):
     def simulate(zoom: str):
         monkeypatch.setattr(settings, "_camera_zoom", zoom)
         rng = RNGService.get()
@@ -261,4 +295,4 @@ def test_physics_determinism_identical_across_classic_and_close_zoom(monkeypatch
             rng.get_state(),
         )
 
-    assert simulate("classic") == simulate("close")
+    assert simulate("classic") == simulate("close") == simulate("closer")
