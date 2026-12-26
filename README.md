@@ -37,11 +37,11 @@ ninja-game
 
 ## Features
 
-<p><img src="https://img.shields.io/badge/levels-43-d96b41?style=flat-square&labelColor=2d3345" alt="43 Levels">&nbsp;<img src="https://img.shields.io/badge/worlds-6-2d3345?style=flat-square&labelColor=1b182b" alt="6 Worlds">&nbsp;<img src="https://img.shields.io/badge/modes-Campaign%20%7C%20Duel%20%7C%20Online-2d3345?style=flat-square&labelColor=1b182b" alt="Modes"></p>
+<p><img src="https://img.shields.io/badge/levels-43-d96b41?style=flat-square&labelColor=2d3345" alt="43 Levels">&nbsp;<img src="https://img.shields.io/badge/worlds-7-2d3345?style=flat-square&labelColor=1b182b" alt="7 Worlds">&nbsp;<img src="https://img.shields.io/badge/modes-Campaign%20%7C%20Duel%20%7C%20Online-2d3345?style=flat-square&labelColor=1b182b" alt="Modes"></p>
 
 <table>
   <tr>
-    <td width="50%" valign="top"><strong>Campaign</strong><br>Sky islands, caves, desert, Mars and deep sea (<a href="docs/campaign.md">overview</a>).</td>
+    <td width="50%" valign="top"><strong>Campaign</strong><br>A stolen scroll, a first boss, and a road through sky islands, caves, desert, Mars and deep sea (<a href="docs/campaign.md">overview</a>).</td>
     <td width="50%" valign="top"><strong>Shadow Duel (1v1)</strong><br>Katana, shuriken &amp; parries against trained neural policies or friends online.</td>
   </tr>
   <tr>
