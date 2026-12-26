@@ -193,4 +193,4 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 - **Weapons & Grapple:** Run powerups live on `player.run_weapon` / `run_ammo` / `run_gear` / `run_shield` and re-apply at `f == 0`; add `gear="Shield"` if a pre-cut hit spawns a `"LOST"` popup.
 - **Shadow Duel determinism:** Always call `agent.reset(state.sim, fighter_id)` after assigning custom `LiveDuelAgent` instances.
 - **Inspect sheets first:** Always check `--sheet` before running full `libx264 -preset veryslow` encodes.
-- **GitHub README animation limit:** Keep `docs/media/teaser.webp` strictly under **10 MiB** (`960×540` exact `2×` scale of `480×270` / `3×` of `320×180`, `15 fps`, full 24-bit animated WebP `quality=75`, `minimize_size=True` → `9.3 MiB`).
+- **GitHub README animation limit:** Keep `docs/media/teaser.webp` strictly under **10 MiB** (`960×540` exact `2×` scale of `480×270` / `3×` of `320×180`, `15 fps`, full 24-bit animated WebP `quality=75`, `minimize_size=True` → `9.6 MiB`).
