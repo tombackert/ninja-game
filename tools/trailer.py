@@ -8,19 +8,27 @@ Usage (from the repo root):
     python tools/trailer.py --levels     # only levels.png, the README's level matrix
     python tools/trailer.py --no-gif
 
+The pictures have HD graphics (scripts/hd.py), as players see the game. That
+needs the GPU renderer and so a window, one per render process; on a Linux
+machine without a screen, put this in front:
+    xvfb-run -a -s "-screen 0 1920x1080x24"
+Without a GPU, or with --sd, the software renderer draws them at game size.
+
 Needs ffmpeg on PATH and numpy (the sound mix). Nothing in data/ is
 written: settings changes stay in memory and the runs are never recorded
 or saved.
 
-Every gameplay shot is a real run, re-simulated headless through
-GameState.update() like live play:
+Every gameplay shot is a real run, re-simulated through GameState.update()
+like live play:
 
 - runs played by hand, from tools/trailer_replays/<level>-<name>.json
   (copied from data/replays/ of a dev checkout or of the desktop app; the
   "evening" runs were played on the evening of the multiplayer session the
   trailer shows), and
 - the route plans of the built levels 11-40 (tools/worlds/plans/,
-  Shot.run = "plan"), the frame-exact routes the level tools check.
+  Shot.run = "plan"), the frame-exact routes the level tools check, and
+- the boss fight, played by the scripted ninja of its tests
+  (tests/boss_bot.py, Shot.run = "boss").
 
 A replay stores the player's inputs and, every 10 ticks, where the player
 was; it does not store the gameplay RNG, so the enemies of a re-simulation
@@ -92,7 +100,7 @@ class Shot:
     level: int
     start: int
     beats: int
-    run: str = "best"  # tools/trailer_replays/<level>-<run>.json, or "plan" (the route plan)
+    run: str = "best"  # tools/trailer_replays/<level>-<run>.json, "plan" (the route plan) or "boss" (his fight)
     view: tuple[int, int] = MID
     seed: int = 0  # gameplay RNG, i.e. what the enemies do
     # Overlays
@@ -203,7 +211,7 @@ def still(level: int, tick: int, run: str = "best", seed: int = 0) -> Shot:
 # mixed so that no world sits next to itself and it looks like many levels.
 LEVEL_GRID: list[list[Shot]] = [
     [still(41, 150, "plan"), still(14, 300, seed=1), still(12, 450, "plan"), still(20, 300), still(25, 1232, "plan")],
-    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2640, "plan"), still(3, 2850)],
+    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2640, "plan"), still(42, 150, "boss")],
     [
         still(12, 1370, "plan"),
         still(23, 1050, "plan"),
@@ -214,16 +222,28 @@ LEVEL_GRID: list[list[Shot]] = [
 ]
 
 
-def boot():
-    """Start pygame headless in the repo root (assets load relative to it)."""
-    os.environ["SDL_VIDEODRIVER"] = "dummy"
+def boot(hd: bool = True):
+    """Start pygame in the repo root (assets load relative to it).
+
+    Returns it and, with `hd` and where there is one, the GPU renderer's context.
+    """
     os.environ["SDL_AUDIODRIVER"] = "dummy"
     os.environ["NINJA_GAME_TESTING"] = "1"
     os.chdir(ROOT)
+    if not hd:
+        os.environ["SDL_VIDEODRIVER"] = "dummy"
     import pygame
 
     pygame.init()
-    pygame.display.set_mode((OUT_W, OUT_H))
+    from scripts import gpu_renderer
+
+    gpu = None
+    if hd and gpu_renderer.init((OUT_W, OUT_H), "Ninja Game (trailer)", vsync=False) is not None:
+        gpu = gpu_renderer.context()
+    if gpu is None:
+        if hd:
+            print("No GPU renderer here: the pictures have no HD graphics", file=sys.stderr)
+        pygame.display.set_mode((OUT_W, OUT_H))
 
     from scripts.settings import settings
     from scripts.timer import Timer
@@ -232,7 +252,8 @@ def boot():
     Timer.save_best_times = lambda self: None  # and data/best_times.json, should a run reach the flag
     settings.camera_style = "classic"
     settings.selected_gear = 0
-    return pygame
+    settings.hd_graphics = True  # (only the GPU renderer has them)
+    return pygame, gpu
 
 
 def plan_replay(level: int) -> dict:
@@ -453,10 +474,10 @@ def ease_out(x: float) -> float:
 
 
 class Studio:
-    """Boots the game headless and turns the timeline into frames and sound cues."""
+    """Boots the game and turns the timeline into frames and sound cues."""
 
-    def __init__(self):
-        self.pg = pygame = boot()
+    def __init__(self, hd: bool = True):
+        self.pg, self.gpu = pygame, _ = boot(hd)
         from scripts.audio_service import AudioService
         from scripts.renderer import Renderer
 
@@ -464,11 +485,14 @@ class Studio:
         self.renderer._render_hud = lambda *args, **kwargs: None  # clean frames, no HUD
         self.renderer._hint = lambda *args, **kwargs: None  # nor the tutorial's key hints
         self.out = pygame.Surface((OUT_W, OUT_H))
+        self._duel_window = pygame.Surface((OUT_W, OUT_H))
         self.font = {size: pygame.font.Font(os.path.join(ROOT, "data", "font.ttf"), size) for size in (8, 16, 32)}
         self.frame_no = 0  # output frames so far
         self.cues: list[tuple[int, str, float]] = []  # (output frame, sound, volume)
         self.listening = False
         self._sync_cache: dict = {}
+        self._pixels: dict = {}  # size -> the picture read back from the GPU
+        self._figures: list = []  # of the overlay being drawn (figure, flatten)
         audio = AudioService.get()
         audio.play = self._cue
         audio.play_music = lambda *args, **kwargs: None
@@ -482,6 +506,54 @@ class Studio:
         # Same signature as AudioService.play; the mix scales the trailer's own level by `volume`
         if self.listening and not loops:
             self.cues.append((self.frame_no, name, volume))
+
+    # --- pictures ----------------------------------------------------------
+    def paint(self, draw, out, area=None) -> None:
+        """What `draw(surface)` draws, onto `out` (its `area`): by the GPU if there is one."""
+        area = area or out.get_rect()
+        if self.gpu is None:
+            draw(out.subsurface(area))
+            return
+        size = (area[2], area[3])
+        target = self.gpu.target_surface("trailer", size)
+        draw(target)
+        if size not in self._pixels:
+            self._pixels[size] = self.pg.Surface(size, 0, 32)
+        out.blit(target.to_surface(self._pixels[size]), area)
+        self.gpu._frame_id += 1  # (nothing is presented; the texture cache goes by it)
+
+    def paint_duel(self, state, out, crop, area=None) -> None:
+        """The part `crop` (px) of a duel's world onto `out` (its `area`)."""
+        from scripts import hd
+        from scripts.duel.duel_state import VIEW_H, VIEW_W
+
+        def draw(surface):
+            if self.gpu is None:
+                state.render(self._duel_window)
+                self.pg.transform.scale(state._world_surf.subsurface(crop), surface.get_size(), surface)
+            else:
+                state.render(self.gpu.target_surface("duel_window", (OUT_W, OUT_H)))
+                world = self.gpu.target_surface("duel_world", (VIEW_W, VIEW_H), hd.DENSITY)
+                surface.draw_even(world, (0, 0, *surface.get_size()), srcrect=tuple(crop))
+
+        self.paint(draw, out, area)
+
+    def figure(self, img, k: int, x: float, y: float) -> None:
+        """Put a figure of the game, `k` times its size, on the overlay being drawn
+        (`flatten` draws it, as fine as the world)."""
+        self._figures.append((img, k, round(x), round(y)))
+
+    def flatten(self, out, layer, scale: int) -> None:
+        """An overlay with its figures, `scale` times its size, onto `out`."""
+        from scripts import hd
+
+        scale_by = self.pg.transform.scale_by
+        out.blit(scale_by(layer, scale), (0, 0))
+        for img, k, x, y in self._figures:
+            fine = self.gpu is not None and k * scale % hd.DENSITY == 0
+            big = scale_by(hd.twin(img), k * scale // hd.DENSITY) if fine else scale_by(img, k * scale)
+            out.blit(big, (x * scale, y * scale))
+        self._figures.clear()
 
     # --- world -----------------------------------------------------------
     def stage(self, level: int, seed: int, weapon: str = "Default", view=MID, gear: str = "None"):
@@ -554,6 +626,16 @@ class Studio:
             self.plan_sync(level, run)
         return run
 
+    def boss_bot(self, g):
+        """The scripted ninja of the boss's tests, one step inside the hall. The fight
+        starts at once (without the talk) and is the same every time."""
+        from tests.boss_bot import BossBot
+
+        arena = g.boss.arena
+        g.boss_met, g.talks = True, False
+        g.player.pos[:] = [arena.left + 8.0, arena.bottom - 15.0]
+        return BossBot(g, delay=6)
+
     def frame_camera(self, g) -> None:
         g.scroll = [g.player.rect().centerx - g.BASE_W / 2, g.player.rect().centery - g.BASE_H / 2]
 
@@ -564,7 +646,7 @@ class Studio:
         out = out or self.out
         # The runs first: a route plan's first load plays it on a stage of its
         # own (plan_sync), which would reset the weapon and gear chosen here
-        run = self.load_run(shot.level, shot.run)
+        run = None if shot.run == "boss" else self.load_run(shot.level, shot.run)
         ghost = self.load_run(shot.level, shot.ghost) if shot.ghost else None
         rivals = [(self.load_run(shot.level, kind), skin, offset) for kind, skin, offset, _tag in shot.rivals]
         gs = self.stage(shot.level, shot.seed, shot.weapon, shot.view, shot.gear)
@@ -574,8 +656,12 @@ class Studio:
             extra.setdefault(f, []).append("shoot")
         for f, action in shot.press:
             extra.setdefault(f, []).append(action)
-        run.place(g.player)
-        g.movement = list(run.held)
+        bot = None
+        if run is None:
+            bot = self.boss_bot(g)
+        else:
+            run.place(g.player)
+            g.movement = list(run.held)
         set_skin(g.player, shot.skin)
         puppets = []
         if ghost:
@@ -601,6 +687,7 @@ class Studio:
             live = i >= shot.start
             f = i - shot.start
             if f == 0:
+                g.popups.clear()  # they only age when they are drawn: none from before the cut
                 # Re-equip in case a pre-cut hit dropped the run powerup
                 g.player.run_weapon = shot.weapon
                 g.player.run_ammo = 50 if shot.weapon in ("Gun", "Rifle", "Ninja Stars") else 0
@@ -610,9 +697,12 @@ class Studio:
                 set_skin(g.player, swaps[f])
                 self.swapped = f
             if not g.dead and not g.hitstop:  # a hit-stop frame runs no tick (Game.hitstop)
-                if shot.sync_until is None or f < shot.sync_until:
-                    run.resync(tick, g.player)
-                run.feed(tick, g.player, g.movement, g.audio)
+                if bot is not None:
+                    bot.act()
+                else:
+                    if shot.sync_until is None or f < shot.sync_until:
+                        run.resync(tick, g.player)
+                    run.feed(tick, g.player, g.movement, g.audio)
                 for action in extra.get(f, ()):
                     if action == "shoot":
                         g.player.shoot()
@@ -644,7 +734,8 @@ class Studio:
                 self.scroll = tuple(g.scroll)
                 self.shot_frame = f
                 if render:
-                    self.renderer.render(g, out)
+                    # (a still picture is not shaken: that bares an edge)
+                    self.paint(lambda surface: self.renderer.render(g, surface, clean=not shot.beats), out)
                 held = 2 if shot.slow and shot.slow[0] <= f < shot.slow[1] else 1
                 clean = out.copy() if held > 1 else None
                 for h in range(min(held, frames - shown)):
@@ -654,7 +745,7 @@ class Studio:
                     yield out
             else:
                 g.replay.render_ghost(scratch, (0, 0))  # keep ghost and rivals in step
-            if not live and i == shot.start - 1 and not shot.pan:
+            if not live and i == shot.start - 1 and not shot.pan and bot is None:
                 self.frame_camera(g)  # cut in with a settled camera
         self.listening = False
 
@@ -719,7 +810,6 @@ class Studio:
         ox_world = (ARENA_W_PX - D_VIEW_W) // 2
         oy_world = (ARENA_H_PX - D_VIEW_H) // 2
         cam: tuple[float, float] | None = None
-        dummy_surf = pygame.Surface((OUT_W, OUT_H))
 
         shown = 0
         i = -1
@@ -733,10 +823,8 @@ class Studio:
                 self.shot_frame = f
                 if render:
                     if shot.hud or shot.brain_hud:
-                        state.render(out)
+                        self.paint(state.render, out)
                     else:
-                        state.render(dummy_surf)
-                        ws = state._world_surf
                         f0, f1 = state.sim.fighters[0], state.sim.fighters[1]
                         mx = (f0.cx + f1.cx) * 0.5 - ox_world
                         my = (f0.cy + f1.cy) * 0.5 - oy_world
@@ -745,9 +833,9 @@ class Studio:
                         cam = (
                             (tx, ty) if cam is None else (cam[0] + (tx - cam[0]) * 0.14, cam[1] + (ty - cam[1]) * 0.14)
                         )
-                        sub = ws.subsurface((round(cam[0]), round(cam[1]), cw, ch))
                         out.fill((0, 0, 0))
-                        out.blit(pygame.transform.scale(sub, (OUT_W, band_h)), (0, bar_px))
+                        crop = pygame.Rect(round(cam[0]), round(cam[1]), cw, ch)
+                        self.paint_duel(state, out, crop, pygame.Rect(0, bar_px, OUT_W, band_h))
                 held = 2 if shot.slow and shot.slow[0] <= f < shot.slow[1] else 1
                 clean = out.copy() if held > 1 else None
                 for h in range(min(held, frames - shown)):
@@ -935,7 +1023,7 @@ class Studio:
             def still_level():
                 for _ in range(frames):
                     g.step()
-                    self.renderer.render(g, self.out)
+                    self.paint(lambda surface: self.renderer.render(g, surface), self.out)
                     yield self.out
 
             source = still_level()
@@ -985,8 +1073,8 @@ class Studio:
                     alpha=alpha,
                 )
         if i >= 10:
-            img = self.pg.transform.scale_by(anims[0].img(), 3)
-            layer.blit(img, (VIEW_W / 2 - img.get_width() / 2, 176))
+            img = anims[0].img()
+            self.figure(img, 3, VIEW_W / 2 - img.get_width() * 3 / 2, 176)
 
     def end_layer(self, layer, i, anims, teaser: bool = False):
         drop = max(0.0, 1 - i / 10)
@@ -996,10 +1084,10 @@ class Studio:
             delay = (4 + k * 2) if teaser else (6 + k * 3)
             if i < delay:
                 continue
-            img = self.pg.transform.scale_by(anim.img(), 3)
+            img = anim.img()
             x = VIEW_W / 2 + (k - (n - 1) / 2) * 50
             pop = 1 - ease_out((i - delay) / 8)
-            layer.blit(img, (round(x - img.get_width() / 2), 86 - round(10 * pop)))
+            self.figure(img, 3, x - img.get_width() * 3 / 2, 86 - round(10 * pop))
         t1 = 18 if teaser else 32
         t2 = 34 if teaser else 56
         if i >= t1:
@@ -1074,7 +1162,7 @@ class Studio:
         def frame(i):
             step(i)
             state.update(1 / FPS)
-            state.render(surface)
+            self.paint(state.render, surface)
             return surface
 
         return frame
@@ -1188,7 +1276,7 @@ class Studio:
                     for key in ("kicker", "title"):
                         if key in ages:
                             ages[key] = (ages[key][0] + 1, ages[key][1] - 1)
-                frame.blit(pygame.transform.scale_by(layer, SCALE), (0, 0))
+                self.flatten(frame, layer, SCALE)
                 if k == 0 and i < 36:
                     fade = pygame.Surface((OUT_W, OUT_H), pygame.SRCALPHA)
                     fade.fill((0, 0, 0, round(255 * (1 - i / 36))))
@@ -1217,7 +1305,7 @@ class Studio:
         for _ in range(60):
             g.step()
         out = pygame.Surface((SOCIAL_VIEW[0] * 2, SOCIAL_VIEW[1] * 2))
-        self.renderer.render(g, out)
+        self.paint(lambda surface: self.renderer.render(g, surface), out)
         layer = pygame.Surface(SOCIAL_VIEW, pygame.SRCALPHA)
         layer.fill((*INK, 130))
         cx = SOCIAL_VIEW[0] / 2
@@ -1226,10 +1314,9 @@ class Studio:
         self.text(layer, "CAMPAIGN / SHADOW DUEL AI / MULTIPLAYER / LEVEL EDITOR", 8, (cx, 178), shadow=None)
         anims = self.idle_anims(g)
         for k, anim in enumerate(anims):
-            img = pygame.transform.scale_by(anim.img(), 2)
-            x = cx + (k - (len(anims) - 1) / 2) * 34 - img.get_width() / 2
-            layer.blit(img, (round(x), 214))
-        out.blit(pygame.transform.scale_by(layer, 2), (0, 0))
+            img = anim.img()
+            self.figure(img, 2, cx + (k - (len(anims) - 1) / 2) * 34 - img.get_width(), 214)
+        self.flatten(out, layer, 2)
         return out
 
     def level_grid(self):
@@ -1249,7 +1336,7 @@ class Studio:
 
     def _blit_logo(self, surf, cx: int, cy: int) -> None:
         pygame = self.pg
-        logo = pygame.image.load(os.path.join(ROOT, "docs", "media", "logo.png")).convert_alpha()
+        logo = pygame.image.load(os.path.join(ROOT, "docs", "media", "logo.png"))
         mask = pygame.mask.from_surface(logo)
         shadow = mask.to_surface(setcolor=(12, 14, 30, 190), unsetcolor=(0, 0, 0, 0))
         x = cx - logo.get_width() // 2
@@ -1260,7 +1347,6 @@ class Studio:
 
     def _duel_still(self, shot: DuelShot, out):
         """Render a crisp full-16:9 Shadow Duel still (no letterbox bars) zoomed cleanly onto both fighters."""
-        pygame = self.pg
         from scripts.duel.arena import ARENA_H_PX, ARENA_W_PX
         from scripts.duel.duel_state import VIEW_H as D_VIEW_H
         from scripts.duel.duel_state import VIEW_W as D_VIEW_W
@@ -1281,8 +1367,6 @@ class Studio:
             st.update(1 / FPS)
         for _ in range(shot.start):
             st.update(1 / FPS)
-        st.render(out)
-        ws = st._world_surf
         ox_w = (ARENA_W_PX - D_VIEW_W) // 2
         oy_w = (ARENA_H_PX - D_VIEW_H) // 2
         f0, f1 = st.sim.fighters[0], st.sim.fighters[1]
@@ -1292,8 +1376,7 @@ class Studio:
         my = (f0.cy + f1.cy) * 0.5 - oy_w - 14
         cx = round(min(max(mx - cw / 2, 0.0), float(D_VIEW_W - cw)))
         cy = round(min(max(my - ch / 2, 0.0), float(D_VIEW_H - ch)))
-        sub = ws.subsurface((cx, cy, cw, ch))
-        pygame.transform.scale(sub, out.get_size(), out)
+        self.paint_duel(st, out, self.pg.Rect(cx, cy, cw, ch))
         return st
 
     def itch_gif(self, shots: list[Shot | DuelShot], out_path: str) -> str:
@@ -1362,7 +1445,7 @@ class Studio:
         g.scroll = [175 - vw / 2, 42 - vh / 2]
         for _ in range(60):
             g.step()
-        self.renderer.render(g, full)
+        self.paint(lambda surface: self.renderer.render(g, surface), full)
         cov = full.subsurface(((vw * 2 - 630) // 2, 0, 630, 500)).copy()
         dim = pygame.Surface((630, 500), pygame.SRCALPHA)
         dim.fill((*INK, 65))
@@ -1373,10 +1456,9 @@ class Studio:
         self.text(layer, "CAMPAIGN / SHADOW DUEL / ONLINE", 8, (157.5, 144), color=ACCENT, shadow=None)
         anims = self.idle_anims(g)
         for idx, sk in enumerate((0, 1, 2, 4, 5, 6, 7)):
-            img = pygame.transform.scale_by(anims[sk].img(), 2)
-            x = 157.5 + (idx - 3) * 36 - img.get_width() / 2
-            layer.blit(img, (round(x), 184))
-        cov.blit(pygame.transform.scale_by(layer, 2), (0, 0))
+            img = anims[sk].img()
+            self.figure(img, 2, 157.5 + (idx - 3) * 36 - img.get_width(), 184)
+        self.flatten(cov, layer, 2)
         p_cov = os.path.join(out_dir, "cover.png")
         pygame.image.save(cov, p_cov)
         written.append(p_cov)
@@ -1400,8 +1482,8 @@ class Studio:
             ),
             dummy,
         )
-        sub = st._world_surf.subsurface(((D_VIEW_W - 315) // 2, D_VIEW_H - 250, 315, 250))
-        cov_b = pygame.transform.scale(sub, (630, 500))
+        cov_b = pygame.Surface((630, 500))
+        self.paint_duel(st, cov_b, pygame.Rect((D_VIEW_W - 315) // 2, D_VIEW_H - 250, 315, 250))
         grad = pygame.Surface((630, 230), pygame.SRCALPHA)
         for y in range(230):
             pygame.draw.line(grad, (*INK, round(140 * max(0.0, 1.0 - y / 230.0))), (0, y), (630, y))
@@ -1461,6 +1543,15 @@ SFX_GAIN = {
     "crumble": 0.19,
     "spring": 0.32,
     "level_clear": 0.68,
+    "boss_roar": 0.43,
+    "boss_leap": 0.25,
+    "boss_slam": 0.45,
+    "boss_charge": 0.2,
+    "boss_hurt": 0.38,
+    "boss_defeat": 0.3,
+    "ghost_fire": 0.27,
+    "blade": 0.19,
+    "smoke": 0.18,
 }
 
 
@@ -1630,7 +1721,7 @@ def encode_webp(
             "-i",
             master,
             "-vf",
-            f"fps={fps},scale={width}:{height}:flags=neighbor",
+            f"fps={fps},scale={width}:{height}:flags=area",  # (HD pixels may be 2.5 of the master's)
             "-f",
             "rawvideo",
             "-pix_fmt",
@@ -1682,7 +1773,9 @@ def render_segment(studio, timeline: list[Item], items: range, out: str, *, lett
         json.dump({"frames": studio.frame_no, "cues": studio.cues}, f)
 
 
-def render_master(cut: str, timeline: list[Item], master: str, tmp: str, jobs: int) -> tuple[int, list]:
+def render_master(
+    cut: str, timeline: list[Item], master: str, tmp: str, jobs: int, sd: bool = False
+) -> tuple[int, list]:
     """Render the timeline in `jobs` processes at once and join the pieces."""
     lengths = item_frames(timeline)
     total = sum(lengths)
@@ -1698,6 +1791,7 @@ def render_master(cut: str, timeline: list[Item], master: str, tmp: str, jobs: i
     for a, b in bounds:
         out = os.path.join(tmp, f"seg-{a:03}.mkv")
         cmd = [sys.executable, os.path.abspath(__file__), "--cut", cut, "--segment", f"{a}-{b}", "--seg-out", out]
+        cmd += ["--sd"] if sd else []
         procs.append((a, b, out, subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
     cues, listing = [], os.path.join(tmp, "segments.txt")
     with open(listing, "w") as f:
@@ -1716,7 +1810,7 @@ def render_master(cut: str, timeline: list[Item], master: str, tmp: str, jobs: i
 
 
 def render(args) -> None:
-    studio = Studio()
+    studio = Studio(hd=not args.sd)
     pygame = studio.pg
     os.makedirs(OUT_DIR, exist_ok=True)
     w, h = OUT_W, OUT_H
@@ -1763,13 +1857,14 @@ def render(args) -> None:
     tmp = tempfile.mkdtemp(prefix=f"ninja-{stem}-")
     try:
         master = os.path.join(tmp, "master.mkv")
-        total, cues = render_master(args.cut, timeline, master, tmp, args.jobs)
+        total, cues = render_master(args.cut, timeline, master, tmp, args.jobs, args.sd)
         print(f"[{stem}] {total} frames ({total / FPS:.1f}s), {len(cues)} sound cues")
 
         audio = os.path.join(tmp, "audio.wav")
         mix(cues + sound_design(timeline), total, audio, music=music, fade_s=fade_s)
         mp4 = args.out or os.path.join(OUT_DIR, f"{stem}.mp4")
-        video = "-c:v libx264 -preset veryslow -crf 18 -tune animation -pix_fmt yuv420p".split()
+        # (GitHub warns about files over 50 MB: at CRF 18 the trailer has 55 with HD graphics)
+        video = "-c:v libx264 -preset veryslow -crf 21 -tune animation -pix_fmt yuv420p".split()
         # Streaming loudness (-14 LUFS), then a limiter: loudnorm alone lets
         # the hits through over 0 dBFS true peak, which AAC would clip
         sound = "-af loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.7:level=false -c:a aac -ar 48000 -b:a 256k".split()
@@ -1813,6 +1908,7 @@ def main() -> None:
     parser.add_argument(
         "--itch", action="store_true", help="render itch.io 630x500 covers and 1080p preview screenshots"
     )
+    parser.add_argument("--sd", action="store_true", help="without HD graphics, on the software renderer")
     parser.add_argument("--no-gif", action="store_true", help="skip the README animation (WebP/GIF)")
     parser.add_argument("--out", help="write the sheet / only the MP4 here instead")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="render processes")
@@ -1832,14 +1928,14 @@ SKY, CAVES, WORLD, SEA, KINGS, MARS, DEEP = (
 )
 MOVES, COMBAT, HAZARDS, DEEP_SEA = "MOVEMENT", "COMBAT", "HAZARDS", "UNDERWATER"
 SKINS, ARMORY, WORLDS = "8 SKINS", "ARMORY", "CAMPAIGN"
-DUEL_1, DUEL_2, DUEL_3 = "TRAINED NEURAL POLICIES", "DIFFERENT AI POLICIES", "SHADOW DUEL"
+DUEL_1, DUEL_3 = "TRAINED NEURAL POLICIES", "SHADOW DUEL"
+BOSS = "THE FIRST BOSS"
 ONLINE = "PLAY ONLINE WITH FRIENDS"
 SECTION_OF.update(
     {
         HAZARDS: MOVES,
         DEEP_SEA: MOVES,
         DUEL_1: "DUEL",
-        DUEL_2: "DUEL",
         DUEL_3: "DUEL",
     }
 )
@@ -1882,6 +1978,7 @@ ITCH_SCREENSHOTS: list[tuple[str, Shot | DuelShot]] = [
             zoom=1.22,
         ),
     ),
+    ("08_first_boss.png", Shot(42, 4204, 1, "boss", view=MID)),
 ]
 
 # Crisp full-16:9 <3 MB GIFs for the itch.io description (dedicated 256-color palette per GIF, 640x360 @ 15 fps)
@@ -1945,7 +2042,7 @@ def kill(level, run, at, beats=2, before=30, view=CLOSE, **kw) -> Shot:
 
 # Hand-curated Trailer (~1:31 / 242 beats at 160 BPM), full cinema letterbox:
 # Bars 0-31 (128b): Intro -> Title -> Movement/Hazards -> Combat/Enemies -> 8 Skins -> Armory/Weapons
-# Bars 32-55 (96b): Campaign Worlds -> Ghost & Multiplayer -> Shadow Duel (Neural AI) -> Finale Montage
+# Bars 32-55 (96b): Campaign Worlds -> First Boss -> Ghost & Multiplayer -> Shadow Duel (Neural AI) -> Finale Montage
 # Bars 56-60 (18b): Clean Endcard
 TIMELINE: list[Item] = [
     # Bars 0-4 (20b): Samurai journey intro (short crisp captions <= 22 chars) -> calm lagoon before Title
@@ -2063,10 +2160,13 @@ TIMELINE: list[Item] = [
         kicker=ARMORY,
         title="GUN",
     ),
-    # Bars 32-41 (38b): Campaign biomes (incl. Root Caves labyrinth!) + Ghost Race + Online Multiplayer
+    # Bars 32-44 (50b): Campaign biomes (incl. Root Caves labyrinth!) + the first boss + Ghost Race + Online Multiplayer
     Shot(9, 1800, 4, "dev", view=CLOSE, follow=True, kicker=WORLDS, title="ROOT CAVES"),
     Shot(16, 1390, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
     Shot(34, 30, 4, "plan", view=MID, kicker=WORLDS, title="ANCIENT MARS"),
+    Shot(42, 128, 5, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
+    Shot(42, 4180, 4, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
+    Shot(42, 4420, 3, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
     Shot(4, 1290, 10, "evening", ghost="dev", race=True, caption="RACE YOUR BEST RUN"),
     Shot(5, 945, 8, "best", view=MID, skin=7, rivals=(("evening", 6, 585, "FRIEND"),), tag="YOU", caption=ONLINE),
     Shot(
@@ -2080,7 +2180,7 @@ TIMELINE: list[Item] = [
         tag="YOU",
         caption="HOST AND PLAY ONLINE",
     ),
-    # Bars 42-50 (38b): Shadow Duel — unobstructed cinema-band arena zooms against trained neural policies
+    # Bars 45-50 (26b): Shadow Duel — unobstructed cinema-band arena zooms against trained neural policies
     DuelShot(
         0,
         195,
@@ -2096,19 +2196,6 @@ TIMELINE: list[Item] = [
         title="MOONLIT DOJO",
     ),
     DuelShot(
-        1,
-        45,
-        12,
-        skin0=7,
-        skin1=2,
-        policy0="shadow_duel_v3.npz",
-        policy1="shadow_duel_apprentice.npz",
-        seed=108,
-        zoom=1.04,
-        kicker=DUEL_2,
-        title="TWIN PILLARS",
-    ),
-    DuelShot(
         2,
         195,
         14,
@@ -2122,7 +2209,7 @@ TIMELINE: list[Item] = [
         kicker=DUEL_3,
         title="SKY PAGODA",
     ),
-    # Bars 51-55 (20b): Finale montage — 10 verified 2-beat kills across diverse biomes & skins
+    # Bars 51-55 (20b): Finale montage — 8 verified 2-beat kills across biomes & skins, then the boss's last blow
     kill(31, "plan", 1957, 2, before=22, view=CLOSE, follow=True, skin=1),
     kill(4, "plan", 1416, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(9, "dev", 2089, 2, before=22, view=CLOSE, follow=True, skin=5),
@@ -2131,14 +2218,13 @@ TIMELINE: list[Item] = [
     kill(26, "plan", 4722, 2, before=22, view=CLOSE, follow=True, skin=6),
     kill(13, "plan", 2249, 2, before=22, view=CLOSE, follow=True, skin=7),
     kill(21, "plan", 2594, 2, before=22, view=CLOSE, follow=True, skin=0),
-    kill(30, "plan", 1750, 2, before=22, view=CLOSE, follow=True, skin=2),
-    kill(6, "dev", 915, 2, before=22, view=CLOSE, follow=True, skin=5),
+    Shot(42, 4728, 4, "boss", view=MID),
     # Bars 56-60 (18b): Clean Endcard
     Card("end", 18, bg=Shot(0, 40, 0, "plan", view=WIDE)),
 ]
 
 # Hand-curated Teaser (~24.4s / 64 beats at 160 BPM), full 16:9 (no letterbox):
-# Crisp samurai intro -> Title Hit -> 6 biome/skin/weapon action shots -> Shadow Duel clash -> Clean Endcard
+# Samurai intro -> Title Hit -> 4 biome/skin/weapon action shots -> First boss -> Shadow Duel clash -> Clean Endcard
 TEASER_TIMELINE: list[Item] = [
     # Bars 0-3 (16b): Fast samurai hook across 3 contrasting worlds -> serene Coral Lagoon god-ray dive
     Shot(41, 40, 4, "plan", view=MID, skin=0, caption="MASTER THE BLADE."),
@@ -2147,7 +2233,7 @@ TEASER_TIMELINE: list[Item] = [
     Shot(21, 420, 4, "plan", view=CLOSE, follow=True, skin=1),
     # Bar 4 (6b): Crisp Title Hit
     Card("title_teaser", 6, bg=Shot(41, 40, 0, "plan", view=WIDE)),
-    # Bars 5.5-11.5 (24b): 6 rapid action shots (4 beats each) — diverse worlds, skins & weapons
+    # Bars 5.5-9.5 (16b): 4 rapid action shots (4 beats each) — diverse worlds, skins & weapons
     Shot(
         14,
         4730,
@@ -2162,8 +2248,9 @@ TEASER_TIMELINE: list[Item] = [
     Shot(5, 2672, 4, "evening", view=CLOSE, follow=True, skin=2, weapon="Sword", fire=(50,)),
     Shot(10, 333, 4, "dev", view=CLOSE, follow=True, skin=4, weapon="Ninja Stars", fire=(35,)),
     Shot(26, 2245, 4, "plan", view=CLOSE, follow=True, skin=3, weapon="Grapple Hook", fire=(30,), sync_until=30),
-    Shot(7, 865, 4, "dev", view=CLOSE, follow=True, skin=6, weapon="Rifle", fire=(35,)),
-    Shot(22, 552, 4, "plan", view=CLOSE, follow=True, skin=7),
+    # Bars 9.5-11.5 (8b): The first boss: ghost fire, then the last blow
+    Shot(42, 4180, 4, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
+    Shot(42, 4728, 4, "boss", view=MID),
     # Bars 11.5-13.5 (8b): Explosive Shadow Duel clash (full 16:9 close framing)
     DuelShot(
         2,
