@@ -11,7 +11,7 @@ import pytest
 
 import scripts.collectableManager as cm_module
 from game import Game
-from scripts.collectableManager import CollectableManager
+from scripts.collectableManager import SKIN_DEFS, CollectableManager
 from scripts.collectables import Collectables
 from scripts.constants import (
     AIR_JUMP_VELOCITY,
@@ -55,15 +55,17 @@ def equip_gear(name: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_all_items_purchaseable(game):
+def test_all_items_but_the_won_skins_are_purchaseable(game):
     cm = game.cm
+    won = {d.name for d in SKIN_DEFS if d.won}
     for name in cm._ITEM_DEFS:
-        assert cm.is_purchaseable(name), f"{name} must be purchaseable in the store"
+        assert cm.is_purchaseable(name) == (name not in won), name
 
 
 def test_buy_every_item_succeeds_and_persists(game):
     cm = game.cm
-    for name, idef in cm._ITEM_DEFS.items():
+    for name in sorted(cm.PURCHASEABLES):
+        idef = cm._ITEM_DEFS[name]
         cm.coins = idef.price
         if not cm.is_stackable(name):
             setattr(cm, idef.attr, 0)  # reset any pre-existing save values
@@ -425,6 +427,58 @@ def test_owned_skin_is_not_sold_twice(game):
     assert cm.buy_collectable("Kitsune") == "success"
     assert cm.buy_collectable("Kitsune") == "already owned"
     assert cm.kitsune == 1 and cm.coins == 10000 - cm.ITEMS["Kitsune"]
+
+
+def test_won_skins_are_not_for_sale_and_stay_hidden_until_won(game, monkeypatch):
+    from scripts.states.armory import ArmoryState
+    from scripts.weapons.armory import owned_skin
+
+    won = [d for d in SKIN_DEFS if d.won]
+    assert won and all(d.attr and not d.price for d in won)
+    armory = ArmoryState("skins")
+    armory.cm.coins = 100_000
+    monkeypatch.setattr(armory.cm, "save_collectables", lambda: None)
+    for skin in won:
+        setattr(armory.cm, skin.attr, 0)
+    _, for_sale = armory._category_progress("skins")
+    assert armory.items_of("skins") == [d.name for d in SKIN_DEFS if not d.won]
+    for total, skin in enumerate(won, for_sale + 1):
+        index = CollectableManager.SKINS.index(skin.name)
+        assert armory.cm.buy_collectable(skin.name) == "not purchaseable"
+        assert owned_skin(armory.cm, index) == 0
+        setattr(armory.cm, skin.attr, 1)
+        assert armory.items_of("skins")[-1] == skin.name
+        assert armory._category_progress("skins")[1] == total
+        assert owned_skin(armory.cm, index) == index
+    assert armory.cm.coins == 100_000
+
+
+def test_a_won_skin_is_saved(game, tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.collectableManager.DATA_FILE", str(tmp_path / "collectables.json"))
+    cm = CollectableManager(game)
+    cm.diver = 1
+    cm.save_collectables()
+    assert "Diver" in CollectableManager(game).list_owned_skins()
+
+
+def test_developers_try_won_skins_on_without_winning_them(game, tmp_path, monkeypatch):
+    from scripts.weapons.armory import owned_skin
+
+    monkeypatch.setattr("scripts.collectableManager.DATA_FILE", str(tmp_path / "collectables.json"))
+    monkeypatch.setenv("DEV_UNLOCK_SKINS", "1")
+    cm = CollectableManager(game)
+    diver = CollectableManager.SKINS.index("Diver")
+    assert "Diver" in cm.list_shown_skins() and owned_skin(cm, diver) == diver
+    assert "Homura" not in cm.list_owned_skins()  # those for sale are still bought
+    cm.save_collectables()
+    monkeypatch.delenv("DEV_UNLOCK_SKINS")
+    assert "Diver" not in CollectableManager(game).list_shown_skins()
+
+
+def test_every_skin_has_its_dash_glow():
+    from scripts.lighting import DASH_GLOW_COLORS
+
+    assert len(DASH_GLOW_COLORS) == len(SKIN_DEFS)
 
 
 def test_replaced_skin_names_map_to_their_successors():

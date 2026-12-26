@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Sequence
 
 import pygame
 
-from scripts import gpu_renderer, web_runtime
+from scripts import companions, gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.input_devices import DEVICES
 from scripts.states.base import State
@@ -68,6 +68,7 @@ class MenuState(State):
         self._ui = UI
         self._bar_y: float | None = None
         self._best_times: dict = LevelsState._load_best_times()
+        self._golds = companions.golds()
         self._link_hits: list[tuple[pygame.Rect, str]] = []
         self._hover_pos: tuple[int, int] | None = None
         self.intro: TitleIntro | None = None
@@ -239,7 +240,7 @@ class MenuState(State):
         return logo
 
     def render(self, surface: pygame.Surface) -> None:
-        from scripts.level_info import level_info, level_number, medal_for_time
+        from scripts.level_info import level_info, level_number
         from scripts.menu_theme import (
             ACCENT_RIM,
             COIN_GOLD,
@@ -370,7 +371,7 @@ class MenuState(State):
             total_lvls = max(1, len(all_levels))
             cleared_lvls = sum(1 for lid in all_levels if str(lid) in self._best_times)
             unlocked_lvls = sum(1 for lid in all_levels if self.progress.is_unlocked(lid))
-            gold_count = sum(1 for lid in all_levels if medal_for_time(lid, self._best_times.get(str(lid))) == "gold")
+            gold_count = len(self._golds.intersection(all_levels))
             prog_w = 228
             prog_h = 34
             prog_rect = pygame.Rect(coin_rect.left - 10 - prog_w, 18 - edge, prog_w, prog_h)

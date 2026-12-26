@@ -97,6 +97,7 @@ class LevelCompleteState(ResultScreen):
     INTRO = 112
     FADE_OUT = 24
     NINJA_IN = 48  # the ninja drops onto the right card
+    JOIN, JOIN_GAP, JOIN_IN = 118, 80, 30  # whoever the gold medals won joins, one by one
     # The picture's parts, on 1280x720
     LEFT = pygame.Rect(122, 184, 640, 416)
     RIGHT = pygame.Rect(786, 184, 372, 416)
@@ -119,6 +120,7 @@ class LevelCompleteState(ResultScreen):
         bonus=None,
         backdrop=None,
         confetti=None,
+        joined=(),  # the skins this run won (scripts/companions.py)
     ):
         from scripts.confetti import Confetti
         from scripts.level_info import level_info, medal_for_time
@@ -141,6 +143,9 @@ class LevelCompleteState(ResultScreen):
         self.confetti = confetti if confetti is not None else Confetti()
         self._chips = Confetti()  # what the medal's blow throws up, in front of the card
         self._from_level = confetti is not None  # the dark bars are still in
+        self.joined = [(skin, self._poses_of(skin.path)) for skin in joined]
+        if self.joined:  # nobody dashes off before they are there
+            self.INTRO = self.JOIN + self.JOIN_GAP * (len(self.joined) - 1) + self.JOIN_IN
         self._link_hits: list[tuple[pygame.Rect, str]] = []
         self._hover_pos: tuple[int, int] | None = None
         self._scale = 1.0
@@ -202,6 +207,11 @@ class LevelCompleteState(ResultScreen):
         for n in range(len(self.parts)):
             if age == self.BONUS + n * self.BONUS_GAP:
                 self._sound("coin", 0.7)
+        for n in range(len(self.joined)):
+            if age == self.JOIN + n * self.JOIN_GAP + 12:
+                self._sound("land", 0.4)
+                self._sound("checkpoint")
+                self._chips.burst(self._share(self._joined_x(n), self.RIGHT.y - 30), 30, speed=9, spread=150)
         if self._leaving == 1 and self._choice in (NEXT, REPLAY):
             self._sound("dash", 0.6)
 
@@ -364,7 +374,7 @@ class LevelCompleteState(ResultScreen):
                 )
             self._put(surface, label, (cx, y), alpha=clamp01(k * 1.3))
         self._render_shine(surface, text, left, y, whole)
-        k = ease_out_cubic(self._phase(whole - 6, 16))
+        k = ease_out_cubic(self._phase(whole - 6, 16)) - ease_out_cubic(self._phase(self.JOIN, 12)) * bool(self.joined)
         self._text(surface, level_name(self.level), 24, (244, 246, 252), (640, 146 + 10 * (1 - k)), alpha=k)
 
     def _render_shine(self, surface, text: str, left: float, y: int, start: int) -> None:
@@ -743,13 +753,42 @@ class LevelCompleteState(ResultScreen):
 
     def _render_ninja(self, surface) -> None:
         """The ninja drops onto the right card, looks around and dashes off with the choice."""
+        for n, (_, poses) in enumerate(self.joined):
+            self._render_figure(surface, poses, self._joined_x(n), self.JOIN + n * self.JOIN_GAP, 3 + 3 * n)
+        self._render_figure(surface, self._poses(), self.RIGHT.right - 52.0, self.NINJA_IN)
+        self._render_joined(surface)
+
+    def _joined_x(self, n: int) -> float:
+        """Where the `n`th who joins stands: beside the ninja, looking the same way."""
+        return self.RIGHT.right - 110.0 - 54 * n
+
+    def _render_joined(self, surface) -> None:
+        """Who just joined, in place of the level's name."""
+        from scripts.menu_theme import TEXT_MUTED
+        from scripts.transitions import GOLD, clamp01, ease_out_back
+
+        came = [n for n in range(len(self.joined)) if self._age >= self.JOIN + n * self.JOIN_GAP + 12]
+        if not came:
+            return
+        skin = self.joined[came[-1]][0]
+        key = f"level_complete.joins.{skin.attr}"
+        text = self.loc.translate(key)
+        if text == key:
+            text = self.loc.translate("level_complete.joins", skin.name)
+        k = self._phase(self.JOIN + came[-1] * self.JOIN_GAP + 12, 14)
+        grow = 0.7 + 0.3 * ease_out_back(k, 2.4)
+        self._text(surface, text, 22, GOLD, (640, 142), outline=3, alpha=clamp01(k * 2), grow=grow)
+        self._text(surface, self.loc.translate("level_complete.joins_hint"), 12, TEXT_MUTED, (640, 169), alpha=k)
+
+    def _render_figure(self, surface, poses: dict, x: float, start: int, behind: int = 0) -> None:
+        """Somebody who drops onto the right card at frame `start`, and dashes off
+        `behind` frames after the choice."""
         from scripts.transitions import clamp01
 
-        t = self._age - self.NINJA_IN
-        poses = self._poses()
+        t = self._age - start
         if t < 0 or not poses.get("idle"):
             return
-        x, ground = self.RIGHT.right - 52.0, float(self.RIGHT.y + 2)
+        ground = float(self.RIGHT.y + 2)
         sx = sy = 1.0
         frames = poses["idle"]
         pose = frames[max(0, t - 12) // 6 % len(frames)]
@@ -761,8 +800,8 @@ class LevelCompleteState(ResultScreen):
             k = (t - 12) / 10
             squash = 0.26 * (1 - k) * math.cos(k * math.pi * 1.5)
             sx, sy = 1 + squash, 1 - squash
-        if self._leaving is not None and self._choice in (NEXT, REPLAY):
-            k = clamp01(self._leaving / 12)
+        if self._leaving is not None and self._leaving > behind and self._choice in (NEXT, REPLAY):
+            k = clamp01((self._leaving - behind) / 12)
             pose = (poses["jump"] or frames)[0]
             x += 260 * k * k
             ground -= 46 * math.sin(k * math.pi / 2)

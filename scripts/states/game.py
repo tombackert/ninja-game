@@ -352,6 +352,9 @@ class GameState(State):
                 no_death = self._deaths_in_run == 0 and getattr(g.player, "lives", 0) >= getattr(g, "start_lives", 3)
                 clear_info = level_clear_bonus(g.level, no_death=no_death, new_best=is_new_best, cm=g.cm)
                 g.cm.coins += clear_info["total"]
+                from scripts import companions
+
+                joined = companions.join(g.cm, companions.golds(g.timer.best_times))
                 g.cm.save_collectables()
 
                 # Identify next level
@@ -389,6 +392,7 @@ class GameState(State):
                             bonus=clear_info,
                             backdrop=self.level_complete_capture,
                             confetti=g.outro.confetti,
+                            joined=joined,
                         )
                     )
 

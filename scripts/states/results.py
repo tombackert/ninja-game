@@ -374,33 +374,37 @@ class ResultScreen(State):
 
             idx = getattr(settings, "selected_skin", 0)
             skin = CM.SKIN_PATHS[idx] if isinstance(idx, int) and 0 <= idx < len(CM.SKIN_PATHS) else "default"
-            poses: dict = {}
-            for name, files in (
-                ("idle", [f"idle/{i:02}" for i in range(22)]),
-                ("tuck", ["tuck/0"]),
-                ("jump", ["jump/0"]),
-            ):
-                frames = []
-                for f in files:
-                    try:
-                        img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
-                        if pygame.display.get_surface() is not None:
-                            img = img.convert()
-                        elif img.get_flags() & pygame.SRCALPHA:
-                            opaque = pygame.Surface(img.get_size(), 0, 32)
-                            opaque.fill((0, 0, 0))
-                            opaque.blit(img, (0, 0))
-                            img = opaque
-                    except Exception:  # pragma: no cover - asset optional
-                        continue
-                    img.set_colorkey((0, 0, 0))
-                    frames.append(pygame.transform.scale_by(img, self.NINJA_SCALE))
-                poses[name] = frames
-            if poses.get("idle"):
-                # Flat on its back: the standing pose turned over
-                poses["down"] = [pygame.transform.rotate(poses["idle"][0], 90)]
-            self._ninja = poses
+            self._ninja = self._poses_of(skin)
         return self._ninja
+
+    def _poses_of(self, skin: str) -> dict:
+        """The poses of the skin in data/images/entities/player/`skin`, scaled up."""
+        poses: dict = {}
+        for name, files in (
+            ("idle", [f"idle/{i:02}" for i in range(22)]),
+            ("tuck", ["tuck/0"]),
+            ("jump", ["jump/0"]),
+        ):
+            frames = []
+            for f in files:
+                try:
+                    img = pygame.image.load(f"data/images/entities/player/{skin}/{f}.png")
+                    if pygame.display.get_surface() is not None:
+                        img = img.convert()
+                    elif img.get_flags() & pygame.SRCALPHA:
+                        opaque = pygame.Surface(img.get_size(), 0, 32)
+                        opaque.fill((0, 0, 0))
+                        opaque.blit(img, (0, 0))
+                        img = opaque
+                except Exception:  # pragma: no cover - asset optional
+                    continue
+                img.set_colorkey((0, 0, 0))
+                frames.append(pygame.transform.scale_by(img, self.NINJA_SCALE))
+            poses[name] = frames
+        if poses.get("idle"):
+            # Flat on its back: the standing pose turned over
+            poses["down"] = [pygame.transform.rotate(poses["idle"][0], 90)]
+        return poses
 
     @staticmethod
     def _fmt(ms: float) -> str:
