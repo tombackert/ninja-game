@@ -141,6 +141,34 @@ def test_a_hit_counts_whatever_he_is_doing_but_only_once(game, state):
     assert not b.strike() and b.hp == HITS - 1  # he still reels from the first
 
 
+def test_while_he_hops_away_from_a_hit_no_other_counts(game):
+    """Else a ninja lands on his head again and again until he is beaten."""
+    _enter_hall(game)
+    b, p = game.boss, game.player
+    _hold(game, INTRO + 5)
+    assert b.strike()
+    while b.state != "hop":
+        _hold(game, 1)
+    hopped = 0
+    while b.state == "hop":
+        assert b.blinking and not b.strike()
+        p.pos[:] = [b.x - 4, b.rect().top - 16.0]  # always over his head
+        p.velocity[1] = 2.0
+        _hold(game, 1)
+        hopped += 1
+    assert hopped > 20 and b.hp == HITS - 1 and p.lives == 3
+    assert b.state == "rest" and b.strike()  # once he stands again, the next one does
+
+
+def test_a_hop_to_make_room_for_a_charge_can_be_struck(game):
+    _enter_hall(game)
+    b = game.boss
+    _hold(game, INTRO + 5)
+    b._hop_away(game.player, "wind_up")
+    _hold(game, 3)
+    assert b.state == "hop" and not b.blinking and b.strike()
+
+
 @pytest.mark.parametrize("hp", [HITS, 1])
 def test_struck_in_the_air_he_falls_to_the_floor(game, hp):
     _enter_hall(game)

@@ -26,12 +26,13 @@ phase's cycle of attacks (`Phase.cycle`):
             is dazed
 
 A hit counts at any time of the fight: a dash, a landing on his head, a blade
-or a shot. It breaks off what he is doing; while he reels from it no other
-counts (UNHURT), then he hops away. Any other touch costs a life, except where
-he recovers or sits dazed (HARMLESS). From phase to phase he is faster; in the
-last the lanterns burn with ghost light, he leaps twice and turns round once to
-charge again, and a heart drops into the hall. The last hit burns the seal: he
-kneels, bows and opens the way.
+or a shot. It breaks off what he is doing. No other counts while he reels from
+it (UNHURT) and while he then hops away, blinking (`Boss.blinking`): else a
+ninja could land on his head again and again until he is beaten. Any other touch
+costs a life, except where he recovers or sits dazed (HARMLESS). From phase to
+phase he is faster; in the last the lanterns burn with ghost light, he leaps
+twice and turns round once to charge again, and a heart drops into the hall.
+The last hit burns the seal: he kneels, bows and opens the way.
 
 `Boss.update` is part of `Game.step()`: fixed timings and the ninja's
 position, no random numbers. Dust, chips and shaking draw from Python's
@@ -133,7 +134,7 @@ SOUNDS = (
 
 # States in which he does not hurt on touch
 HARMLESS = {"wait", "intro", "recover", "hop", "turn", "dazed", "hurt", "roar", "defeat", "gone"}
-# ... and in which no hit counts
+# ... and in which no hit counts (nor does one while he is `blinking`)
 UNHURT = {"wait", "intro", "hurt", "roar", "defeat", "gone"}
 
 GATE_FRAMES = 14  # a gate falls shut in this time and rises in three times it
@@ -271,6 +272,7 @@ class Boss:
         self.grace = 0  # frames in which touching him is still harmless (GRACE)
         self.again = 0  # leaps or charges still to come in this attack
         self.after = "rest"  # what follows a hop
+        self.shaken = False  # from a hit until he stands again
         self.jump = (self.x, self.x, 1, 0.0)  # from, to, frames, height of a leap or hop
         self.coins: List[list] = []  # [coin, vx, vy, bounces left] of the shower
         self._feet: dict = {}  # the players' feet a frame ago, to tell a landing from a touch
@@ -289,6 +291,11 @@ class Boss:
     def fighting(self) -> bool:
         """From the shut gate to his last hit."""
         return self.state not in ("wait", "defeat", "gone")
+
+    @property
+    def blinking(self) -> bool:
+        """He hops away from a hit: no other counts until he is down."""
+        return self.state == "hop" and self.shaken
 
     @property
     def awake(self) -> bool:
@@ -482,6 +489,7 @@ class Boss:
             dust.landing(self.game, (self.x, self.floor), 0.6)
             self._face(player)
             self._enter(self.after)
+            self.shaken = False
 
     # The stars
     def _aim(self, player, phase) -> None:
@@ -576,8 +584,9 @@ class Boss:
     # Hits
     def strike(self) -> bool:
         """A blow lands on him; True if it counts."""
-        if self.state in UNHURT:
+        if self.state in UNHURT or self.blinking:
             return False
+        self.shaken = True
         self.hp -= 1
         self.flash = 8
         self._sparks(16)
@@ -889,7 +898,8 @@ class Boss:
         img, (x, y) = self._sprite()
         if self.flash:
             img = white_silhouette(img)
-        surf.blit(img, (x - offset[0], y - offset[1]))
+        if not (self.blinking and self.t // 4 % 2):  # as the ninja does after a hit
+            surf.blit(img, (x - offset[0], y - offset[1]))
         if self.state == "dazed":
             star = assets["boss/daze"][self.tick // 6 % 2]
             for k in range(3):
