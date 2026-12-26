@@ -14,6 +14,7 @@ import pygame
 import pytest
 
 from scripts import dressing, gpu_renderer, hd, web_runtime
+from scripts.item_blocks import VARIANT_MYSTERY, VARIANT_SPENT
 from scripts.settings import Settings, settings
 from scripts.states.options import OptionsState
 from tests.test_gpu_renderer import _make_ctx
@@ -137,6 +138,35 @@ def test_a_dense_chunk_shows_the_same_ground_as_the_plain_one() -> None:
     assert close > 0.95 * w * h
     # Both are cached side by side, so the option can change in a level
     assert key in tilemap._render_chunks and (*key, hd.DENSITY) in tilemap._render_chunks
+
+
+@pytest.mark.parametrize("hd_graphics", [False, True])
+def test_an_opened_item_block_is_drawn_empty(monkeypatch: pytest.MonkeyPatch, hd_graphics: bool) -> None:
+    from game import Game
+
+    game = Game(fullscreen=False, level=1)
+    tilemap = game.tilemap
+    density = hd.DENSITY if hd_graphics else 1
+    view = _make_ctx()[0].target_surface("t", (481, 271), density)
+    key, block = next(iter(game.item_blocks.blocks.items()))
+    tx, ty = block["pos"]
+    scroll = (tx * 16 - 240, ty * 16 - 135)
+    at = pygame.Rect(tx % 8 * 16 * density, ty % 8 * 16 * density, 16 * density, 16 * density)
+
+    def shown() -> bytes:
+        tilemap.render(view, scroll)
+        chunk = tilemap._render_chunks[(tx // 8, ty // 8, density) if hd_graphics else (tx // 8, ty // 8)][0]
+        return _pixels(chunk.subsurface(at))
+
+    def picture(variant: int) -> bytes:
+        image = game.assets["item_block"][variant]
+        return _pixels((hd.twin(image) if hd_graphics else image).convert_alpha())
+
+    assert shown() == picture(VARIANT_MYSTERY)
+    game.item_blocks._trigger(key, game.player, game)
+    assert shown() == picture(VARIANT_SPENT)
+    game.item_blocks.restore()  # (a new try closes it again)
+    assert shown() == picture(VARIANT_MYSTERY)
 
 
 def test_shade_runs_on_from_tile_to_tile_without_a_step() -> None:

@@ -257,23 +257,25 @@ class Tilemap:
                     yield from bucket.values()
 
     def _invalidate_chunks_for_tile(self, tx: int, ty: int) -> None:
-        """Drop cached render chunks affected by a tile edit at (tx, ty)."""
+        """Drop cached render chunks affected by a tile edit at (tx, ty), at every density."""
         chunks = getattr(self, "_render_chunks", None)
         if not chunks:
             return
         cx = tx // 8
         cy = ty // 8
-        chunks.pop((cx, cy), None)
+        stale = {(cx, cy)}
         # Top/under dressing and oversized sprites can cross into adjacent chunks
         rem_y = ty & 7
         if rem_y == 0:
-            chunks.pop((cx, cy - 1), None)
+            stale.add((cx, cy - 1))
         elif rem_y >= 6:
-            chunks.pop((cx, cy + 1), None)
+            stale.add((cx, cy + 1))
         if (tx & 7) >= 6:
-            chunks.pop((cx + 1, cy), None)
+            stale.add((cx + 1, cy))
             if rem_y >= 6:
-                chunks.pop((cx + 1, cy + 1), None)
+                stale.add((cx + 1, cy + 1))
+        for key in [k for k in chunks if k[:2] in stale]:  # (cx, cy) or (cx, cy, density)
+            del chunks[key]
 
     def _cache_remove_tile(self, tile: dict, loc: str | None = None) -> None:
         if not self._spatial_valid:

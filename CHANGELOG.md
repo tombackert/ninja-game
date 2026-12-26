@@ -9,6 +9,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **A closer view:** Camera Zoom in the options has a third step, "Closer". The ninja and the world are about a third bigger, which helps most on a phone. The default stays as it was.
 - **Music in the browser:** Almost every level was silent in the browser version because the game asked for a track that was not there. Now each world has its music, as on the desktop.
 - **No more error after unlocking the phone:** If you locked your phone during a level, a message greeted you when you came back. It is gone.
+- **Opened ? blocks look empty again:** With HD Graphics on, a ? block kept its golden look after you had opened it. Now it turns into an empty crate as soon as its item pops out.
 
 [Full release notes](docs/release-notes/v3.7.1.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.1)
 
