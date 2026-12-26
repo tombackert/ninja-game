@@ -304,7 +304,11 @@ class ControlsState(State):
         if self._clear_rect is not None and self._clear_rect.collidepoint(e.pos):
             self._stop_listening()
             self.clear_slot()
-        elif self.page == PAD or (self._cancel_rect is not None and self._cancel_rect.collidepoint(e.pos)):
+        elif (
+            self.page == PAD
+            or getattr(e, "touch", False)  # a finger is no mouse button
+            or (self._cancel_rect is not None and self._cancel_rect.collidepoint(e.pos))
+        ):
             ui_sound("menu_back")
             self._stop_listening()
         elif e.button in bindings.MOUSE and self._time - self._asked_at >= CLICK_GUARD:
@@ -355,6 +359,8 @@ class ControlsState(State):
     def pointer_select(self, widget: ScrollableListWidget, index: int) -> None:
         if widget is self.buttons:
             self.choice = index
+        elif widget is self.tabs:
+            self._hovered_tab = index
         elif widget is self.grid:
             self.row, slot = divmod(index, CELLS)
             self.slot = slot
@@ -716,10 +722,11 @@ class ControlsState(State):
 
         if self.notice:
             self._write(surface, 14, self.notice, cx, card.y + 206, AMBER, align="center", scale=1)
-        elif self.page == KEYS:
+        elif self.page == KEYS and not DEVICES.touch:
             self._write(surface, 14, self.text("press_mouse"), cx, card.y + 206, TEXT_MUTED, align="center", scale=1)
-        prompts = [(f"{self.family}:start" if self.page == PAD else "ESC", self.text("foot_cancel"))]
-        if self.slot < len(inputs) and DEVICES.active is None:
+        cancel = "TAP" if DEVICES.touch else f"{self.family}:start" if self.page == PAD else "ESC"
+        prompts = [(cancel, self.text("foot_cancel"))]
+        if self.slot < len(inputs) and (DEVICES.active is None or DEVICES.touch):
             prompts.append(("DEL", self.text("foot_clear")))
         font = self._ui.get_font(14)
         width = sum(self._glyph(g, 14).get_width() + 10 + font.size(t)[0] for g, t in prompts) + 34 * (len(prompts) - 1)

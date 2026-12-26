@@ -291,6 +291,25 @@ def show_touch_controls(layout: str) -> None:
         pass
 
 
+def page_fullscreen() -> str:
+    """Whether the page fills a phone's screen: "on", "off", "how" (it can only say how) or "" (it cannot)."""
+    win = _browser_window()
+    try:
+        return str(win.__ninjaTouch.fullscreen()) if win is not None else ""
+    except Exception:
+        return ""
+
+
+def toggle_page_fullscreen() -> None:
+    """Do what the page's own full screen button does (packaging/touch_controls.js)."""
+    win = _browser_window()
+    try:
+        if win is not None:
+            win.__ninjaTouch.toggleFullscreen()
+    except Exception:
+        pass
+
+
 def user_agent() -> str:
     """Browser and system as the browser names them; empty outside of one."""
     win = _browser_window()
@@ -327,7 +346,7 @@ def open_url(url: str) -> bool:
     win = _browser_window()
     if win is not None:
         try:
-            win.open(url, "_blank", "noopener,noreferrer")
+            win.__ninjaOpen(url)  # packaging/touch_controls.js
             return True
         except Exception:
             return False
@@ -526,10 +545,12 @@ __all__ = [
     "latency_probe",
     "normalize_web_key_events",
     "open_url",
+    "page_fullscreen",
     "poll_web_gamepads",
     "restore_web_storage",
     "show_crash_screen",
     "show_touch_controls",
     "sync_web_file",
+    "toggle_page_fullscreen",
     "user_agent",
 ]

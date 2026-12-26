@@ -176,6 +176,30 @@ def test_options_click_steps_value_forward_and_right_click_back():
     assert opts.settings.camera_style == before
 
 
+@pytest.mark.parametrize("row, name", [(0, "music_volume"), (1, "sound_volume")])
+def test_a_volume_follows_the_pointer_on_its_bar(row, name, monkeypatch):
+    opts = OptionsState()
+    monkeypatch.setattr(opts.settings, f"_{name}", 0.5)
+    _rendered(opts)
+    sm = _manager_with(opts)
+    bar = opts._tracks[row]
+
+    def volume():
+        return getattr(opts.settings, name)
+
+    sm.handle(_click((bar.x + round(bar.w * 0.3), bar.centery)))
+    assert volume() == 0.3
+    sm.handle([_down((bar.x + round(bar.w * 0.8), bar.centery + 15))])
+    assert volume() == 0.8
+    sm.handle([_move((bar.x - 200, bar.centery + 120))])  # over another row, which is not chosen
+    assert volume() == 0.0 and opts.widget.selected_index == row
+    sm.handle([_move((bar.right + 200, bar.centery))])
+    sm.handle([_up((bar.right + 200, bar.centery))])
+    assert volume() == 1.0
+    sm.handle([_move((bar.x, bar.centery))])  # let go
+    assert volume() == 1.0
+
+
 def test_states_without_lists_ignore_the_mouse():
     class _Plain:
         def pointer_widgets(self):

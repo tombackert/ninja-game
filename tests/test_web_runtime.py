@@ -33,10 +33,8 @@ class _FakeWindow:
     def __init__(self, storage: _FakeStorage | None = None, referrer: str = "") -> None:
         self.localStorage = storage
         self.document = SimpleNamespace(referrer=referrer)
-        self.opened: list[tuple[str, str, str]] = []
-
-    def open(self, url: str, target: str = "_blank", features: str = "") -> None:
-        self.opened.append((url, target, features))
+        self.opened: list[str] = []
+        setattr(self, "__ninjaOpen", self.opened.append)  # (written out, a class would change the name)
 
 
 def test_web_storage_roundtrip_and_blocked_iframe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +77,7 @@ def test_feedback_and_open_url_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert web_runtime.desktop_download_url() == web_runtime.RELEASES_URL
 
     assert web_runtime.open_url(web_runtime.GITHUB_URL) is True
-    assert win.opened == [(web_runtime.GITHUB_URL, "_blank", "noopener,noreferrer")]
+    assert win.opened == [web_runtime.GITHUB_URL]
 
 
 def test_menu_and_options_adapt_on_web(monkeypatch: pytest.MonkeyPatch) -> None:

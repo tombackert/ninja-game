@@ -86,6 +86,11 @@ class ResultScreen(State):
     def pointer_widgets(self):
         return (self.widget,) if self.intro_done else ()
 
+    def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        if self.accepts_input and not self.intro_done:
+            # A tap or click anywhere shows it all at once, as Enter does
+            self.enter |= any(e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 for e in events)
+
     def handle_actions(self, actions: Sequence[str]) -> None:
         if not self.accepts_input:
             return

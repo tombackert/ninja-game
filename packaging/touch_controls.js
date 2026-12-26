@@ -9,6 +9,8 @@
 // The corner button is for the full screen. An iPhone gives a page none
 // (https://bugs.webkit.org/show_bug.cgi?id=206854), only an app on its Home Screen
 // has no browser bars; there the button explains how to put the game on it.
+//
+// __ninjaOpen(url) opens the game's links, on every device.
 (function initTouchControls() {
     const PAD = { i: 63, id: "Touch controls", m: "standard" }; // TOUCH_NAME in scripts/input_devices.py
     // Places of the buttons: distance of the edge from the right and bottom, and size,
@@ -58,18 +60,19 @@
             background: rgba(118, 226, 255, 0.6); }
         #touch .turn { position: absolute; top: 24px; left: 0; right: 0; text-align: center;
             color: #96afc8; font: 10px/2 "Press Start 2P", monospace; }
-        #home { position: fixed; inset: 0; z-index: 1000000; display: flex; flex-direction: column;
+        #panel { position: fixed; inset: 0; z-index: 1000000; display: flex; flex-direction: column;
             align-items: center; justify-content: center; gap: 14px; padding: 12px;
             background: rgba(10, 15, 28, 0.95); color: #e8f2fa; text-align: center;
             font: 10px/1.8 "Press Start 2P", monospace; }
-        #home h1 { margin: 0; font-size: 14px; font-weight: 400; color: #76e2ff; }
-        #home ol { margin: 0; padding: 0 0 0 28px; max-width: 520px; text-align: left; }
-        #home li + li { margin-top: 8px; }
-        #home p { margin: 0; max-width: 520px; color: #96afc8; font-size: 8px; }
-        #home div { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-        #home a, #home button { padding: 12px 18px; border: 0; background: #76e2ff; color: #0a0f1c;
+        #panel h1 { margin: 0; font-size: 14px; font-weight: 400; color: #76e2ff; }
+        #panel section { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+        #panel ol { margin: 0; padding: 0 0 0 28px; max-width: 520px; text-align: left; }
+        #panel li + li { margin-top: 8px; }
+        #panel p { margin: 0; max-width: 520px; color: #96afc8; font-size: 8px; }
+        #panel div { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+        #panel a, #panel button { padding: 12px 18px; border: 0; background: #76e2ff; color: #0a0f1c;
             font: inherit; text-decoration: none; }
-        #home button { background: #2d3b57; color: #e8f2fa; }
+        #panel button { background: #2d3b57; color: #e8f2fa; }
     `;
 
     function make(tag, name, parent) {
@@ -114,34 +117,55 @@
         }
     }
 
+    // A panel over the page: its title, a link to a new tab (or null) and the button that closes it.
+    function showPanel(title, link, close) {
+        const old = document.getElementById("panel");
+        if (old) old.remove();
+        const panel = make("div", "", document.body);
+        panel.id = "panel";
+        make("h1", "", panel).textContent = title;
+        const body = make("section", "", panel);
+        const row = make("div", "", panel);
+        if (link) {
+            const open = make("a", "", row);
+            open.textContent = link.text;
+            open.href = link.url;
+            open.target = "_blank";
+            open.rel = "noopener noreferrer";
+            open.addEventListener("click", () => setTimeout(() => panel.remove()));
+        }
+        const stay = make("button", "", row);
+        stay.textContent = close;
+        stay.addEventListener("click", () => panel.remove());
+        return body;
+    }
+
     // How to get the game onto an iPhone's Home Screen. From a page around it
     // (itch.io) that takes a tab of its own first, where this comes up by itself.
     function showHomeScreen() {
-        if (document.getElementById("home")) return;
         const framed = window.top !== window;
-        const panel = make("div", "", document.body);
-        panel.id = "home";
-        make("h1", "", panel).textContent = "Full screen on your iPhone";
-        const steps = make("ol", "", panel);
+        const body = showPanel("Full screen on your iPhone", framed ? { text: "Open own tab", url: location.href } : null, "Play here");
+        const steps = make("ol", "", body);
         for (const step of [
             ...(framed ? ["Open the game in its own tab"] : []),
             "Tap Share. No Share button? Tap ... first",
             'Choose "Add to Home Screen"',
             "Start Ninja Game from its new icon",
         ]) make("li", "", steps).textContent = step;
-        make("p", "", panel).textContent = "Progress is saved separately there, so you start fresh.";
-        const row = make("div", "", panel);
-        if (framed) {
-            const open = make("a", "", row);
-            open.textContent = "Open own tab";
-            open.href = location.href;
-            open.target = "_blank";
-            open.rel = "noopener";
-        }
-        const stay = make("button", "", row);
-        stay.textContent = "Play here";
-        stay.addEventListener("click", () => panel.remove());
+        make("p", "", body).textContent = "Progress is saved separately there, so you start fresh.";
     }
+
+    // Open `url` in a new tab (web_runtime.open_url). The game answers a tap a frame
+    // later, and Safari opens a tab only from within one: then the player taps the link itself.
+    window.__ninjaOpen = function openUrl(url) {
+        const tab = window.open(url, "_blank");
+        if (tab) {
+            tab.opener = null;
+            return;
+        }
+        const body = showPanel("Open in a new tab?", { text: "Open", url }, "Cancel");
+        make("p", "", body).textContent = new URL(url).hostname;
+    };
 
     function goFullscreen() {
         if (viaHomeScreen) {
@@ -152,6 +176,7 @@
             document.exitFullscreen();
             return;
         }
+        if (!document.fullscreenEnabled) return;
         document.documentElement.requestFullscreen({ navigationUI: "hide" })
             .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape"))
             .catch(() => {}); // not every browser lets a page turn the screen
@@ -342,6 +367,12 @@
             return { ...PAD, p: mask, v: [], a: axes };
         },
         otherInput() { setActive(false); },
+        // For the options (web_runtime.page_fullscreen)
+        fullscreen() {
+            if (installed || document.fullscreenElement) return "on";
+            return viaHomeScreen ? "how" : document.fullscreenEnabled ? "off" : "";
+        },
+        toggleFullscreen: goFullscreen,
     };
 
     window.addEventListener("touchstart", () => setActive(true), { capture: true, passive: true });

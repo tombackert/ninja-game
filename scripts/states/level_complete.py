@@ -161,6 +161,7 @@ class LevelCompleteState(ResultScreen):
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         from scripts.menu_theme import click_link_pill
 
+        super().handle(events)
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
