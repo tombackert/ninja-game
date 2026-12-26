@@ -247,7 +247,7 @@ def test_the_reward_and_the_way_out(game):
     b = game.boss
     b.hp = 1
     _daze(game)
-    coins = len(game.cm.coin_list)
+    coins = len(game.cm.coin_list) + game.cm.coins
     assert b.strike()
     assert b.state == "defeat" and not b.fighting and game.boss_beaten
     game.player.pos[:] = [b.arena.left + 8.0, b.arena.bottom - 15.0]
@@ -257,6 +257,12 @@ def test_the_reward_and_the_way_out(game):
     assert len(game.cm.coin_list) + game.cm.coins == coins + bossfight.COINS
     lying = [c for c in game.cm.coin_list if b.arena.colliderect(c.rect)]
     assert lying and all(c.rect.bottom <= b.floor for c in lying)
+    earned = game.cm.coins
+    game.cm.update(lying[0].rect.copy())
+    assert game.cm.coins > earned
+    earned = game.cm.coins
+    game.load_level(LEVEL, respawn=True)
+    assert game.cm.coins == earned  # he stays beaten, so his coins stay earned
 
 
 def test_he_speaks_when_the_coins_lie_still_and_then_opens_the_gates(game):

@@ -259,7 +259,7 @@ class TrainingEnv:
 
         RNGService.get().seed(self.seed_val)
         g = self.game
-        g.cm.coins = self._base_coins
+        g.cm.coins = g.cm.safe_coins = self._base_coins
 
         # Fast in-memory restore avoids re-parsing JSON and rebuilding Atmosphere/images
         reuse = self._loaded_level == self.level_id and bool(g.players)

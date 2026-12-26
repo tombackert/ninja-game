@@ -173,7 +173,7 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
             if award is not None:  # multiplayer: the player's own score
                 award(getattr(player, "id", None), HEART_COINS)
             elif cm is not None:
-                cm.coins += HEART_COINS
+                cm.earn(HEART_COINS, comes_back=False)  # (hearts_taken)
             emit_popup(game, f"+{HEART_COINS}", (pos[0], pos[1] - 4), GOLD, life=BIG_LIFE)
         if audio is not None:
             audio.play("heart")

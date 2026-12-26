@@ -291,6 +291,8 @@ class CollectableManager:
     # Derived price mapping kept for backward compatibility (tests & menu store)
     ITEMS = {name: idef.price for name, idef in _ITEM_DEFS.items()}
 
+    safe_coins = 0  # what a respawn leaves of `coins` (run_started); part of a run, not of the save file
+
     def __init__(self, game):
         self.coin_list = []
         self.hearts: list = []
@@ -330,6 +332,22 @@ class CollectableManager:
 
         # Coins are tracked solely via `self.coins`
 
+    def run_started(self):
+        """A new run of a level begins: the coins so far are safe from its deaths."""
+        self.safe_coins = self.coins
+
+    def respawned(self):
+        """A respawn puts the level's coins and enemies back, so the coins they
+        gave go back too: else dying over and over would pay for them again."""
+        self.coins = self.safe_coins
+
+    def earn(self, amount: int, comes_back: bool):
+        """Coins for something in the level; they stay earned if a respawn does
+        not bring it back."""
+        self.coins += amount
+        if not comes_back:
+            self.safe_coins += amount
+
     def load_collectables_from_tilemap(self, tilemap):
         self.coin_list = []
         self.ammo_pickups = []
@@ -358,7 +376,7 @@ class CollectableManager:
         for coin in self.coin_list[:]:
             if coin.update(player_rect):
                 self.coin_list.remove(coin)
-                self.coins += 1
+                self.earn(1, coin.comes_back)
                 play_combo = getattr(self.game.audio, "play_combo", None)
                 if callable(play_combo):
                     play_combo("coin", group="coin")
@@ -392,7 +410,7 @@ class CollectableManager:
             player.lives += 1
             emit_popup(game, "+1 LIFE", (heart.pos[0] + 8, heart.pos[1] + 2), HEART_RED, life=BIG_LIFE)
         else:
-            self.coins += HEART_COINS
+            self.earn(HEART_COINS, heart.comes_back)
             emit_popup(game, f"+{HEART_COINS}", (heart.pos[0] + 8, heart.pos[1] + 2), GOLD, life=BIG_LIFE)
         death_log.record_heart(game, player, life)
         game.audio.play("heart")
