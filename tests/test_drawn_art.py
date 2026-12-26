@@ -1,5 +1,6 @@
 """The art drawn for HD graphics (data/images_hd) and the ground laid out from it."""
 
+import json
 import os
 
 import pygame
@@ -43,6 +44,17 @@ def test_a_redrawn_figure_has_all_its_frames_in_hd(figure):
     """No single frame may fall back to the machine-made look in the middle of a move."""
     rel = [f for f in _files(LOW) if f.startswith(f"entities/{figure}/")]
     assert rel and set(rel) == {f for f in _files(HIGH) if f.startswith(f"entities/{figure}/")}
+
+
+def test_every_tile_on_a_map_has_a_picture():
+    """One without is solid but not to be seen."""
+    pictures = {kind: len(_files(f"{LOW}/tiles/{kind}")) for kind in os.listdir(f"{LOW}/tiles")}
+    missing = []
+    for name in os.listdir("data/maps"):
+        with open(f"data/maps/{name}", encoding="utf-8") as f:
+            tiles = json.load(f)["map_data"]["tilemap"].values()
+        missing += [(name, t) for t in tiles if t["type"] in pictures and t["variant"] >= pictures[t["type"]]]
+    assert missing == []
 
 
 def test_twins_come_from_the_drawn_art_also_after_a_change():
