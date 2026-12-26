@@ -113,6 +113,20 @@ def test_the_build_ships_the_files_of_the_page(tmp_path):
         assert pygame.image.load(tmp_path / icon["src"]).get_size() == (512, 512)
 
 
+def test_the_built_page_and_the_game_say_which_release_they_are(tmp_path):
+    spec = importlib.util.spec_from_file_location("ninja_build_web", ROOT / "packaging" / "build_web.py")
+    build_web = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_web)
+    built, out = tmp_path / "built", tmp_path / "out"
+    built.mkdir()
+    (built / "index.html").write_text((ROOT / "packaging" / "web.tmpl").read_text(encoding="utf-8"), encoding="utf-8")
+    build_web.package_itch_zip(built, tmp_path, tmp_path / "web.zip", out)
+    assert f'window.__ninjaVersion = "{web_runtime.VERSION}";' in (out / "index.html").read_text(encoding="utf-8")
+    # The game asks before anything of it has started
+    main = build_web.MAIN_PY_TEMPLATE
+    assert main.index("refresh_page()") < main.index("restore_web_storage()") < main.index("import app")
+
+
 def test_an_icon_on_the_home_screen_gets_the_address_that_never_changes():
     (home,) = re.findall(r'const HOME = "(.+)";', PAGE)
     assert home == web_runtime.CHANGELOG_URL + "play/"  # beside the changelog on the website

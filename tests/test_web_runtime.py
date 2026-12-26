@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import types
@@ -507,6 +508,27 @@ def test_web_page_closing_and_audio_lifecycle(monkeypatch: pytest.MonkeyPatch) -
 
     build_web = (Path(__file__).resolve().parent.parent / "packaging" / "build_web.py").read_text(encoding="utf-8")
     assert '"--can_close",\n        "1",' in build_web
+
+
+def test_a_page_of_another_release_is_loaded_anew(monkeypatch: pytest.MonkeyPatch) -> None:
+    scripts: list[str] = []
+    page = SimpleNamespace(eval=scripts.append)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
+
+    assert web_runtime.refresh_page()  # up to v3.7.4 the page did not say what it is
+    page.__dict__["__ninjaVersion"] = "3.7.3"
+    assert web_runtime.refresh_page()
+    assert len(scripts) == 2
+    assert "location.reload()" in scripts[0] and f'=== "{web_runtime.VERSION}"' in scripts[0]  # once per release
+    asked = re.search(r"matchAll\(/(.+)/g\)", scripts[0]).group(1)  # the page's own files, whichever it has
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    assert "touch_controls.js" in re.findall(asked, tmpl)
+
+    page.__dict__["__ninjaVersion"] = web_runtime.VERSION
+    assert not web_runtime.refresh_page()
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert not web_runtime.refresh_page()
+    assert len(scripts) == 2
 
 
 def test_the_page_plays_the_music(monkeypatch: pytest.MonkeyPatch) -> None:

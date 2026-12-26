@@ -15,6 +15,8 @@ import time
 import webbrowser
 from typing import Any, Callable, Optional
 
+from scripts.version import VERSION
+
 GITHUB_URL = "https://github.com/tombackert/ninja-game"
 RELEASES_URL = "https://github.com/tombackert/ninja-game/releases/latest"
 DISCUSSIONS_URL = "https://github.com/tombackert/ninja-game/discussions"
@@ -267,6 +269,38 @@ def hide_loading_screen() -> None:
         win.__ninjaLoaded()
     except Exception:
         pass
+
+
+# Asks the server for the page, its scripts and the game, past the browser's cache, and loads the page anew.
+# Once per release: if the page is still another one then, the game runs in it all the same.
+_REFRESH_PAGE = r"""(async () => {
+    if (sessionStorage.getItem("ninja_refreshed") === "%s") return;
+    sessionStorage.setItem("ninja_refreshed", "%s");
+    const ask = (file) => fetch(file, { cache: "no-cache" });
+    try {
+        const page = await (await ask(location.href)).text();
+        const scripts = [...page.matchAll(/<script src="(\w+\.js)"/g)].map((found) => found[1]);
+        await Promise.all([...scripts, "ninja-game.apk"].map(ask));
+        location.reload();
+    } catch (_) {} // no network
+})()"""
+
+
+def refresh_page() -> bool:
+    """Load the page anew if it is from another release than the game (web only).
+
+    The browser caches the page and the game apart, so after an update the new game can start
+    in the page of the last release, which lacks its half of the changes.
+    Returns whether the page is another one.
+    """
+    win = _browser_window()
+    if win is None or getattr(win, "__ninjaVersion", None) == VERSION:
+        return False
+    try:
+        win.eval(_REFRESH_PAGE % (VERSION, VERSION))
+    except Exception:
+        pass
+    return True
 
 
 def show_crash_screen() -> None:
@@ -593,6 +627,7 @@ __all__ = [
     "page_fullscreen",
     "page_music",
     "poll_web_gamepads",
+    "refresh_page",
     "restore_web_storage",
     "show_crash_screen",
     "show_touch_controls",
