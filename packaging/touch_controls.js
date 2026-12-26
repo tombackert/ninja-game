@@ -35,7 +35,7 @@
     let unit = 1;
     let layer, stickZone, buttonZone, ring, knob, turn, full;
     let buttons = []; // {id, index, el, x, y, r}
-    const fingers = new Map(); // touch id -> {stick: {x, y}} or {button}
+    const fingers = new Map(); // touch id -> {stick: {x, y}} or {button, loose}
     const pressed = new Set(); // since the game last looked: a tap shorter than a frame counts
     let axes = [0, 0];
 
@@ -220,8 +220,8 @@
 
     // --- fingers ---------------------------------------------------------------
 
-    function nearest(x, y) {
-        let best = null, room = REACH * unit;
+    function nearest(x, y, reach) {
+        let best = null, room = reach * unit;
         for (const b of buttons) {
             if (!PLACES[b.id]) continue;
             const beside = Math.hypot(x - b.x, y - b.y) - b.r;
@@ -250,13 +250,16 @@
     function press(finger, button) {
         if (finger.button === button) return;
         finger.button = button;
-        if (button) pressed.add(button.index);
+        if (button) {
+            finger.loose = false;
+            pressed.add(button.index);
+        }
     }
 
     function onTouch(ev) {
         ev.preventDefault(); // no zoom, no scrolling and no mouse events
         for (const t of ev.changedTouches) {
-            let finger = fingers.get(t.identifier);
+            let finger = ev.type === "touchstart" ? null : fingers.get(t.identifier);
             if (ev.type === "touchend" || ev.type === "touchcancel") {
                 fingers.delete(t.identifier);
                 if (finger && finger.stick) {
@@ -269,7 +272,7 @@
                     fingers.set(t.identifier, finger);
                 }
                 if (finger.stick) moveStick(finger, t.clientX, t.clientY);
-                else press(finger, nearest(t.clientX, t.clientY)); // sliding from jump to dash works, too
+                else press(finger, nearest(t.clientX, t.clientY, finger.loose ? 0 : REACH)); // sliding from jump to dash works, too
             }
         }
         paint();
@@ -305,13 +308,7 @@
         // {stick: bool, buttons: [{id, button (its number on a gamepad), icon}]}
         show(json) {
             shown = JSON.parse(json);
-            const stick = shown.stick && [...fingers].find(([, f]) => f.stick);
-            const pushed = axes;
-            letGo();
-            if (stick) { // it stays under the thumb
-                fingers.set(...stick);
-                axes = pushed;
-            }
+            pressed.clear();
             for (const b of buttons) b.el.remove();
             buttons = shown.buttons.map((b) => {
                 const el = make("div", PLACES[b.id] ? "round" : "round corner", layer);
@@ -322,6 +319,16 @@
                 }
                 return button;
             });
+            for (const [id, finger] of fingers) { // the thumbs lie where they were: that is no new press
+                if (finger.stick) {
+                    if (shown.stick) continue;
+                    fingers.delete(id);
+                    axes = [0, 0];
+                } else {
+                    finger.button = buttons.find((b) => finger.button && b.id === finger.button.id) || null;
+                    finger.loose = !finger.button; // must slide onto a button, not just near one
+                }
+            }
             refresh();
             paint();
         },
