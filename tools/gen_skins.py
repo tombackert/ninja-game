@@ -19,9 +19,13 @@ import math
 
 from gen_figures import (
     BONE,
+    CLOTH,
+    EYES,
+    EYES_LOW,
     GOLD,
     HIGH,
     LOW,
+    NINJA_COLORS,
     NINJA_HEAD,
     NINJA_HEAD_LOW,
     Canvas,
@@ -562,10 +566,238 @@ ONI = Outfit(
 )  # fmt: skip
 
 
+# --- the ones who have to be won ---------------------------------------------------------
+# Not for sale (`won` in SKIN_DEFS). One per world and one for the whole road: the ninja's
+# own body in a suit of another shade, one found thing on the head, one thing in the wind
+
+NO_HEAD, NO_HEAD_LOW = ["............"] * 11, ["......"] * 6  # `front` draws all of it
+FACE = [
+    "...aaaaaa...",
+    "..aaaaaaaa..",
+    ".aaaaaaaaaa.",
+    ".aaaaaaaaaa.",
+    "aaaaaaaaaaa.",
+    "aaakkkkkkkk.",
+    "aaasSEESSEE.",
+    "aaasSEESSEE.",
+    "tTTUUUUUUUT.",
+    ".tTTUUUUUT..",
+    "..ttTTTTt...",
+]
+FACE_LOW = [".aaaa.", "aaaaaa", "aaakkk", "asESE.", "tTUUT.", ".tTt.."]
+FACE_EYES = {
+    "blink": {6: "aaasSSSSSSS.", 7: "aaasSkkSSkk."}, "glance": {6: "aaasEESSEES.", 7: "aaasEESSEES."},
+    "fierce": {6: "aaaskEESkEE."},
+}  # fmt: skip
+FACE_EYES_LOW = {"glance": {3: "aEsES."}, "blink": {3: "askSk."}}
+
+
+def face(hood, cloth: list) -> dict:
+    """The colors of `FACE`: what covers the hair, and the cloth over the mouth."""
+    ninja = {letter: NINJA_COLORS[letter] for letter in "sSEk"}
+    return {"a": hood, **letters("tTU", cloth[1:4]), **ninja}
+
+
+def wearing(suit: list, **kw) -> dict:
+    """The ninja's clothes with the suit in another shade; wraps, collar and sash stay white."""
+    far = [(int(r * 0.68), int(g * 0.68), int(b * 0.68)) for r, g, b in suit]
+    return {"suit": suit, "suit_far": far, "boot": suit, "boot_far": far, "scarf": None, **kw}
+
+
+def dot(c: Canvas, p, r: float, ramp, contact=0.0, bias=0.0) -> None:
+    c.limb([p, (p[0] + 0.1, p[1])], [r, r], ramp, contact=contact, bias=bias)
+
+
+def two_ends(c: Canvas, rig: Rig, root, ramp, width: float, length=1.0) -> None:
+    """Both ends of a tied cloth in the wind, like those of the headband."""
+    ribbon(c, root, rig.angle - 15, rig.length * 0.86 * length, rig.wave, rig.phase + 1.3, ramp[:3], width - 0.25)
+    ribbon(c, root, rig.angle, rig.length * length, rig.wave, rig.phase, ramp, width)
+
+
+def neck_cloth(ramp: list, length=1.0):
+    """The ends of a cloth knotted at the neck."""
+
+    def back(c: Canvas, rig: Rig) -> None:
+        knot = rig.body(9.6, -3.4)
+        two_ends(c, rig, knot, ramp, 1.85, length)
+        c.limb([knot, (knot[0] + 0.8, knot[1])], [1.5, 1.4], ramp, contact=0.3)
+
+    return back
+
+
+# --- pilot: a leather cap, goggles, a long white scarf
+
+UMBER = rgb("1c1520", "30222e", "46323e", "644a54", "8c7074")
+HIDE = rgb("20121a", "3a2024", "5c3430", "855040", "b47a58")
+CREAM = rgb("8a7c74", "b8aa98", "e0d4bc", "f6eedc", "ffffff")
+BRASS = rgb("5a3216", "96601e", "d29a36", "f4cc64", "fff2b8")
+
+
+def flying_cap(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    shell = [(-7.2, 0.8), (-7.0, -4.0), (-3.6, -8.0), (1.6, -8.6), (6.2, -6.0), (7.6, -1.6), (7.6, -0.4), (-2.0, 0.0),
+             (-2.2, 4.6), (-6.0, 4.2)]  # fmt: skip
+    pointed(c, rig, shell, HIDE, 0.56, (0.04, -0.055), 0.5)
+    c.limb([p(-7.0, -1.6), p(7.2, -1.0)], [0.8, 0.8], HIDE[:2], contact=0)
+    for x, r in ((1.8, 2.75), (6.6, 2.45)):
+        dot(c, p(x, 0.9), r, BRASS[:4], 0.4)
+        dot(c, p(x + 0.1, 0.9), r - 0.95, rgb("123a5c", "2a7cae", "7cc8ee", "e8fbff"), 0, 0.05)
+
+
+PILOT = Outfit(
+    face(HIDE[1], CREAM), FACE, FACE_LOW, **wearing(UMBER), back=neck_cloth(CREAM, 1.12), front=flying_cap
+)  # fmt: skip
+
+
+# --- miner: an iron hat with one small light
+
+COAL = rgb("121318", "1f2128", "30343c", "484e58", "6e7682")
+IRON_HAT = rgb("1a1c26", "2f3442", "4e5668", "7a8498", "b4bed0")
+KERCHIEF = rgb("0e3a40", "17616a", "2a949a", "5cc8c4", "a8f0e4")
+LAMP = rgb("ffb638", "ffe07a", "fff6cc", "ffffff")
+
+
+def lamp_hat(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    shell = [(-7.4, -1.4), (-6.4, -5.6), (-3.0, -8.6), (2.0, -9.0), (6.0, -6.8), (7.6, -1.4)]
+    pointed(c, rig, shell, IRON_HAT, 0.55, (0.05, -0.06), 0.45)
+    c.limb([p(-8.6, -0.8), p(9.2, -0.8)], [1.05, 1.05], IRON_HAT[:4], contact=0.35)
+    dot(c, p(6.6, -4.2), 2.3, IRON_HAT[:3], 0.4)
+    dot(c, p(7.2, -4.2), 1.75, LAMP, 0, 0.12)
+
+
+MINER = Outfit(
+    face((42, 37, 46), KERCHIEF), FACE, FACE_LOW, FACE_EYES, FACE_EYES_LOW, **wearing(COAL),
+    back=neck_cloth(KERCHIEF), front=lamp_hat,
+)  # fmt: skip
+
+
+# --- climber: a hood lined with fur, dark glasses, nothing in the wind
+
+PINE = rgb("0f1e24", "18323a", "264a52", "3c686c", "649492")
+PARKA = rgb("0f1c22", "183038", "264a50", "3e6a6c", "6a9694")
+
+
+def fur_hood(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    shell = [(-8.4, 3.0), (-9.0, -3.0), (-7.4, -8.0), (-2.6, -10.2), (3.0, -9.8), (5.0, -7.2), (-0.6, -5.6),
+             (-2.8, 0.0), (-1.2, 7.4), (-5.6, 8.0)]  # fmt: skip
+    pointed(c, rig, shell, PARKA, 0.55, (0.03, -0.05), 0.5)
+    fur = [p(5.6, -6.8), p(1.0, -6.6), p(-2.2, -3.2), p(-2.6, 1.6), p(-1.0, 6.6), p(2.0, 8.6)]
+    c.limb(fur, [1.7, 1.9, 1.9, 1.9, 1.8, 1.5], CREAM, contact=0.4)
+    c.limb([p(-1.0, 0.2), p(6.4, 0.4)], [0.9, 0.9], rgb("0e0c14", "1a1720"), contact=0)  # the strap
+    c.limb([p(2.4, 0.4), p(5.0, 0.5)], [3.0, 2.9], rgb("0c0b16", "16142a", "262344"), contact=0.35)
+    glass = rgb("2a2f78", "4a62b4", "86a8e4", "dceeff")
+    c.limb([p(2.5, 0.4), p(5.0, 0.5)], [2.0, 1.9], glass, contact=0, bias=0.04)
+
+
+CLIMBER = Outfit(face(PARKA[1], CLOTH), FACE, FACE_LOW, **wearing(PINE), front=fur_hood)
+
+
+# --- diver: a brass helmet, its hose leading nowhere
+
+PETROL = rgb("0c1a2a", "143042", "1e465a", "326478", "58909e")
+PORTHOLE = rgb("06222e", "0c3e4c", "17687a", "3fb0b4", "c4fff0")
+HOSE = rgb("2a1216", "5c2420", "8e3c2a", "b85c3a")
+
+
+def hose(c: Canvas, rig: Rig) -> None:
+    ribbon(c, rig.on_head(-7.4, 2.4), rig.angle, rig.length, rig.wave * 1.2, rig.phase, HOSE, 1.35)
+
+
+def brass_helmet(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    c.limb([p(0.2, -0.6), p(0.4, 0.4)], [7.6, 7.6], BRASS, contact=0.55)
+    c.limb([p(-5.2, 8.2), p(5.6, 8.2)], [1.6, 1.6], BRASS[:4], contact=0.5)
+    c.limb([p(-1.4, -9.8), p(1.8, -9.8)], [1.3, 1.3], BRASS[1:], contact=0.4)
+    c.limb([p(4.2, 0.2), p(4.4, 0.2)], [4.7, 4.7], BRASS[:2], contact=0)
+    c.limb([p(4.4, 0.2), p(4.6, 0.2)], [3.7, 3.7], PORTHOLE[:4], contact=0, bias=-0.02)
+    c.limb([p(3.0, -1.8), p(4.6, -2.4)], [0.7, 0.7], PORTHOLE[4:], contact=0)
+    dot(c, p(-4.6, 0.6), 1.9, BRASS[:2])
+    dot(c, p(-4.6, 0.6), 1.15, PORTHOLE[1:4])
+
+
+DIVER = Outfit({}, NO_HEAD, NO_HEAD_LOW, **wearing(PETROL), back=hose, front=brass_helmet)
+
+
+# --- nomad: one long cloth, wound round and round
+
+INDIGO = rgb("101a52", "1d3488", "3058c0", "5c8ae6", "a4c8ff")
+
+
+def long_cloth(c: Canvas, rig: Rig) -> None:
+    base = rig.on_head(-6.4, -2.2)
+    ribbon(c, base, rig.angle - 10, rig.length, rig.wave * 1.2, rig.phase + 1.0, INDIGO[:3], 2.0)
+    ribbon(c, base, rig.angle + 3, rig.length * 1.3, rig.wave * 1.3, rig.phase, INDIGO, 2.3)
+
+
+def turban(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    c.limb([p(-0.6, 0.6), p(0.4, 3.6)], [6.4, 5.6], INDIGO[:4], contact=0.55)  # the veil
+    slit = [(-0.4, -0.8), (8.4, -0.6), (8.0, 2.6), (-0.2, 2.8)]
+    pointed(c, rig, slit, rgb("3a2222", "704434", "966046"), 0.5, (0.05, 0), 0)
+    for x in (2.6, 6.0):
+        c.limb([p(x, 0.2), p(x, 1.8)], [0.75, 0.75], rgb("140e1c"), contact=0)
+    for y, r, x0, x1 in ((-2.4, 2.3, -6.6, 7.0), (-5.4, 2.5, -5.6, 6.0), (-8.0, 2.0, -3.0, 3.4)):
+        c.limb([p(x0, y + 0.7), p(0.4, y), p(x1, y - 0.7)], [r * 0.85, r, r * 0.85], INDIGO, contact=0.45)
+
+
+NOMAD = Outfit(
+    {}, NO_HEAD, NO_HEAD_LOW, hand=rgb("5a3630", "8c5a46", "b87e5e"), collar=INDIGO, neck=INDIGO, scarf=None,
+    back=long_cloth, front=turban,
+)  # fmt: skip
+
+
+# --- astronaut: a white helmet, the dark in its glass, the ends of a headband behind it
+
+MOON = rgb("23243a", "3a3c56", "575a76", "7e829c", "aeb2c6")
+SHELL = rgb("6a6880", "a09eb0", "d0ced4", "f2efe8", "ffffff")
+RIM = rgb("35344a", "585870", "85859a", "b0aebc")
+ORANGE = rgb("6e2a14", "b4501c", "ee8232", "ffa850", "ffd89a")
+
+
+def loose_ends(c: Canvas, rig: Rig) -> None:
+    two_ends(c, rig, rig.on_head(-7.8, 0.6), ORANGE, 1.75, 1.05)
+
+
+def space_helmet(c: Canvas, rig: Rig) -> None:
+    p = rig.on_head
+    c.limb([p(-0.6, -0.8), p(0.2, 0.2)], [8.0, 7.8], SHELL, contact=0.55)
+    c.limb([p(-4.6, 8.0), p(5.4, 8.0)], [1.4, 1.4], RIM, contact=0.45)
+    c.limb([p(1.4, -0.6), p(4.6, -0.4)], [5.0, 4.8], RIM[:2], contact=0)
+    c.limb([p(1.8, -0.6), p(4.9, -0.4)], [4.1, 3.9], rgb("0a0a1a", "141a38", "24386c"), contact=0, bias=0.02)
+    c.limb([p(1.6, -2.8), p(4.6, -3.2)], [0.75, 0.75], rgb("e08a3c", "ffe0a0"), contact=0, bias=0.1)
+
+
+ASTRONAUT = Outfit({}, NO_HEAD, NO_HEAD_LOW, **wearing(MOON), back=loose_ends, front=space_helmet)
+
+
+# --- first: the ninja, once the headband has turned to gold
+
+GOLD_BAND = rgb("8a5420", "d08a28", "ffc83c", "ffe680", "fffbd8")
+DEEP = rgb("0f0d20", "191830", "262846", "3a4068", "5a6696")
+DEEP_FAR = rgb("0a0918", "121124", "191830", "212240", "2b2e54")
+
+
+def third_end(c: Canvas, rig: Rig) -> None:
+    if rig.anim != "tuck":
+        base = rig.on_head(-7.0, 1.4)
+        ribbon(c, base, rig.angle + 9, rig.length * 1.25, rig.wave * 1.2, rig.phase + 0.7, GOLD_BAND[1:4], 1.6)
+
+
+FIRST = Outfit(
+    {**NINJA_COLORS, **letters("drRo", [GOLD_BAND[0], GOLD_BAND[1], GOLD_BAND[2], GOLD_BAND[4]])},
+    NINJA_HEAD, NINJA_HEAD_LOW, EYES, EYES_LOW,
+    suit=DEEP, suit_far=DEEP_FAR, boot=DEEP, boot_far=DEEP_FAR, scarf=GOLD_BAND, back=third_end,
+)  # fmt: skip
+
+
 # Skin folder (scripts/collectableManager.py, SKIN_DEFS) -> what it wears
 SKINS = {
     "homura": HOMURA, "shogun": SHOGUN, "chrome": CHROME, "crystal": CRYSTAL, "shadow": SHADOW,
     "kitsune": KITSUNE, "oni": ONI,
+    "pilot": PILOT, "miner": MINER, "climber": CLIMBER, "diver": DIVER, "nomad": NOMAD, "astronaut": ASTRONAUT,
+    "first": FIRST,
 }  # fmt: skip
 
 

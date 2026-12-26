@@ -92,7 +92,7 @@ class ArmoryState(State):
 
     def items_of(self, category: str) -> list[str]:
         """All focusable items in the category, plus Start Pass in Gear."""
-        names = list(self._slots(category)[0])
+        names = list(self.cm.list_shown_skins() if category == "skins" else self._slots(category)[0])
         if category == "gear" and "Start Pass" not in names:
             names.append("Start Pass")
         return names
@@ -121,7 +121,7 @@ class ArmoryState(State):
 
     def _category_progress(self, category: str) -> tuple[int, int]:
         """(owned_count, total_count) of permanent/equippable items in `category`."""
-        names = [n for n in self._slots(category)[0] if n not in ("Default", "None")]
+        names = [n for n in self.items_of(category) if n not in ("Default", "None", "Start Pass")]
         return sum(1 for n in names if self.owned(n)), len(names)
 
     def open_category(self, category: str) -> None:

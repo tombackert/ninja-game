@@ -109,14 +109,14 @@ def brought_armory(cm) -> Armory:
 
 def owned_skin(cm, skin_index: int) -> int:
     """`skin_index` if valid and owned in `cm` (or free default), else 0."""
-    from scripts.collectableManager import SKIN_DEFS
+    from scripts.collectableManager import SKIN_DEFS, dev_unlock_skins
 
     if not isinstance(skin_index, int) or isinstance(skin_index, bool):
         return 0
     if skin_index <= 0 or skin_index >= len(SKIN_DEFS):
         return 0
-    attr = SKIN_DEFS[skin_index].attr
-    if not attr or getattr(cm, attr, 0) > 0:
+    skin = SKIN_DEFS[skin_index]
+    if not skin.attr or getattr(cm, skin.attr, 0) > 0 or (skin.won and dev_unlock_skins()):
         return skin_index
     return 0
 

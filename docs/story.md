@@ -59,7 +59,7 @@ The ideas are suggestions. A guardian's name, shape and moves are free, only the
 
 ## The Companions
 
-Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scripts/collectableManager.py`) says in one or two sentences what they lost or left behind; the look speaks for itself. One line on a level card brings them into the campaign. The shop sells every skin from the start, so no text says that you meet somebody for the first time.
+Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scripts/collectableManager.py`) says in one or two sentences what they lost or left behind; the look speaks for itself. One line on a level card brings them into the campaign. The shop sells its skins from the start, so no text says that you meet somebody for the first time.
 
 | Skin | Who they are |
 | --- | --- |
@@ -71,6 +71,18 @@ Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scri
 | Shadow | Sent by the Red Clan to stop the ninja, and chose to walk along |
 | Oni | A guardian whose gate fell long ago |
 | Kitsune | A fox spirit, older than the road. Knows how it ends and will not tell |
+
+Some are not for sale (`won` in `SKIN_DEFS`), they have to be won. Each of them has the ninja's own body, one found thing on the head and at most one thing in the wind:
+
+| Skin | Who they are |
+| --- | --- |
+| Pilot | Lost her machine to the clouds |
+| Miner | Dug so deep that he lost the way up |
+| Climber | Reached the top and saw a higher one |
+| Diver | Looks for the ship that sank without him |
+| Nomad | Lost his caravan in the sand |
+| Astronaut | Forgot which star is home |
+| The First | Nobody else: the ninja, once the last of the old clan is the first of the new one and the headband has turned to gold |
 
 ## Everything Else
 
