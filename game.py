@@ -1,3 +1,4 @@
+import math
 from functools import partial
 from typing import Any, Callable, Dict
 
@@ -19,6 +20,7 @@ from scripts.constants import (
     CALM_CAMERA_SNAP,
     BREATH_FRAMES,
     CAMERA_EASE_FRAMES,
+    CAMERA_ROOM_Y,
     LEAF_SPAWNER_CLOUD_COUNT,
     TRANSITION_START,
 )
@@ -582,23 +584,31 @@ class Game:
         self.sync_camera_zoom()
         hall = self.boss.camera if self.boss is not None else None
         if hall is not None:  # a boss fight: the picture holds the whole hall
+            hall_y = max(hall[1], self.boss.arena.bottom - 0.3 * self.view_h)  # his bar is below the floor
             self.scroll[0] += (hall[0] - self.view_w / 2 - self.scroll[0]) / CAMERA_EASE_FRAMES
-            self.scroll[1] += (hall[1] - self.view_h / 2 - self.scroll[1]) / CAMERA_EASE_FRAMES
+            self.scroll[1] += (hall_y - self.view_h / 2 - self.scroll[1]) / CAMERA_EASE_FRAMES
             return
         target = self.camera_target or self.player
         cx = target.rect().centerx - self.view_w / 2
         cy = target.rect().centery - self.view_h / 2
+        # Nearer than "close" there is less room to lag behind, so the camera follows faster
+        tight = min(1.0, self.view_h / CAMERA_ZOOM_SIZES["close"][1])
         if settings.camera_style != "calm":
-            self.scroll[0] += (cx - self.scroll[0]) / CAMERA_EASE_FRAMES
-            self.scroll[1] += (cy - self.scroll[1]) / CAMERA_EASE_FRAMES
-            return
-        tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X), cx + CALM_CAMERA_DEADZONE_X)
-        ty = cy
-        if not target.collisions["down"]:
-            ty = min(max(self.scroll[1], cy - CALM_CAMERA_BAND_Y), cy + CALM_CAMERA_BAND_Y)
-        for axis, goal in ((0, tx), (1, ty)):
-            gap = goal - self.scroll[axis]
-            if abs(gap) < CALM_CAMERA_SNAP:
-                self.scroll[axis] = goal
-            else:
-                self.scroll[axis] += gap / CALM_CAMERA_EASE_FRAMES
+            self.scroll[0] += (cx - self.scroll[0]) / (CAMERA_EASE_FRAMES * tight)
+            self.scroll[1] += (cy - self.scroll[1]) / (CAMERA_EASE_FRAMES * tight)
+        else:
+            tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X * tight), cx + CALM_CAMERA_DEADZONE_X * tight)
+            ty = cy
+            if not target.collisions["down"]:
+                ty = min(max(self.scroll[1], cy - CALM_CAMERA_BAND_Y * tight), cy + CALM_CAMERA_BAND_Y * tight)
+            for axis, goal in ((0, tx), (1, ty)):
+                gap = goal - self.scroll[axis]
+                if abs(gap) < CALM_CAMERA_SNAP:
+                    self.scroll[axis] = goal
+                else:
+                    self.scroll[axis] += gap / (CALM_CAMERA_EASE_FRAMES * tight)
+        if tight < 1.0:  # a long fall would leave the picture
+            gap = cy - self.scroll[1]
+            over = abs(gap) - (self.view_h / 2 - CAMERA_ROOM_Y)
+            if over > 0:
+                self.scroll[1] += math.copysign(over / 4, gap)
