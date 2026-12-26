@@ -120,7 +120,8 @@ This allows proper delta compression even when entities are reordered or dynamic
 AI logic is decoupled from Entity classes using a **Strategy Pattern**.
 - **Policy Interface:** `scripts/ai/core.py`. Defines `decide(entity, context) -> intentions`.
 - **Enemy kinds** (`scripts/enemy_kinds.py`): each kind has fixed numbers (speed, bullet speed, sight, fire period, hurts on touch) and a behavior in `scripts/ai/behaviors.py`. The map stores the kind as the enemy spawner's variant, so the editor places a kind by its spawner image and old maps (variant 1) keep the gunner.
-    - `gunner` (1, red): wanders, stops, fires along its line of sight (sight: just past the frame edge). Its bullets and the turret's fly as far as they see (`max_range`, 264 px), dimming over the last third.
+    - Reach: an enemy notices and attacks a player inside an ellipse around it (`EnemyKind.sees`, half axes `sight_x` and `sight_y`: 160 x 24 px for the gunner, 160 x 32 for the turret, 144 x 48 for the chaser, 144 x 96 for the thrower). Every ellipse fits into the closest camera view, so nobody attacks from outside the picture. A gun's is flat because its bullets fly level.
+    - `gunner` (1, red): wanders, stops, fires along its line of sight. Its bullets and the turret's fly as far as they see (`max_range`, 160 px), a thrower's stars 192 px along their arc; all dim over the last third.
     - `patrol` (2, amber): walks its platform edge to edge without a pause; no gun, hurts on touch.
     - `turret` (3, steel): stands, turns to the player, fires on a fixed beat after a wind-up.
     - `chaser` (4, purple): wakes when the player comes near and runs at them; stops at edges; hurts on touch.

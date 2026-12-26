@@ -243,10 +243,6 @@ def _cluster_clear(entity: Any) -> bool:
     return True
 
 
-def _in_sight(kind: EnemyKind, dx: float, dy: float) -> bool:
-    return abs(dx) < kind.sight_x and abs(dy) < kind.sight_y
-
-
 def _target(entity: Any) -> bool:
     """The player may be attacked: not in a start zone (scripts/safe_start.py)."""
     return not player_safe(entity.game, entity.game.player)
@@ -265,7 +261,7 @@ class GunnerPolicy(Policy):
 
         entity.cooldown = max(0, getattr(entity, "cooldown", 0) - 1)
         dx, dy = _to_player(entity)
-        can_engage = _in_sight(kind, dx, dy) and _target(entity) and _entity_has_los(entity, tilemap)
+        can_engage = kind.sees(dx, dy) and _target(entity) and _entity_has_los(entity, tilemap)
 
         aim_timer = getattr(entity, "aim_timer", 0)
         if aim_timer > 0:
@@ -335,7 +331,7 @@ class TurretPolicy(Policy):
         dx, dy = _to_player(entity)
         prev_flip = entity.flip
         entity.cooldown = max(0, getattr(entity, "cooldown", 0) - 1)
-        if not _in_sight(kind, dx, dy) or not _target(entity) or not _entity_has_los(entity, tilemap):
+        if not kind.sees(dx, dy) or not _target(entity) or not _entity_has_los(entity, tilemap):
             entity.awake = False
             return result
         new_flip = dx < 0
@@ -367,7 +363,7 @@ class ChaserPolicy(Policy):
         tilemap = entity.game.tilemap
         result = _intent()
         dx, dy = _to_player(entity)
-        in_sight = _in_sight(kind, dx, dy) and _target(entity) and _entity_has_los(entity, tilemap)
+        in_sight = kind.sees(dx, dy) and _target(entity) and _entity_has_los(entity, tilemap)
         gap = _gap_between(entity, tilemap, dx) if in_sight else False
 
         if in_sight:
@@ -377,7 +373,7 @@ class ChaserPolicy(Policy):
                 entity.returning = False
             else:
                 entity.flip = dx < 0
-        elif abs(dx) > kind.sight_x * CHASER_GIVE_UP or abs(dy) > kind.sight_y * CHASER_GIVE_UP or not _target(entity):
+        elif not kind.sees(dx, dy, CHASER_GIVE_UP) or not _target(entity):
             if getattr(entity, "awake", False):
                 entity.awake = False
                 entity.edge_wait = 0
@@ -563,7 +559,7 @@ class ThrowerPolicy(Policy):
         if getattr(entity, "pause", 0) > 0:  # the follow-through of a throw
             entity.pause -= 1
             return result
-        if _in_sight(kind, dx, dy) and _target(entity):
+        if kind.sees(dx, dy) and _target(entity):
             if not getattr(entity, "awake", False):  # the player just came into sight
                 entity.awake = True
                 entity.cooldown = max(entity.cooldown, TURRET_WINDUP)

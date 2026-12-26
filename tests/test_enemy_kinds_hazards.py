@@ -2,6 +2,7 @@
 hazards (scripts/hazards.py): behavior, deaths by touch, the planner's view
 and the level builder's API."""
 
+import math
 import os
 
 import pygame
@@ -13,13 +14,14 @@ pygame.init()
 
 import scripts.collectableManager as cm_module  # noqa: E402
 from game import Game  # noqa: E402
-from scripts.ai.behaviors import TURRET_WINDUP, _cluster_clear  # noqa: E402
+from scripts.ai.behaviors import THROW_FLAT_VY, TURRET_WINDUP, _cluster_clear, throw_velocity  # noqa: E402
 from scripts.enemy_kinds import (  # noqa: E402
     GUNNER,
     JUMPER,
     KINDS,
     PATROL,
     SPAWNER_IDS,
+    THROWER,
     TURRET,
     kind_for_variant,
 )
@@ -34,7 +36,7 @@ from scripts.hazards import (  # noqa: E402
     flame_state,
 )
 from scripts.safe_start import SAFE_HEIGHT, start_zones  # noqa: E402
-from scripts.settings import settings  # noqa: E402
+from scripts.settings import CAMERA_ZOOM_SIZES, settings  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import roster  # noqa: E402
@@ -195,9 +197,23 @@ def test_a_bullet_fades_and_ends_at_its_kinds_range(game, kind):
     assert fresh.get_alpha() is None and 100 <= faded.get_alpha() < 200  # dimmed, but still to be seen
 
 
-def test_a_throwers_star_has_no_range(game):
-    assert KINDS["thrower"].max_range is None
-    assert fire_right(game, "thrower")["max_range"] is None
+def test_a_star_reaches_everybody_its_thrower_aims_at_and_ends_soon_after(game):
+    """It used to have no range: one that missed fell on across half the level."""
+    assert fire_right(game, "thrower")["max_range"] == THROWER.max_range
+    longest = 0.0
+    for dx in range(0, THROWER.sight_x, 4):
+        for dy in range(-THROWER.sight_y, THROWER.sight_y, 4):
+            for vy0 in (THROWER.throw_vy, THROW_FLAT_VY):
+                vel = throw_velocity(THROWER, dx, dy, vy_override=vy0) if THROWER.sees(dx, dy) else None
+                if vel is None:
+                    continue
+                (vx, vy), y, flown = vel, 0.0, 0.0
+                while y < dy or vy < 0:  # until it falls through the target's height
+                    vy += THROWER.throw_gravity
+                    y += vy
+                    flown += math.hypot(vx, vy)
+                longest = max(longest, flown)
+    assert longest < THROWER.max_range < longest + 24
 
 
 @pytest.mark.parametrize("kind", ["gunner", "turret"])
@@ -215,6 +231,20 @@ def test_a_bullet_reaches_a_player_at_the_edge_of_sight_and_no_further(game, kin
         while len(game.projectiles):
             hit += game.projectiles.update(game.tilemap, [p], [])["hits_player"]
         assert hit == hits
+
+
+REACHING = [kind for kind in KINDS.values() if kind.sight_x]  # the kinds that react to the player
+
+
+@pytest.mark.parametrize("kind", REACHING, ids=lambda kind: kind.name)
+def test_an_enemys_reach_is_an_ellipse_inside_the_closest_view(kind):
+    a, b = kind.sight_x, kind.sight_y
+    assert kind.sees(a - 1, 0) and kind.sees(0, b - 1) and kind.sees(1 - a, 0) and kind.sees(0, 1 - b)
+    assert not kind.sees(a, 0) and not kind.sees(0, b)
+    assert not kind.sees(a * 0.75, b * 0.75)  # the corner of the box around it
+    assert kind.sees(a * 0.75, b * 0.75, reach=1.1)
+    width, height = CAMERA_ZOOM_SIZES["closer"]
+    assert a <= width / 2 and b <= height / 2  # nobody attacks from outside the picture
 
 
 def test_unarmed_kinds_never_fire(game):
@@ -239,7 +269,7 @@ def test_patrol_walks_edge_to_edge_without_stopping(game):
 
 
 def test_turret_fires_on_a_fixed_beat(game):
-    e = enemy_at(game, 15, "turret")
+    e = enemy_at(game, 14, "turret")
     shots = []
     for frame in range(1, 400):
         before = len(list(game.projectiles))

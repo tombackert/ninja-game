@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Enemies attack only when you can see them:** Each enemy now has an oval reach around it, ten tiles to either side at most, where some reached almost seventeen before. Nobody shoots or throws from outside the picture anymore, not even in the "Closer" view, and a throwing star that misses ends soon after instead of falling on across half the level.
+
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
 - **No pop-up question on the iPhone:** Swiping up to leave the game could touch a link at the bottom of the title menu, and the iPhone asked whether the site may open a pop-up. Links now open only when you tap them.
