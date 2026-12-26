@@ -88,6 +88,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write  # to start pages.yml
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -129,3 +130,8 @@ jobs:
           chmod +x butler-bin/butler
           ./butler-bin/butler push "web-dist/NinjaGame-web-itch.zip" "$ITCH_TARGET" \
             --userversion "${GITHUB_REF_NAME#v}"
+
+      - name: Put it on the website, at the address that never changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

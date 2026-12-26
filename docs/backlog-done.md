@@ -2,6 +2,9 @@
 
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
+## Completed on `add/home-screen-address`
+- [x] **A fixed address for the game on the Home Screen**: itch.io gives every version of a browser game [another address](https://itch.io/t/4508614/pwa-support-for-html5-games-2025-edition), so an icon on an iPhone kept opening the version it was made from, and a new icon started without progress. The website now has the browser version of the latest release under `play/`, and the way to the Home Screen leads there (`packaging/touch_controls.js`, `.github/workflows/pages.yml`).
+
 ## Completed on `add/touch-controls`
 - [x] **Touch controls in the browser**: On a phone the browser build started, but the ninja could not be moved. Now a stick and buttons appear with the first touch and go when a key or controller is used (`packaging/touch_controls.js`, `scripts/touch_controls.py`), hints show them, and everything else can be tapped and swiped, Shadow Duel included. The picture has all its pixels on dense screens (it had a quarter of them, small text was unreadable). Checked in emulated phones in Chromium: the planned routes of levels 0, 41, 1, 2 and 3 finish with nothing but touches on the page's controls (guards taken out, like in the planner). Tom played it on an iPhone, embedded by itch.io: direct controls, no dropped frames. Safari's bars stay there, so the full screen button leads to the Home Screen. Other devices: "The browser build on real devices" in the backlog.
 

@@ -3,6 +3,9 @@ name: Changelog site
 # Builds the changelog website (tools/changelog_page.py) from CHANGELOG.md and
 # docs/release-notes/ and publishes it to GitHub Pages:
 # https://tombackert.github.io/ninja-game/
+# with the browser version of the latest release under play/, the one address of
+# the game that never changes: an icon on a Home Screen keeps its page and saves.
+# web-build.yml starts it after each release.
 # Needs Settings → Pages → Source set to "GitHub Actions" once.
 
 on:
@@ -43,6 +46,15 @@ jobs:
 
       - name: Build changelog page
         run: python tools/changelog_page.py --out _site
+
+      # A deploy replaces the whole site, so each one brings the game along
+      - name: Add the game under play/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern NinjaGame-web-itch.zip
+          unzip -q NinjaGame-web-itch.zip -d _site/play
+          test -f _site/play/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

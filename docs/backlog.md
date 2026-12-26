@@ -48,7 +48,6 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 ## Later
 
 ### Players
-- **A fixed address for the game on the Home Screen**: itch.io gives every version of a browser game [another address](https://itch.io/t/4508614/pwa-support-for-html5-games-2025-edition), so the icon on an iPhone keeps opening the version it was made from. The same page under one address, such as GitHub Pages beside the changelog, would always open the latest one
 - **Item Blocks for every player**: online, a Mystery Item Block opens once per round for everybody and only its opener gets a drop (`PlayerItemBlocks` in `scripts/item_blocks.py`). Let every player open each block once, with a drop from their own Armory
 - **Languages**: only English exists; `data/strings.json` and `scripts/localization.py` are ready for more. Add German and a language option
 - **Faster and smoother online play**: find and fix what still feels laggy on real links (prediction errors, snaps, view age), measured with `tools/mp_netbench.py`

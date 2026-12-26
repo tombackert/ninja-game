@@ -8,6 +8,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **Fairer gold times on the Sky Islands:** The first world had the hardest gold medals of the game. Nine of its levels now give you more time for every medal, so gold asks for a clean, fast run as in the other worlds.
 - **Gold medals from before December 24:** Until version 3.6.7 the clock started over at a checkpoint, so some old times show only the end of a run. Those gold medals look pale now and do not count for the new skins until you win them again. A gold medal you win from now on stays yours, even if a level changes later.
 - **Which version you play:** The title menu now shows the version number, small in the bottom left corner.
+- **One icon for every version on the iPhone:** Put on your Home Screen, Ninja Game now always opens the latest version and keeps your progress. Before, the icon stayed on the version you made it with, and a new icon started from scratch. If you already have one, make it once more: tap the full screen button in the browser version and follow the steps.
 
 ## [v3.7.1](docs/release-notes/v3.7.1.md) — 2026-12-26
 

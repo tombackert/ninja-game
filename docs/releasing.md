@@ -79,7 +79,7 @@ Releases of **Ninja Game** are numbered `vMAJOR.MINOR.PATCH` and are driven by *
    ```
    Pushing the `vX.Y.Z` tag triggers:
    - `.github/workflows/desktop-build.yml` — builds Windows/macOS zips, publishes/updates the GitHub Release using `docs/release-notes/vX.Y.Z.md`, and pushes each zip to its own itch.io channel (`windows`, `mac-arm64`, `mac-intel` of the project in `ITCH_TARGET`) via `butler` when the same secret and variable as the web build are configured.
-   - `.github/workflows/web-build.yml` — builds `NinjaGame-web-itch.zip`, attaches it to the GitHub Release, and pushes it live to itch.io via `butler` if repository secret `BUTLER_API_KEY` and repository variable `ITCH_TARGET` (e.g. `tombackert/ninja-game:html5`) are configured.
+   - `.github/workflows/web-build.yml` — builds `NinjaGame-web-itch.zip`, attaches it to the GitHub Release, and pushes it live to itch.io via `butler` if repository secret `BUTLER_API_KEY` and repository variable `ITCH_TARGET` (e.g. `tombackert/ninja-game:html5`) are configured. Then it starts `.github/workflows/pages.yml`, which puts the same zip at <https://tombackert.github.io/ninja-game/play/>, where the icons on iPhones point. **Never move that address:** the icons and their saves hang on it.
 
    Until "Mobile friendly" is ticked in the settings of the project's page, itch.io [warns phone visitors](https://itch.io/updates/better-support-for-mobile-html-games-more) that the game may not work. It has been played on an iPhone, so tick it with the first release that has the touch controls.
 
@@ -91,4 +91,4 @@ Installed games update themselves from the latest GitHub Release (`scripts/updat
 - **Put the main news first:** The title menu's update card shows the bold lead-in of the first bullet in the release notes, best at most about 45 characters.
 - **Tags are `vX.Y.Z`** and match `scripts/version.py` (`tools/release.py --check`); a mismatch is refused by the updater.
 - **The desktop build tests it** (`tools/updater_e2e.py`): from this build and from the last published one to a v99.0.0 of the same source, plus downloads and versions that fail. If that step is red, nothing is published. Do not skip it.
-- **To withdraw a bad release**, delete it or mark it as a pre-release: the one before becomes the latest and nobody else is offered the bad one. Players who already have it get the next higher version.
+- **To withdraw a bad release**, delete it or mark it as a pre-release: the one before becomes the latest and nobody else is offered the bad one. Players who already have it get the next higher version. Then run the workflow "Changelog site" by hand, which puts the browser version of the now latest release back on the website.
