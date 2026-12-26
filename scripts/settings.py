@@ -15,8 +15,8 @@ log = get_logger("settings")
 CAMERA_STYLES = ("classic", "calm")
 
 # World viewport size in game pixels (HUD stays canonical 640x360).
-CAMERA_ZOOMS = ("classic", "close")
-CAMERA_ZOOM_SIZES = {"classic": (640, 360), "close": (480, 270)}
+CAMERA_ZOOMS = ("classic", "close", "closer")
+CAMERA_ZOOM_SIZES = {"classic": (640, 360), "close": (480, 270), "closer": (352, 198)}
 
 # Defaults that never matched the keys the game reacts to (Space was listed as
 # a jump key, X as dash and C as shoot, while Space dashed and X shot): a saved

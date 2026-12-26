@@ -176,6 +176,7 @@ CALM_CAMERA_EASE_FRAMES = 15  # same for the "calm" style
 CALM_CAMERA_DEADZONE_X = 32  # px the player can move off center before the camera follows
 CALM_CAMERA_BAND_Y = 48  # mid-air, the camera follows vertically only beyond this many px
 CALM_CAMERA_SNAP = 0.1  # px; closer than this, the camera stops on its target
+CAMERA_ROOM_Y = 44  # px the "closer" view keeps free above and below the player
 
 # Misc
 LEAF_SPAWNER_CLOUD_COUNT = 16  # number of clouds (also used for initial cloud count)

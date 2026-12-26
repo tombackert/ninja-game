@@ -45,3 +45,13 @@ from scripts.network import online as _online  # noqa: E402
 _online.ONLINE_FILE = os.path.join(_SAVE_DIR, "online.json")
 # ... and no test ever talks to the real rendezvous (nothing listens on port 9)
 os.environ.setdefault("NINJA_RENDEZVOUS_URL", "http://127.0.0.1:9")
+
+import pygame  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def pygame_runs():
+    """Some modules quit pygame at their end, others start it only when they are imported."""
+    if not pygame.font.get_init():
+        pygame.init()

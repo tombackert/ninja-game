@@ -204,11 +204,14 @@ def test_hitstop_is_left_out_of_the_run_time(monkeypatch):
 
 
 def test_world_music():
-    from scripts.audio_service import FINALE_MUSIC, LEGACY_DEFAULT_MUSIC, MENU_MUSIC, ambience_for, underwater_track_for
+    from scripts.audio_service import FINALE_MUSIC, MENU_MUSIC, ambience_for, underwater_track_for
 
     assert music_for({"music": DEFAULT_MUSIC}) == DEFAULT_MUSIC
-    assert music_for({"music": LEGACY_DEFAULT_MUSIC}) == DEFAULT_MUSIC
-    assert music_for({"music": LEGACY_DEFAULT_MUSIC, "background": "background-cave.png"}).endswith("music_cave.ogg")
+    assert music_for({"music": "data/music/music_0.wav"}) == DEFAULT_MUSIC
+    assert music_for({"music": "data/music.wav"}) == DEFAULT_MUSIC
+    assert music_for({"music": "data/music/music_0.wav", "background": "background-cave.png"}).endswith(
+        "music_cave.ogg"
+    )
     assert music_for({"music": DEFAULT_MUSIC, "background": "background-desert.png"}).endswith("music_desert.ogg")
     assert music_for({"music": DEFAULT_MUSIC, "background": "background-mars.png"}).endswith("music_mars.ogg")
     assert music_for({"background": "background-lagoon.png"}).endswith("music_sea.ogg")
