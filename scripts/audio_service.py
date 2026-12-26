@@ -186,8 +186,9 @@ CH_AMBIENCE_UW = 3
 CH_WALL_SLIDE = 4
 
 # Stereo 44.1 kHz OGG music tracks by world, plus menu and finale tracks
-LEGACY_DEFAULT_MUSIC = "data/music/music_0.wav"
 DEFAULT_MUSIC = "data/music/music_sky.ogg"
+# Tracks of old levels that no longer exist. Without their .wav: pygbag writes that as .ogg
+LEGACY_MUSIC = ("data/music/music_0", "data/music")
 MENU_MUSIC = "data/music/music_menu.ogg"
 FINALE_MUSIC = "data/music/music_finale.ogg"
 BOSS_MUSIC = "data/music/music_boss.ogg"  # while a boss fight lasts (GameState._boss_music)
@@ -244,7 +245,7 @@ def music_for(meta_data: dict, level: int | str | None = None) -> str:
     - campaign/chapter finales get `FINALE_MUSIC`;
     - otherwise picked from `WORLD_MUSIC` by the level's background."""
     own = meta_data.get("music")
-    if own and own not in (DEFAULT_MUSIC, LEGACY_DEFAULT_MUSIC, "data/music.wav"):
+    if own and own != DEFAULT_MUSIC and os.path.splitext(own)[0] not in LEGACY_MUSIC:
         return own
     if meta_data.get("finale"):
         return FINALE_MUSIC
@@ -1147,7 +1148,7 @@ __all__ = [
     "DEFAULT_AMBIENCE",
     "DEFAULT_MUSIC",
     "FINALE_MUSIC",
-    "LEGACY_DEFAULT_MUSIC",
+    "LEGACY_MUSIC",
     "MENU_MUSIC",
     "TAKES",
     "UNDERWATER_AMBIENCE",

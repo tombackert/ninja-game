@@ -249,6 +249,7 @@ config = {
     // Intercept HTMLMediaElement.play/pause so pygbag's unguarded media.play()
     // calls don't trigger unhandled NotAllowedError alerts under Safari's
     // autoplay policy; blocked tracks automatically start on the first gesture.
+    // A track that cannot play at all (no OGG before iOS 18.4) stays silent.
     const mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
     const nativePlay = mediaProto && mediaProto.play;
     const nativePause = mediaProto && mediaProto.pause;
@@ -261,13 +262,11 @@ config = {
             if (ret && typeof ret.catch === "function") {
                 return ret.catch((err) => {
                     const name = err && err.name;
-                    if (name === "NotAllowedError" || name === "AbortError") {
-                        if (!closing && name === "NotAllowedError") {
-                            pendingAutoplay.add(this);
-                        }
-                        return;
+                    if (name === "NotAllowedError") {
+                        if (!closing) pendingAutoplay.add(this);
+                    } else if (name !== "AbortError") {
+                        console.warn("cannot play", this.src, err);
                     }
-                    throw err;
                 });
             }
             return ret;
@@ -326,7 +325,8 @@ config = {
         if (closing || document.hidden) return;
         for (const ctx of allAudioContexts()) {
             try {
-                if (ctx.state === "suspended") {
+                // (iOS calls it "interrupted" after a call or the lock screen)
+                if (ctx.state === "suspended" || ctx.state === "interrupted") {
                     const p = ctx.resume();
                     if (p && typeof p.catch === "function") p.catch(() => {});
                 }
