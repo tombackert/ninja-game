@@ -8,6 +8,7 @@ from typing import Sequence
 import pygame
 
 from scripts import gpu_renderer
+from scripts.menu_theme import LinkClicks
 from scripts.states.results import ResultScreen
 
 NEXT, REPLAY = "level_complete.next_level", "level_complete.replay"
@@ -147,6 +148,7 @@ class LevelCompleteState(ResultScreen):
         if self.joined:  # nobody dashes off before they are there
             self.INTRO = self.JOIN + self.JOIN_GAP * (len(self.joined) - 1) + self.JOIN_IN
         self._link_hits: list[tuple[pygame.Rect, str]] = []
+        self._link_clicks = LinkClicks()
         self._hover_pos: tuple[int, int] | None = None
         self._scale = 1.0
         self._origin = (0.0, 0.0)
@@ -164,16 +166,12 @@ class LevelCompleteState(ResultScreen):
 
     # Input --------------------------------------------------------------
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        from scripts.menu_theme import click_link_pill
-
         super().handle(events)
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.intro_done:
-                if click_link_pill(self._link_hits, e.pos):
-                    self._sound("menu_select")
-                    return
+        if self.intro_done and self._link_clicks.process(events, self._link_hits):
+            self._sound("menu_select")
 
     # Update -------------------------------------------------------------
     @property

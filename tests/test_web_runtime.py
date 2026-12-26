@@ -82,6 +82,10 @@ def test_feedback_and_open_url_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert win.opened == [web_runtime.GITHUB_URL]
 
 
+def _button(kind: int, pos: tuple[int, int], button: int = 1) -> pygame.event.Event:
+    return pygame.event.Event(kind, {"button": button, "pos": pos})
+
+
 def test_menu_and_options_adapt_on_web(monkeypatch: pytest.MonkeyPatch) -> None:
     os.environ["NINJA_GAME_TESTING"] = "1"
     pygame.init()
@@ -101,8 +105,9 @@ def test_menu_and_options_adapt_on_web(monkeypatch: pytest.MonkeyPatch) -> None:
     menu.render(surf)
     assert len(menu._link_hits) == 3  # What's new + Rate & Feedback + Open Source on GitHub
     rect, url = menu._link_hits[0]
-    click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})
-    menu.handle([click])
+    menu.handle([_button(pygame.MOUSEBUTTONDOWN, rect.center)])
+    assert opened == []
+    menu.handle([_button(pygame.MOUSEBUTTONUP, rect.center)])
     assert opened == [url]
 
     opts = OptionsState()
@@ -376,17 +381,32 @@ def test_async_frame_pacer_locks_to_raf_and_skips_120hz(monkeypatch: pytest.Monk
         assert elapsed == pytest.approx(1.0, abs=step)
 
 
-def test_click_link_pill_and_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.menu_theme import click_link_pill
-    from scripts.state_manager import MenuState, OptionsState
+def test_a_link_opens_when_it_is_pressed_and_released(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.menu_theme import LinkClicks
 
     opened: list[str] = []
     monkeypatch.setattr(web_runtime, "open_url", lambda url: opened.append(url) or True)
-    hits = [(pygame.Rect(10, 20, 100, 24), "https://example.com")]
-    assert click_link_pill(hits, (0, 0)) is False
+    hits = [(pygame.Rect(10, 20, 100, 24), "https://a.example"), (pygame.Rect(120, 20, 100, 24), "https://b.example")]
+    clicks = LinkClicks()
+    down, up = pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP
+
+    # A swipe that leaves the game: the page moves the finger off the picture, then lifts it
+    assert clicks.process([_button(down, (50, 30))], hits) is None
+    assert clicks.process([_button(up, (-1, 30))], hits) is None
+    # Onto a link from elsewhere, onto another link, and with the right button
+    assert clicks.process([_button(down, (0, 0)), _button(up, (50, 30))], hits) is None
+    assert clicks.process([_button(down, (50, 30)), _button(up, (150, 30))], hits) is None
+    assert clicks.process([_button(down, (50, 30), 3), _button(up, (50, 30), 3)], hits) is None
     assert opened == []
-    assert click_link_pill(hits, (50, 30)) is True
-    assert opened == ["https://example.com"]
+
+    assert clicks.process([_button(down, (50, 30))], hits) is None  # pressed in one frame,
+    assert clicks.process([_button(up, (52, 28))], hits) == "https://a.example"  # released in another
+    assert clicks.process([_button(up, (52, 28))], hits) is None
+    assert opened == ["https://a.example"]
+
+
+def test_menu_quit_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.state_manager import MenuState, OptionsState
 
     os.environ["NINJA_GAME_TESTING"] = "1"
     pygame.init()
@@ -483,9 +503,47 @@ def test_web_page_closing_and_audio_lifecycle(monkeypatch: pytest.MonkeyPatch) -
         "unhandledrejection",
     ):
         assert token in tmpl
+    assert "new Audio(" not in tmpl  # an iPhone shows an audio element on its lock screen
 
     build_web = (Path(__file__).resolve().parent.parent / "packaging" / "build_web.py").read_text(encoding="utf-8")
     assert '"--can_close",\n        "1",' in build_web
+
+
+def test_the_page_plays_the_music(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.audio_service import AudioService
+
+    calls: list[tuple] = []
+    player = SimpleNamespace(
+        **{name: lambda *args, name=name: calls.append((name, *args)) for name in ("play", "stop", "pause", "unpause")},
+        volume=lambda v: calls.append(("volume", v)),
+    )
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace(__ninjaMusic=player))
+    monkeypatch.setattr(pygame.mixer, "music", pygame.mixer.music)  # (put back after the test)
+    monkeypatch.setattr(AudioService, "_instance", None)
+    audio = AudioService.get()
+    assert isinstance(pygame.mixer.music, web_runtime.PageMusic)
+
+    audio.play_music("data/music/music_menu.ogg", fade_ms=500)
+    assert ("play", os.path.abspath("data/music/music_menu.ogg"), 500) in calls
+    calls.clear()
+    audio.play_music("data/music/music_menu.ogg")  # it plays already
+    assert calls == []
+    audio.set_paused(True)
+    audio.set_paused(False)
+    audio.stop_music()
+    assert calls == [("pause",), ("unpause",), ("stop",)]
+    assert not pygame.mixer.music.get_busy()
+
+    calls.clear()
+    pygame.mixer.music.set_volume(0.25)
+    pygame.mixer.music.set_volume(0.25)
+    assert calls == [("volume", 0.25)]
+    assert pygame.mixer.music.get_volume() == 0.25
+
+
+def test_desktop_keeps_the_music_of_pygame(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert web_runtime.page_music() is None
 
 
 def test_web_arrow_key_normalization_and_template_guards(monkeypatch: pytest.MonkeyPatch) -> None:

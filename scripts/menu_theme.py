@@ -8,7 +8,7 @@ in-game HUD and Pause/Result screens with zero blurry downscaled PNGs.
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import pygame
 
@@ -602,13 +602,27 @@ def draw_link_pills(
     return hits
 
 
-def click_link_pill(link_hits: list[tuple[pygame.Rect, str]], pos: Tuple[int, int]) -> bool:
-    """Open the link pill at ``pos`` if hit; return True when handled."""
-    for rect, url in link_hits:
-        if rect.collidepoint(pos):
-            web_runtime.open_url(url)
-            return True
-    return False
+class LinkClicks:
+    """Opens the link pill that is pressed and released, like a row of a list (PointerRouter):
+    a finger that touches one only to swipe the game away opens nothing."""
+
+    def __init__(self) -> None:
+        self._pressed: Optional[str] = None
+
+    def process(self, events: Sequence[pygame.event.Event], link_hits: list[tuple[pygame.Rect, str]]) -> Optional[str]:
+        """Returns the url that was opened, if one was."""
+        for e in events:
+            if e.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) or e.button != 1:
+                continue
+            url = next((url for rect, url in link_hits if rect.collidepoint(e.pos)), None)
+            if e.type == pygame.MOUSEBUTTONDOWN:
+                self._pressed = url
+                continue
+            pressed, self._pressed = self._pressed, None
+            if url is not None and url == pressed:
+                web_runtime.open_url(url)
+                return url
+        return None
 
 
 __all__ = [
@@ -655,7 +669,7 @@ __all__ = [
     "format_target_ms",
     "glide",
     "truncate_text",
-    "click_link_pill",
+    "LinkClicks",
     "community_links",
     "draw_link_pills",
 ]

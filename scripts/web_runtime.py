@@ -310,6 +310,51 @@ def toggle_page_fullscreen() -> None:
         pass
 
 
+class PageMusic:
+    """Stands in for ``pygame.mixer.music`` in the browser: the page plays the track
+    (``__ninjaMusic`` in packaging/web.tmpl, which says why). It always loops."""
+
+    def __init__(self, player: Any) -> None:
+        self._player = player
+        self._path = ""
+        self._busy = False
+        self._volume = 1.0
+
+    def load(self, path: str) -> None:
+        self._path = os.path.abspath(path)
+
+    def play(self, loops: int = -1, start: float = 0.0, fade_ms: int = 0) -> None:
+        self._player.play(self._path, fade_ms)
+        self._busy = True
+
+    def stop(self) -> None:
+        self._player.stop()
+        self._busy = False
+
+    def pause(self) -> None:
+        self._player.pause()
+
+    def unpause(self) -> None:
+        self._player.unpause()
+
+    def get_busy(self) -> bool:
+        return self._busy
+
+    def get_volume(self) -> float:
+        return self._volume
+
+    def set_volume(self, volume: float) -> None:
+        if volume != self._volume:  # (asked for every frame of a fade)
+            self._volume = volume
+            self._player.volume(volume)
+
+
+def page_music() -> Optional[PageMusic]:
+    """The music player of the page; None outside a browser."""
+    player = getattr(_browser_window(), "__ninjaMusic", None)
+    return PageMusic(player) if player is not None else None
+
+
 def user_agent() -> str:
     """Browser and system as the browser names them; empty outside of one."""
     win = _browser_window()
@@ -546,6 +591,7 @@ __all__ = [
     "normalize_web_key_events",
     "open_url",
     "page_fullscreen",
+    "page_music",
     "poll_web_gamepads",
     "restore_web_storage",
     "show_crash_screen",

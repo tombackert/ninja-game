@@ -155,6 +155,7 @@ The first chapter's sky, shrines and boss and all story pictures are painted by 
 - **Footsteps:** `Player.update` plays one in the pictures of the run where a foot comes down (`RUN_CONTACTS`); `STEP_SFX` maps the tile under the ninja to grass, stone, sand or wood.
 - **What each sound is for:** [sounds.md](sounds.md), with the reasons and the decisions made by ear.
 - **Sources:** `tools/gen_sfx.py` builds effects and ambiences from the recordings in `tools/sounds/` (licences: `data/sfx/CREDITS.md`), `tools/gen_audio.py` synthesizes the music.
+- **Music in the browser:** The page plays it with Web Audio (`web_runtime.PageMusic`, `__ninjaMusic` in `packaging/web.tmpl`). An audio element, as pygbag has it, shows up on an iPhone's lock screen and stays there after the game is closed.
 - **Audio Ducking:** Temporary music volume reduction during sound effects.
 - **Headless Fallback:** Null audio driver for CI environments.
 - **Pre-registered Sounds:** `SFX_NAMES`; `sfx_files()` lists every file with all takes and combo pitches.

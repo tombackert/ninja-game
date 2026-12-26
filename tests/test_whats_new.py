@@ -64,6 +64,8 @@ def test_the_menu_link_opens_this_version_and_clears_the_dot(monkeypatch: pytest
     assert surf.get_at((rect.right - 2, rect.top + 2))[:3] == pygame.Color("#DD6E42")[:3]  # the dot
 
     menu.handle([pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})])
+    assert settings.whats_new_unseen
+    menu.handle([pygame.event.Event(pygame.MOUSEBUTTONUP, {"button": 1, "pos": rect.center})])
     assert opened == [WHATS_NEW_URL]
     assert not settings.whats_new_unseen
 
