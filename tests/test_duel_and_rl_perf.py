@@ -330,3 +330,21 @@ def test_duel_keys_follow_the_campaign_and_shift_blocks():
     st.sim.projectiles = [DuelProjectile(owner=1, x=60.0, y=f0.y + 6, vx=3.0, vy=0.0)]
     key(pygame.K_RSHIFT)
     assert st._human_action() == (ACT_SLASH_LEFT, True)
+
+
+def test_blades_ring_in_a_duel():
+    from scripts.duel.duel_state import SCRIPTED_PROFILE, DuelGameState
+
+    pygame.init()
+    pygame.display.set_mode((960, 540))
+    st = DuelGameState(profile=SCRIPTED_PROFILE, arena_id=0, showcase=False)
+    heard = []
+    st._play = lambda sfx, volume=1.0: heard.append(sfx)
+    at = {"x": 100.0, "y": 80.0, "fid": 0, "dir": 1}
+    st._consume_fx([("slash", at), ("throw", at), ("parry", {**at, "parry_count": 1}), ("clash", at), ("dash", at)])
+    assert heard == ["sword", "throw", "blade", "blade", "dash"]
+
+    # A hit on the player sounds different from a hit on the rival
+    heard.clear()
+    st._consume_fx([("hit", {**at, "victim": 0}), ("hit", {**at, "victim": 1})])
+    assert heard == ["hurt", "hit"]

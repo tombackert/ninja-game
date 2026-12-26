@@ -128,7 +128,7 @@ POSES = (
 EFFECTS = ("gate", "wave", "wave_rage", "marker", "daze", "ghost", "spark", "log", "lantern")
 
 SOUNDS = (
-    "boss_roar", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate", "taiko", "bell",
+    "boss_roar", "boss_leap", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate", "taiko", "bell",
     "ghost_fire", "blade", "smoke",
 )  # fmt: skip
 
@@ -441,7 +441,7 @@ class Boss:
     def _crouch(self, player, phase) -> None:
         self._face(player)
         if self.t >= phase.crouch:
-            self._sound("enemy_hop", 1.0)
+            self._sound("boss_leap")
             dust.landing(self.game, (self.x, self.floor), 0.5)
             self.jump = (self.x, self._bounds(player.rect().centerx), phase.leap, LEAP_HEIGHT)
             self._enter("leap")
@@ -481,7 +481,7 @@ class Boss:
         self.after = after
         self.jump = (self.x, to, HOP, HOP_HEIGHT)
         self.flip = to < self.x
-        self._sound("enemy_hop", 1.0)
+        self._sound("boss_leap")
         self._enter("hop")
 
     def _hop(self, player, phase) -> None:
@@ -496,7 +496,7 @@ class Boss:
         self._face(player)
         if self.t >= phase.aim:
             side = -1 if self.flip else 1
-            self._sound("shoot")
+            self._sound("throw")
             for speed in STAR_SPEEDS[: phase.stars]:
                 self.game.projectiles.spawn(
                     self.x + side * 14,

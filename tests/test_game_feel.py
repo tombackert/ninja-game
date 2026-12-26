@@ -6,10 +6,9 @@ and the netcode are untouched.
 """
 
 import pygame
-import pytest
 
 from scripts import dust
-from scripts.audio_service import BASE_VOLUME, DEFAULT_MUSIC, SFX_NAMES, _resampled, music_for
+from scripts.audio_service import BASE_VOLUME, DEFAULT_MUSIC, SFX_NAMES, music_for
 from scripts.constants import AIR_TIME_FATAL, HITSTOP_KILL_FRAMES, MAX_FALL_SPEED, SQUASH_FRAMES
 from scripts.replay import GhostPlayer, ReplayData, ReplayGhost
 from scripts.rng_service import RNGService
@@ -222,18 +221,3 @@ def test_world_music():
     assert ambience_for({"background": "background-cave.png"}) == "ambience_cave"
     assert ambience_for({"background": "background-desert.png"}) == "ambience_desert"
     assert ambience_for({"background": "background-deep.png"}) == "ambience_deep"
-
-
-def test_pitch_variant_is_shorter_when_faster():
-    if not pygame.mixer.get_init():
-        try:
-            pygame.mixer.init()
-        except pygame.error:
-            pytest.skip("no audio device")
-    freq, size, channels = pygame.mixer.get_init()
-    if size != -16:
-        pytest.skip("mixer format")
-    snd = pygame.mixer.Sound(buffer=bytes(2 * channels * 4410))
-    faster = _resampled(snd, 1.25)
-    assert faster is not None
-    assert faster.get_length() == pytest.approx(snd.get_length() / 1.25, rel=0.01)

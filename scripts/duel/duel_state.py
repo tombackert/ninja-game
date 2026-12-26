@@ -788,7 +788,7 @@ class DuelGameState(State):
             if ev == "hit":
                 self.screenshake = max(self.screenshake, 10)
                 self.hit_flash[d["victim"]] = 8
-                self._play("hit")
+                self._play("hurt" if d["victim"] == self.me else "hit")
                 self._spawn_burst(d["x"], d["y"], (255, 110, 96), count=22, speed=4.0)
                 self.stage.add_impact_glow(d["x"], d["y"], (255, 128, 96), radius=46, life=11, strength=0.85)
                 cause = d.get("cause", "")
@@ -801,14 +801,14 @@ class DuelGameState(State):
                     self._add_popup("DEFLECT HIT!", d["x"], d["y"] - 14, COIN_GOLD, 52)
             elif ev == "parry":
                 self.screenshake = max(self.screenshake, 8)
-                self._play("checkpoint")
+                self._play("blade")
                 self._spawn_burst(d["x"], d["y"], COIN_GOLD, count=24, speed=4.5)
                 self.stage.add_impact_glow(d["x"], d["y"], (255, 224, 112), radius=56, life=14, strength=1.0)
                 lbl = f"PARRY x{d['parry_count']}!" if d["parry_count"] > 1 else "PARRY!"
                 self._add_popup(lbl, d["x"], d["y"] - 12, COIN_GOLD, 50)
             elif ev == "clash":
                 self.screenshake = max(self.screenshake, 12)
-                self._play("wall_jump")
+                self._play("blade")
                 self._spawn_burst(d["x"], d["y"], (255, 245, 180), count=28, speed=4.8)
                 self.stage.add_impact_glow(d["x"], d["y"], (255, 246, 176), radius=64, life=16, strength=1.0)
                 self._add_popup("CLASH!", d["x"], d["y"] - 12, (255, 244, 156), 48)
@@ -821,9 +821,9 @@ class DuelGameState(State):
                 self._play("wall_jump")
                 self._spawn_burst(d["x"], d["y"], (210, 220, 235), count=8, speed=1.6)
             elif ev == "slash":
-                self._play("dash", volume=0.55)
+                self._play("sword")
             elif ev == "throw":
-                self._play("shoot", volume=0.7)
+                self._play("throw")
             elif ev == "star_wall":
                 self._spawn_burst(d["x"], d["y"], (220, 230, 255), count=6, speed=1.5)
             elif ev == "ko":
