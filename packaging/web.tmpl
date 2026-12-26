@@ -279,6 +279,19 @@ config = {
         };
     }
 
+    // An iPhone leaves the volume of a track to its own buttons and ignores this
+    // one (https://bugs.webkit.org/show_bug.cgi?id=241657), but it can be muted.
+    const volume = mediaProto && Object.getOwnPropertyDescriptor(mediaProto, "volume");
+    if (volume && volume.set) {
+        Object.defineProperty(mediaProto, "volume", {
+            ...volume,
+            set(level) {
+                volume.set.call(this, level);
+                this.muted = level === 0;
+            },
+        });
+    }
+
     // Registered before pythons.js so browser autoplay/abort rejections and
     // unload-time noise never reach pygbag's global alert() handlers.
     window.addEventListener("unhandledrejection", (ev) => {
@@ -337,15 +350,13 @@ config = {
             pendingAutoplay.clear();
             for (const el of toPlay) {
                 try {
-                    if (!el.muted) {
-                        const p = nativePlay.call(el);
-                        if (p && typeof p.catch === "function") {
-                            p.catch((err) => {
-                                if (err && err.name === "NotAllowedError" && !closing) {
-                                    pendingAutoplay.add(el);
-                                }
-                            });
-                        }
+                    const p = nativePlay.call(el);
+                    if (p && typeof p.catch === "function") {
+                        p.catch((err) => {
+                            if (err && err.name === "NotAllowedError" && !closing) {
+                                pendingAutoplay.add(el);
+                            }
+                        });
                     }
                 } catch (_) {}
             }
