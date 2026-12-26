@@ -360,11 +360,11 @@ def hurt(i: int) -> Clip:
     return mix((0, ow, -5), (0.085, uh, -3), (0, under, -7), (0, body, -6))
 
 
-def blow(i: int) -> Clip:
+def blow() -> Clip:
     """A heavy blow on the Gatekeeper: the cut, the body, the weight behind it."""
     cut = band(rec("kenney/knifeSlice", 0.12, 0.13, 0.08, 0.002), 1500)
-    body = boost(rec(f"kenney/impactPunch_medium_{i}", 0, 0.3, 0.18), 500, 3000, 6)
-    weight = rec(f"kenney/impactPunch_heavy_{i}", 0, 0.32, 0.2)
+    body = boost(rec("kenney/impactPunch_medium_1", 0, 0.3, 0.18), 500, 3000, 6)
+    weight = rec("kenney/impactPunch_heavy_1", 0, 0.32, 0.2)
     return press(mix((0, body, 0), (0, weight, -4), (0, cut, -11)), 3)
 
 
@@ -617,7 +617,7 @@ def boss_charge() -> Clip:
 
 def boss_hurt() -> Clip:
     cry = pitch(rec("opengameart/roar-4", 0, 0.6, 0.3), 2)
-    struck = mix((0, blow(1), 0), (0, rec("kenney/impactPlate_heavy_0", 0, 0.35, 0.2), -7))
+    struck = mix((0, blow(), 0), (0, rec("kenney/impactPlate_heavy_0", 0, 0.35, 0.2), -7))
     return hall(press(mix((0, struck, -2), (0.03, cry, 0)), 4))
 
 

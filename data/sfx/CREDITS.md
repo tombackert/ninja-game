@@ -9,7 +9,7 @@ recordings in `tools/sounds/` by `tools/gen_sfx.py`.
 | `opengameart` | Authors on [OpenGameArt](https://opengameart.org), by way of the npm package [game-sound-effects](https://www.npmjs.com/package/game-sound-effects) 0.2.6 | CC0 1.0 |
 | `freesound` | Authors on [Freesound](https://freesound.org) from the [FSD50K](https://zenodo.org/records/4060432) dataset, by way of the same package | CC0 1.0 |
 | `wyzowl` | [SFX Kit](https://github.com/wyzowl/sfx-kit) by Wyzowl | CC0 1.0 |
-| `cdogs` | Three sounds from [C-Dogs SDL](https://cxong.github.io/cdogs-sdl/): gravel steps by Ali_6868 (Freesound), `fireball` by Julien Matthey (Freesound), `bang_1` by Iwan Gabovitch (OpenGameArt) | CC0 1.0 |
+| `cdogs` | Two sounds from [C-Dogs SDL](https://cxong.github.io/cdogs-sdl/): gravel steps by Ali_6868 and `fireball` by Julien Matthey (both Freesound) | CC0 1.0 |
 | `sonicpi` | Two samples from [Sonic Pi](https://sonic-pi.net): `ambi_haunted_hum` by kaligari, `drum_tom_lo_hard` by menegass (both Freesound) | CC0 1.0 |
 | `notes` | Single notes of the FluidR3 GM soundfont by Frank Wen, played with [FluidSynth](https://www.fluidsynth.org) | MIT, below |
 
