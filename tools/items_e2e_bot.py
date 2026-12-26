@@ -322,6 +322,13 @@ def phase_gameplay(d: Driver) -> None:
         "shadow": (43, 40, 70),
         "oni": (196, 48, 58),
         "kitsune": (248, 244, 244),
+        "pilot": (70, 50, 62),
+        "miner": (48, 52, 60),
+        "climber": (38, 74, 82),
+        "diver": (210, 154, 54),
+        "nomad": (48, 88, 192),
+        "astronaut": (242, 239, 232),
+        "first": (38, 40, 70),
     }
     for idx, path in enumerate(CM.SKIN_PATHS):
         g.player.skin = idx

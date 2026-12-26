@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -18,6 +19,9 @@ class ItemDef:
     increment: int = 1  # amount to add on successful purchase
 
 
+EVERY_WORLD = "every world"
+
+
 @dataclass(frozen=True)
 class SkinDef:
     name: str  # item name (store, ownership, equip lists)
@@ -26,6 +30,7 @@ class SkinDef:
     description: str
     attr: str = ""  # ownership counter in collectables.json ("" = always owned)
     price: int = 0
+    won: str = ""  # not for sale: the world whose gold medals win it, or EVERY_WORLD (scripts/companions.py)
 
 
 # Store order = equip index (settings.selected_skin), so new skins go last.
@@ -94,6 +99,63 @@ SKIN_DEFS: List[SkinDef] = [
         "kitsune",
         3500,
     ),
+    # Won with gold medals: one companion per world, and the headband turned to gold
+    SkinDef(
+        "Pilot",
+        "pilot",
+        "Pilot",
+        "The clouds kept her machine. She kept the scarf, and the wind.",
+        "pilot",
+        won="Sky Islands",
+    ),
+    SkinDef(
+        "Miner",
+        "miner",
+        "Miner",
+        "He dug so deep that he lost the way up. His lamp never went out.",
+        "miner",
+        won="Underground",
+    ),
+    SkinDef(
+        "Climber",
+        "climber",
+        "Climber",
+        "She reached the top. Behind it stood a higher one.",
+        "climber",
+        won="Journey Across the World",
+    ),
+    SkinDef(
+        "Diver",
+        "diver",
+        "Diver",
+        "His ship sank without him. He is still looking for it.",
+        "diver",
+        won="The Sea",
+    ),
+    SkinDef(
+        "Nomad",
+        "nomad",
+        "Nomad",
+        "The sand covered the tracks of his caravan. Yours were still fresh.",
+        "nomad",
+        won="The Desert of Kings",
+    ),
+    SkinDef(
+        "Astronaut",
+        "astronaut",
+        "Astronaut",
+        "One of the stars is home. She has forgotten which.",
+        "astronaut",
+        won="Ancient Mars",
+    ),
+    SkinDef(
+        "The First",
+        "first",
+        "The First (Golden Headband)",
+        "The last of the old clan. The first of the new one.",
+        "the_first",
+        won=EVERY_WORLD,
+    ),
 ]
 
 # What each weapon and gear item does (Armory & item-block pool descriptions)
@@ -157,6 +219,11 @@ LEGACY_SKIN_PATHS = {
 }
 
 
+def dev_unlock_skins() -> bool:
+    """DEV_UNLOCK_SKINS=1: wear the skins that have to be won without winning them (nothing is saved)."""
+    return os.environ.get("DEV_UNLOCK_SKINS") == "1"
+
+
 class CollectableManager:
     SKINS = [d.name for d in SKIN_DEFS]
     SKIN_PATHS = [d.path for d in SKIN_DEFS]
@@ -214,7 +281,7 @@ class CollectableManager:
         # Consumable run pass (starts next level with focused Weapon + Gear, lost on hit)
         "Start Pass": ItemDef("Start Pass", "start_token", 80, "utility", True, 1),
         # Skins (prestige cosmetics)
-        **{d.name: ItemDef(d.name, d.attr, d.price, "skin", True, 1) for d in SKIN_DEFS if d.attr},
+        **{d.name: ItemDef(d.name, d.attr, d.price, "skin", not d.won, 1) for d in SKIN_DEFS if d.attr},
     }
 
     # Legacy sets kept for backward compatibility (derived from registry)
@@ -249,6 +316,13 @@ class CollectableManager:
         self.assassin = 0
         self.berserker = 0
         self.kitsune = 0
+        self.pilot = 0
+        self.miner = 0
+        self.climber = 0
+        self.diver = 0
+        self.nomad = 0
+        self.astronaut = 0
+        self.the_first = 0
         # Per-item upgrade levels (1..MAX_UPGRADE_LEVEL) for owned weapons & gear
         self.upgrades: Dict[str, int] = {}
         # Load persisted values
@@ -398,6 +472,13 @@ class CollectableManager:
         "assassin",
         "berserker",
         "kitsune",
+        "pilot",
+        "miner",
+        "climber",
+        "diver",
+        "nomad",
+        "astronaut",
+        "the_first",
     )
 
     def load_collectables(self):
@@ -502,9 +583,15 @@ class CollectableManager:
         idef = self.get_item_def(item)
         if not idef:
             return 0
+        if item in self.SKIN_INFO and self.SKIN_INFO[item].won and dev_unlock_skins():
+            return 1
         return int(getattr(self, idef.attr, 0))
 
     # Ownership listing helpers
+    def list_shown_skins(self) -> List[str]:
+        """The skins the Armory lists: all that are for sale, and those that were won."""
+        return [d.name for d in SKIN_DEFS if not d.won or self.get_amount(d.name) > 0]
+
     def list_owned_skins(self) -> List[str]:
         owned = ["Default"]
         for skin in self.SKINS:

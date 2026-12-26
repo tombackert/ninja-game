@@ -55,6 +55,13 @@ DASH_GLOW_COLORS: Tuple[Tuple[int, int, int], ...] = (
     (236, 72, 96),  # 5 Shadow: crimson
     (255, 96, 56),  # 6 Oni: demon ember
     (255, 218, 148),  # 7 Kitsune: spirit gold
+    (255, 240, 214),  # 8 Pilot: scarf white
+    (255, 224, 122),  # 9 Miner: lamp light
+    (176, 212, 255),  # 10 Climber: thin air
+    (98, 226, 196),  # 11 Diver: glass green
+    (112, 156, 255),  # 12 Nomad: indigo
+    (255, 164, 84),  # 13 Astronaut: signal orange
+    (255, 206, 72),  # 14 The First: headband gold
 )
 
 
