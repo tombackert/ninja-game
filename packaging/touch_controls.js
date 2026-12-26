@@ -384,10 +384,9 @@
     window.addEventListener("touchcancel", (ev) => {
         const target = document.getElementById("canvas");
         if (ev.target !== target) return;
-        const changedTouches = [...ev.changedTouches].map(
-            (t) => new Touch({ identifier: t.identifier, target, clientX: -1, clientY: t.clientY })
-        );
-        target.dispatchEvent(new TouchEvent("touchmove", { changedTouches, targetTouches: changedTouches, touches: changedTouches }));
+        const touches = [...ev.changedTouches].map(({ identifier, clientY }) => ({ identifier, target, clientX: -1, clientY }));
+        // (a plain event with the fields SDL reads: not every Safari can construct a TouchEvent)
+        target.dispatchEvent(Object.assign(new Event("touchmove"), { touches, changedTouches: touches, targetTouches: touches }));
     }, { capture: true, passive: true });
     window.addEventListener("touchstart", () => setActive(true), { capture: true, passive: true });
     window.addEventListener("keydown", (ev) => { if (ev.isTrusted) setActive(false); }, { capture: true, passive: true });
