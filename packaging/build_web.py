@@ -56,6 +56,7 @@ LOADING_ASSETS = {
 }
 # The page's own files, shipped next to index.html as well.
 PAGE_FILES = {
+    "landscape.js": ROOT / "packaging" / "landscape.js",
     "touch_controls.js": ROOT / "packaging" / "touch_controls.js",
     "manifest.json": ROOT / "packaging" / "manifest.json",  # the game on a phone's Home Screen
 }

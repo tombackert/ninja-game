@@ -5,6 +5,8 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -118,6 +120,79 @@ def test_an_icon_on_the_home_screen_gets_the_address_that_never_changes():
     assert home == web_runtime.CHANGELOG_URL + "play/"  # beside the changelog on the website
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "unzip -q NinjaGame-web-itch.zip -d _site/play\n" in pages
+
+
+# --- landscape only -----------------------------------------------------------------
+
+# packaging/landscape.js in a window as small as it needs one. For each step it prints
+# what the page is told, and where a finger on (x, y) of the turned page ends up.
+LANDSCAPE_PAGE = """
+const style = {}, on = {};
+class Point {
+    constructor(x, y) { this.at = [x, y]; }
+    get clientX() { return this.at[0]; }
+    get clientY() { return this.at[1]; }
+}
+class DOMRect {
+    constructor(left, top, width, height) {
+        Object.assign(this, { left, top, width, height, right: left + width, bottom: top + height });
+    }
+}
+class Element {
+    constructor(...rect) { this.rect = rect; }
+    getBoundingClientRect() { return new DOMRect(...this.rect); }
+}
+let size, fingers;
+const window = { Touch: Point, addEventListener: (name, hear) => { on[name] = hear; },
+    get innerWidth() { return size[0]; }, get innerHeight() { return size[1]; } };
+const document = { head: { appendChild: (el) => el }, createElement: () => style };
+const matchMedia = () => ({ get matches() { return fingers; } }), setTimeout = () => {};
+[size, fingers] = [STEPS[0].size, STEPS[0].fingers];
+eval(SOURCE);
+for (const step of STEPS) {
+    [size, fingers, window.orientation] = [step.size, step.fingers, step.orientation];
+    on.resize();
+    const css = /translate\\((\\d+)px, (\\d+)px\\) rotate\\((-?90)deg\\)/.exec(style.textContent);
+    const [tx, ty, turn] = css ? css.slice(1).map(Number) : [0, 0, 0];
+    const place = (x, y) => (turn > 0 ? [tx - y, ty + x] : turn < 0 ? [tx + y, ty - x] : [x, y]); // as CSS does
+    const finger = new Point(...place(100, 30));
+    const [a, b] = [place(100, 30), place(140, 50)]; // two corners of a box of 40 x 20
+    const box = new Element(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+    const { left, top, width, height } = box.getBoundingClientRect();
+    console.log(JSON.stringify({ turn, size: [window.innerWidth, window.innerHeight], turned: window.__ninjaTurned(),
+        finger: [finger.clientX, finger.clientY], box: [left, top, width, height] }));
+}
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_phone_held_upright_shows_the_page_in_landscape():
+    def step(size, orientation, fingers=True):
+        return {"size": size, "orientation": orientation, "fingers": fingers}
+
+    upright, wide = [390, 844], [844, 390]
+    steps = [
+        step(upright, 0),
+        step(wide, 90),  # the phone has turned the page itself
+        step(wide, -90),
+        step(upright, 0),  # the picture stays as the player held it last
+        step(upright, 0, fingers=False),  # a narrow window on a computer
+    ]
+    source = json.dumps((ROOT / "packaging" / "landscape.js").read_text(encoding="utf-8"))
+    script = f"const SOURCE = {source}, STEPS = {json.dumps(steps)};{LANDSCAPE_PAGE}"
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    told = [json.loads(line) for line in out.splitlines()]
+    assert [t["turn"] for t in told] == [90, 0, 0, -90, 0]
+    assert [t["turned"] for t in told] == [True, False, False, True, False]
+    assert [t["size"] for t in told] == [wide, wide, wide, wide, upright]
+    # Fingers and boxes are where the page draws them, turned or not
+    assert all(t["finger"] == [100, 30] and t["box"] == [100, 30, 40, 20] for t in told)
+
+
+def test_the_page_turns_before_anything_measures_it():
+    tmpl = (ROOT / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    first, *others = ('src="landscape.js"', 'src="touch_controls.js"', 'addEventListener("resize"')
+    assert all(tmpl.index(first) < tmpl.index(other) for other in others)
 
 
 # --- which controls -----------------------------------------------------------------
