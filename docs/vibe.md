@@ -24,11 +24,11 @@ The ninja is small, dark and seen from far away, in front of something bright an
 
 ### 2. Still, Then Sudden
 
-A jump takes a whole second. The world hardly moves. Then the dash, eight times as fast as a run and over in a sixth of a second, a burst of black and white, and it is quiet again. The calm is what gives the strike its force, so whatever makes the calm louder makes the strike weaker.
+A jump takes a whole second. The world hardly moves. Then the dash, eight times as fast as a run and over in a sixth of a second, a white flash, and it is quiet again. The calm is what gives the strike its force, so whatever makes the calm louder makes the strike weaker.
 
 *The opposite:* steady hustle, chains of small blows, constant noise.
 
-![One strike in the first version: the ninja turns into ink, and the hit is a white star](media/vibe/strike.png)
+![One strike: the ninja stands still, the dash, a white flash, and it is through](media/vibe/strike.png)
 
 ### 3. Nothing but Itself
 
@@ -70,10 +70,10 @@ The numbers name the traits a part lives from.
 
 | Part | It is ours when | It drifts when |
 | --- | --- | --- |
-| **The ninja** (1, 4) | It is the darkest thing in the picture, with a white head and a red headband. No face to read. The headband is its only mark, and nobody else wears one | Details turn it grey, its head grows cute, or its face explains what it feels |
+| **The ninja** (1, 4) | It is the darkest thing in the picture, with a white head and a red headband. No face to read | Details turn it grey, its head grows cute, or its face explains what it feels |
 | **Movement** (2, 3) | A new move either floats or strikes, and the body does it | It fills the middle: a bit faster, a bit busier |
-| **Fighting** (2, 3) | You strike by moving through. The dash is step, dodge and blow in one, and one clean hit is enough. Ink and white, then calm | There are combos, a hit is swallowed, or standing still and shooting works better |
-| **Enemies** (1, 4) | You read them from afar: one silhouette, one habit, a touch of red. They are armed because the ninja is dangerous, and they take themselves seriously | They hide, need patience instead of a strike, or look like they come from another game |
+| **Fighting** (2, 3) | You strike by moving through. The dash is step, dodge and blow in one, and one clean hit is enough. A flash, then calm | There are combos, a hit is swallowed, or standing still and shooting works better |
+| **Enemies** (1, 4) | You read them from afar: one silhouette, one habit. They are armed because the ninja is dangerous, and they take themselves seriously | They hide, need patience instead of a strike, or look like they come from another game |
 | **Guardians** (1, 2, 4) | Something huge waits in the light, announces every blow, and every opening counts. It ends in one moment | They are a long bar to work through, or noisy all the time |
 | **Worlds** (1, 4) | One light and one ground, a place where nobody expects a ninja, shown as if it were normal. Under the earth and in the deep there is still a light to stand in front of | They are full, dark for effect, or could be the backdrop of any game |
 | **Levels** (1, 2) | A calm stretch, then a test you saw coming. A fall is your own doing | They ambush, hurry you on without rest, or turn into a maze in the dark |
