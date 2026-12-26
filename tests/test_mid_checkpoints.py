@@ -17,7 +17,7 @@ from tools.worlds.route import load_plan  # noqa: E402
 LEVELS = range(43)
 # Levels whose banner comes a little before the general limit of 0.3 of the route
 EARLY = {
-    2: 0.25,  # 8 s long: the way to the banner lost half a second to a better plan
+    2: 0.24,  # 8 s long: a better plan to the banner, and new blocks before the flag
     6: 0.28,  # the way back over the islands got longer without the climb up the tower's outside
 }
 # Banners off the way to the flag, on purpose
