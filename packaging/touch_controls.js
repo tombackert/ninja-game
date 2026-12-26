@@ -216,8 +216,9 @@
         const up = Math.max(side, top + 6);
         const room = corner + side + 6;
         // Held upright (landscape.js), a phone has its clock under the left thumb, and a
-        // swipe from the edge under the right one leaves the game
-        margins = window.__ninjaTurned() ? { left, right } : { left: 0, right: 0 };
+        // swipe from the edge under the right one leaves the game. (?.: a browser can still
+        // have the page from before landscape.js in its cache, but this file anew)
+        margins = window.__ninjaTurned?.() ? { left, right } : { left: 0, right: 0 };
         const inward = Math.max(0, margins.right - PLACES.jump.right * unit);
         for (const b of buttons) {
             const place = PLACES[b.id];
