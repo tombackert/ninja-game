@@ -123,6 +123,12 @@ def test_an_icon_on_the_home_screen_gets_the_address_that_never_changes():
 # --- which controls -----------------------------------------------------------------
 
 
+def test_leaving_the_game_opens_no_link():
+    """The system's swipe is no tap, and an icon on the Home Screen never asks for a pop-up."""
+    assert "touchcancel" in PAGE
+    assert 'navigator.standalone ? null : window.open(url, "_blank")' in PAGE
+
+
 def test_a_level_shows_the_moves_the_ninja_has(monkeypatch):
     monkeypatch.setattr(settings, "_selected_level", 0)
     state = GameState()

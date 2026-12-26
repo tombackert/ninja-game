@@ -15,7 +15,7 @@ Design:
   so busy combat bursts never steal a music or soundscape channel.
 - Zero main-thread decode stalls:
   * Dry worlds & menu stream 44.1 kHz stereo OGG directly via `pygame.mixer.music`
-    (< 0.5 ms load, ~0.1 MB RAM).
+    (< 0.5 ms load, ~0.1 MB RAM); in the browser the page plays them (`web_runtime.PageMusic`).
   * Levels with water decode their sample-locked dry + LPF OGG pair on a single
     background daemon worker thread and start seamlessly in `update()`.
   * World and underwater stereo OGG ambiences likewise decode off the main thread
@@ -414,6 +414,9 @@ class AudioService:
                             return False
 
                     pygame.mixer.music = _NullMusic()  # type: ignore
+        page_music = web_runtime.page_music()
+        if page_music is not None:
+            pygame.mixer.music = page_music  # type: ignore
         try:
             pygame.mixer.set_num_channels(CHANNELS)
             pygame.mixer.set_reserved(RESERVED_CHANNELS)

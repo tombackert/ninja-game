@@ -72,7 +72,7 @@ from scripts.menu_theme import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     WARN_RED,
-    click_link_pill,
+    LinkClicks,
     community_links,
     draw_card,
     draw_divider,
@@ -564,6 +564,7 @@ class DuelGameState(State):
         self.request_menu = False
         self.request_setup = False
         self._link_hits: List[Tuple[pygame.Rect, str]] = []
+        self._link_clicks = LinkClicks()
         self._choices: List[Tuple[pygame.Rect, str]] = []  # what to do after the match, for a finger
         self._hover_pos: Optional[Tuple[int, int]] = None
 
@@ -711,11 +712,10 @@ class DuelGameState(State):
                 self.request_menu = True
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        if self.phase == "match_end" and self._link_clicks.process(events, self._link_hits):
+            self._play("menu_select")
         for e in events:
             if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.phase == "match_end":
-                if click_link_pill(self._link_hits, e.pos):
-                    self._play("menu_select")
-                    return
                 choice = next((name for rect, name in self._choices if rect.collidepoint(e.pos)), None)
                 if choice is not None:
                     self._play("menu_select")

@@ -10,6 +10,7 @@ import pygame
 from scripts import companions, gpu_renderer, web_runtime
 from scripts.audio_service import ui_sound
 from scripts.input_devices import DEVICES
+from scripts.menu_theme import LinkClicks
 from scripts.states.base import State
 from scripts.states.levels import LevelsState
 from scripts.title_intro import TitleIntro
@@ -70,6 +71,7 @@ class MenuState(State):
         self._best_times: dict = LevelsState._load_best_times()
         self._golds = companions.golds()
         self._link_hits: list[tuple[pygame.Rect, str]] = []
+        self._link_clicks = LinkClicks()
         self._hover_pos: tuple[int, int] | None = None
         self.intro: TitleIntro | None = None
         if intro:
@@ -119,7 +121,6 @@ class MenuState(State):
         self.list_widget.step(steps)  # wherever the pointer is: the card has nothing to scroll
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
-        from scripts.menu_theme import click_link_pill
         from scripts.settings import settings
 
         if self.intro is not None and any(e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN) for e in events):
@@ -128,12 +129,11 @@ class MenuState(State):
         for e in events:
             if e.type == pygame.MOUSEMOTION:
                 self._hover_pos = e.pos
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                if any(url == WHATS_NEW_URL and rect.collidepoint(e.pos) for rect, url in self._link_hits):
-                    settings.mark_whats_new_seen()
-                if click_link_pill(self._link_hits, e.pos):
-                    ui_sound("menu_select")
-                    return
+        opened = self._link_clicks.process(events, self._link_hits)
+        if opened == WHATS_NEW_URL:
+            settings.mark_whats_new_seen()
+        if opened is not None:
+            ui_sound("menu_select")
 
     @property
     def accepts_input(self) -> bool:

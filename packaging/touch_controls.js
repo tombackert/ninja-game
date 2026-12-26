@@ -160,8 +160,9 @@
 
     // Open `url` in a new tab (web_runtime.open_url). The game answers a tap a frame
     // later, and Safari opens a tab only from within one: then the player taps the link itself.
+    // On an iPhone's Home Screen it would ask "This site is attempting to open a pop-up window".
     window.__ninjaOpen = function openUrl(url) {
-        const tab = window.open(url, "_blank");
+        const tab = navigator.standalone ? null : window.open(url, "_blank");
         if (tab) {
             tab.opener = null;
             return;
@@ -378,6 +379,15 @@
         toggleFullscreen: goFullscreen,
     };
 
+    // A swipe from the edge of the screen starts on the page, then the system takes it to
+    // leave the game. SDL makes a tap of that, so slide the finger off the picture first.
+    window.addEventListener("touchcancel", (ev) => {
+        const target = document.getElementById("canvas");
+        if (ev.target !== target) return;
+        const touches = [...ev.changedTouches].map(({ identifier, clientY }) => ({ identifier, target, clientX: -1, clientY }));
+        // (a plain event with the fields SDL reads: not every Safari can construct a TouchEvent)
+        target.dispatchEvent(Object.assign(new Event("touchmove"), { touches, changedTouches: touches, targetTouches: touches }));
+    }, { capture: true, passive: true });
     window.addEventListener("touchstart", () => setActive(true), { capture: true, passive: true });
     window.addEventListener("keydown", (ev) => { if (ev.isTrusted) setActive(false); }, { capture: true, passive: true });
     window.addEventListener("resize", () => { layout(); setTimeout(layout, 300); }, { passive: true });

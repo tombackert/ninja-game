@@ -212,25 +212,22 @@ config = {
     };
 })();
 
-// Track Web Audio contexts and media elements before pythons.js / SDL2 start so
-// Safari autoplay rejections never trigger pygbag's alert() popup and
-// backgrounding or closing the browser tab silences and releases audio cleanly.
+// Everything the game plays goes through Web Audio: the effects by SDL, the music by
+// __ninjaMusic below. Contexts are tracked from before pythons.js / SDL2 start, so
+// backgrounding or closing the page silences and releases the audio cleanly.
 (function initAudioLifecycle() {
     const audioContexts = new Set();
     const suspendedContexts = new Set();
-    const mediaElements = new Set();
-    const pausedMedia = new Set();
-    const pendingAutoplay = new Set();
     let closing = false;
 
-    function wrapConstructor(name, bucket) {
+    function trackContexts(name) {
         const Native = window[name];
         if (typeof Native !== "function") return;
         try {
             window[name] = new Proxy(Native, {
                 construct(target, args, newTarget) {
                     const inst = Reflect.construct(target, args, newTarget === window[name] ? target : newTarget);
-                    bucket.add(inst);
+                    audioContexts.add(inst);
                     return inst;
                 },
             });
@@ -238,58 +235,11 @@ config = {
     }
 
     const sameCtor = window.AudioContext && window.webkitAudioContext === window.AudioContext;
-    wrapConstructor("AudioContext", audioContexts);
+    trackContexts("AudioContext");
     if (sameCtor) {
         window.webkitAudioContext = window.AudioContext;
     } else {
-        wrapConstructor("webkitAudioContext", audioContexts);
-    }
-    wrapConstructor("Audio", mediaElements);
-
-    // Intercept HTMLMediaElement.play/pause so pygbag's unguarded media.play()
-    // calls don't trigger unhandled NotAllowedError alerts under Safari's
-    // autoplay policy; blocked tracks automatically start on the first gesture.
-    // A track that cannot play at all (no OGG before iOS 18.4) stays silent.
-    const mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
-    const nativePlay = mediaProto && mediaProto.play;
-    const nativePause = mediaProto && mediaProto.pause;
-    if (typeof nativePlay === "function") {
-        mediaProto.play = function () {
-            if (closing) {
-                return Promise.resolve();
-            }
-            const ret = nativePlay.apply(this, arguments);
-            if (ret && typeof ret.catch === "function") {
-                return ret.catch((err) => {
-                    const name = err && err.name;
-                    if (name === "NotAllowedError") {
-                        if (!closing) pendingAutoplay.add(this);
-                    } else if (name !== "AbortError") {
-                        console.warn("cannot play", this.src, err);
-                    }
-                });
-            }
-            return ret;
-        };
-    }
-    if (typeof nativePause === "function") {
-        mediaProto.pause = function () {
-            pendingAutoplay.delete(this);
-            return nativePause.apply(this, arguments);
-        };
-    }
-
-    // An iPhone leaves the volume of a track to its own buttons and ignores this
-    // one (https://bugs.webkit.org/show_bug.cgi?id=241657), but it can be muted.
-    const volume = mediaProto && Object.getOwnPropertyDescriptor(mediaProto, "volume");
-    if (volume && volume.set) {
-        Object.defineProperty(mediaProto, "volume", {
-            ...volume,
-            set(level) {
-                volume.set.call(this, level);
-                this.muted = level === 0;
-            },
-        });
+        trackContexts("webkitAudioContext");
     }
 
     // Registered before pythons.js so browser autoplay/abort rejections and
@@ -319,18 +269,6 @@ config = {
             const sdlCtx = window.Module && window.Module.SDL2 && window.Module.SDL2.audioContext;
             if (sdlCtx) out.add(sdlCtx);
         } catch (_) {}
-        try {
-            const mmCtx = window.MM && (window.MM.audioContext || window.MM.ctx);
-            if (mmCtx) out.add(mmCtx);
-        } catch (_) {}
-        return out;
-    }
-
-    function allMediaElements() {
-        const out = new Set(mediaElements);
-        try {
-            for (const el of document.querySelectorAll("audio, video")) out.add(el);
-        } catch (_) {}
         return out;
     }
 
@@ -345,22 +283,6 @@ config = {
                 }
             } catch (_) {}
         }
-        if (pendingAutoplay.size > 0 && typeof nativePlay === "function") {
-            const toPlay = Array.from(pendingAutoplay);
-            pendingAutoplay.clear();
-            for (const el of toPlay) {
-                try {
-                    const p = nativePlay.call(el);
-                    if (p && typeof p.catch === "function") {
-                        p.catch((err) => {
-                            if (err && err.name === "NotAllowedError" && !closing) {
-                                pendingAutoplay.add(el);
-                            }
-                        });
-                    }
-                } catch (_) {}
-            }
-        }
     }
 
     // (iOS counts the end of a touch as the gesture, not its start)
@@ -370,18 +292,6 @@ config = {
 
     function suspendAudio() {
         if (closing) return;
-        for (const el of allMediaElements()) {
-            try {
-                if (!el.paused) {
-                    if (typeof nativePause === "function") {
-                        nativePause.call(el);
-                    } else {
-                        el.pause();
-                    }
-                    pausedMedia.add(el);
-                }
-            } catch (_) {}
-        }
         for (const ctx of allAudioContexts()) {
             try {
                 if (ctx.state === "running") {
@@ -404,13 +314,6 @@ config = {
             } catch (_) {}
         }
         suspendedContexts.clear();
-        for (const el of pausedMedia) {
-            try {
-                const p = el.play();
-                if (p && typeof p.catch === "function") p.catch(() => {});
-            } catch (_) {}
-        }
-        pausedMedia.clear();
     }
 
     function shutdownAudio() {
@@ -418,19 +321,6 @@ config = {
         closing = true;
         window.__ninjaPageClosing = true;
         suspendedContexts.clear();
-        pausedMedia.clear();
-        pendingAutoplay.clear();
-        for (const el of allMediaElements()) {
-            try {
-                el.muted = true;
-                el.volume = 0;
-                if (typeof nativePause === "function") {
-                    nativePause.call(el);
-                } else {
-                    el.pause();
-                }
-            } catch (_) {}
-        }
         for (const ctx of allAudioContexts()) {
             try {
                 if (ctx.state !== "closed") {
@@ -468,6 +358,61 @@ config = {
         resume: resumeAudio,
         shutdown: shutdownAudio,
         unlock: unlockAudioOnGesture,
+    };
+})();
+
+// The music, in place of pygbag's pygame.mixer.music (web_runtime.PageMusic). That one
+// plays an audio element, and an iPhone treats an element as a song: it shows it on the
+// lock screen and in the Dynamic Island, still there after the game was closed. It shows
+// Web Audio only for a page that sets navigator.audioSession.type to "playback"
+// (https://bugs.webkit.org/show_bug.cgi?id=261554). Without that the phone's silent
+// switch mutes the game, as it does other games.
+(function initMusic() {
+    let ctx = null;
+    let volume = null;
+    let level = 1;
+    let track = null; // the one that plays, or is about to once it is decoded
+
+    function stop() {
+        if (track && track.source) track.source.stop();
+        track = null;
+    }
+
+    window.__ninjaMusic = {
+        // Loop the file at `path` in Python's file system, from silence to full in `fadeMs`
+        play(path, fadeMs) {
+            stop();
+            if (!ctx) {
+                ctx = new AudioContext();
+                volume = ctx.createGain();
+                volume.gain.value = level;
+                volume.connect(ctx.destination);
+            }
+            const mine = (track = { source: null });
+            ctx.decodeAudioData(FS.readFile(path).buffer).then((buffer) => {
+                if (track !== mine) return; // another one was asked for meanwhile
+                const fade = ctx.createGain();
+                fade.gain.setValueAtTime(fadeMs > 0 ? 0 : 1, ctx.currentTime);
+                fade.gain.linearRampToValueAtTime(1, ctx.currentTime + fadeMs / 1000);
+                fade.connect(volume);
+                mine.source = ctx.createBufferSource();
+                mine.source.buffer = buffer;
+                mine.source.loop = true;
+                mine.source.connect(fade);
+                mine.source.start();
+            }).catch((err) => console.warn("cannot play", path, err)); // (no OGG before iOS 18.4)
+        },
+        stop,
+        volume(v) {
+            level = v;
+            if (volume) volume.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
+        },
+        pause() {
+            if (ctx) ctx.suspend().catch(() => {});
+        },
+        unpause() {
+            if (ctx) ctx.resume().catch(() => {});
+        },
     };
 })();
 
