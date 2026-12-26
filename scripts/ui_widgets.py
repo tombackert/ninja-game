@@ -15,6 +15,7 @@ gives (see its docstring for the conventions).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Callable, List, Sequence, Tuple
 
 import pygame
@@ -187,6 +188,13 @@ class BackButton:
 Hit = Tuple[ScrollableListWidget, int]
 BACK = "back"  # press target of the back button
 MOUSE_BACK = 6  # the thumb "back" button (SDL X1; pygame shifts it past the wheel buttons 4/5)
+FINGER_REACH = 14  # a finger this far (px) beside a row or the back button still means it
+
+
+def _distance(rect: pygame.Rect, pos) -> float:
+    """How far `pos` is from `rect`; 0 inside."""
+    x, y = pos
+    return math.hypot(max(rect.left - x, 0, x - rect.right), max(rect.top - y, 0, y - rect.bottom))
 
 
 class PointerRouter:
@@ -201,7 +209,8 @@ class PointerRouter:
     - submenus have a "back" button bottom left; the mouse's thumb back
       button goes back as well
     - a finger (SDL makes mouse events of it) taps rows as the mouse clicks
-      them, and drags a list that is longer than its window
+      them, also from just beside them (FINGER_REACH), and drags a list that
+      is longer than its window
     - the hand cursor shows while the pointer is over something clickable
 
     A state opts in with `pointer_widgets()` / `back` and may override the
@@ -243,7 +252,7 @@ class PointerRouter:
                 ui_sound("menu_back")
                 state.pointer_back()
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
-                target = self._target(widgets, back, e.pos)
+                target = self._target(widgets, back, e.pos, self._reach(e))
                 self._pressed = (target, e.button) if target is not None else None
                 if getattr(e, "touch", False) and widgets and target != BACK:
                     widget = target[0] if isinstance(target, tuple) else self._widget_column(widgets, e.pos)
@@ -253,7 +262,7 @@ class PointerRouter:
             elif e.type == pygame.MOUSEBUTTONUP and e.button in (1, 3):
                 pressed, self._pressed = self._pressed, None
                 self._dragged = None
-                target = self._target(widgets, back, e.pos)
+                target = self._target(widgets, back, e.pos, self._reach(e))
                 if pressed is None or target is None or not self._same(pressed, target, e.button):
                     continue
                 if target == BACK:
@@ -280,10 +289,24 @@ class PointerRouter:
             self._dragged = (widget, start - rows * widget.spacing)
             widget.scroll(rows)
 
-    def _target(self, widgets, back: BackButton | None, pos) -> Hit | str | None:
+    @staticmethod
+    def _reach(e: pygame.event.Event) -> int:
+        return FINGER_REACH if getattr(e, "touch", False) else 0
+
+    def _target(self, widgets, back: BackButton | None, pos, reach: int = 0) -> Hit | str | None:
+        """What is at `pos`, else what is closest to it within `reach`."""
         if back is not None and back.contains(pos):
             return BACK
-        return self._hit(widgets, pos)
+        hit = self._hit(widgets, pos)
+        if hit is not None or not reach:
+            return hit
+        near: List[Tuple[float, Hit | str]] = [
+            (_distance(rect, pos), (widget, index)) for widget in widgets for index, rect in widget.hit_rects
+        ]
+        if back is not None and back.rect is not None:
+            near.append((_distance(back.rect, pos), BACK))
+        gap, target = min(near, key=lambda n: n[0], default=(math.inf, None))
+        return target if gap <= reach else None
 
     @staticmethod
     def _same(pressed: tuple[Hit | str, int], target: Hit | str, button: int) -> bool:

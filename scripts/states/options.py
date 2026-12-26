@@ -9,6 +9,8 @@ import pygame
 from scripts import gpu_renderer
 
 from scripts import web_runtime
+from scripts.audio_service import ui_sound
+from scripts.input_devices import DEVICES
 from scripts.states.base import State
 from scripts.ui_widgets import BackButton, ScrollableListWidget
 
@@ -28,6 +30,8 @@ class OptionsState(State):
     PILL_ON_BG = (36, 120, 148, 210)
     PILL_OFF_BG = (28, 36, 56, 210)
     ROW_SPACING = 52
+    VOLUMES = ("music_volume", "sound_volume")  # the first rows
+    FULLSCREEN_ROW = 5
     CONTROLS_ROW = 8
 
     def __init__(self) -> None:
@@ -49,10 +53,33 @@ class OptionsState(State):
         self._panel_cache: dict = {}
         self._pill_cache: dict = {}
         self._bar_y: float | None = None
+        self._tracks: list[pygame.Rect] = []  # the volumes' bars, where the last render drew them
+        self._sliding: int | None = None  # the volume the pointer holds
         self._refresh_options()
 
     def pointer_widgets(self):
-        return (self.widget,)
+        return (self.widget,) if self._sliding is None else ()
+
+    def handle(self, events: Sequence[pygame.event.Event]) -> None:
+        """A press on a volume's bar sets it, and it follows the pointer until that lets go."""
+        for e in events:
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                bars = [track.inflate(48, self.ROW_SPACING - track.h) for track in self._tracks]
+                self._sliding = next((i for i, bar in enumerate(bars) if bar.collidepoint(e.pos)), None)
+            elif e.type != pygame.MOUSEMOTION and not (e.type == pygame.MOUSEBUTTONUP and e.button == 1):
+                continue
+            if self._sliding is not None:
+                self._slide(self._sliding, e.pos[0])
+            if e.type == pygame.MOUSEBUTTONUP:
+                self._sliding = None
+
+    def _slide(self, row: int, x: int) -> None:
+        name, track = self.VOLUMES[row], self._tracks[row]
+        before = getattr(self.settings, name)
+        setattr(self.settings, name, (x - track.x) / track.w)  # (it rounds to whole steps)
+        if getattr(self.settings, name) != before:
+            self._apply_audio_volumes()
+            ui_sound("menu_move")
 
     def pointer_activate(self, widget, button: int) -> None:
         """Left click steps the value forward, right click back (like the arrow keys)."""
@@ -92,10 +119,12 @@ class OptionsState(State):
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_STYLES.index(self.settings.camera_style)
                     self.settings.camera_style = CAMERA_STYLES[(i + step) % len(CAMERA_STYLES)]
-                elif idx == 5:
+                elif idx == self.FULLSCREEN_ROW:
                     if web_runtime.capabilities().can_toggle_fullscreen:
                         # app.py switches the window when the setting changes
                         self.settings.fullscreen = not self.settings.fullscreen
+                    elif DEVICES.touch:
+                        web_runtime.toggle_page_fullscreen()
                 elif idx == 6:
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_ZOOMS.index(self.settings.camera_zoom)
@@ -119,6 +148,9 @@ class OptionsState(State):
         """Return ``(label_text, is_active)`` for the Fullscreen option row."""
         caps = web_runtime.capabilities()
         if not caps.can_toggle_fullscreen:
+            page = web_runtime.page_fullscreen() if DEVICES.touch else ""
+            if page:
+                return (self.loc.translate(f"options.{page}").strip(), page == "on")
             return (caps.fullscreen_locked_label or self.loc.translate("options.off").strip(), False)
         key = "options.on" if self.settings.fullscreen else "options.off"
         label = self.loc.translate(key)
@@ -268,6 +300,7 @@ class OptionsState(State):
         label_font = UI.get_font(24)
         val_font = UI.get_font(20)
         self.widget.clear_hit_rects()
+        self._tracks = []
 
         for i, row in enumerate(rows):
             ry = start_y + i * spacing
@@ -316,6 +349,11 @@ class OptionsState(State):
                     tx = track.x + round(track.w * step / 10)
                     gpu_renderer.draw_line(surface, (8, 12, 24), (tx, track.y + 2), (tx, track.bottom - 3))
                 gpu_renderer.draw_rect(surface, (*self.ACCENT, 180), track, width=2, border_radius=3)
+                self._tracks.append(track)
+                knob = pygame.Rect(0, 0, 10, 26)
+                knob.center = (track.x + fill_w, ry)
+                gpu_renderer.draw_rect(surface, (8, 12, 24), knob.inflate(4, 4), border_radius=3)
+                gpu_renderer.draw_rect(surface, (255, 255, 255) if is_sel else self.MUTED, knob, border_radius=2)
             else:
                 pill_text = row["text"]
                 pill_w = max(164, val_font.size(pill_text)[0] + 34)

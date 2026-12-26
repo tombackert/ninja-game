@@ -22,9 +22,10 @@ from scripts.duel.duel_state import SCRIPTED_PROFILE, DuelGameState, DuelSetupSt
 from scripts.input_devices import DEVICES, TOUCH_NAME, family_of, prompt  # noqa: E402
 from scripts.localization import LocalizationService  # noqa: E402
 from scripts.settings import settings  # noqa: E402
-from scripts.state_manager import LevelsState, MenuState  # noqa: E402
+from scripts.state_manager import ControlsState, LevelsState, MenuState, OptionsState  # noqa: E402
 from scripts.states.base import State, StateManager  # noqa: E402
 from scripts.states.game import GameState  # noqa: E402
+from scripts.states.results import GameOverState  # noqa: E402
 from scripts.states.story import FADE, StoryState  # noqa: E402
 from scripts.touch_controls import BUTTONS, ICONS, NOTHING, TouchControls, icon_of, layout_for  # noqa: E402
 from scripts.ui_widgets import PointerRouter, ScrollableListWidget  # noqa: E402
@@ -323,6 +324,78 @@ def test_a_tap_in_the_level_list_chooses_the_row(touch):
     router.process(levels, [_finger(pygame.MOUSEBUTTONDOWN, rect.center, button=1)])
     router.process(levels, [_finger(pygame.MOUSEBUTTONUP, rect.center, button=1)])
     assert levels.widget.selected_index == index
+
+
+def _tap(pos):
+    return [_finger(kind, pos, button=1) for kind in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP)]
+
+
+def test_a_tap_just_beside_a_row_or_the_way_back_means_it():
+    levels = LevelsState()
+    manager = StateManager()
+    manager.set(levels)
+    levels.render(pygame.Surface(SIZE))
+    x, y = levels.back.rect.midtop
+    manager.handle([pygame.event.Event(e.type, {"pos": e.pos, "button": 1}) for e in _tap((x, y - 10))])
+    assert not levels.request_back  # the mouse is exact
+    manager.handle(_tap((x, y - 40)))
+    assert not levels.request_back
+    manager.handle(_tap((x, y - 10)))
+    assert levels.request_back
+
+
+def test_the_options_fill_the_screen_as_the_page_can(touch, monkeypatch):
+    asked, can = [], ["off"]
+    page = SimpleNamespace(fullscreen=lambda: can[0], toggleFullscreen=lambda: asked.append(True))
+    monkeypatch.setattr(web_runtime, "is_web", lambda: True)
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace(__ninjaTouch=page))
+    options = OptionsState()
+    manager = StateManager()
+    manager.set(options)
+    options.render(pygame.Surface(SIZE))
+    manager.handle(_tap(dict(options.widget.hit_rects)[options.FULLSCREEN_ROW].center))
+    assert asked == [True] and not settings.fullscreen
+    texts = {}
+    for can[0] in ("off", "on", "how", ""):
+        texts[can[0]] = options._option_rows()[options.FULLSCREEN_ROW]["text"]
+    assert texts == {"off": "OFF", "on": "ON", "how": "HOW TO", "": "BROWSER"}
+
+
+def test_a_finger_is_no_key_for_an_action(touch):
+    controls = ControlsState()
+    manager = StateManager()
+    manager.set(controls)
+    controls.render(pygame.Surface(SIZE))
+    before = controls.table
+    manager.handle(_tap(controls.grid.hit_rects[0][1].center))
+    assert controls.dialog == "listen"
+    for _ in range(30):
+        controls.update(1 / 60)
+    manager.handle(_tap((640, 300)))
+    assert controls.dialog is None and controls.table == before
+
+
+def test_a_tap_changes_the_page_of_the_controls_within_a_frame(touch):
+    controls = ControlsState()
+    manager = StateManager()
+    manager.set(controls)
+    controls.render(pygame.Surface(SIZE))
+    manager.handle(_tap(controls.tabs.hit_rects[1][1].center))
+    assert controls.page == "pad"
+
+
+def test_a_tap_shows_the_result_at_once(touch):
+    over = GameOverState(0)
+    manager = StateManager()
+    manager.set(over)
+    over.update(1 / 60)
+    manager.handle(_tap((640, 100)))
+    assert not over.enter  # the thumbs may still be playing
+    while not over.accepts_input:
+        over.update(1 / 60)
+    manager.handle(_tap((640, 100)))
+    over.update(1 / 60)
+    assert over.intro_done and over._leaving is None
 
 
 def test_skip_leaves_the_story(touch):
