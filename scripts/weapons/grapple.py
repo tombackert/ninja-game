@@ -47,9 +47,9 @@ class GrappleWeapon(Weapon):
             player.shoot_cooldown = GRAPPLE_WHIFF_COOLDOWN_FRAMES
             return FireResult(spawned=False, ammo_used=0)
         if player.services:
-            player.services.play("dash")
+            player.services.play("grapple")
         else:
-            player.game.audio.play("dash")
+            player.game.audio.play("grapple")
         lv = upgrade_level(player, "Grapple Hook")
         cooldown = 28 if lv >= 3 else (36 if lv == 2 else GRAPPLE_COOLDOWN_FRAMES)
         player.grapple_point = anchor

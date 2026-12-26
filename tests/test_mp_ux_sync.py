@@ -177,7 +177,7 @@ class TestSpatialAudioAndCombatFeedback:
         g.popups.clear()
         hit_snap = EntitySnapshot("player", 1, [96.0, 100.0], [-2.5, -2.0], False, "jump", lives=2, invulnerable=90)
         st._reconcile_local_player(local, hit_snap)
-        assert any(name == "hit" for name, _ in audio.played)
+        assert any(name == "hurt" for name, _ in audio.played)
         assert "kill" in audio.reset_groups
         assert g.screenshake >= 16
         assert len(g.sparks) > 0
@@ -188,7 +188,7 @@ class TestSpatialAudioAndCombatFeedback:
         audio.played.clear()
         local.invulnerable = 89
         st._reconcile_local_player(local, hit_snap)
-        assert not any(name == "hit" for name, _ in audio.played)
+        assert not any(name == "hurt" for name, _ in audio.played)
 
     def test_server_hit_feedback_plays_once_with_many_unacked_ticks(self):
         st, g, audio, local = _make_mp_state(0)
@@ -207,7 +207,7 @@ class TestSpatialAudioAndCombatFeedback:
             )
             st._reconcile_local_player(local, snap)
             local.invulnerable -= 1  # one predicted frame passes
-        assert sum(1 for name, _ in audio.played if name == "hit") == 1
+        assert sum(1 for name, _ in audio.played if name == "hurt") == 1
 
         # Far respawn -> death sound, audio ducking, shake, and camera snap
         audio.played.clear()
@@ -393,7 +393,7 @@ class TestProjectileSyncAndPrediction:
         p_reflected = ProjectileSnapshot(id=77, pos=[124.0, 100.0], velocity=4.2, timer=0, owner="player", owner_id=1)
         st._apply_projectile_snapshots([p_reflected])
         assert any(p.text == "PARRY!" for p in g.popups.items)
-        assert any(name == "dash" for name, _ in audio.played)
+        assert any(name == "blade" for name, _ in audio.played)
         assert len(g.sparks) > 0
 
     @pytest.mark.parametrize("viewer", [1, 2], ids=["the player who parries", "another player"])

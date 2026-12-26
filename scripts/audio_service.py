@@ -22,8 +22,12 @@ Design:
     and hold only the active ambience in memory.
 - Smooth real-time crossfading on underwater submersion (equal-power curve
   between dry music + world ambience and LPF music + underwater ambience).
+- Effects heard over and over (footsteps, jumps, hits) come in several takes
+  (`TAKES`), so they do not sound canned.
 - Combo-pitch escalation for rapid coin pickups and rapid enemy kills
   (using monotonic wall time so simulation RNG and replays are untouched).
+- Effects and ambiences are built from recordings by tools/gen_sfx.py (sources: data/sfx/CREDITS.md),
+  music by tools/gen_audio.py.
 """
 
 from __future__ import annotations
@@ -33,10 +37,9 @@ import math
 import os
 import queue
 import random
-import sys
+import re
 import threading
 import time
-from array import array
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import pygame
@@ -52,88 +55,94 @@ MENU_SFX = ("menu_move", "menu_select", "menu_back")
 # Every WAV effect in data/sfx; menu sounds load on init, the rest preload
 # incrementally during idle menu frames or lazily on first play.
 SFX_NAMES = [
-    "jump", "dash", "hit", "shoot", "collect",
-    # tools/gen_audio.py
+    "jump", "dash", "hit", "hurt", "shoot", "sword", "throw", "grapple", "collect",
     "land", "wall_jump", "double_jump", "swim", "splash", "stomp", "coin", "heart",
     "checkpoint", "death", "level_clear", "menu_move", "menu_select", "menu_back", "breath_low",
     "crumble", "spring",
     # micro-feedback SFX
-    "step_grass", "step_stone", "step_sand", "wall_slide", "enemy_telegraph", "enemy_hop",
+    "step_grass", "step_stone", "step_sand", "step_wood", "wall_slide", "enemy_telegraph", "enemy_hop",
     # boss fights
-    "boss_roar", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate",
+    "boss_roar", "boss_leap", "boss_slam", "boss_charge", "boss_hurt", "boss_defeat", "gate",
     "taiko", "bell", "ghost_fire", "blade", "smoke",
 ]  # fmt: skip
 
 # Loudness of each effect relative to the sound volume setting. Measured via
-# `python tools/gen_audio.py balance` from each file's A-weighted loudness.
+# `python tools/gen_sfx.py balance` from each file's A-weighted loudness.
 BASE_VOLUME = {
-    "jump": 0.7,
-    "wall_jump": 0.715,
-    "double_jump": 0.129,
-    "land": 0.533,
-    "dash": 0.19,
-    "hit": 0.739,
-    "stomp": 0.256,
-    "shoot": 0.296,
-    "coin": 0.07,
-    "collect": 0.55,
-    "heart": 0.111,
-    "checkpoint": 0.168,
-    "death": 0.2,
-    "level_clear": 0.189,
-    "splash": 0.252,
-    "swim": 0.113,
-    "crumble": 0.565,
-    "spring": 0.287,
-    "breath_low": 0.056,
-    "menu_move": 0.049,
-    "menu_select": 0.041,
-    "menu_back": 0.036,
+    "jump": 0.31,
+    "dash": 0.186,
+    "hit": 0.593,
+    "hurt": 0.462,
+    "shoot": 0.244,
+    "sword": 0.236,
+    "throw": 0.243,
+    "grapple": 0.248,
+    "collect": 0.131,
+    "land": 0.382,
+    "wall_jump": 0.542,
+    "double_jump": 0.322,
+    "swim": 0.128,
+    "splash": 0.351,
+    "stomp": 0.626,
+    "coin": 0.081,
+    "heart": 0.263,
+    "checkpoint": 0.204,
+    "death": 0.672,
+    "level_clear": 0.367,
+    "menu_move": 0.148,
+    "menu_select": 0.117,
+    "menu_back": 0.1,
+    "breath_low": 0.244,
+    "crumble": 0.352,
+    "spring": 0.258,
     # Micro-feedback SFX
-    "step_grass": 0.099,
-    "step_stone": 0.213,
-    "step_sand": 0.068,
-    "wall_slide": 0.072,
-    "enemy_telegraph": 0.121,
-    "enemy_hop": 0.16,
+    "step_grass": 0.223,
+    "step_stone": 0.249,
+    "step_sand": 0.11,
+    "step_wood": 0.171,
+    "wall_slide": 0.079,
+    "enemy_telegraph": 0.192,
+    "enemy_hop": 0.051,
     # Boss fights
-    "boss_roar": 0.853,
-    "boss_slam": 0.996,
-    "boss_charge": 0.557,
-    "boss_hurt": 0.511,
-    "boss_defeat": 0.994,
-    "gate": 0.583,
-    "taiko": 0.84,
-    "bell": 0.177,
-    "ghost_fire": 0.201,
-    "blade": 0.239,
-    "smoke": 0.397,
+    "boss_roar": 0.714,
+    "boss_leap": 0.419,
+    "boss_slam": 0.754,
+    "boss_charge": 0.325,
+    "boss_hurt": 0.625,
+    "boss_defeat": 0.494,
+    "gate": 0.31,
+    "taiko": 0.982,
+    "bell": 0.589,
+    "ghost_fire": 0.446,
+    "blade": 0.319,
+    "smoke": 0.3,
 }
 
 # Ambient loop base levels relative to sound_volume
 AMBIENCE_VOLUME = 0.22
 UNDERWATER_AMBIENCE_VOLUME = 0.34
 
-# Short effects heard over and over get a slightly different pitch each
-# time (one of these playback-rate factors), so they do not sound canned.
-PITCH_VARIANTS = (0.93, 0.965, 1.035, 1.07)
-VARIED = {
-    "jump",
-    "land",
-    "wall_jump",
-    "double_jump",
-    "swim",
-    "stomp",
-    "coin",
-    "hit",
-    "dash",
-    "crumble",
-    "spring",
-    "step_grass",
-    "step_stone",
-    "step_sand",
-    "enemy_telegraph",
-    "enemy_hop",
+# Effects heard over and over are recorded several times: `<name>.wav`,
+# `<name>_2.wav` ... Every play() takes another one, so they do not sound canned.
+TAKES: Dict[str, int] = {
+    "step_grass": 5,
+    "step_stone": 5,
+    "step_sand": 5,
+    "step_wood": 5,
+    "jump": 4,
+    "double_jump": 3,
+    "wall_jump": 3,
+    "land": 3,
+    "dash": 3,
+    "sword": 3,
+    "throw": 3,
+    "shoot": 3,
+    "hit": 3,
+    "hurt": 3,
+    "stomp": 3,
+    "swim": 3,
+    "crumble": 2,
+    "enemy_hop": 3,
 }
 
 # Combo-pitch scales (semitones above base pitch) and expiry windows (seconds)
@@ -141,10 +150,31 @@ COMBO_SCALES: Dict[str, Tuple[float, ...]] = {
     "coin": (0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0),  # joyful pentatonic climb
     "kill": (0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0),  # urgent escalating streak
 }
+# The effects that climb such a scale, as files of their own: `<name>_c1.wav` ...
+COMBO_SFX: Dict[str, str] = {"coin": "coin", "hit": "kill", "stomp": "kill"}
 COMBO_WINDOWS: Dict[str, float] = {
     "coin": 1.35,
     "kill": 2.40,
 }
+
+_FILE_SUFFIX = re.compile(r"_(\d+|c\d+)$")
+
+
+def take_files(name: str) -> List[str]:
+    """The files (without `.wav`) with the takes of effect `name`."""
+    return [name] + [f"{name}_{i}" for i in range(2, TAKES.get(name, 1) + 1)]
+
+
+def sfx_files() -> List[str]:
+    """Every file (without `.wav`) the effects are in: first one of each, then the takes and combos."""
+    more = [f for name in SFX_NAMES for f in take_files(name)[1:]]
+    combos = [f"{name}_c{k}" for name, group in COMBO_SFX.items() for k in range(1, len(COMBO_SCALES[group]))]
+    return SFX_NAMES + more + combos
+
+
+def _base_volume(file: str) -> float:
+    return BASE_VOLUME.get(_FILE_SUFFIX.sub("", file), 1.0)
+
 
 # Mixer channels: 5 reserved for music/soundscapes/wall-slide + 23 for one-shot SFX
 CHANNELS = 28
@@ -241,13 +271,20 @@ def underwater_track_for(track: str) -> Optional[str]:
     return candidate if os.path.exists(candidate) else None
 
 
+# What the ground sounds like under the ninja's feet, by tile type (else stone)
+STEP_SFX: Dict[str, str] = {
+    "grass": "step_grass",
+    "sand": "step_sand",
+    "reef": "step_sand",
+    "mars": "step_sand",
+    "wreck": "step_wood",
+    "item_block": "step_wood",
+}
+
+
 def surface_step_sfx(tile_type: Optional[str]) -> str:
     """Map a solid tile type to its surface-specific footstep SFX name."""
-    if tile_type == "grass":
-        return "step_grass"
-    if tile_type == "sand":
-        return "step_sand"
-    return "step_stone"
+    return STEP_SFX.get(tile_type or "", "step_stone")
 
 
 # How far (px, either way from the nearest player) a sound in the world carries:
@@ -294,82 +331,6 @@ def earshot_volume(game, pos) -> float:
     if best <= 0.5:
         return 1.0
     return 1.0 - (1.0 - EARSHOT_EDGE_VOLUME) * (best - 0.5) / 0.5
-
-
-_NP_DTYPES = {-16: "<i2", 16: "<u2", 32: "<f4", -8: "<i1", 8: "<u1"}
-
-
-def _get_numpy():
-    """Return numpy only if already imported; otherwise let the fast stdlib
-    array path run so menu preloading never stalls ~50 ms importing numpy."""
-    return sys.modules.get("numpy")
-
-
-def _resampled(snd: "pygame.mixer.Sound", factor: float) -> "pygame.mixer.Sound | None":
-    """`snd` played `factor` times as fast (higher and shorter), or None if
-    the mixer format is not one this handles."""
-    init = pygame.mixer.get_init()
-    if not init:
-        return None
-    _, size, channels = init
-    code = {-16: "h", 16: "H", 32: "f", -8: "b", 8: "B"}.get(size)
-    if code is None:
-        return None
-    raw = snd.get_raw()
-    np = _get_numpy()
-    if np is not None and size in _NP_DTYPES:
-        src_arr = np.frombuffer(raw, dtype=_NP_DTYPES[size])
-        frames = len(src_arr) // channels
-        count = int(frames / factor)
-        if count < 2:
-            return None
-        idx = (np.arange(count, dtype=np.float64) * factor).astype(np.intp)
-        idx = np.minimum(idx, frames - 1)
-        if channels == 1:
-            out_bytes = src_arr[idx].tobytes()
-        else:
-            out_bytes = src_arr.reshape(frames, channels)[idx].tobytes()
-        return pygame.mixer.Sound(buffer=out_bytes)
-    # Fast stdlib path for standard 16-bit stereo (4 bytes/frame -> single uint32 per frame)
-    if abs(size) == 16 and channels == 2 and len(raw) % 4 == 0:
-        src32 = array("I")
-        src32.frombytes(raw)
-        frames = len(src32)
-        count = int(frames / factor)
-        if count < 2:
-            return None
-        step = int(factor * 65536)
-        if step <= 0:
-            return None
-        max_count = ((frames - 1) << 16) // step + 1
-        if count > max_count:
-            count = max_count
-        get = src32.__getitem__
-        out32 = array("I", map(get, (x >> 16 for x in range(0, count * step, step))))
-        return pygame.mixer.Sound(buffer=out32.tobytes())
-    src = array(code)
-    src.frombytes(raw)
-    frames = len(src) // channels
-    count = int(frames / factor)
-    if count < 2:
-        return None
-    max_idx = frames - 1
-    if channels == 1:
-        step = int(factor * 65536)
-        if step > 0:
-            max_count = (max_idx << 16) // step + 1
-            if count > max_count:
-                count = max_count
-            get = src.__getitem__
-            out = array(code, map(get, (x >> 16 for x in range(0, count * step, step))))
-        else:
-            out = array(code, [src[min(max_idx, int(i * factor))] for i in range(count)])
-    else:
-        out = array(
-            code,
-            [src[min(max_idx, int(i * factor)) * channels + c] for i in range(count) for c in range(channels)],
-        )
-    return pygame.mixer.Sound(buffer=out.tobytes())
 
 
 class _DecodeWorker:
@@ -458,12 +419,11 @@ class AudioService:
         except Exception:
             pass
 
-        self._sfx: Dict[str, pygame.mixer.Sound] = {}
-        self._variants: Dict[str, List[pygame.mixer.Sound]] = {}
-        self._combo_cache: Dict[Tuple[str, int], pygame.mixer.Sound] = {}
+        self._sfx: Dict[str, pygame.mixer.Sound] = {}  # by file (sfx_files)
+        self._last_take: Dict[str, str] = {}  # the file each effect was played from last
         self._combo_state: Dict[str, Tuple[int, float]] = {}  # group -> (step, last_monotonic_s)
         self._am = AssetManager.get()
-        # Pitch picks are cosmetic only: never touch the game's seeded RNG
+        # Which take plays is cosmetic only: never touch the game's seeded RNG
         self._rand = random.Random()
         self._loops: Dict[str, "pygame.mixer.Channel | None"] = {}
         self._pending_lock = threading.Lock()
@@ -502,7 +462,7 @@ class AudioService:
         # Track last applied sound_volume so music-only updates don't re-loop over all SFX
         self._last_sfx_vol: float = -1.0
 
-        # Load only tiny menu SFX synchronously; gameplay SFX and pitch variants
+        # Load only tiny menu SFX synchronously; gameplay SFX
         # preload incrementally during idle menu frames or lazily on first play.
         for name in MENU_SFX:
             try:
@@ -533,18 +493,6 @@ class AudioService:
             return pygame.mixer.Channel(idx)
         except Exception:
             return None
-
-    @staticmethod
-    def _make_variants(snd) -> List["pygame.mixer.Sound"]:
-        variants = [snd]
-        for factor in PITCH_VARIANTS:
-            try:
-                v = _resampled(snd, factor)
-            except Exception:
-                v = None
-            if v is not None:
-                variants.append(v)
-        return variants
 
     # Ducking & Dimming --------------------------------------------------
     def trigger_ducking(self, duration: float = 0.5, intensity: float = 0.3) -> None:
@@ -874,21 +822,14 @@ class AudioService:
         sound_v = max(0.0, min(1.0, settings.sound_volume))
         self._last_sfx_vol = sound_v
         for k, snd in self._sfx.items():
-            v = sound_v * BASE_VOLUME.get(k, 1.0)
-            for variant in self._variants.get(k, (snd,)):
-                try:
-                    variant.set_volume(v)
-                except Exception:
-                    pass
-        for (name, _step), snd in self._combo_cache.items():
             try:
-                snd.set_volume(sound_v * BASE_VOLUME.get(name, 1.0))
+                snd.set_volume(sound_v * _base_volume(k))
             except Exception:
                 pass
         self._apply_channel_volumes()
 
     def preload_sfx(self, name: str) -> "pygame.mixer.Sound | None":
-        """Load a single sound effect into the cache and apply its volume."""
+        """Load a single sound effect (one of sfx_files) into the cache and apply its volume."""
         snd = self._sfx.get(name)
         if snd is not None:
             return snd
@@ -898,70 +839,29 @@ class AudioService:
         except Exception:
             return None
         self._sfx[name] = snd
-        v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
         try:
-            snd.set_volume(v)
+            snd.set_volume(settings.sound_volume * _base_volume(name))
         except Exception:
             pass
         return snd
 
-    def preload_variant(self, name: str, factor_index: int) -> None:
-        """Build a single pitch variant incrementally (used by budgeted menu preloading)."""
-        if name not in VARIED or not (0 <= factor_index < len(PITCH_VARIANTS)):
-            return
-        snd = self.preload_sfx(name)
-        if snd is None:
-            return
-        variants = self._variants.setdefault(name, [snd])
-        if len(variants) >= len(PITCH_VARIANTS) + 1:
-            return
-        try:
-            v_snd = _resampled(snd, PITCH_VARIANTS[factor_index])
-        except Exception:
-            v_snd = None
-        if v_snd is not None:
-            v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
-            try:
-                v_snd.set_volume(v)
-            except Exception:
-                pass
-            variants.append(v_snd)
-
-    def ensure_variants(self, name: str) -> List["pygame.mixer.Sound"]:
-        """Build pitch variants for `name` once (used lazily by `play`)."""
-        snd = self.preload_sfx(name)
-        if snd is None:
-            return []
-        variants = self._variants.get(name)
-        if variants is not None and (name not in VARIED or len(variants) >= len(PITCH_VARIANTS) + 1):
-            return variants
-        if name in VARIED:
-            variants = self._make_variants(snd)
-        else:
-            variants = [snd]
-        v = settings.sound_volume * BASE_VOLUME.get(name, 1.0)
-        for variant in variants:
-            try:
-                variant.set_volume(v)
-            except Exception:
-                pass
-        self._variants[name] = variants
-        return variants
+    def _take(self, name: str) -> "pygame.mixer.Sound | None":
+        """One of the takes of `name`, never the one that played last."""
+        last = self._last_take.get(name)
+        files = [f for f in take_files(name) if f != last] or [name]
+        file = self._rand.choice(files)
+        self._last_take[name] = file
+        return self.preload_sfx(file) or self.preload_sfx(name)
 
     # SFX ----------------------------------------------------------------
     def play(self, name: str, loops: int = 0, volume: float = 1.0) -> None:
         """Play effect `name`; `volume` scales it for this play."""
-        snd = self.preload_sfx(name)
+        self._start(self._take(name) if loops == 0 else self.preload_sfx(name), volume, loops)
+
+    @staticmethod
+    def _start(snd: "pygame.mixer.Sound | None", volume: float, loops: int = 0) -> None:
         if snd is None:
             return
-        if name in VARIED and loops == 0:
-            variants = self.ensure_variants(name)
-            if variants:
-                snd = self._rand.choice(variants)
-        else:
-            cached = self._variants.get(name)
-            if cached and loops == 0:
-                snd = self._rand.choice(cached)
         try:
             channel = snd.play(loops)
             if channel is not None and volume != 1.0:
@@ -986,36 +886,8 @@ class AudioService:
             step = 0
         self._combo_state[grp] = (step, now)
 
-        base_snd = self.preload_sfx(name)
-        if base_snd is None:
-            return step
-
-        snd = base_snd
-        semi = scale[step]
-        if semi != 0.0:
-            key = (name, step)
-            pitched = self._combo_cache.get(key)
-            if pitched is None:
-                factor = 2.0 ** (semi / 12.0)
-                try:
-                    pitched = _resampled(base_snd, factor)
-                except Exception:
-                    pitched = None
-                if pitched is not None:
-                    try:
-                        pitched.set_volume(settings.sound_volume * BASE_VOLUME.get(name, 1.0))
-                    except Exception:
-                        pass
-                    self._combo_cache[key] = pitched
-            if pitched is not None:
-                snd = pitched
-
-        try:
-            channel = snd.play(0)
-            if channel is not None and volume != 1.0:
-                channel.set_volume(max(0.0, min(1.0, volume)))
-        except Exception:
-            pass
+        climbs = step > 0 and COMBO_SFX.get(name) == grp
+        self._start((self.preload_sfx(f"{name}_c{step}") if climbs else None) or self._take(name), volume)
         return step
 
     def reset_combo(self, group: str | None = None) -> None:
@@ -1277,6 +1149,7 @@ __all__ = [
     "FINALE_MUSIC",
     "LEGACY_DEFAULT_MUSIC",
     "MENU_MUSIC",
+    "TAKES",
     "UNDERWATER_AMBIENCE",
     "WORLD_AMBIENCE",
     "WORLD_MUSIC",
@@ -1285,7 +1158,9 @@ __all__ = [
     "earshot_volume_for",
     "finale_levels",
     "music_for",
+    "sfx_files",
     "surface_step_sfx",
+    "take_files",
     "ui_sound",
     "underwater_track_for",
 ]

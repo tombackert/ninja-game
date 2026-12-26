@@ -102,28 +102,72 @@ def test_audio_ducking(patch_sounds, monkeypatch):
     assert music_vols[-1] >= 0.95  # Should be back near 1.0
 
 
-def test_incremental_sfx_and_variant_preloading():
+def test_every_sound_file_is_there_and_nothing_else():
+    import os
+
+    from scripts.audio_service import SFX_NAMES, TAKES, sfx_files
+
+    files = sfx_files()
+    assert len(files) == len(set(files))
+    assert set(TAKES) <= set(SFX_NAMES)
+    on_disk = {f[:-4] for f in os.listdir("data/sfx") if f.endswith(".wav")}
+    assert on_disk == set(files)
+
+
+def test_every_sound_has_its_reason_in_the_docs():
+    import os
+
+    from scripts.audio_service import SFX_NAMES
+
+    with open("docs/sounds.md", encoding="utf-8") as f:
+        rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in f if line.startswith("| `")]
+    reasons = {row[0].split("`")[1]: row for row in rows if len(row) == 4}  # sound, when, why, made of
+    assert all(all(row) for row in reasons.values())
+    loops = {f[:-4] for folder in ("sfx", "music") for f in os.listdir(f"data/{folder}") if f.endswith(".ogg")}
+    assert set(reasons) == set(SFX_NAMES) | {name for name in loops if not name.endswith("_underwater")} | {
+        "ambience_underwater"
+    }
+
+
+def test_only_menu_sounds_load_at_the_start():
     from scripts import asset_manager
-    from scripts.audio_service import MENU_SFX, PITCH_VARIANTS
+    from scripts.audio_service import MENU_SFX
 
     asset_manager.AssetManager._instance = None
     AudioService._instance = None
     try:
         svc = AudioService.get()
-        # Only tiny menu SFX loaded at init; gameplay SFX and variants stay deferred
-        assert set(svc._sfx.keys()).issubset(set(MENU_SFX))
-        assert svc._variants == {}
-
-        # Incremental variant preload builds one variant at a time
-        for idx in range(len(PITCH_VARIANTS)):
-            svc.preload_variant("jump", idx)
-        assert "jump" in svc._sfx
-        variants = svc._variants.get("jump", [])
+        assert set(svc._sfx) <= set(MENU_SFX)
+        svc.preload_sfx("jump_2")  # one file at a time (asset_manager.schedule_menu_preload)
         if pygame.mixer.get_init():
-            assert len(variants) == len(PITCH_VARIANTS) + 1
+            assert "jump_2" in svc._sfx and "jump" not in svc._sfx
     finally:
         asset_manager.AssetManager._instance = None
         AudioService._instance = None
+
+
+def test_no_take_plays_twice_in_a_row(patch_sounds, monkeypatch):
+    from scripts.audio_service import BASE_VOLUME, _base_volume, take_files
+
+    svc, dummy = patch_sounds
+    played = []
+    monkeypatch.setattr(svc, "preload_sfx", lambda name: played.append(name) or dummy)
+    for _ in range(60):
+        svc.play("step_grass")
+    assert set(played) == set(take_files("step_grass"))
+    assert all(a != b for a, b in zip(played, played[1:], strict=False))
+    # The takes and combo pitches go by the volume of their effect
+    assert _base_volume("step_grass_3") == BASE_VOLUME["step_grass"]
+    assert _base_volume("coin_c7") == BASE_VOLUME["coin"]
+
+
+def test_a_combo_climbs_in_files_of_its_own(patch_sounds, monkeypatch):
+    svc, dummy = patch_sounds
+    played = []
+    monkeypatch.setattr(svc, "preload_sfx", lambda name: played.append(name) or dummy)
+    for _ in range(10):
+        svc.play_combo("coin", group="coin")
+    assert played == ["coin", *(f"coin_c{k}" for k in range(1, 8)), "coin_c7", "coin_c7"]
 
 
 def test_stereo_ogg_music_and_ambience_assets_exist():
@@ -229,14 +273,15 @@ def test_surface_step_mapping():
     assert surface_step_sfx("grass") == "step_grass"
     assert surface_step_sfx("sand") == "step_sand"
     assert surface_step_sfx("stone") == "step_stone"
-    assert surface_step_sfx("mars") == "step_stone"
-    assert surface_step_sfx("reef") == "step_stone"
+    assert surface_step_sfx("mars") == "step_sand"
+    assert surface_step_sfx("reef") == "step_sand"
+    assert surface_step_sfx("wreck") == "step_wood"
     assert surface_step_sfx(None) == "step_stone"
 
 
 def test_footsteps_and_enemy_telegraph_hooks():
     from scripts.ai.behaviors import GUNNER_AIM_FRAMES
-    from scripts.entities import Enemy
+    from scripts.entities import RUN_CONTACTS, Enemy
     from scripts.state_manager import GameState
 
     state = GameState(level=1)
@@ -272,9 +317,14 @@ def test_footsteps_and_enemy_telegraph_hooks():
     for _ in range(40):
         g.player.update(g.tilemap, (0, 0))
     heard.clear()
+    at = []  # the pictures of the run in which a step was heard
     for _ in range(40):
+        before = len(heard)
         g.player.update(g.tilemap, (1, 0))
-    assert any(s in ("step_grass", "step_stone", "step_sand") for s in heard)
+        if len(heard) > before:
+            assert heard[-1].startswith("step_")
+            at.append(g.player.animation.frame / g.player.animation.img_duration)
+    assert len(at) >= 2 and set(at) == set(RUN_CONTACTS)
 
     # Enemy pre-shot telegraph fires before gunner shoots
     heard.clear()

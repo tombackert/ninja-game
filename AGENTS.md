@@ -26,6 +26,10 @@ Read [docs/story.md](docs/story.md) before you write words a player reads or inv
 
 Read [docs/vibe.md](docs/vibe.md) before you add or change anything a player sees, hears or does. It defines the character of the game and how to measure a decision against it. Say in the PR which trait the change makes stronger.
 
+## Sounds
+
+Read [docs/sounds.md](docs/sounds.md) before you add, change or remove a sound. It says why each one is there, how a sound should be and what was rejected before. Let a person listen before a changed sound is merged.
+
 ## Git and PRs
 
 - Never commit to `main`. It accepts only PRs that are up to date with `main` and have green `lint` and `test`.

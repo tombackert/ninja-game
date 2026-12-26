@@ -293,7 +293,7 @@ class ProjectileSystem:
         if not absorbed:
             player.lives -= 1
         death_log.record_hit(self.game, player, absorbed)
-        self.game.audio.play("hit")
+        self.game.audio.play("hurt")
         self.game.screenshake = max(16, self.game.screenshake)
         spawn_hit_sparks(self.game, player.rect().center)
 

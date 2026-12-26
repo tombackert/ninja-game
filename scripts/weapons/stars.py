@@ -21,9 +21,9 @@ class NinjaStarWeapon(Weapon):
         if not self.can_fire(player):
             return None
         if player.services:
-            player.services.play("shoot")
+            player.services.play("throw")
         else:
-            player.game.audio.play("shoot")
+            player.game.audio.play("throw")
         lv = upgrade_level(player, "Ninja Stars")
         speed_x = STAR_SPEED_X * (1.15 if lv >= 3 else 1.0)
         cooldown = 12 if lv >= 2 else STAR_COOLDOWN_FRAMES

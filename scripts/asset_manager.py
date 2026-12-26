@@ -253,12 +253,6 @@ def _preload_audio_sfx(name: str) -> None:
     AudioService.get().preload_sfx(name)
 
 
-def _preload_audio_variant(name: str, idx: int) -> None:
-    from scripts.audio_service import AudioService
-
-    AudioService.get().preload_variant(name, idx)
-
-
 def _preload_menu_music() -> None:
     from scripts.audio_service import MENU_MUSIC, AudioService
 
@@ -275,7 +269,7 @@ def schedule_menu_preload(
 ) -> None:
     """Queue incremental warmup tasks for idle menu frames.
 
-    Warms up audio (mixer + SFX + pitch variants), the selected level's world
+    Warms up audio (mixer + SFX), the selected level's world
     parallax/vignette/tiles, HUD icons and glyphs, active player skin animations,
     and core gameplay sprites so the transition Menu -> Play stays hitch-free.
     Unselected store skins remain lazy until equipped or referenced.
@@ -294,7 +288,7 @@ def schedule_menu_preload(
 
     # 1. Audio service + SFX files (skipped in unit tests where audio is muted)
     if os.environ.get("NINJA_GAME_TESTING") != "1":
-        from scripts.audio_service import PITCH_VARIANTS, SFX_NAMES, VARIED, AudioService
+        from scripts.audio_service import SFX_NAMES, AudioService, sfx_files
 
         am.enqueue_preload("audio:init", AudioService.get)
         am.enqueue_preload("audio:menu_music", _preload_menu_music)
@@ -422,14 +416,10 @@ def schedule_menu_preload(
             if am.has_image_dir(rel_dir):
                 am.enqueue_preload(f"frames:{rel_dir}", partial(am.get_image_frames, rel_dir))
 
-    # 8. Audio pitch variants (after visuals are warm)
+    # 8. The other takes and the combo pitches of the SFX (after visuals are warm)
     if os.environ.get("NINJA_GAME_TESTING") != "1":
-        for sfx_name in sorted(VARIED):
-            for idx in range(len(PITCH_VARIANTS)):
-                am.enqueue_preload(
-                    f"audio:variant:{sfx_name}:{idx}",
-                    partial(_preload_audio_variant, sfx_name, idx),
-                )
+        for sfx_name in sfx_files()[len(SFX_NAMES) :]:
+            am.enqueue_preload(f"audio:sfx:{sfx_name}", partial(_preload_audio_sfx, sfx_name))
 
 
 __all__ = ["AssetManager", "LazyAssetMap", "schedule_menu_preload"]
