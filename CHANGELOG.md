@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **The browser version is all of one version again:** After an update an iPhone could start the new game in the old page it had kept, so the music of 3.7.4 still showed up on the lock screen and stayed there. The game now notices an old page and loads the new one by itself, once after an update. Your progress stays.
+
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
 - **No pop-up question on the iPhone:** Swiping up to leave the game could touch a link at the bottom of the title menu, and the iPhone asked whether the site may open a pop-up. Links now open only when you tap them.

@@ -87,6 +87,10 @@ config = {
     fb_height : "{{cookiecutter.height}}"
 };
 
+// The release this page is from (packaging/build_web.py fills it in). The game compares it
+// with its own: an old page out of the browser's cache is loaded anew (web_runtime.refresh_page).
+window.__ninjaVersion = "@VERSION@";
+
 // Fill the loading bar from the bytes that arrive. Installed before pythons.js,
 // which starts the downloads: the runtime files, then the game, then the wheels.
 (function initLoadingProgress() {

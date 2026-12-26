@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -77,8 +78,9 @@ os.environ.setdefault("NINJA_GAME_TESTING", "0")
 
 import pygame  # noqa: E402, F401
 
-from scripts.web_runtime import restore_web_storage  # noqa: E402
+from scripts.web_runtime import refresh_page, restore_web_storage  # noqa: E402
 
+refresh_page()
 # Restore browser localStorage saves into Emscripten MEMFS before Settings loads.
 restore_web_storage()
 
@@ -358,6 +360,10 @@ def package_itch_zip(web_dir: Path, stage_dir: Path, out_zip: Path, out_dir: Pat
         if not file.is_file() or file.name.endswith(".tar.gz") or file.name == "web.zip":
             continue
         shutil.copy2(file, out_dir / file.name)
+
+    index = out_dir / "index.html"
+    version = runpy.run_path(str(ROOT / "scripts" / "version.py"))["VERSION"]
+    index.write_text(index.read_text(encoding="utf-8").replace("@VERSION@", version), encoding="utf-8")
 
     # Always ship our pixel-art ninja favicon (instead of pygbag's default CDN icon)
     custom_icon = stage_dir / "favicon.png"
