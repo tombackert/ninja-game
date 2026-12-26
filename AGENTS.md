@@ -22,6 +22,10 @@ ninja-game          # also: ninja-editor, ninja-server
 
 Read [docs/story.md](docs/story.md) before you write words a player reads or invent a level, a boss or a skin. It says what is fixed and what stays open on purpose.
 
+## Character
+
+Read [docs/vibe.md](docs/vibe.md) before you add or change anything a player sees, hears or does. It defines the character of the game and how to measure a decision against it. Say in the PR which trait the change makes stronger.
+
 ## Git and PRs
 
 - Never commit to `main`. It accepts only PRs that are up to date with `main` and have green `lint` and `test`.

@@ -1,6 +1,6 @@
 # The Story
 
-What the game tells, and how much of it is fixed. The story is vague on purpose: a level can be rebuilt, moved or thrown away, a world, a boss or a skin can be added, and nothing here has to change. Read this page before you write words a player reads or invent a level, a boss or a skin.
+What the game tells, and how much of it is fixed. The story is vague on purpose: a level can be rebuilt, moved or thrown away, a world, a boss or a skin can be added, and nothing here has to change. Read this page before you write words a player reads or invent a level, a boss or a skin. The character of the game, against which everything is measured: [vibe.md](vibe.md).
 
 ## The Story
 
