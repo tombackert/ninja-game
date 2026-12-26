@@ -36,7 +36,7 @@ Collision Rules (parity with prior logic):
   * Age > PROJECTILE_LIFETIME_FRAMES: remove.
   * Hit enemy (player owned) or player (enemy owned) while player not dashing
     aggressively: remove, apply damage/effects.
-  * Enemy owned entering a start zone (scripts/safe_start.py): remove.
+  * Enemy owned entering a safe zone (scripts/safe_start.py): remove.
 
 Tests (added in `tests/test_projectile_system.py`) cover:
   * Lifetime expiry.
@@ -247,7 +247,7 @@ class ProjectileSystem:
                                 removed += 1
                             break
             else:  # enemy owned
-                # The start is safe: enemy shots vanish where they enter it
+                # The start, banners and flags are safe: enemy shots vanish where they enter their zones
                 if in_safe_zone(self.game, proj["pos"]):
                     self._projectiles.remove(proj)
                     spawn_projectile_sparks(self.game, proj["pos"], proj["vel"][0])
@@ -323,7 +323,7 @@ class ProjectileSystem:
                 angle = (proj["age"] * 20) % 360
                 ghost = item_fx.star_image((angle - 20) % 360, ghost=True)
                 yield ghost, x - vx * 1.5 - ghost.get_width() / 2, y - vy * 1.5 - ghost.get_height() / 2
-                img = item_fx.star_image(angle)
+                img = item_fx.enemy_bullet_image(item_fx.star_image(angle), range_fade(proj))
             elif proj.get("owner") == "player":
                 # The ninja's bullets: head at the position, tracer behind; fades near max_range
                 img = item_fx.bullet_image(abs(vx) > PROJECTILE_SPEED + 0.5, vx < 0, fade=range_fade(proj))

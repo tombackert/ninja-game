@@ -170,6 +170,7 @@ def build() -> Level:
     lv.flag(55, r - 6)
     lv.wp(55, r - 6, label="flag")
     # Approach, gate, outer court & tower-storey guards
-    for ex, ey in ((-31, 169), (36, 169), (86, 169), (59, 154), (64, 139), (63, 109), (46, 79)):
+    for ex, ey in ((-31, 169), (36, 169), (86, 169), (59, 154), (63, 109), (46, 79)):
         lv.enemy(ex, ey)
+    lv.enemy(61, 139, "chaser")
     return lv

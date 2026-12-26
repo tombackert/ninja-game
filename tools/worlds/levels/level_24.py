@@ -116,7 +116,6 @@ def build() -> Level:
     lv.coins(gx + 22, exit_floor - 16, gx + 22)
     lv.carve(gx + 21, exit_floor - 27, gx + 33, exit_floor - 23)  # flag cave
     lv.wp(gx + 25, exit_floor - 23, gx + 27, exit_floor - 23, ground=True, label="flag cave")
-    lv.enemy(gx + 28, exit_floor - 23)
     lv.coins(gx + 26, exit_floor - 25, gx + 30, 2)
     lv.flag(gx + 32, exit_floor - 23)
     lv.wp(gx + 32, exit_floor - 23, label="flag")

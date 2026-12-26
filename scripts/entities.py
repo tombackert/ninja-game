@@ -466,6 +466,7 @@ class Enemy(PhysicsEntity):
                 vy=vy,
                 gravity=self.kind.throw_gravity,
                 kind="star",
+                max_range=self.kind.max_range,
             )
 
         super().update(tilemap, movement=combined_movement)
@@ -1035,7 +1036,7 @@ class Player(PhysicsEntity):
         """What hurts the player where they stand this frame and where it is:
         (cause, x) with cause "spikes" or "flame" (scripts/hazards.py) or
         "enemy" (a kind that hurts on touch, unless the player dashes through
-        it, which kills the enemy, or stands in the start zone), or None."""
+        it, which kills the enemy, or stands in a safe zone), or None."""
         rect = self.rect()
         hazards = getattr(self.game, "hazards", None)
         if isinstance(hazards, HazardSystem):

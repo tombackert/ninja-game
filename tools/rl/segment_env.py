@@ -579,7 +579,7 @@ def _throw(kind, hx: float, hy: float, cx: float, cy: float, tilemap=None) -> tu
     player whose middle is at (cx, cy); None if they are out of its sight or
     reach (scripts/ai/behaviors.py, ThrowerPolicy)."""
     dx, dy = cx - hx, cy - hy
-    if not (abs(dx) < kind.sight_x and abs(dy) < kind.sight_y):
+    if not kind.sees(dx, dy):
         return None
     if tilemap is not None:
         sx = hx + (-6 if dx < 0 else 6)
@@ -609,7 +609,7 @@ class _Path(list):
 class _Hopper:
     """A jumper's hops ahead of time, by its own rules (scripts/ai/behaviors.py,
     JumperPolicy): on the ground it waits out its cooldown, turns before a gap,
-    wall, low ceiling, hazard or start zone, then hops forward; in the air it
+    wall, low ceiling, hazard or safe zone, then hops forward; in the air it
     keeps going forward and falls."""
 
     def __init__(self, enemy, x: float, y: float, flip: bool, vy: float, cooldown: int):
@@ -660,7 +660,7 @@ class _Hopper:
 class _Walker:
     """A patrol's walk ahead of time, by its own rules
     (scripts/ai/behaviors.py, _walk): on along its platform, turning at walls,
-    edges, spikes, flames and start zones; a thrower's pacing too (it also
+    edges, spikes, flames and safe zones; a thrower's pacing too (it also
     turns `kind.pace` px from where it spawned, ThrowerPolicy)."""
 
     def __init__(self, enemy, x: float, y: float, flip: bool):
@@ -696,7 +696,7 @@ class _Walker:
 class _Chaser(_Walker):
     """A chaser's run ahead of time, by its own rules (scripts/ai/behaviors.py,
     ChaserPolicy): once the player is in its sight it runs at them, stopping
-    at walls, edges, spikes, flames and start zones; it gives up when they
+    at walls, edges, spikes, flames and safe zones; it gives up when they
     are far."""
 
     def __init__(self, enemy, x: float, y: float, flip: bool, awake: bool):
@@ -708,12 +708,12 @@ class _Chaser(_Walker):
         kind = self.kind
         tm = self.game.tilemap
         dx, dy = px - self.pos[0], py - self.pos[1]
-        if abs(dx) < kind.sight_x and abs(dy) < kind.sight_y:
+        if kind.sees(dx, dy):
             r = self.rect()
             if _has_los(tm, r.centerx, r.centery, px + PW // 2, py + PH // 2):
                 if not _gap_between(self, tm, dx) or abs(dx) <= CHASER_GAP_WAKE_X:
                     self.awake = True
-        elif abs(dx) > kind.sight_x * CHASER_GIVE_UP or abs(dy) > kind.sight_y * CHASER_GIVE_UP:
+        elif not kind.sees(dx, dy, CHASER_GIVE_UP):
             self.awake = False
         if not self.awake or abs(dx) < 4:
             return
@@ -1594,7 +1594,7 @@ class SegmentEnv:
                         out.append((hx, hy, 0.0, 0.0, kind.throw_gravity, f, e))
                     continue
                 dx, dy = p.pos[0] - ex, p.pos[1] - ey
-                if not (abs(dx) < kind.sight_x and abs(dy) < kind.sight_y):
+                if not kind.sees(dx, dy):
                     continue
                 if not _has_los(tm, r.centerx, r.centery, pr.centerx, pr.centery):
                     continue

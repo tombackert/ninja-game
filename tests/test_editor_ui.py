@@ -211,3 +211,25 @@ def test_sawblades_have_no_width_and_springs_paint_like_tiles(ed):
     _click(ed, spos)
     assert ed.tilemap.tilemap[f"{sx};{sy}"]["type"] == "spring"
     ed.draw()
+
+
+def test_no_enemy_can_be_placed_beside_a_flag_nor_a_flag_beside_an_enemy(ed):
+    ed.tilemap.tilemap.clear()
+    ed.tilemap.offgrid_tiles.clear()
+    ed.changed()
+    ed.select("flag", 0)
+    ed.set_tile((0, 0))
+    ed.select("spawners", 2)
+    ed.set_tile((4, 0))
+    ed.place_offgrid((4 * 16 + 3, 5))
+    assert ed.spawners() == [] and "No enemy" in ed.message[0]
+    ed.set_tile((5, 0))
+    ed.select("spawners", 0)
+    ed.set_tile((1, 0))  # the player's own spawner may stand there
+    assert [variant for _pos, variant in ed.spawners()] == [2, 0]
+    for group in ("flag", "checkpoint"):
+        ed.select(group, 0)
+        ed.set_tile((8, 0))
+        assert "8;0" not in ed.tilemap.tilemap
+        ed.set_tile((10, 0))
+        assert ed.tilemap.tilemap["10;0"]["type"] == group
