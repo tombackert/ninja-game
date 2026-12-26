@@ -4,27 +4,27 @@
 
 Interactive: [`docs/benchmarks/dashboard.html`](docs/benchmarks/dashboard.html) - every chart below with the commit under the pointer, every campaign metric over time and every step between commits, in one file with its data inline. Open it in a browser (GitHub only shows its source).
 
-**Reference point: `d5ad954`** (test: check the backdrop for its missing alpha, not its bit depth), measured 2026-12-24 on Apple M1 · macOS-27.2.1 · Python 3.12.8 · pygame-ce 2.5.6, median of 3 sessions. **Score 1153** (reference `89764d0` = 1000, higher is faster).
+**Reference point: `e0f3c7b`** (chore: prepare release 3.7.0), measured 2026-12-26 on Apple M1 · macOS-27.2.1 · Python 3.12.8 · pygame-ce 2.5.6, median of 3 sessions. **Score 1155** (reference `89764d0` = 1000, higher is faster).
 
 Compare your working tree against it with `python -m tools.bench` (or `--check` to fail on a regression); record a new reference with `--save`. Before merging a feature, measure it side by side with `main`: `python -m tools.bench --against main` (5 interleaved sessions each).
 
 | | Now | |
 |---|---:|---|
-| Frame p50 | **2.52 ms** | 15% of the 16.7 ms a 60 FPS frame may take |
-| Frame p99 | **4.07 ms** |  |
-| Water frame p50 | **1.64 ms** | level 25, the costliest water level |
-| Start-up to menu | **247 ms** |  |
-| First level start | **24.40 ms** | menu -> Play, every asset loaded |
-| Level start p50 | **21.74 ms** | next level, levels 1-6 |
-| Level start, worst level | **68.71 ms** | slowest of all levels |
+| Frame p50 | **2.64 ms** | 16% of the 16.7 ms a 60 FPS frame may take |
+| Frame p99 | **4.16 ms** |  |
+| Water frame p50 | **1.65 ms** | level 25, the costliest water level |
+| Start-up to menu | **231 ms** |  |
+| First level start | **22.92 ms** | menu -> Play, every asset loaded |
+| Level start p50 | **22.52 ms** | next level, levels 1-6 |
+| Level start, worst level | **69.83 ms** | slowest of all levels |
 | Respawn, worst level | **0.92 ms** | slowest of all levels |
 | Pause frame | **0.28 ms** |  |
-| F1 perf HUD cost | **0.08 ms** | per frame with F1 on |
-| Training env | **53,741 steps/s** | headless, for training |
+| F1 perf HUD cost | **0.03 ms** | per frame with F1 on |
+| Training env | **53,232 steps/s** | headless, for training |
 
 ## Over time
 
-Every version of the game from the first commit (2024-02-07) to `d5ad954` (2026-12-24), 93 commits, run as a black box: its own entry point, level 0, 10 s of scripted play, frames back to back (`tools/bench/probe.py`). Each version is measured with the maps, window and features it had, so this is what it cost to run that version - more game made later versions slower as much as code made them faster. The window it drew (headless, so fullscreen versions got the dummy display's size): 640x480 from 2024-02-07, 1228x691 from 2025-01-19, 1024x691 from 2025-01-23, 1024x768 from 2025-02-27, 1280x720 from 2026-07-03.
+Every version of the game from the first commit (2024-02-07) to `e0f3c7b` (2026-12-26), 94 commits, run as a black box: its own entry point, level 0, 10 s of scripted play, frames back to back (`tools/bench/probe.py`). Each version is measured with the maps, window and features it had, so this is what it cost to run that version - more game made later versions slower as much as code made them faster. The window it drew (headless, so fullscreen versions got the dummy display's size): 640x480 from 2024-02-07, 1228x691 from 2025-01-19, 1024x691 from 2025-01-23, 1024x768 from 2025-02-27, 1280x720 from 2026-07-03.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/history-frame-dark.svg"><img alt="Gameplay frame time, every version" src="docs/benchmarks/history-frame.svg"></picture>
 
@@ -100,92 +100,92 @@ Steps between consecutive measured commits, beyond twice the noise tolerance:
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Frame p50 ★ | 2.52 ms | ±1% | Typical cost of a gameplay frame (update + render + flip); budget 16.7 ms at 60 FPS |
-| Frame p99 ★ | 4.07 ms | ±1% | 1 in 100 gameplay frames is slower than this |
-| Frame max | 12.79 ms | ±1% | Slowest gameplay frame (stalls such as respawns included) |
-| Update p50 | 0.14 ms | ±2% | Simulation, camera, replay recording |
-| Render p50 | 2.36 ms | ±1% | Renderer.render, everything drawn |
-| Budget used | 15.1% | ±1% | Frame p50 as a share of the 16.7 ms a 60 FPS frame may take |
-| Frames > 16.7 ms | 10 | ±0% | Frames of the whole campaign (stalls included) that would miss a 60 Hz refresh |
-| Hitches > 25 ms | 1 | ±50% | As the F1 HUD counts them: a visibly dropped frame |
+| Frame p50 ★ | 2.64 ms | ±1% | Typical cost of a gameplay frame (update + render + flip); budget 16.7 ms at 60 FPS |
+| Frame p99 ★ | 4.16 ms | ±4% | 1 in 100 gameplay frames is slower than this |
+| Frame max | 14.04 ms | ±135% | Slowest gameplay frame (stalls such as respawns included) |
+| Update p50 | 0.14 ms | ±1% | Simulation, camera, replay recording |
+| Render p50 | 2.48 ms | ±1% | Renderer.render, everything drawn |
+| Budget used | 15.8% | ±1% | Frame p50 as a share of the 16.7 ms a 60 FPS frame may take |
+| Frames > 16.7 ms | 11 | ±9% | Frames of the whole campaign (stalls included) that would miss a 60 Hz refresh |
+| Hitches > 25 ms | 1 | ±100% | As the F1 HUD counts them: a visibly dropped frame |
 
 **Water world (level 25 played to the finish, outside the campaign)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Water frame p50 | 1.64 ms | ±1% | Typical cost of a gameplay frame on the water level that costs the most to draw |
-| Water frame p99 | 5.83 ms | ±1% | 1 in 100 gameplay frames on level 25 is slower than this |
+| Water frame p50 | 1.65 ms | ±1% | Typical cost of a gameplay frame on the water level that costs the most to draw |
+| Water frame p99 | 4.72 ms | ±0% | 1 in 100 gameplay frames on level 25 is slower than this |
 | Water frames > 16.7 ms | 3 | ±0% | Frames of level 25 (stalls included) that would miss a 60 Hz refresh |
 
 **Other worlds (one level each, 1500 frames, outside the campaign)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Cave frame p50 | 1.74 ms | ±1% | Typical gameplay frame on level 9, the cave world |
-| Cave frame p99 | 3.43 ms | ±1% |  |
-| Desert frame p50 | 2.44 ms | ±1% | Typical gameplay frame on level 14, the desert world |
-| Desert frame p99 | 4.24 ms | ±3% |  |
-| Mars frame p50 | 2.63 ms | ±2% | Typical gameplay frame on level 18, the mars world |
-| Mars frame p99 | 4.03 ms | ±3% |  |
-| Lagoon frame p50 | 2.55 ms | ±1% | Typical gameplay frame on level 21, the lagoon world |
-| Lagoon frame p99 | 3.49 ms | ±236% |  |
+| Cave frame p50 | 1.80 ms | ±1% | Typical gameplay frame on level 9, the cave world |
+| Cave frame p99 | 3.24 ms | ±0% |  |
+| Desert frame p50 | 2.45 ms | ±1% | Typical gameplay frame on level 14, the desert world |
+| Desert frame p99 | 3.78 ms | ±159% |  |
+| Mars frame p50 | 2.70 ms | ±3% | Typical gameplay frame on level 18, the mars world |
+| Mars frame p99 | 3.98 ms | ±20% |  |
+| Lagoon frame p50 | 2.65 ms | ±2% | Typical gameplay frame on level 21, the lagoon world |
+| Lagoon frame p99 | 3.64 ms | ±179% |  |
 
 **Render breakdown and camera zoom (diagnostic)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Render: world (tiles/entities) | 0.79 ms | ±1% | Renderer.render world stage p50 (sky L6): tiles, dressing, water, entities |
+| Render: world (tiles/entities) | 0.78 ms | ±1% | Renderer.render world stage p50 (sky L6): tiles, dressing, water, entities |
 | Render: compose (atmo/grade) | 0.19 ms | ±1% | Renderer.render compose stage p50: atmosphere front, grade, trails, popups |
-| Render: HUD | 0.15 ms | ±2% | Renderer.render HUD stage p50: GameHUD drawing |
-| Render: present (parallax/scale) | 1.44 ms | ±1% | Renderer.render present stage p50: background, parallax/lighting, upscale, vignette, blit |
-| Classic 640x360: Cave p50 | 2.24 ms | ±0% | Worst-case gameplay frame p50 in classic 640x360 zoom on Cave L9 |
-| Classic 640x360: Water p50 | 2.51 ms | ±1% | Worst-case gameplay frame p50 in classic 640x360 zoom on submerged Water L25 |
+| Render: HUD | 0.20 ms | ±2% | Renderer.render HUD stage p50: GameHUD drawing |
+| Render: present (parallax/scale) | 1.64 ms | ±2% | Renderer.render present stage p50: background, parallax/lighting, upscale, vignette, blit |
+| Classic 640x360: Cave p50 | 2.45 ms | ±1% | Worst-case gameplay frame p50 in classic 640x360 zoom on Cave L9 |
+| Classic 640x360: Water p50 | 2.51 ms | ±3% | Worst-case gameplay frame p50 in classic 640x360 zoom on submerged Water L25 |
 
 **GPU renderer in a real window (CPU + GPU, HD graphics off and on)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Sky p50, HD off | 1.52 ms | ±3% | Level 6: update + render + the wait until the GPU is done |
-| Sky p99, HD off | 3.95 ms | ±7% |  |
-| Sky p50, HD on | 1.72 ms | ±1% | Level 6: update + render + the wait until the GPU is done |
-| Sky p99, HD on | 2.34 ms | ±3% |  |
-| Cave p50, HD off | 1.46 ms | ±4% | Level 9: update + render + the wait until the GPU is done |
-| Cave p99, HD off | 1.84 ms | ±4% |  |
-| Cave p50, HD on | 1.61 ms | ±7% | Level 9: update + render + the wait until the GPU is done |
-| Cave p99, HD on | 2.00 ms | ±9% |  |
-| Water p50, HD off | 1.95 ms | ±1% | Level 25: update + render + the wait until the GPU is done |
-| Water p99, HD off | 3.71 ms | ±1% |  |
-| Water p50, HD on | 2.07 ms | ±1% | Level 25: update + render + the wait until the GPU is done |
-| Water p99, HD on | 4.69 ms | ±6% |  |
-| Game over p50, HD off | 2.36 ms | ±3% | The world turns grey and closes in on the ninja: update + render + the wait until the GPU is done |
-| Game over p99, HD off | 3.56 ms | ±4% |  |
-| Game over p50, HD on | 2.72 ms | ±3% | The world turns grey and closes in on the ninja: update + render + the wait until the GPU is done |
-| Game over p99, HD on | 3.82 ms | ±4% |  |
-| Shadow Duel p50, HD off | 0.68 ms | ±2% | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
-| Shadow Duel p99, HD off | 0.96 ms | ±2% |  |
-| Shadow Duel p50, HD on | 0.78 ms | ±1% | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
-| Shadow Duel p99, HD on | 1.12 ms | ±2% |  |
-| First frame of a level, HD off | 21.10 ms | ±5% | Longest frame of the start, slowest of the three levels, with empty caches: level built, images scaled and uploaded |
-| First frame of a level, HD on | 28.93 ms | ±1% | Longest frame of the start, slowest of the three levels, with empty caches: level built, images scaled and uploaded |
+| Sky p50, HD off | 1.78 ms | ±4% | Level 6: update + render + the wait until the GPU is done |
+| Sky p99, HD off | 2.64 ms | ±4% |  |
+| Sky p50, HD on | 1.97 ms | ±1% | Level 6: update + render + the wait until the GPU is done |
+| Sky p99, HD on | 2.73 ms | ±2% |  |
+| Cave p50, HD off | 1.53 ms | ±3% | Level 9: update + render + the wait until the GPU is done |
+| Cave p99, HD off | 1.94 ms | ±5% |  |
+| Cave p50, HD on | 1.63 ms | ±1% | Level 9: update + render + the wait until the GPU is done |
+| Cave p99, HD on | 2.21 ms | ±1% |  |
+| Water p50, HD off | 1.91 ms | ±3% | Level 25: update + render + the wait until the GPU is done |
+| Water p99, HD off | 3.45 ms | ±4% |  |
+| Water p50, HD on | 2.11 ms | ±3% | Level 25: update + render + the wait until the GPU is done |
+| Water p99, HD on | 4.56 ms | ±5% |  |
+| Game over p50, HD off | 2.55 ms | ±4% | The world turns grey and closes in on the ninja: update + render + the wait until the GPU is done |
+| Game over p99, HD off | 3.91 ms | ±2% |  |
+| Game over p50, HD on | 2.93 ms | ±2% | The world turns grey and closes in on the ninja: update + render + the wait until the GPU is done |
+| Game over p99, HD on | 4.10 ms | ±3% |  |
+| Shadow Duel p50, HD off | 0.70 ms | ±2% | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
+| Shadow Duel p99, HD off | 1.00 ms | ±2% |  |
+| Shadow Duel p50, HD on | 0.79 ms | ±1% | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
+| Shadow Duel p99, HD on | 1.11 ms | ±1% |  |
+| First frame of a level, HD off | 19.72 ms | ±6% | Longest frame of the start, slowest of the three levels, with empty caches: level built, images scaled and uploaded |
+| First frame of a level, HD on | 26.05 ms | ±1% | Longest frame of the start, slowest of the three levels, with empty caches: level built, images scaled and uploaded |
 
 **Web build in headless Chromium (CPU + GPU, HD graphics off and on)**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Sky p50, HD off | 6.40 ms |  | Level 6: update + render + the wait until the GPU is done |
-| Sky p99, HD off | 8.20 ms |  |  |
-| Sky p50, HD on | 7.40 ms |  | Level 6: update + render + the wait until the GPU is done |
-| Sky p99, HD on | 8.90 ms |  |  |
-| Cave p50, HD off | 6.50 ms |  | Level 9: update + render + the wait until the GPU is done |
+| Sky p50, HD off | 7.00 ms |  | Level 6: update + render + the wait until the GPU is done |
+| Sky p99, HD off | 8.10 ms |  |  |
+| Sky p50, HD on | 7.80 ms |  | Level 6: update + render + the wait until the GPU is done |
+| Sky p99, HD on | 8.80 ms |  |  |
+| Cave p50, HD off | 6.90 ms |  | Level 9: update + render + the wait until the GPU is done |
 | Cave p99, HD off | 10.20 ms |  |  |
-| Cave p50, HD on | 7.10 ms |  | Level 9: update + render + the wait until the GPU is done |
-| Cave p99, HD on | 12.40 ms |  |  |
-| Water p50, HD off | 6.60 ms |  | Level 25: update + render + the wait until the GPU is done |
-| Water p99, HD off | 7.50 ms |  |  |
+| Cave p50, HD on | 7.40 ms |  | Level 9: update + render + the wait until the GPU is done |
+| Cave p99, HD on | 11.20 ms |  |  |
+| Water p50, HD off | 6.90 ms |  | Level 25: update + render + the wait until the GPU is done |
+| Water p99, HD off | 7.80 ms |  |  |
 | Water p50, HD on | 7.40 ms |  | Level 25: update + render + the wait until the GPU is done |
-| Water p99, HD on | 8.40 ms |  |  |
+| Water p99, HD on | 8.50 ms |  |  |
 | Shadow Duel p50, HD off | 4.50 ms |  | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
-| Shadow Duel p99, HD off | 7.40 ms |  |  |
+| Shadow Duel p99, HD off | 6.80 ms |  |  |
 | Shadow Duel p50, HD on | 5.10 ms |  | Two computer fighters in the third arena: update + render + the wait until the GPU is done |
 | Shadow Duel p99, HD on | 7.90 ms |  |  |
 | Frames > 25 ms, HD off | 0.1% |  | Paced by the browser: visibly dropped frames, over all scenes |
@@ -195,44 +195,44 @@ Steps between consecutive measured commits, beyond twice the noise tolerance:
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Start-up to menu ★ | 247 ms | ±15% | Launching the game until the menu is on screen (interpreter start included) |
-| First level start ★ | 24.40 ms | ±0% | Menu -> Play: the frame that builds the first level and loads every asset (data/ read once before, so the files cost what they cost a warm machine) |
-| Files opened, first level start | 0 |  | Images the first level start loads; each costs ~0.02 ms warm, up to ~2 ms on a cold machine |
-| Level start p50 ★ | 21.74 ms | ±1% | Level-complete -> next level: the stalled frame, levels 1-6 |
-| Level start, worst level ★ | 68.71 ms | ±3% | Slowest start of any level (all of them, the 4 MB maps of levels 9 and 10 included) |
-| Level start, cold world visit | 57.16 ms | ±0% | Slowest first visit to a level that triggers lazy asset loading for a new world |
+| Start-up to menu ★ | 231 ms | ±0% | Launching the game until the menu is on screen (interpreter start included) |
+| First level start ★ | 22.92 ms | ±1% | Menu -> Play: the frame that builds the first level and loads every asset (data/ read once before, so the files cost what they cost a warm machine) |
+| Files opened, first level start | 1 | ±0% | Images the first level start loads; each costs ~0.02 ms warm, up to ~2 ms on a cold machine |
+| Level start p50 ★ | 22.52 ms | ±4% | Level-complete -> next level: the stalled frame, levels 1-6 |
+| Level start, worst level ★ | 69.83 ms | ±1% | Slowest start of any level (all of them, the 4 MB maps of levels 9 and 10 included) |
+| Level start, cold world visit | 61.17 ms | ±2% | Slowest first visit to a level that triggers lazy asset loading for a new world |
 | Respawn, worst level ★ | 0.92 ms | ±1% | Dying and coming back: the respawn stall of the slowest level |
-| Level finish, worst | 18.53 ms | ±1% | The frame that ends a level: replay and best time saved, level-complete screen built |
-| First frame render | 14.38 ms | ±1% | Rendering the first frame of a level (one-time work such as scaling the background) |
-| Longest GC pause | 8.94 ms | ±2% | Python's garbage collector stops the game this long at most (campaign) |
+| Level finish, worst | 18.51 ms | ±10% | The frame that ends a level: replay and best time saved, level-complete screen built |
+| First frame render | 13.36 ms | ±0% | Rendering the first frame of a level (one-time work such as scaling the background) |
+| Longest GC pause | 10.71 ms | ±37% | Python's garbage collector stops the game this long at most (campaign) |
 
 **Screens**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| Menu frame ★ | 4.09 ms | ±2% |  |
-| Menu frame max (preload stall) | 13.27 ms | ±2% | Slowest menu frame (captures menu preloader / audio init hitches) |
-| Pause frame ★ | 0.28 ms | ±0% |  |
-| Opening the pause screen | 9.73 ms | ±1% |  |
-| Level-complete frame | 1.27 ms | ±0% |  |
+| Menu frame ★ | 4.00 ms | ±0% |  |
+| Menu frame max (preload stall) | 13.01 ms | ±7% | Slowest menu frame (captures menu preloader / audio init hitches) |
+| Pause frame ★ | 0.28 ms | ±1% |  |
+| Opening the pause screen | 10.50 ms | ±0% |  |
+| Level-complete frame | 1.27 ms | ±4% |  |
 
 **Features and tools**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
-| F1 perf HUD cost | 0.08 ms | ±38% | Extra frame time p50 with the HUD on (level 1 played with and without it) |
-| Save a replay | 2.94 ms | ±1% | Level 5's best run, ~4900 ticks |
-| Load a replay | 3.77 ms | ±1% |  |
-| Training env ★ | 53,741 steps/s | ±0% | TrainingEnv.step() per second, headless (snapshot + features included) |
+| F1 perf HUD cost | 0.03 ms | ±35% | Extra frame time p50 with the HUD on (level 1 played with and without it) |
+| Save a replay | 3.02 ms | ±3% | Level 5's best run, ~4900 ticks |
+| Load a replay | 3.84 ms | ±2% |  |
+| Training env ★ | 53,232 steps/s | ±1% | TrainingEnv.step() per second, headless (snapshot + features included) |
 
 **Caches and memory**
 
 | Metric | Now | Noise | What it measures |
 |---|---:|---:|---|
 | Text cache hits | 99.5% | ±0% | UI outline-text cache over the campaign |
-| Text cache hits, HUD on | 83.4% | ±0% |  |
+| Text cache hits, HUD on | 83.8% | ±0% |  |
 | Text cache evictions | 0 |  |  |
-| Peak memory | 272.8 MB | ±0% | Most memory the process held from start-up to the end of the campaign |
+| Peak memory | 313.5 MB | ±0% | Most memory the process held from start-up to the end of the campaign |
 
 ★ = part of the score. Noise = half the spread between sessions of this run.
 
@@ -240,22 +240,22 @@ Stalls the player waits for, slowest first (where to look next):
 
 | Stall | ms |
 |---|---:|
-| Start-up to menu | 247.3 |
-| Start of level 37 | 68.7 |
-| Start of level 36 | 67.0 |
-| Start of level 10 | 62.1 |
-| Cold world visit, level 9 | 57.2 |
-| Start of level 9 | 56.9 |
-| Start of level 38 | 53.6 |
-| Start of level 40 | 52.2 |
+| Start-up to menu | 231.4 |
+| Start of level 37 | 69.8 |
+| Start of level 36 | 66.2 |
+| Cold world visit, level 10 | 61.2 |
+| Start of level 10 | 61.0 |
+| Cold world visit, level 22 | 59.5 |
+| Start of level 9 | 55.5 |
+| Cold world visit, level 9 | 55.5 |
 
 Render stages by world (p50 ms, via `Renderer.render` stage markers):
 
 | World | World (tiles/entities) | Compose | HUD | Present | Sum |
 |---|---:|---:|---:|---:|---:|
-| sky | 0.79 | 0.19 | 0.15 | 1.44 | 2.57 |
-| cave | 0.48 | 0.13 | 0.13 | 0.62 | 1.36 |
-| water | 0.60 | 0.23 | 0.08 | 0.60 | 1.52 |
+| sky | 0.78 | 0.19 | 0.20 | 1.64 | 2.81 |
+| cave | 0.51 | 0.13 | 0.17 | 0.68 | 1.49 |
+| water | 0.63 | 0.24 | 0.09 | 0.61 | 1.57 |
 
 ## How it works
 

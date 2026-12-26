@@ -94,7 +94,7 @@ How the game plays sounds is described in [architecture.md](architecture.md) (Au
 | `boss_leap` | He leaps | A shockwave follows. Says that the ninja has to jump in a moment | Wood, a low groan, a rush of air |
 | `boss_slam` | He lands, his club comes down, he runs into the wall | In this moment the shockwave starts, or he is dazed. Both have to be noticed on the spot | Heavy blows on wood and ground, a large drum |
 | `boss_charge` | He storms through the hall | His fastest attack. The growl gives the moment to react | A low rising growl, a heavy rush of air |
-| `boss_hurt` | Every hit that counts | He takes only six, each is a small victory. Tells a real hit from a graze | A blow, a metal plate, a cry |
+| `boss_hurt` | Every hit but the last | He takes only six, each is a small victory and has to be heard as one | A blow, a metal plate, a cry |
 | `boss_defeat` | The last hit, until he lies on the floor | The end of the first chapter, told the way old arcades let a boss go: his strength bursts out of him while he sinks, then the big blast when he hits the floor | Small console blasts all over him, a voice that sinks, a big blast with a taiko, two koto notes |
 | `gate` | The gate falls behind the ninja and opens after the fight | Says that there is no way back, and later that the way is free | Sliding wood, a chain, a heavy metal plate, a closing door |
 | `taiko` | The lanterns light up before the fight and turn in the last phase | Each beat lights a lantern. Builds up the tension | A taiko and a low drum |
