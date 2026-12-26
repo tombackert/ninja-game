@@ -270,6 +270,18 @@ def test_every_weapon_sounds_like_itself(game, monkeypatch):
     assert heard == ["grapple"]
 
 
+def test_own_damage_does_not_sound_like_a_beaten_enemy(game, monkeypatch):
+    heard = []
+    monkeypatch.setattr(game.audio, "play", lambda name, loops=0, volume=1.0: heard.append(name))
+    monkeypatch.setattr(game.audio, "play_combo", lambda name, group="coin", **kw: heard.append(name))
+    game.player.invulnerable = 0
+    assert game.player.take_hit("bullet")
+    assert heard == ["hurt"]
+    heard.clear()
+    game.enemies[0].die(game.player)
+    assert heard == ["hit"]
+
+
 def test_grapple_whiffs_without_target(game):
     p = game.player
     p.grant_run_weapon("Grapple Hook")

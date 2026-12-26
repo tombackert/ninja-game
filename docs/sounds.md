@@ -52,7 +52,8 @@ How the game plays sounds is described in [architecture.md](architecture.md) (Au
 | `throw` (3) | Throwing stars: the ninja's, those of throwing enemies and of the Gatekeeper | Tells a star from a bullet. Stars fly in an arc, bullets straight, so the player dodges in another way | Two quick rushes of air, the second one flutters like a spinning star |
 | `shoot` (3) | Gun and rifle, and enemies with guns | Bullets are small and fast. Says that one is on its way, also from outside the picture | A console's noise that darkens as it dies, a short kick, a hint of a recorded shot |
 | `grapple` | The hook finds hold | The hook carries the ninja over an abyss. The click of metal says that it holds | A rush of air, a chain, a blow on metal |
-| `hit` (3) | An enemy falls, and the ninja is hit. Several enemies in a row climb in pitch | The answer to every attack. The climb rewards a quick streak without a look at numbers | A console's falling bass and a crackle, a real punch behind them |
+| `hit` (3) | The blow lands on somebody else: an enemy falls, or another ninja is hit online or in Shadow Duel. Several enemies in a row climb in pitch | The answer to every attack. The climb rewards a quick streak without a look at numbers | A console's falling bass and a crackle, a real punch behind them |
+| `hurt` (3) | The ninja himself is hit, also when a shield or a power-up takes the damage | The player must know without a look at the hearts that he was the one who got hit. A voice that sinks can not be taken for the short crack of a blow that lands. Only ever his own: another ninja's damage is a `hit` | A console's voice that gives way in two steps, a soft thud |
 | `stomp` (3) | Landing on an enemy's head (climbs in a streak), and the medal on the results screen | The stomp throws the ninja up again. The bouncing sound says both: a hit, and on we go | A soft thud, a pop, a rush of air |
 | `blade` | A hit on the Gatekeeper, a sword that turns a bullet back, two blades meeting in Shadow Duel | Parrying is the hardest trick in the game and deserves a sound that is known at once | Blows on metal, drawn knives, a little room |
 
@@ -140,6 +141,7 @@ What was decided by ear, and why, newest first.
 | --- | --- | --- |
 | `shoot`, `menu_select` | Accepted as they were changed in the first round | Nothing |
 | `boss_defeat` | The version from the arcade is the better one | Small blasts and a sinking voice took the place of the cry and the scale |
+| `hit` | The version with the console's falling bass is the better one, but the ninja's own damage must sound different from a beaten enemy | `hit` stays and belongs to others only. The ninja's own damage got a sound of its own, `hurt` |
 | `ambience_underwater` | The hiss does not sound like being under water. Meant was the rush of the version before all this | The hiss (180 to 900 Hz) is gone. The dark rush of the old version (40 to 260 Hz, a little up to 540 Hz) is back, built the same way, under the new current and bubbles |
 
 **26 December 2026, every sound heard one by one.** All 51 effects and ambiences were new. 46 were accepted as they were, and so was the unchanged music. Five went back:
@@ -161,7 +163,6 @@ What was decided by ear, and why, newest first.
 
 ## Open Points
 
-- `hit` stands for a beaten enemy and for the ninja's own damage. Two sounds would be clearer.
 - `spring` was accepted, but no level has a spring pad yet.
 - `boss_hurt` always plays together with `blade`. Check both when one of them changes.
 - Flame jets and saw blades make no sound.

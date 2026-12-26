@@ -1148,7 +1148,7 @@ class Player(PhysicsEntity):
             spawn_hit_sparks(self.game, self.rect().center)
         audio = self.services.audio if self.services else getattr(self.game, "audio", None)
         if audio is not None:
-            audio.play("hit")
+            audio.play("hurt")
             reset_combo = getattr(audio, "reset_combo", None)
             if callable(reset_combo):
                 reset_combo("kill")

@@ -343,3 +343,8 @@ def test_blades_ring_in_a_duel():
     at = {"x": 100.0, "y": 80.0, "fid": 0, "dir": 1}
     st._consume_fx([("slash", at), ("throw", at), ("parry", {**at, "parry_count": 1}), ("clash", at), ("dash", at)])
     assert heard == ["sword", "throw", "blade", "blade", "dash"]
+
+    # A hit on the player sounds different from a hit on the rival
+    heard.clear()
+    st._consume_fx([("hit", {**at, "victim": 0}), ("hit", {**at, "victim": 1})])
+    assert heard == ["hurt", "hit"]

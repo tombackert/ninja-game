@@ -55,7 +55,7 @@ MENU_SFX = ("menu_move", "menu_select", "menu_back")
 # Every WAV effect in data/sfx; menu sounds load on init, the rest preload
 # incrementally during idle menu frames or lazily on first play.
 SFX_NAMES = [
-    "jump", "dash", "hit", "shoot", "sword", "throw", "grapple", "collect",
+    "jump", "dash", "hit", "hurt", "shoot", "sword", "throw", "grapple", "collect",
     "land", "wall_jump", "double_jump", "swim", "splash", "stomp", "coin", "heart",
     "checkpoint", "death", "level_clear", "menu_move", "menu_select", "menu_back", "breath_low",
     "crumble", "spring",
@@ -72,6 +72,7 @@ BASE_VOLUME = {
     "jump": 0.31,
     "dash": 0.186,
     "hit": 0.593,
+    "hurt": 0.462,
     "shoot": 0.244,
     "sword": 0.236,
     "throw": 0.243,
@@ -137,6 +138,7 @@ TAKES: Dict[str, int] = {
     "throw": 3,
     "shoot": 3,
     "hit": 3,
+    "hurt": 3,
     "stomp": 3,
     "swim": 3,
     "crumble": 2,

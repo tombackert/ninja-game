@@ -2228,7 +2228,7 @@ class MultiplayerGameState(State):
             g.screenshake = max(16, cur_shake) if isinstance(cur_shake, (int, float)) else 16
             audio = getattr(g, "audio", None)
             if audio is not None:
-                audio.play("hit")
+                audio.play("hurt")
                 reset_combo = getattr(audio, "reset_combo", None)
                 if callable(reset_combo):
                     reset_combo("kill")

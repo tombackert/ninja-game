@@ -350,6 +350,16 @@ def hit(i: int) -> Clip:
     return mix((0, body, 0), (0, snap, -7), (0, lead, -9), (0, fist, -5))
 
 
+def hurt(i: int) -> Clip:
+    """The ninja is hit: a console's voice that gives way in two steps, ow-uh, over a soft thud on the body."""
+    up = 2 ** ((0, 1, -1)[i] / 12)
+    ow = ends(fall(pulse(slide(740 * up, 590 * up, 0.03, 0.1), 0.5), 0.09, 0.04), 0.002, 0.02)
+    uh = ends(fall(pulse(slide(440 * up, 200 * up, 0.09, 0.24), 0.5), 0.09, 0.05), 0.002, 0.05)
+    under = fall(triangle(slide(300 * up, 75 * up, 0.05, 0.26)), 0.08, 0.02)
+    body = boost(rec(f"kenney/impactSoft_medium_{i}", 0, 0.22, 0.14), 200, 1200, 6)
+    return mix((0, ow, -5), (0.085, uh, -3), (0, under, -7), (0, body, -6))
+
+
 def blow(i: int) -> Clip:
     """A heavy blow on the Gatekeeper: the cut, the body, the weight behind it."""
     cut = band(rec("kenney/knifeSlice", 0.12, 0.13, 0.08, 0.002), 1500)
@@ -873,8 +883,8 @@ def underwater() -> Clip:
 
 # Heard while the ninja runs and fights right there: one channel is enough
 MONO = {
-    "jump", "double_jump", "wall_jump", "land", "dash", "sword", "throw", "hit", "stomp", "swim", "enemy_hop",
-    "wall_slide", "menu_move", "menu_select", "menu_back",
+    "jump", "double_jump", "wall_jump", "land", "dash", "sword", "throw", "hit", "hurt", "stomp", "swim",
+    "enemy_hop", "wall_slide", "menu_move", "menu_select", "menu_back",
 }  # fmt: skip
 RINGING = {"collect", "heart", "checkpoint", "level_clear", "death", "bell", "taiko", "gate", "blade"}
 
@@ -937,6 +947,7 @@ TARGET_DB = {
     "land": -5.0,
     "dash": -4.0,
     "hit": 4.0,
+    "hurt": 4.0,
     "stomp": -1.0,
     "sword": -3.0,
     "throw": -3.0,

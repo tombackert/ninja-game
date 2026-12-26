@@ -765,7 +765,7 @@ class DuelGameState(State):
             if ev == "hit":
                 self.screenshake = max(self.screenshake, 10)
                 self.hit_flash[d["victim"]] = 8
-                self._play("hit")
+                self._play("hurt" if d["victim"] == self.me else "hit")
                 self._spawn_burst(d["x"], d["y"], (255, 110, 96), count=22, speed=4.0)
                 self.stage.add_impact_glow(d["x"], d["y"], (255, 128, 96), radius=46, life=11, strength=0.85)
                 cause = d.get("cause", "")
