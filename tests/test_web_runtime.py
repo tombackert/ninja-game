@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import types
@@ -519,6 +520,9 @@ def test_a_page_of_another_release_is_loaded_anew(monkeypatch: pytest.MonkeyPatc
     assert web_runtime.refresh_page()
     assert len(scripts) == 2
     assert "location.reload()" in scripts[0] and f'=== "{web_runtime.VERSION}"' in scripts[0]  # once per release
+    asked = re.search(r"matchAll\(/(.+)/g\)", scripts[0]).group(1)  # the page's own files, whichever it has
+    tmpl = (Path(__file__).resolve().parent.parent / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    assert "touch_controls.js" in re.findall(asked, tmpl)
 
     page.__dict__["__ninjaVersion"] = web_runtime.VERSION
     assert not web_runtime.refresh_page()
