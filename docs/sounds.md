@@ -11,6 +11,7 @@ These rules come from listening to every sound one by one (see [Decisions](#deci
 3. **It is not evil.** The mood is an adventure. Dark, dull or cruel sounds are out, also for the boss: he is freed, not killed ([story](story.md)).
 4. **It sits where it matters.** What warns or rewards is louder than what repeats all the time. Loudness is set in `TARGET_DB`, never in the recording.
 5. **What repeats must not annoy.** Sounds heard over and over come in several takes, are short and rather quiet.
+6. **Good and bad news never sound alike.** Two moments the player has to tell apart need two sounds, best of a different kind: a blow that lands is a short crack, the ninja's own damage a voice that sinks.
 
 ## Working on a Sound
 
@@ -133,7 +134,15 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 
 ## Decisions
 
-What was decided by ear, and why, newest first.
+What was decided by ear, and why, newest first. As of 26 December 2026 all 45 effects, the seven ambiences and the nine pieces of music are accepted.
+
+**26 December 2026, third round.** The last three sounds were accepted, and with them the whole set.
+
+| Sound | What was decided |
+| --- | --- |
+| `hit` | Accepted unchanged, now that it only stands for a blow that lands on somebody else |
+| `hurt` | Accepted in the version that gives way in two steps |
+| `ambience_underwater` | Accepted in the version in which the dark rush lies quietly under current and bubbles |
 
 **26 December 2026, second round.** The five sounds that had gone back were heard again, three of them in two versions.
 
@@ -160,6 +169,18 @@ What was decided by ear, and why, newest first.
 - Several things shared one sound. Sword, throwing stars, grapple hook, steps on wood and the Gatekeeper's leap got their own, and a parry in Shadow Duel no longer sounds like a checkpoint.
 - Sounds heard often got several takes. Before, one file was bent up and down in pitch.
 - The music stayed.
+
+## Versions Not Taken
+
+Where a sound was open, two versions were made and one was chosen. These are the others, so nobody has to try them again without knowing.
+
+| Sound | The version that was not taken |
+| --- | --- |
+| `hit` | A pop upwards, a tap on wood and a quick blade. More playful, and close to `stomp` |
+| `hurt` | Two notes in quick turn that sink together, as if the ninja was shaken |
+| `shoot` | A classic "pew" with a falling tone. More of a laser than a gun |
+| `boss_defeat` | A short cry, his strength running down a scale, two falls on wood and two koto notes |
+| `ambience_underwater` | The dark rush in the lead, current and bubbles quieter behind it |
 
 ## Open Points
 
