@@ -421,6 +421,11 @@ class MenuState(State):
             center=True,
             scale=2,
         )
+        # Which version this is, small in the corner and in line with the hint
+        version_font = UI.get_font(12)
+        UI.draw_text_with_outline(
+            surface, version_font, f"v{VERSION}", 20, h - 26 - version_font.get_height() // 2 + edge, TEXT_MUTED
+        )
         if w >= 640:
             # "What's new" opens the changelog at this version; a dot marks an update not yet looked at
             whats_new = ("What's new", WHATS_NEW_URL, ACCENT)
