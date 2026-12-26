@@ -66,7 +66,7 @@ from scripts.input_buffer import InputBuffer
 from scripts.item_blocks import PlayerItemBlocks
 from scripts.level_cache import list_online_levels
 from scripts.projectile_system import ProjectileSystem
-from scripts.safe_start import start_zones
+from scripts.safe_start import safe_zones
 from scripts.tilemap import Tilemap
 from scripts.weapons.armory import ARMORY_WEAPONS, Armory
 
@@ -258,9 +258,6 @@ class HeadlessGame:
                 kind = kind_for_variant(spawner["variant"])
                 self.enemies.append(Enemy(self, spawner["pos"], (8, 15), self._id_gen.next_id(), kind=kind))
 
-        # The start is safe from enemies (scripts/safe_start.py)
-        self.safe_zones = start_zones(self.tilemap, self._spawn_points)
-
         # Mystery Item Blocks: every player has their own
         self.item_blocks = PlayerItemBlocks(self.tilemap)
 
@@ -282,6 +279,9 @@ class HeadlessGame:
 
         # Checkpoints: each player respawns at the last one they reached
         self.checkpoints = find_checkpoints(self.tilemap)
+
+        # The start, the banner and the flag are safe from enemies (scripts/safe_start.py)
+        self.safe_zones = safe_zones(self.tilemap, self._spawn_points, self.checkpoints, self.flags)
 
         # Projectile system (server-authoritative)
         self.projectiles = ProjectileSystem(self)

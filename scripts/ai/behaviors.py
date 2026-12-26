@@ -151,7 +151,7 @@ def _spikes_ahead(entity: Any, tilemap: Any, ahead: int = PROBE, flip: bool | No
 
 def _zone_ahead(entity: Any, ahead: int = PROBE, flip: bool | None = None) -> bool:
     """The point `ahead` px in front of the enemy at body height lies in a
-    start zone it is not in yet (scripts/safe_start.py): enemies keep out."""
+    safe zone it is not in yet (scripts/safe_start.py): enemies keep out."""
     r = entity.rect()
     facing_left = entity.flip if flip is None else flip
     x = r.centerx + (-ahead if facing_left else ahead)
@@ -195,7 +195,7 @@ def _enemy_ahead(entity: Any, tilemap: Any) -> bool:
 
 def _walk(entity: Any, tilemap: Any, speed: float, avoid_allies: bool = True) -> float:
     """One step of walking in the facing direction; turns at walls, edges,
-    spikes, start zones and close allies. Returns horizontal movement (0 on a turn)."""
+    spikes, safe zones and close allies. Returns horizontal movement (0 on a turn)."""
     turn_lock = getattr(entity, "turn_lock", 0)
     if isinstance(turn_lock, int) and turn_lock > 0:
         entity.turn_lock = turn_lock - 1
@@ -244,7 +244,7 @@ def _cluster_clear(entity: Any) -> bool:
 
 
 def _target(entity: Any) -> bool:
-    """The player may be attacked: not in a start zone (scripts/safe_start.py)."""
+    """The player may be attacked: not in a safe zone (scripts/safe_start.py)."""
     return not player_safe(entity.game, entity.game.player)
 
 

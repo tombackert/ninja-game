@@ -85,7 +85,8 @@ def build() -> Level:
     lv.flag(194, SEA - 16)
     lv.wp(194, SEA - 16, label="flag")
     # Dry island & lighthouse guards along the lagoon route
-    for ex, ey in ((47, 37), (79, 38), (130, 37), (190, 24)):
+    for ex, ey in ((47, 37), (79, 38), (130, 37)):
         lv.enemy(ex, ey)
+    lv.enemy(178, SEA - 2, "thrower")  # on the step out of the water
     lv.checkpoint(103, 38)  # halfway
     return lv

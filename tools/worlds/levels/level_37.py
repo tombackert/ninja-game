@@ -245,6 +245,7 @@ def build() -> Level:
     lv.wp(w0 + 40, top - 1, label="flag")
     shift(lv, 46)
     # Cliff, hull-deck, mast, bell & upper-ledge guards
-    for ex, ey in ((15, 21), (58, 21), (89, 17), (161, 18), (204, 37), (266, 59), (315, 37), (324, 19), (363, 19)):
+    for ex, ey in ((15, 21), (58, 21), (89, 17), (161, 18), (266, 59), (315, 37), (324, 19), (363, 19)):
         lv.enemy(ex, ey)
+    lv.enemy(214, 40, "turret")
     return lv

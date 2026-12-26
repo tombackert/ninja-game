@@ -36,7 +36,7 @@ from scripts.particle_system import ParticleSystem
 from scripts.projectile_system import ProjectileSystem
 from scripts.replay import ReplayManager
 from scripts.rng_service import RNGService
-from scripts.safe_start import start_zones
+from scripts.safe_start import safe_zones
 from scripts.settings import CAMERA_ZOOM_SIZES, settings
 from scripts.tilemap import Tilemap
 from scripts.timer import Timer
@@ -379,8 +379,9 @@ class Game:
                     self.player.grant_run_gear("Lucky Charm")
                 # Optional Start Pass: bring Armory-focused weapon/gear for this attempt (still lost on hit!)
                 self._apply_start_pass(map_id)
-            # The start is safe from enemies (scripts/safe_start.py)
-            self.safe_zones = start_zones(self.tilemap, [p.respawn_pos for p in self.players])
+            # The start, the banner and the flag are safe from enemies (scripts/safe_start.py)
+            spawns = [p.respawn_pos for p in self.players]
+            self.safe_zones = safe_zones(self.tilemap, spawns, self.checkpoints, self.flags)
         # END LOAD LEVEL
 
         # Systems / collections (post-refactor additions)

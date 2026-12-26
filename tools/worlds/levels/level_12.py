@@ -124,9 +124,9 @@ def build() -> Level:
         box(lv, bx, by, 1, 1)
         lv.wp(bx, by - 1, ground=True, label=f"crate {bx}")
     lv.rect(21, 27, 28, 28)  # flag ledge
-    lv.enemy(23, 26)
     for x in (12, 18):
         lv.enemy(x, gy - 1)
+    lv.enemy(30, gy - 1, "gunner")
     lv.coins(22, 24, 26, 2)
     lv.flag(27, 26)
     lv.wp(27, 26, label="flag")

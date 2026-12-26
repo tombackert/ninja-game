@@ -35,12 +35,13 @@ from scripts.hazards import (  # noqa: E402
     HazardSystem,
     flame_state,
 )
-from scripts.safe_start import SAFE_HEIGHT, start_zones  # noqa: E402
+from scripts.safe_start import SAFE_HEIGHT, beside, in_safe_zone, safe_zones  # noqa: E402
 from scripts.settings import CAMERA_ZOOM_SIZES, settings  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import roster  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
+from tools.worlds.mapfile import MapLevel  # noqa: E402
 
 FLOOR = 20  # floor row of the test arenas
 
@@ -465,7 +466,7 @@ def test_the_server_credits_the_stomper():
 
 def safe_start(g):
     """Make where the player stands (x tile 5) the level's start."""
-    g.safe_zones = start_zones(g.tilemap, [g.player.pos])
+    g.safe_zones = safe_zones(g.tilemap, [g.player.pos])
     return g.safe_zones[0]
 
 
@@ -537,12 +538,53 @@ def test_standing_at_the_start_of_any_level_is_safe(game):
         assert (p.lives, game.dead) == (lives, 0), f"level {level}"
 
 
-def test_the_server_keeps_every_spawn_safe():
+def test_standing_at_any_banner_or_flag_is_safe(game):
+    for level in list_levels():
+        game.load_level(level)
+        game.replay.ghost = None
+        p = game.player
+        for x, y in [cp.respawn for cp in game.checkpoints] + [flag.topleft for flag in game.flags]:
+            assert in_safe_zone(game, (x + 4, y + 8)), f"level {level}"
+            for e in game.enemies:
+                assert not in_safe_zone(game, e.rect().center), f"level {level}: {e.kind.name} at {e.pos}"
+            p.pos, p.velocity, p.air_time = [x + 4, y + 1], [0, 0], 0
+            lives = p.lives
+            for _ in range(300):  # (it is GameState that ends the level at the flag)
+                game.step()
+            assert (p.lives, game.dead) == (lives, 0), f"level {level} at {(x, y)}"
+
+
+def test_no_enemy_of_the_campaign_spawns_beside_a_banner_or_a_flag():
+    """Whoever reaches one is safe there."""
+    for level in list_levels():
+        ml = MapLevel.load(level)
+        enemies = [xy for xy, (type_, variant) in ml.objects.items() if type_ == "spawners" and variant != 0]
+        for goal in [*ml.checkpoint_tiles, ml.flag_tile]:
+            assert [xy for xy in enemies if beside(xy, goal)] == [], f"level {level}: beside {goal}"
+
+
+def test_the_builder_refuses_an_enemy_beside_the_banner_or_the_flag():
+    for goal in ("checkpoint", "flag"):
+        for x, fits in ((14, False), (15, True)):  # 4 and 5 tiles from it
+            lv = Level(9012, "stone")
+            lv.rect(0, 20, 30, 23)
+            lv.enemy(x, 19, "patrol")
+            getattr(lv, goal)(10, 19)
+            if fits:
+                lv._check_hazards()
+            else:
+                with pytest.raises(ValueError, match="beside the banner or flag"):
+                    lv._check_hazards()
+
+
+def test_the_server_keeps_every_spawn_banner_and_flag_safe():
     from scripts.network.headless_game import HeadlessGame
 
     hg = HeadlessGame(level=0)
     p = hg.add_player(1)
-    assert len(hg.safe_zones) == len(hg._spawn_points) and hg.safe_zones[0].collidepoint(p.rect().center)
+    assert len(hg.safe_zones) == len(hg._spawn_points) + len(hg.checkpoints) + len(hg.flags)
+    assert hg.safe_zones[0].collidepoint(p.rect().center)
+    assert all(in_safe_zone(hg, flag.center) for flag in hg.flags)
     e = Enemy(hg, tuple(p.pos), (8, 15), 999, kind="patrol")
     hg.enemies = [e]
     hg.collectables = {}
