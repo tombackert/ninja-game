@@ -4,8 +4,12 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
+
 - **No pop-up question on the iPhone:** Swiping up to leave the game could touch a link at the bottom of the title menu, and the iPhone asked whether the site may open a pop-up. Links now open only when you tap them.
 - **The music ends with the game:** On an iPhone the game's music showed up on the lock screen like a song and stayed there after you had closed the game. It no longer does. The silent switch now mutes the music as well.
+
+[Full release notes](docs/release-notes/v3.7.4.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.4)
 
 ## [v3.7.3](docs/release-notes/v3.7.3.md) — 2026-12-26
 
