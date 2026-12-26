@@ -93,7 +93,7 @@ How the game plays sounds is described in [architecture.md](architecture.md) (Au
 | `boss_slam` | He lands, his club comes down, he runs into the wall | In this moment the shockwave starts, or he is dazed. Both have to be noticed on the spot | Heavy blows on wood and ground, a large drum |
 | `boss_charge` | He storms through the hall | His fastest attack. The growl gives the moment to react | A low rising growl, a heavy rush of air |
 | `boss_hurt` | Every hit that counts | He takes only six, each is a small victory. Tells a real hit from a graze | A blow, a metal plate, a cry |
-| `boss_defeat` | The last hit, until he lies on the floor | The end of the first chapter. The player hears how he falls to his knees and then all the way | A short cry, a console's voice running down a scale, wood, taiko, two koto notes |
+| `boss_defeat` | The last hit, until he lies on the floor | The end of the first chapter, told the way old arcades let a boss go: his strength bursts out of him while he sinks, then the big blast when he hits the floor | Small console blasts all over him, a voice that sinks, a big blast with a taiko, two koto notes |
 | `gate` | The gate falls behind the ninja and opens after the fight | Says that there is no way back, and later that the way is free | Sliding wood, a chain, a heavy metal plate, a closing door |
 | `taiko` | The lanterns light up before the fight and turn in the last phase | Each beat lights a lantern. Builds up the tension | A taiko and a low drum |
 | `bell` | Once, when he is beaten and vanishes | Brings calm after the loudest fight of the chapter | A recorded strike; the long ring is computed like that of a temple bell |
@@ -112,7 +112,7 @@ They loop for as long as the ninja is there. Without them the music would stand 
 | `ambience_mars` | Mars | Thin wind and a hum in the ground make it strange. It must not be a second desert | An eerie hum, tuned down, on shaped noise |
 | `ambience_lagoon` | Lagoon, above water | Waves and gulls say sea before the water is in the picture | Waves and gulls |
 | `ambience_deep` | Deep sea, above water | A long drone and single bubbles make the depth heavy, as fits the last chapter | A hum tuned far down, bubbles, shaped noise |
-| `ambience_underwater` | Head under water; the music turns dull as well | The change reminds the player that the air is running out | Flowing water, bubbles, a soft hiss of water going round |
+| `ambience_underwater` | Head under water; the music turns dull as well | The change reminds the player that the air is running out | Flowing water, bubbles, and under them a dark, even rush that goes slowly round the head |
 
 ## Music
 
@@ -133,6 +133,14 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 ## Decisions
 
 What was decided by ear, and why, newest first.
+
+**26 December 2026, second round.** The five sounds that had gone back were heard again, three of them in two versions.
+
+| Sound | What was decided | What changed |
+| --- | --- | --- |
+| `shoot`, `menu_select` | Accepted as they were changed in the first round | Nothing |
+| `boss_defeat` | The version from the arcade is the better one | Small blasts and a sinking voice took the place of the cry and the scale |
+| `ambience_underwater` | The hiss does not sound like being under water. Meant was the rush of the version before all this | The hiss (180 to 900 Hz) is gone. The dark rush of the old version (40 to 260 Hz, a little up to 540 Hz) is back, built the same way, under the new current and bubbles |
 
 **26 December 2026, every sound heard one by one.** All 51 effects and ambiences were new. 46 were accepted as they were, and so was the unchanged music. Five went back:
 

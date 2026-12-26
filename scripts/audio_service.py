@@ -108,7 +108,7 @@ BASE_VOLUME = {
     "boss_slam": 0.754,
     "boss_charge": 0.325,
     "boss_hurt": 0.625,
-    "boss_defeat": 0.516,
+    "boss_defeat": 0.494,
     "gate": 0.31,
     "taiko": 0.982,
     "bell": 0.589,

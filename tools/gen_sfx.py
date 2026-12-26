@@ -612,30 +612,24 @@ def boss_hurt() -> Clip:
 
 
 def boss_defeat() -> Clip:
-    """The seal breaks: he cries out, his strength runs down a scale, he falls to his knees, then all the way."""
-    cry = band(pitch(rec("opengameart/roar-4", 0, 0.7, 0.35), 4, -3), 220)
-    scale = [
-        (0.14 + 0.115 * k, fall(pulse(slide(f, f * 0.97, 0.05, 0.13), 0.5), 0.07, 0.03), -9 - 0.4 * k)
-        for k, f in enumerate((880.0, 784.0, 659.3, 587.3, 523.3, 440.0, 392.0))
+    """As in an old arcade: small blasts all over him while his strength sinks, then the big one and two koto notes."""
+    rng = np.random.default_rng(8)
+    layers = [(0.0, hit(0), 0.0)]
+    for k in range(9):
+        at = 0.12 + 0.15 * k
+        crack = fall(static(slide(rng.uniform(5000, 10000), 1400, 0.05, 0.16), 80 + k), 0.05)
+        layers.append((at, crack[:, :: rng.choice((-1, 1))], -7 - rng.uniform(0, 3)))
+        layers.append((at, fall(triangle(slide(rng.uniform(300, 460), 90, 0.03, 0.14)), 0.05), -5))
+    sinking = slide(950, 150, 0.7, 1.35) * (1 + 0.03 * np.sin(2 * np.pi * 9 * np.arange(n(1.35)) / RATE))
+    layers += [
+        (0.15, ends(fall(pulse(sinking, 0.5), 0.9), 0.01, 0.2), -12),
+        (1.55, fall(static(slide(9000, 900, 0.15, 0.7), 95), 0.2, 0.03), -4),
+        (1.55, fall(triangle(slide(260, 45, 0.07, 0.5)), 0.16, 0.03), 0),
+        (1.55, note("taiko_45", 0.8, 0.4), -2),
+        (1.62, note("koto_69", 0.8, 0.5), -9),
+        (1.65, note("koto_76", 0.8, 0.5), -10),
     ]
-    floor = boost(rec("kenney/impactPlank_medium_0", 0, 0.45, 0.3), 400, 3000, 5)
-    puff = [fall(static(slide(9000, 1500, 0.08, dur), 60), dur / 3) for dur in (0.2, 0.4)]
-    return hall(
-        mix(
-            (0, hit(0), 0),
-            (0.02, cry, -5),
-            *scale,
-            (1.08, ends(fall(pulse(slide(330, 196, 0.2, 0.42), 0.5), 0.3), 0.01, 0.1), -15),
-            (0.95, floor, -4),
-            (0.95, note("taiko_52", 0.4, 0.3), -5),
-            (0.95, puff[0], -13),
-            (1.55, floor, -1),
-            (1.55, note("taiko_45", 0.8, 0.4), -1),
-            (1.55, puff[1], -10),
-            (1.57, note("koto_69", 0.8, 0.5), -8),
-            (1.6, note("koto_76", 0.8, 0.5), -9),
-        )
-    )
+    return hall(mix(*layers))
 
 
 def gate() -> Clip:
@@ -853,11 +847,15 @@ def deep() -> Clip:
     return place(below(70), tones + rise)
 
 
-WASH = 0.9  # how much the hiss of the water adds to the rush
+def pressure() -> Clip:
+    """The weight of the water in the ears: a dark, even rush that goes slowly round the head."""
+    t = np.arange(n(LOOP)) / RATE
+    round_ = np.stack([0.65 + 0.35 * np.sin(2 * np.pi * t / 6 + turn) for turn in (0.0, 1.8)], axis=1)
+    return hush(152, 40, 260, 0.52) + 0.36 * hush(153, 180, 540, 0.52) * round_
 
 
 def underwater() -> Clip:
-    """Head under water: the rush in the ears, bubbles close by, a soft hiss of water going round."""
+    """Head under water: the rush in the ears, a current that gurgles past, bubbles close by."""
     flow = band(rec("opengameart/water_flow-2", 0, 8.0, 2.0, 2.0), 90, 700)
     drift_by = [(0.0, pitch(flow, -7), 3, -0.3), (9.0, pitch(flow, -8), 3, 0.3), (17.0, pitch(flow, -7), 3, 0.0)]
     rise = [
@@ -867,9 +865,7 @@ def underwater() -> Clip:
             (12.7, 0.4, 1.3, -7, 0.7), (16.0, 3.0, 1.0, -3, -0.4), (20.6, 1.6, 1.1, -5, 0.0),
         )
     ]  # fmt: skip
-    t = np.arange(n(LOOP)) / RATE
-    round_ = np.stack([0.65 + 0.35 * np.sin(2 * np.pi * t / 6 + turn) for turn in (0.0, 1.8)], axis=1)
-    return place(below(110) + WASH * hush(152, 180, 900, 1.0) * round_, drift_by + rise)
+    return place(below(110), drift_by + rise) + 1.5 * pressure()
 
 
 # --- All of them ---------------------------------------------------------
@@ -918,7 +914,7 @@ AMBIENCES = {
     mars: -30.0,
     lagoon: -26.5,
     deep: -33.0,
-    underwater: -30.0,
+    underwater: -28.6,
 }
 
 
