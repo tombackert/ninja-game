@@ -18,6 +18,7 @@ Open work, ordered by return on investment: how much an item gives players and h
 - Watch about five people who do not know the game play levels 0, 41 and 1-3 without help; note where they stop, die or ask. The death log (`data/deaths/`) helps on the desktop, the browser build has none
 - Fix the three biggest obstacles found
 - Ease the levels where testers get stuck, starting with the early ones. Levels still unlock only by clearing the one before: opening the next level after several game overs was considered and rejected
+- **Take the chimney out of Cloud Gardens** (1-8 in the game, map 6): the climb of small blocks in the west, alternating left and right about 20 tiles up, from `chimney foot` to `west top` in the map's route. It is too complex for players who have only played eight levels. Give the level an easier way up there and bring the chimney back in one of the later worlds
 - Root Caves and Deep Labyrinth (levels 9-10) are re-cast; read the death log again after some play. Deep Labyrinth is still the harder of the two
 - Done when most new testers finish level 3 without help
 
