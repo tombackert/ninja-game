@@ -4,7 +4,11 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.7.3](docs/release-notes/v3.7.3.md) — 2026-12-26
+
 - **New line-ups on the Sky Islands:** Nine levels of the first world have their enemies, checkpoints, coins and ? blocks in new places. Fewer gunners shoot from afar, more enemies walk their ledges, and chasers and a star thrower wait in the later levels.
+
+[Full release notes](docs/release-notes/v3.7.3.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.3)
 
 ## [v3.7.2](docs/release-notes/v3.7.2.md) — 2026-12-26
 
