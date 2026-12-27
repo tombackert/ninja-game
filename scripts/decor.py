@@ -4,8 +4,8 @@ No map places decor. A `DecorPlan` works out, from the tiles alone, what
 each open ground tile carries, and everything that shows decor reads that
 one plan instead of deciding again:
 
-- **Trees** on grass, with ground at least three tiles wide under them and
-  room above; their crowns drop leaves.
+- **Trees** on grass (in the jungle: giants on its moss), with ground at least
+  three tiles wide under them and room above; their crowns drop leaves.
 - **Crystal groups** on rock ledges at least three tiles wide: on Mars, in
   the caves and on the deep-sea floor, glowing.
 - **Torches** on cave ledges, spaced apart and never where a crystal
@@ -35,17 +35,19 @@ from typing import Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
 import pygame
 
-from scripts import dressing
+from scripts import dressing, plants
 
 CHUNK = 16  # tiles per side of a plan chunk
 TS = 16  # tile size the plan's pixel positions assume
 REACH = 56  # the farthest a prop's picture reaches past its own tile (px)
+GIANT_REACH = 100  # ... in the jungle
 ROWS = 3  # rows up and down in which a tree or lantern looks for a neighbour that wants it more
 
 # Trees: on grass, in worlds with open sky
-TREE_WORLDS = ("sky", "desert", "mars")
+TREE_WORLDS = ("sky", "desert", "mars", "jungle")
 TREE_SHARE = 56  # share (of 256) of the possible spots that want a tree
 TREE_GAP = 9  # tiles at least between two trees on about the same height
+GIANT_SHARE = 130  # the same share in the jungle
 
 # Crystal groups: the ground they grow on, by world
 CRYSTAL_GROUND = {"mars": ("mars",), "cave": ("stone",), "deep": ("reef", "stone")}
@@ -68,7 +70,7 @@ TORCH_CLEAR = 7
 TORCH_LIGHT = (68, (255, 162, 68), 0.92, 0.30)
 
 # Stone lanterns
-LANTERN_WORLDS = ("sky", "desert")
+LANTERN_WORLDS = ("sky", "desert", "jungle")
 LANTERN_SHARE = 24
 LANTERN_GAP = 24
 LANTERN_LIGHT = (22, (255, 196, 120), 0.30, 0.05)  # a faint warm point: lanterns stand in daylight
@@ -180,11 +182,12 @@ class DecorPlan:
         self._bare = tilemap.is_bare if by_hand else None
         # big prop -> the ground kinds it stands on in this world (empty: none grow here)
         self._ground: Dict[str, Collection[str]] = {
-            "tree": ("grass",) if world in TREE_WORLDS else (),
+            "tree": ("jungle",) if world == "jungle" else ("grass",) if world in TREE_WORLDS else (),
             "crystal": CRYSTAL_GROUND.get(world, ()),
             "lantern": _physics_tiles() if world in LANTERN_WORLDS else (),
             "torch": ("stone",) if world in TORCH_WORLDS else (),
         }
+        self._reach = GIANT_REACH if world == "jungle" else REACH
         self._chunks: Dict[Tuple[int, int], List[Prop]] = {}
         self._foliage: Dict[Tuple[int, int], list] = {}
         # big prop -> tile -> how much it wants the prop (-1: it cannot stand there)
@@ -294,6 +297,8 @@ class DecorPlan:
         if kind is None or kind not in self._ground[prop]:
             return -1
         salt, share = _ODDS[prop]
+        if prop == "tree" and self.world == "jungle":
+            share = GIANT_SHARE
         h = dressing.dress_hash(x, y, salt)
         if h & 0xFF >= share or not self._fits(prop, kind, x, y):
             return -1
@@ -302,7 +307,7 @@ class DecorPlan:
     def _fits(self, prop: str, kind: str, x: int, y: int) -> bool:
         """The prop has room on ground tile (x, y)."""
         if prop == "tree":
-            return self._ledge(x, y, 3)
+            return self._ledge(x, y, min(g.rows for g in plants.GIANTS) if self.world == "jungle" else 3)
         if prop == "crystal":
             return self._ledge(x, y, 2, wet=self.world == "deep")
         if prop == "lantern":
@@ -385,9 +390,10 @@ class DecorPlan:
             self._chunks[key] = hit
         return hit
 
-    def props_in(self, x0: float, y0: float, x1: float, y1: float, reach: int = REACH) -> List[Prop]:
+    def props_in(self, x0: float, y0: float, x1: float, y1: float, reach: Optional[int] = None) -> List[Prop]:
         """Props whose picture overlaps the world-pixel box (x0, y0)-(x1, y1)."""
         span = CHUNK * TS
+        reach = self._reach if reach is None else reach
         out = []
         get_chunk = self.chunk
         for cy in range(int((y0 - reach) // span), int((y1 + reach) // span) + 1):
@@ -494,6 +500,8 @@ class DecorPlan:
         from scripts import living_decor as ld
 
         h = dressing.dress_hash(tx, ty, _SALT_TREE + 1)
+        if self.world == "jungle":
+            return self._giant(tx, ty, h)
         variant = (h >> 1) % ld.SAKURA
         if self.world == "sky" and (h >> 9) % 8 < 5:  # the sky islands are in blossom
             variant = ld.SAKURA
@@ -505,6 +513,21 @@ class DecorPlan:
         x, y = gx - ld.TREE_AX, gy - ld.TREE_AY
         leaves = (gx + lx, gy + ly, lw, lh)
         return Prop("tree", tx, ty, x, y, ld.TREE_W, ld.TREE_H, ("tree", variant, flip), leaves=leaves)
+
+    def _giant(self, tx: int, ty: int, h: int) -> Prop:
+        """One of the jungle's trees: the taller ones where there is room for them."""
+        room = [v for v, g in enumerate(plants.GIANTS) if self._ledge(tx, ty, g.rows)]
+        tall = [v for v in room if plants.GIANTS[v].rows > 5] or room
+        chances = [v for v in (tall if h & 7 else room) for _ in range(plants.GIANTS[v].share)]
+        variant = chances[(h >> 4) % len(chances)]
+        flip = bool(h & 8)
+        cell = plants.CELLS["giant"]
+        gx, gy = tx * TS + TS // 2, ty * TS
+        lx, ly, lw, lh = plants.GIANTS[variant].leaves
+        if flip:
+            lx = -(lx + lw)
+        x, y = gx - cell.ax, gy - cell.ay
+        return Prop("tree", tx, ty, x, y, cell.w, cell.h, ("tree", variant, flip), leaves=(gx + lx, gy + ly, lw, lh))
 
     def _crystal(self, tx: int, ty: int) -> Prop:
         from scripts import living_decor as ld
@@ -521,7 +544,7 @@ class DecorPlan:
         from scripts import living_decor as ld
 
         gx, gy = tx * TS + TS // 2, ty * TS
-        style = dressing.dress_hash(tx, ty, _SALT_LANTERN + 1) % ld.LANTERN_STYLES
+        style = dressing.dress_hash(tx, ty, _SALT_LANTERN + 1) % ld.LANTERN_STYLES if self.world != "jungle" else 0
         r, col, mul, add = LANTERN_LIGHT
         lx, ly = (gx + ld.CHOCHIN_LIGHT_DX, gy - 12.0) if style else (gx, gy - 11.0)
         light = (float(lx), ly, r, col, mul, add, _phase(tx, ty))
