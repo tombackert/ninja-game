@@ -2,6 +2,7 @@
 hazards (scripts/hazards.py): behavior, deaths by touch, the planner's view
 and the level builder's API."""
 
+import math
 import os
 
 import pygame
@@ -13,13 +14,14 @@ pygame.init()
 
 import scripts.collectableManager as cm_module  # noqa: E402
 from game import Game  # noqa: E402
-from scripts.ai.behaviors import TURRET_WINDUP, _cluster_clear  # noqa: E402
+from scripts.ai.behaviors import THROW_FLAT_VY, TURRET_WINDUP, _cluster_clear, throw_velocity  # noqa: E402
 from scripts.enemy_kinds import (  # noqa: E402
     GUNNER,
     JUMPER,
     KINDS,
     PATROL,
     SPAWNER_IDS,
+    THROWER,
     TURRET,
     kind_for_variant,
 )
@@ -33,12 +35,13 @@ from scripts.hazards import (  # noqa: E402
     HazardSystem,
     flame_state,
 )
-from scripts.safe_start import SAFE_HEIGHT, start_zones  # noqa: E402
-from scripts.settings import settings  # noqa: E402
+from scripts.safe_start import SAFE_HEIGHT, beside, in_safe_zone, safe_zones  # noqa: E402
+from scripts.settings import CAMERA_ZOOM_SIZES, settings  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import roster  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
+from tools.worlds.mapfile import MapLevel  # noqa: E402
 
 FLOOR = 20  # floor row of the test arenas
 
@@ -195,9 +198,23 @@ def test_a_bullet_fades_and_ends_at_its_kinds_range(game, kind):
     assert fresh.get_alpha() is None and 100 <= faded.get_alpha() < 200  # dimmed, but still to be seen
 
 
-def test_a_throwers_star_has_no_range(game):
-    assert KINDS["thrower"].max_range is None
-    assert fire_right(game, "thrower")["max_range"] is None
+def test_a_star_reaches_everybody_its_thrower_aims_at_and_ends_soon_after(game):
+    """It used to have no range: one that missed fell on across half the level."""
+    assert fire_right(game, "thrower")["max_range"] == THROWER.max_range
+    longest = 0.0
+    for dx in range(0, THROWER.sight_x, 4):
+        for dy in range(-THROWER.sight_y, THROWER.sight_y, 4):
+            for vy0 in (THROWER.throw_vy, THROW_FLAT_VY):
+                vel = throw_velocity(THROWER, dx, dy, vy_override=vy0) if THROWER.sees(dx, dy) else None
+                if vel is None:
+                    continue
+                (vx, vy), y, flown = vel, 0.0, 0.0
+                while y < dy or vy < 0:  # until it falls through the target's height
+                    vy += THROWER.throw_gravity
+                    y += vy
+                    flown += math.hypot(vx, vy)
+                longest = max(longest, flown)
+    assert longest < THROWER.max_range < longest + 24
 
 
 @pytest.mark.parametrize("kind", ["gunner", "turret"])
@@ -215,6 +232,20 @@ def test_a_bullet_reaches_a_player_at_the_edge_of_sight_and_no_further(game, kin
         while len(game.projectiles):
             hit += game.projectiles.update(game.tilemap, [p], [])["hits_player"]
         assert hit == hits
+
+
+REACHING = [kind for kind in KINDS.values() if kind.sight_x]  # the kinds that react to the player
+
+
+@pytest.mark.parametrize("kind", REACHING, ids=lambda kind: kind.name)
+def test_an_enemys_reach_is_an_ellipse_inside_the_closest_view(kind):
+    a, b = kind.sight_x, kind.sight_y
+    assert kind.sees(a - 1, 0) and kind.sees(0, b - 1) and kind.sees(1 - a, 0) and kind.sees(0, 1 - b)
+    assert not kind.sees(a, 0) and not kind.sees(0, b)
+    assert not kind.sees(a * 0.75, b * 0.75)  # the corner of the box around it
+    assert kind.sees(a * 0.75, b * 0.75, reach=1.1)
+    width, height = CAMERA_ZOOM_SIZES["closer"]
+    assert a <= width / 2 and b <= height / 2  # nobody attacks from outside the picture
 
 
 def test_unarmed_kinds_never_fire(game):
@@ -239,7 +270,7 @@ def test_patrol_walks_edge_to_edge_without_stopping(game):
 
 
 def test_turret_fires_on_a_fixed_beat(game):
-    e = enemy_at(game, 15, "turret")
+    e = enemy_at(game, 14, "turret")
     shots = []
     for frame in range(1, 400):
         before = len(list(game.projectiles))
@@ -435,7 +466,7 @@ def test_the_server_credits_the_stomper():
 
 def safe_start(g):
     """Make where the player stands (x tile 5) the level's start."""
-    g.safe_zones = start_zones(g.tilemap, [g.player.pos])
+    g.safe_zones = safe_zones(g.tilemap, [g.player.pos])
     return g.safe_zones[0]
 
 
@@ -507,12 +538,53 @@ def test_standing_at_the_start_of_any_level_is_safe(game):
         assert (p.lives, game.dead) == (lives, 0), f"level {level}"
 
 
-def test_the_server_keeps_every_spawn_safe():
+def test_standing_at_any_banner_or_flag_is_safe(game):
+    for level in list_levels():
+        game.load_level(level)
+        game.replay.ghost = None
+        p = game.player
+        for x, y in [cp.respawn for cp in game.checkpoints] + [flag.topleft for flag in game.flags]:
+            assert in_safe_zone(game, (x + 4, y + 8)), f"level {level}"
+            for e in game.enemies:
+                assert not in_safe_zone(game, e.rect().center), f"level {level}: {e.kind.name} at {e.pos}"
+            p.pos, p.velocity, p.air_time = [x + 4, y + 1], [0, 0], 0
+            lives = p.lives
+            for _ in range(300):  # (it is GameState that ends the level at the flag)
+                game.step()
+            assert (p.lives, game.dead) == (lives, 0), f"level {level} at {(x, y)}"
+
+
+def test_no_enemy_of_the_campaign_spawns_beside_a_banner_or_a_flag():
+    """Whoever reaches one is safe there."""
+    for level in list_levels():
+        ml = MapLevel.load(level)
+        enemies = [xy for xy, (type_, variant) in ml.objects.items() if type_ == "spawners" and variant != 0]
+        for goal in [*ml.checkpoint_tiles, ml.flag_tile]:
+            assert [xy for xy in enemies if beside(xy, goal)] == [], f"level {level}: beside {goal}"
+
+
+def test_the_builder_refuses_an_enemy_beside_the_banner_or_the_flag():
+    for goal in ("checkpoint", "flag"):
+        for x, fits in ((14, False), (15, True)):  # 4 and 5 tiles from it
+            lv = Level(9012, "stone")
+            lv.rect(0, 20, 30, 23)
+            lv.enemy(x, 19, "patrol")
+            getattr(lv, goal)(10, 19)
+            if fits:
+                lv._check_hazards()
+            else:
+                with pytest.raises(ValueError, match="beside the banner or flag"):
+                    lv._check_hazards()
+
+
+def test_the_server_keeps_every_spawn_banner_and_flag_safe():
     from scripts.network.headless_game import HeadlessGame
 
     hg = HeadlessGame(level=0)
     p = hg.add_player(1)
-    assert len(hg.safe_zones) == len(hg._spawn_points) and hg.safe_zones[0].collidepoint(p.rect().center)
+    assert len(hg.safe_zones) == len(hg._spawn_points) + len(hg.checkpoints) + len(hg.flags)
+    assert hg.safe_zones[0].collidepoint(p.rect().center)
+    assert all(in_safe_zone(hg, flag.center) for flag in hg.flags)
     e = Enemy(hg, tuple(p.pos), (8, 15), 999, kind="patrol")
     hg.enemies = [e]
     hg.collectables = {}

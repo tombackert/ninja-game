@@ -169,6 +169,7 @@ def build() -> Level:
     lv.wp(st + 7, SURF - 5, label="flag")
 
     # Cliff approach, sea stack & submerged ribcage bone-floor sentries (clear of vents in bays 3 & 8)
-    for ex, ey in ((-12, 23), (50, 69), (66, 69), (82, 69), (106, 69), (122, 69), (138, 69), (st + 3, SURF - 5)):
+    for ex, ey in ((-12, 23), (50, 69), (66, 69), (82, 69), (106, 69), (122, 69), (138, 69)):
         lv.enemy(ex, ey)
+    lv.enemy(184, SURF - 5, "chaser")  # on the reef over the geyser
     return lv

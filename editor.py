@@ -16,8 +16,10 @@ import warnings
 import pygame
 
 from scripts import editor_ui as ui
+from scripts.checkpoints import CHECKPOINT
 from scripts.enemy_kinds import BY_VARIANT
 from scripts.hazards import MOVING_PLATFORM, SAWBLADE, SPRING, MovingPlatform, Sawblade, _assemble_platform_surface
+from scripts.safe_start import SAFE_RADIUS, beside
 from scripts.settings import settings
 from scripts.tilemap import Tilemap
 from scripts.utils import load_image, load_images
@@ -442,9 +444,33 @@ class Editor:
         old = self.tilemap.tilemap.get(key)
         if old is not None and old["type"] == group and old["variant"] == variant:
             return
+        if self.unsafe(pos):
+            return
         self._stroke_edit()
         self.tilemap.tilemap[key] = {"type": group, "variant": variant, "pos": [pos[0], pos[1]]}
         self.view.invalidate_tiles([pos])
+
+    def unsafe(self, pos: tuple) -> bool:
+        """True (and says so) if the brush would put an enemy beside a checkpoint
+        or a flag, or one of these beside an enemy: they are safe places
+        (scripts/safe_start.py)."""
+        group = self.tile_group
+        if group == "spawners" and self.tile_variant != 0:
+            tiles = [(t, TS) for t in self.tilemap.tilemap.values()] + [(t, 1) for t in self.tilemap.offgrid_tiles]
+            goals = [
+                (int(t["pos"][0] * k // TS), int(t["pos"][1] * k // TS) + (t["type"] == CHECKPOINT))
+                for t, k in tiles
+                if t["type"] in (CHECKPOINT, "flag")
+            ]
+            bad = any(beside(pos, goal) for goal in goals)
+        elif group in (CHECKPOINT, "flag"):
+            goal = (pos[0], pos[1] + (group == CHECKPOINT))
+            bad = any(beside((x // TS, y // TS), goal) for (x, y), variant in self.spawners() if variant != 0)
+        else:
+            return False
+        if bad:
+            self.flash(f"No enemy within {SAFE_RADIUS} tiles of a checkpoint or flag", ui.ERR)
+        return bad
 
     def erase_tile(self, pos: tuple, world: tuple | None = None) -> None:
         if self.tile_group == "water":
@@ -485,6 +511,8 @@ class Editor:
         if self.tile_group in MOVERS or self.tile_group == SPRING:
             # the game reads moving elements from the grid only
             self.set_tile((int(world[0] // TS), int(world[1] // TS)))
+            return
+        if self.unsafe((int(world[0] // TS), int(world[1] // TS))):
             return
         tile = {"type": self.tile_group, "variant": self.tile_variant, "pos": [world[0], world[1]]}
         self._stroke_edit()
