@@ -2,6 +2,7 @@
 
 import json
 import os
+from types import SimpleNamespace
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
@@ -38,6 +39,22 @@ def test_every_hint_text_fits_on_screen_and_names_known_actions():
         panel = hints.render_hint(text)
         assert panel.get_width() <= BASE_W - 32, key
         assert panel.get_height() <= 60, key
+
+
+def test_island_hop_sends_a_new_player_the_easy_way_around():
+    """The flag of level 1 is in sight on the left, but the climb straight to it
+    is the hardest move of the first levels. The way for a new player leads right."""
+    with open("data/maps/1.json", encoding="utf-8") as f:
+        tilemap = SimpleNamespace(tile_size=16, hints=json.load(f)["map_data"]["hints"])
+
+    def hint_at(x, y):
+        return hints.active_hint(tilemap, SimpleNamespace(rect=lambda: pygame.Rect(x * 16, y * 16, 8, 15)))
+
+    for x in range(8, 14):  # all over the start island, its lower ledge included
+        assert hint_at(x, 7 if x == 8 else 6) == "hint.around"
+    assert hint_at(20, 9) == "hint.gunner"
+    assert hint_at(32, 7) == "hint.climb"  # between the pillars, where a jump is not enough
+    assert hint_at(31, 1) is None  # up on the pillar
 
 
 def test_hints_fade_in_and_out_one_at_a_time():

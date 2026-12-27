@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **The right way in Island Hop:** The third level shows its flag right at the start, and its hint sent you straight at it, up the hardest climb of the first levels. Now it points to the way around, which is much easier. The climb is still there if you want it.
+
 ## [v3.7.6](docs/release-notes/v3.7.6.md) — 2026-12-27
 
 - **A tidy Armory:** One look tells you what is yours, what it costs and what it does. The list shows a price, a level or a check mark and nothing else, every item says in one plain sentence what it is good for, and a button only offers what you can do right now. "Focus" and "In pool" are gone: you make a weapon and a piece of gear your favorite, and it turns up most often in the ? blocks. All prices are the same as before.
