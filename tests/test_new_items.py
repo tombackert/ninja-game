@@ -417,7 +417,6 @@ def test_every_skin_has_a_title_and_description():
         info = CollectableManager.SKIN_INFO[name]
         assert info.title.startswith(name) or name == "Default"
         assert info.description
-        assert CollectableManager.display_name(name) == info.title
 
 
 def test_owned_skin_is_not_sold_twice(game):
@@ -440,15 +439,13 @@ def test_won_skins_are_not_for_sale_and_stay_hidden_until_won(game, monkeypatch)
     monkeypatch.setattr(armory.cm, "save_collectables", lambda: None)
     for skin in won:
         setattr(armory.cm, skin.attr, 0)
-    _, for_sale = armory._category_progress("skins")
     assert armory.items_of("skins") == [d.name for d in SKIN_DEFS if not d.won]
-    for total, skin in enumerate(won, for_sale + 1):
+    for skin in won:
         index = CollectableManager.SKINS.index(skin.name)
         assert armory.cm.buy_collectable(skin.name) == "not purchaseable"
         assert owned_skin(armory.cm, index) == 0
         setattr(armory.cm, skin.attr, 1)
         assert armory.items_of("skins")[-1] == skin.name
-        assert armory._category_progress("skins")[1] == total
         assert owned_skin(armory.cm, index) == index
     assert armory.cm.coins == 100_000
 

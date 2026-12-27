@@ -123,45 +123,94 @@ def test_wheel_moves_the_selection_without_wrapping(monkeypatch):
     assert menu.list_widget.selected_index == 0
 
 
+@pytest.fixture
+def armory(monkeypatch):
+    """An Armory with nothing bought and no coins, that saves nothing."""
+    state = ArmoryState()
+    monkeypatch.setattr(state.settings, "flush", lambda *a, **k: None)
+    monkeypatch.setattr(state.cm, "save_collectables", lambda *a, **k: None)
+    for slot in ("selected_weapon", "selected_gear", "selected_skin"):
+        monkeypatch.setattr(state.settings, slot, 0)
+    for counter in ("coins", *state.cm._COUNTERS):
+        setattr(state.cm, counter, 0)
+    state.cm.upgrades = {}
+    state.open_category("weapons")
+    return state
+
+
 @pytest.mark.parametrize("category", ["weapons", "gear", "skins"])
-def test_armory_shows_every_description_in_full(category, monkeypatch):
-    """Down to the line over the buttons there is room for more than the longest text today."""
-    armory = ArmoryState(category)
-    monkeypatch.setattr(armory.cm, "get_level", lambda name: 1)  # with the lines on its upgrades
-    lines = [f"line {i}" for i in range(4)]
-    monkeypatch.setattr("scripts.skin_preview.wrap_text", lambda font, text, width: lines)
-    drawn, dividers = [], []
+@pytest.mark.parametrize("coins", [0, 100_000])
+def test_armory_shows_every_text_in_full_and_none_over_another(armory, category, coins, monkeypatch):
+    draw = UI.draw_text_with_outline
+    drawn = []
 
-    def record(surface, font, text, x, y, *_args, **_kwargs):
-        drawn.append((text, y))
+    def record(surface, font, text, *args, **kwargs):
+        drawn.append((text, draw(surface, font, text, *args, **kwargs).inflate(-8, -8)))
 
-    monkeypatch.setattr(UI, "draw_text_with_outline", record)
-    monkeypatch.setattr("scripts.menu_theme.draw_divider", lambda s, x0, x1, y: dividers.append(y))
-    for i, name in enumerate(armory.items_of(category)):
-        armory.item_widget.selected_index = i
+    monkeypatch.setattr(UI, "draw_text_with_outline", staticmethod(record))
+
+    def check():
         drawn.clear()
-        dividers.clear()
         _rendered(armory)
-        rows = [y for text, y in drawn if text in lines]
-        assert len(rows) == len(lines), name
-        assert max(rows) + 13 <= max(dividers), name
+        rects = [rect for _, rect in drawn]
+        clash = [(drawn[i][0], drawn[j][0]) for i, r in enumerate(rects) for j in r.collidelistall(rects) if i < j]
+        assert clash == []
+        assert not any(text.endswith("..") for text, _ in drawn)
+        for button in armory._buttons.values():
+            assert all(button.contains(rect) for rect in rects if button.colliderect(rect))
+        assert armory._describe(name)[1] in " ".join(text for text, _ in drawn)
+
+    armory.cm.coins = coins
+    armory.open_category(category)
+    for name in armory.items:
+        armory.item_widget.select(armory.items.index(name))
+        check()  # for sale
+        item = armory.cm.get_item_def(name)
+        if item is not None:
+            setattr(armory.cm, item.attr, 1)
+        for level in (1, 2, 3):
+            armory.cm.upgrades[name] = level
+            check()  # owned
+            if armory.is_equippable(name):
+                armory._equip(name)
+                check()  # chosen
 
 
-def test_armory_tabs_switch_categories_and_back_leaves():
-    armory = _rendered(ArmoryState())
+def test_armory_tabs_switch_categories_and_back_leaves(armory):
+    _rendered(armory)
     sm = _manager_with(armory)
     assert armory.category == "weapons"
-    # Click the Skins tab pill at the top
-    skins_tab = next(rect for cat, rect in armory._tab_rects if cat == "skins")
-    sm.handle(_click(skins_tab.center))
+    sm.handle(_click(armory._buttons["skins"].center))
     armory.update(0.0)
     assert armory.category == "skins"
     _rendered(armory)
     assert armory.pointer_widgets() == (armory.item_widget,)
-    sm.handle([_move(_row(armory.item_widget, 1))])
-    assert armory.item_widget.selected_index == 1
     sm.handle(_click(armory.back.rect.center))
     assert armory.request_back
+
+
+def test_the_way_to_a_button_leaves_the_armory_item_selected(armory):
+    armory.cm.coins = 1000
+    armory.item_widget.select(armory.items.index("Gun"))
+    _rendered(armory)
+    sm = _manager_with(armory)
+    sword = _row(armory.item_widget, armory.items.index("Sword"))
+    sm.handle([_move(sword)])  # crossed on the way from the gun to the button
+    armory.update(0.0)
+    assert armory.selected() == "Gun"
+
+    button = armory._buttons["primary"].center
+    sm.handle([_down(button), _up(sword)])  # let go beside the button
+    armory.update(0.0)
+    assert armory.cm.coins == 1000
+    sm.handle(_click(button))
+    armory.update(0.0)
+    assert armory.cm.gun == 1 and armory.is_equipped("Gun")
+
+    sm.handle(_click(sword))  # a click in the list selects and buys nothing
+    armory.update(0.0)
+    assert armory.selected() == "Sword"
+    assert armory.cm.sword == 0
 
 
 def test_options_click_steps_value_forward_and_right_click_back():
@@ -295,82 +344,67 @@ def test_friends_back_cancels_adding_first():
     assert friends.request_back
 
 
-def test_armory_buys_and_immediately_equips_in_one_place(monkeypatch):
-    armory = ArmoryState()
-    monkeypatch.setattr(armory.settings, "flush", lambda *a, **k: None)
-    monkeypatch.setattr(armory.cm, "save_collectables", lambda *a, **k: None)
-    orig_skin = armory.settings.selected_skin
-    try:
-        armory.cm.coins = 100000
-        armory.cm.kitsune = 0
-        for category, sample in (("weapons", "Rifle"), ("gear", "Moon Boots"), ("skins", "Kitsune")):
-            armory.open_category(category)
-            assert sample in armory.items
-            _rendered(armory)
-        armory.item_widget.select(armory.items.index("Kitsune"))
+def _enter(armory, times=1):
+    for _ in range(times):
         armory.handle_actions(["menu_select"])
         armory.update(0.0)
-        assert armory.cm.kitsune == 1
-        assert armory.settings.selected_skin == armory.cm.SKINS.index("Kitsune")
-        armory.handle_actions(["menu_back"])
-        assert armory.request_back
-    finally:
-        armory.settings.selected_skin = orig_skin
 
 
-def test_armory_equips_owned_and_tops_up_stackables(monkeypatch):
-    armory = ArmoryState()
-    monkeypatch.setattr(armory.settings, "flush", lambda *a, **k: None)
-    monkeypatch.setattr(armory.cm, "save_collectables", lambda *a, **k: None)
-    orig_skin, orig_gear = armory.settings.selected_skin, armory.settings.selected_gear
-    try:
-        armory.cm.coins = 5000
-        armory.cm.gold_ninja = 1
-        armory.open_category("skins")
-        armory.item_widget.select(armory.items.index("Shogun"))
-        armory.handle_actions(["menu_select"])
-        armory.update(0.0)
-        assert armory.settings.selected_skin == armory.cm.SKINS.index("Shogun")
+def test_armory_buys_and_immediately_equips_in_one_place(armory):
+    armory.cm.coins = 100000
+    for category, sample in (("weapons", "Rifle"), ("gear", "Moon Boots"), ("skins", "Kitsune")):
+        armory.open_category(category)
+        armory.item_widget.select(armory.items.index(sample))
+        _enter(armory)
+        assert armory.owned(sample) and armory.is_equipped(sample)
+    assert armory.settings.selected_skin == armory.cm.SKINS.index("Kitsune")
+    armory.handle_actions(["menu_back"])
+    assert armory.request_back
 
-        # Upgradeable gear (Shield): unlock+focus on first Enter; a second Enter
-        # MUST NOT accidentally buy an upgrade — only explicit U / Upgrade CTA does!
-        armory.cm.shield = 0
-        armory.cm.upgrades.pop("Shield", None)
-        armory.open_category("gear")
-        armory.item_widget.select(armory.items.index("Shield"))
-        armory.handle_actions(["menu_select"])
-        armory.update(0.0)
-        assert armory.cm.shield == 1
-        assert armory.cm.get_level("Shield") == 1
-        assert armory.settings.selected_gear == armory.cm.GEAR.index("Shield")
 
-        # Second Enter does NOT accidentally upgrade
-        armory.handle_actions(["menu_select"])
-        armory.update(0.0)
-        assert armory.cm.get_level("Shield") == 1
+def test_armory_says_how_many_coins_are_missing(armory, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(
+        UI, "draw_text_with_outline", lambda *args, **kwargs: drawn.append(kwargs.get("text") or args[2])
+    )
+    armory.cm.coins = 100
+    armory.item_widget.select(armory.items.index("Sword"))
+    _enter(armory)
+    assert armory.cm.coins == 100 and not armory.owned("Sword")
+    _rendered(armory)
+    assert f"{armory.cm.ITEMS['Sword'] - 100} coins to go" in drawn
 
-        # Left-list click/activate does NOT buy or upgrade either
-        armory.pointer_activate(armory.item_widget, 1)
-        armory.update(0.0)
-        assert armory.cm.get_level("Shield") == 1
+    armory.cm.sword = 1
+    armory.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_u)])
+    armory.update(0.0)
+    assert armory.cm.coins == 100 and armory.cm.get_level("Sword") == 1
+    assert armory.message == f"{armory.cm.upgrade_price('Sword') - 100} coins to go"
 
-        # Explicit U key upgrades cleanly to Lv 2
-        armory.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_u)])
-        armory.update(0.0)
-        assert armory.cm.get_level("Shield") == 2
 
-        # Stackable consumable (Start Pass): each Enter buys +1 pass
-        armory.cm.start_token = 0
-        armory.item_widget.select(armory.items.index("Start Pass"))
-        armory.handle_actions(["menu_select"])
-        armory.update(0.0)
-        assert armory.cm.start_token == 1
-        armory.handle_actions(["menu_select"])
-        armory.update(0.0)
-        assert armory.cm.start_token == 2
-    finally:
-        armory.settings.selected_skin = orig_skin
-        armory.settings.selected_gear = orig_gear
+def test_armory_equips_owned_and_tops_up_stackables(armory):
+    armory.cm.coins = 5000
+    armory.cm.gold_ninja = 1
+    armory.open_category("skins")
+    armory.item_widget.select(armory.items.index("Shogun"))
+    _enter(armory)
+    assert armory.settings.selected_skin == armory.cm.SKINS.index("Shogun")
+
+    # The first Enter buys and chooses the Shield, more of them spend nothing:
+    # an upgrade has its own key and button
+    armory.open_category("gear")
+    armory.item_widget.select(armory.items.index("Shield"))
+    _enter(armory, times=3)
+    assert armory.cm.shield == 1
+    assert armory.cm.get_level("Shield") == 1
+    assert armory.settings.selected_gear == armory.cm.GEAR.index("Shield")
+    armory.handle([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_u)])
+    armory.update(0.0)
+    assert armory.cm.get_level("Shield") == 2
+
+    # Stackable consumable (Start Pass): each Enter buys +1 pass
+    armory.item_widget.select(armory.items.index("Start Pass"))
+    _enter(armory, times=2)
+    assert armory.cm.start_token == 2
 
 
 def test_levels_chapter_tabs_and_medals():

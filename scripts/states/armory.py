@@ -15,14 +15,17 @@ from scripts.ui_widgets import BackButton, ScrollableListWidget
 
 
 class ArmoryState(State):
-    """Unified Armory / Shop screen combining Store & Accessories in one place.
+    """Everything there is to buy, own and choose, in three tabs.
 
-    Top category tabs (Weapons / Gear / Skins) let players browse, buy, and
-    immediately equip items without bouncing between two separate menus:
-    - Unowned item + ENTER -> Buy & automatically Equip
-    - Owned item + ENTER   -> Equip immediately
-    - Stackable item (Ammo, Ninja Stars, Shield) -> Buy more with ENTER (when
-      already equipped / supply) or B (anytime) or by clicking the Buy button.
+    Left stand the names: a price on what is for sale, the level of what can
+    be upgraded, and one check mark on what is chosen (the favorite weapon and
+    gear, the skin the ninja wears). Right is the selected item in action, a
+    line on what it does, and the one or two things to do with it now:
+    - for sale: ENTER buys and chooses it
+    - owned: ENTER chooses it, U upgrades it
+    - Start Pass: every ENTER buys one more
+    Nothing happens on a click in the list but the selection, so no coin is
+    ever spent by looking around.
     """
 
     living_backdrop = True
@@ -31,9 +34,15 @@ class ArmoryState(State):
 
     CATEGORIES = ("weapons", "gear", "skins")
     VISIBLE_ROWS = 8
-    ROW_SPACING = 48
-    ICON_SIZE = 34
+    ROW_SPACING = 54
     SHAKE = 16
+    BUTTON_H = 44
+    # What a player reads where the item's own name says little: (category, item) -> strings.json
+    LABELS = {
+        ("weapons", "Default"): "armory.no_weapon",
+        ("gear", "None"): "armory.no_gear",
+        ("skins", "Default"): "armory.default_skin",
+    }
 
     def __init__(self, initial_category: str = "weapons") -> None:
         from scripts.collectableManager import CollectableManager
@@ -53,6 +62,7 @@ class ArmoryState(State):
         self.preview = SkinPreview()
         self._scene = None
         self._icons: dict = {}
+        self._lines: dict = {}
 
         self.category: str = initial_category if initial_category in self.CATEGORIES else "weapons"
         self.items: list[str] = []
@@ -68,16 +78,16 @@ class ArmoryState(State):
         self._coin_flash = 0
         self._shake = 0
         self._bar_y: float | None = None
-        self._tab_rects: list[tuple[str, pygame.Rect]] = []
-        self._hovered_tab: str | None = None
-        self._primary_rect: pygame.Rect | None = None
-        self._buy_more_rect: pygame.Rect | None = None
-        self._hovered_cta: str | None = None
+        # What the last render drew to click on: "primary", "upgrade" or a category
+        self._buttons: dict[str, pygame.Rect] = {}
+        self._hovered: str | None = None
+        self._pressed: str | None = None
+        self._hovered_row: int | None = None
+        self._pointed_row = 0  # the row a click started on
 
         self.back: BackButton = BackButton()
         self.request_back = False
         self.enter = False
-        self._buy_more_requested = False
         self._upgrade_requested = False
 
         self.open_category(self.category)
@@ -91,38 +101,34 @@ class ArmoryState(State):
         }[category]
 
     def items_of(self, category: str) -> list[str]:
-        """All focusable items in the category, plus Start Pass in Gear."""
+        """All items of the category, plus the Start Pass in Gear."""
         names = list(self.cm.list_shown_skins() if category == "skins" else self._slots(category)[0])
-        if category == "gear" and "Start Pass" not in names:
+        if category == "gear":
             names.append("Start Pass")
         return names
 
+    def label(self, name: str) -> str:
+        """What the player reads for an item of the open category."""
+        key = self.LABELS.get((self.category, name))
+        return self.loc.translate(key) if key else name
+
     def is_equippable(self, name: str, category: str | None = None) -> bool:
-        cat = category or self.category
-        return name in self._slots(cat)[0]
-
-    def stackable(self, name: str) -> bool:
-        return self.cm.is_stackable(name)
-
-    def upgradeable(self, name: str) -> bool:
-        return self.cm.upgrade_price(name) is not None
+        return name in self._slots(category or self.category)[0]
 
     def owned(self, name: str) -> bool:
         return self.cm.get_amount(name) > 0
 
     def equipped(self, category: str | None = None) -> str:
-        cat = category or self.category
-        names, attr = self._slots(cat)
+        names, attr = self._slots(category or self.category)
         idx = getattr(self.settings, attr)
         return names[idx] if 0 <= idx < len(names) else names[0]
 
     def is_equipped(self, name: str, category: str | None = None) -> bool:
-        return self.is_equippable(name, category) and name == self.equipped(category)
+        return self.is_equippable(name, category) and self.owned(name) and name == self.equipped(category)
 
-    def _category_progress(self, category: str) -> tuple[int, int]:
-        """(owned_count, total_count) of permanent/equippable items in `category`."""
-        names = [n for n in self.items_of(category) if n not in ("Default", "None", "Start Pass")]
-        return sum(1 for n in names if self.owned(n)), len(names)
+    def selected(self) -> str | None:
+        index = self.item_widget.selected_index
+        return self.items[index] if 0 <= index < len(self.items) else None
 
     def open_category(self, category: str) -> None:
         if category not in self.CATEGORIES:
@@ -130,12 +136,14 @@ class ArmoryState(State):
         self.category = category
         self.items = self.items_of(category)
         self.item_widget.set_options(self.items)
-        # Focus the currently equipped item in this category
+        # Start on what is chosen in this category
         eq = self.equipped(category)
         if eq in self.items:
             self.item_widget.select(self.items.index(eq))
         self._bar_y = None
         self._shake = 0
+        self._hovered_row = None
+        self.message = None
 
     def _step_category(self, step: int) -> None:
         idx = self.CATEGORIES.index(self.category)
@@ -148,120 +156,85 @@ class ArmoryState(State):
 
     def _equip(self, name: str) -> None:
         names, attr = self._slots(self.category)
-        if name in names:
-            setattr(self.settings, attr, names.index(name))
-            self.settings._dirty = True
-            self.settings.flush()
+        setattr(self.settings, attr, names.index(name))
+        self.settings._dirty = True
+        self.settings.flush()
 
-    def _buy(self, name: str, auto_equip: bool = False) -> None:
-        from scripts.menu_theme import SUCCESS_GREEN, WARN_RED
+    def _refuse(self) -> None:
+        """Not enough coins."""
+        self._coin_flash = 20
+        self._shake = self.SHAKE
 
-        title = self.cm.display_name(name)
-        price = self.cm.ITEMS.get(name, 0)
+    def _buy(self, name: str) -> None:
         result = self.cm.buy_collectable(name)
         if result == "success":
-            if auto_equip and self.is_equippable(name):
-                self._equip(name)
-                self.say(self.loc.translate("armory.bought_equipped", title), 2.0, SUCCESS_GREEN)
-            else:
-                self.say(self.loc.translate("store.buy_success", title, price), 1.8, SUCCESS_GREEN)
-        elif result == "not enough coins":
-            self._coin_flash = 20
-            self._shake = self.SHAKE
-            short = max(0, price - self.cm.coins)
-            self.say(f"{self.loc.translate('store.not_enough')} (-${short})", 1.8, WARN_RED)
-        elif result == "already owned":
             if self.is_equippable(name):
                 self._equip(name)
-                self.say(self.loc.translate("accessories.equipped", title), 1.4, SUCCESS_GREEN)
-            else:
-                self.say(self.loc.translate("store.already_owned", title), 1.4, WARN_RED)
-        else:
-            self.say(result, 1.5, WARN_RED)
+            bought = "armory.joined" if self.category == "skins" else "armory.bought"
+            self.say(self.loc.translate(bought, self.label(name)))
+        elif result == "not enough coins":
+            self._refuse()  # how many are missing stands over the button
 
     def _upgrade(self, name: str) -> None:
-        from scripts.menu_theme import READY_CYAN, SUCCESS_GREEN, WARN_RED
+        from scripts.menu_theme import WARN_RED
 
-        title = self.cm.display_name(name)
         cost = self.cm.upgrade_price(name)
         result = self.cm.upgrade_item(name)
         if result == "success":
-            lv = self.cm.get_level(name)
-            self.say(self.loc.translate("armory.upgraded", title, lv), 2.0, SUCCESS_GREEN)
-        elif result == "not enough coins":
-            self._coin_flash = 20
-            self._shake = self.SHAKE
-            short = max(0, (cost or 0) - self.cm.coins)
-            self.say(f"{self.loc.translate('store.not_enough')} (-${short})", 1.8, WARN_RED)
-        elif result == "max level":
-            self.say(self.loc.translate("armory.max_level", title), 1.4, READY_CYAN)
-        else:
-            self.say(result, 1.5, WARN_RED)
+            self.say(self.loc.translate("armory.upgraded", self.label(name), self.cm.get_level(name)))
+        elif result == "not enough coins" and cost is not None:
+            self._refuse()
+            self.say(self.loc.translate("armory.to_go", f"{cost - self.cm.coins:,}"), color=WARN_RED)
 
     def activate(self, name: str) -> None:
-        """Primary action: unlock & focus, focus, or buy stackable (never auto-upgrades)."""
-        from scripts.menu_theme import READY_CYAN, SUCCESS_GREEN
-
-        title = self.cm.display_name(name)
-        if not self.is_equippable(name):
-            # Consumable (Start Pass)
-            self._buy(name, auto_equip=False)
-            return
-
-        if not self.owned(name):
-            # Unlock into Item-Block pool AND set as Focus in one step
-            self._buy(name, auto_equip=True)
-            return
-
-        if not self.is_equipped(name):
+        """ENTER: buy it, or choose it. An upgrade has its own button, so a second ENTER never spends coins."""
+        if not self.is_equippable(name) or not self.owned(name):
+            self._buy(name)
+        elif not self.is_equipped(name):
             self._equip(name)
-            self.say(self.loc.translate("accessories.equipped", title), 1.4, SUCCESS_GREEN)
-            return
-
-        # Already focused: never auto-spend on Enter (upgrades use the dedicated Upgrade button / U)
-        self.say(self.loc.translate("armory.already_equipped", title), 1.2, READY_CYAN)
 
     # State hooks ---------------------------------------------------
     def pointer_widgets(self):
         return (self.item_widget,)
 
+    def pointer_select(self, widget: ScrollableListWidget, index: int) -> None:
+        """Pointing at a row does not select it yet: on its way to the buttons
+        the pointer crosses other rows, and the item must not change under it."""
+        self._pointed_row = index
+
     def pointer_activate(self, widget: ScrollableListWidget, button: int) -> None:
-        """Left list clicks only select/inspect an item; actions live on the right detail panel."""
-        return
+        """A click in the list only selects; what costs coins has its button on the right."""
+        widget.select(self._pointed_row)
+
+    def _button_at(self, pos) -> str | None:
+        return next((what for what, rect in self._buttons.items() if rect.collidepoint(pos)), None)
 
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
-            if e.type == pygame.KEYDOWN and e.key == pygame.K_b:
-                self._buy_more_requested = True
-            elif e.type == pygame.KEYDOWN and e.key == pygame.K_u:
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_u:
                 self._upgrade_requested = True
-            elif e.type == pygame.MOUSEMOTION:
-                self._hovered_tab = next((cat for cat, r in self._tab_rects if r.collidepoint(e.pos)), None)
-                if self._primary_rect is not None and self._primary_rect.collidepoint(e.pos):
-                    self._hovered_cta = "primary"
-                elif self._buy_more_rect is not None and self._buy_more_rect.collidepoint(e.pos):
-                    self._hovered_cta = "buy_more"
-                else:
-                    self._hovered_cta = None
+            elif e.type == pygame.MOUSEMOTION and not getattr(e, "touch", False):
+                self._hovered = self._button_at(e.pos)
+                self._hovered_row = self.item_widget.index_at(e.pos)
             elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                for cat, r in self._tab_rects:
-                    if r.collidepoint(e.pos):
-                        ui_sound("menu_move")
-                        self.open_category(cat)
-                        return
-                if self._primary_rect is not None and self._primary_rect.collidepoint(e.pos):
-                    ui_sound("menu_select")
+                self._pressed = self._button_at(e.pos)
+            elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+                pressed, self._pressed = self._pressed, None
+                if pressed is None or pressed != self._button_at(e.pos):
+                    continue
+                if pressed in self.CATEGORIES:
+                    ui_sound("menu_move")
+                    self.open_category(pressed)
+                    return
+                ui_sound("menu_select")
+                if pressed == "upgrade":
+                    self._upgrade_requested = True
+                else:
                     self.enter = True
-                elif self._buy_more_rect is not None and self._buy_more_rect.collidepoint(e.pos):
-                    ui_sound("menu_select")
-                    if self.items and 0 <= self.item_widget.selected_index < len(self.items):
-                        sel = self.items[self.item_widget.selected_index]
-                        if self.upgradeable(sel):
-                            self._upgrade_requested = True
-                        else:
-                            self._buy_more_requested = True
 
     def handle_actions(self, actions: Sequence[str]) -> None:
+        if actions:
+            self._hovered_row = None  # the keys took over
         for a in actions:
             if a == "menu_up":
                 self.item_widget.move_up()
@@ -280,22 +253,14 @@ class ArmoryState(State):
 
     def update(self, dt: float) -> None:
         self.preview.update(dt)
-        if self.enter:
-            self.enter = False
-            if self.items and 0 <= self.item_widget.selected_index < len(self.items):
-                self.activate(self.items[self.item_widget.selected_index])
-        if self._buy_more_requested:
-            self._buy_more_requested = False
-            if self.items and 0 <= self.item_widget.selected_index < len(self.items):
-                name = self.items[self.item_widget.selected_index]
-                if self.stackable(name):
-                    self._buy(name, auto_equip=False)
-        if self._upgrade_requested:
-            self._upgrade_requested = False
-            if self.items and 0 <= self.item_widget.selected_index < len(self.items):
-                name = self.items[self.item_widget.selected_index]
-                if self.cm.get_level(name) > 0:
-                    self._upgrade(name)
+        enter, self.enter = self.enter, False
+        upgrade, self._upgrade_requested = self._upgrade_requested, False
+        name = self.selected()
+        if name is not None:
+            if enter:
+                self.activate(name)
+            if upgrade:
+                self._upgrade(name)
         if self._coin_flash > 0:
             self._coin_flash -= 1
         if self._shake > 0:
@@ -306,554 +271,402 @@ class ArmoryState(State):
                 self.message = None
 
     # Rendering -----------------------------------------------------
-    def _icon(self, name: str) -> pygame.Surface | None:
+    def _icon(self, name: str) -> pygame.Surface:
+        """The picture beside an item's name: the skin, the weapon, or the ninja itself with neither."""
         from scripts.collectableManager import ITEM_ICONS
         from scripts.item_fx import image
         from scripts.skin_preview import _load_frames
 
         fine = bool(self.settings.hd_graphics)
-        key = (name, self.settings.selected_skin if name == "Default" else 0, fine)
-        if key in self._icons:
-            return self._icons[key]
-        img = None
-        skin = self.cm.SKIN_INFO.get(name)
-        if name == "Default" and skin is None:
-            skin = self.cm.SKIN_INFO.get(self.cm.SKINS[self.settings.selected_skin])
-        if skin is not None:
-            img = _load_frames(skin.path, "idle")[0]
-        elif name in ITEM_ICONS:
-            img = image(ITEM_ICONS[name])
-        if img is not None:
-            scale = max(1, min(2, self.ICON_SIZE // max(1, max(img.get_size()))))
-            size = (img.get_width() * scale, img.get_height() * scale)
-            img = hd.twin(img) if fine and scale == hd.DENSITY else pygame.transform.scale(img, size)
-        self._icons[key] = img
-        return img
+        skin = name if self.category == "skins" else (self.equipped("skins") if name in ("Default", "None") else None)
+        key = (skin or name, fine)
+        if key not in self._icons:
+            img = _load_frames(self.cm.SKIN_INFO[skin].path, "idle")[0] if skin else image(ITEM_ICONS[name])
+            self._icons[key] = self._enlarged(img, fine)
+        return self._icons[key]
 
-    def render(self, surface: pygame.Surface) -> None:
+    @staticmethod
+    def _enlarged(img: pygame.Surface, fine: bool) -> pygame.Surface:
+        return hd.twin(img) if fine else pygame.transform.scale_by(img, hd.DENSITY)
+
+    def _wrapped(self, font: pygame.font.Font, text: str, width: int) -> list[str]:
+        """`text` in as few lines as fit into `width`, all about as long: no last word on its own."""
+        from scripts.skin_preview import wrap_text
+
+        key = (text, font.get_height(), width)
+        if key not in self._lines:
+            lines = wrap_text(font, text, width)
+            for narrower in range(width, width // 2, -12):
+                if len(tighter := wrap_text(font, text, narrower)) > len(lines):
+                    break
+                lines = tighter
+            self._lines[key] = lines
+        return self._lines[key]
+
+    def _draw_level(self, surface: pygame.Surface, center: tuple[int, int], level: int, pip: tuple[int, int]) -> None:
+        """The upgrade level as filled pips."""
+        from scripts.collectableManager import MAX_UPGRADE_LEVEL
+        from scripts.menu_theme import COIN_GOLD, READY_CYAN
+
+        w, h = pip
+        gap = max(3, w // 4)
+        x = center[0] - (MAX_UPGRADE_LEVEL * (w + gap) - gap) // 2
+        full = COIN_GOLD if level >= MAX_UPGRADE_LEVEL else READY_CYAN
+        for i in range(MAX_UPGRADE_LEVEL):
+            rect = pygame.Rect(x + i * (w + gap), center[1] - h // 2, w, h)
+            gpu_renderer.draw_rect(surface, full if i < level else (58, 72, 96), rect, border_radius=1)
+
+    def _draw_price(self, surface: pygame.Surface, size: int, price: int, left: int, y: int, color) -> None:
+        from scripts.menu_theme import pixel_coin_icon
+
+        coin = pixel_coin_icon(size)
+        if coin is not None:
+            surface.blit(coin, coin.get_rect(midleft=(left, y)))
+            left += coin.get_width() + size // 3
+        font = self._ui.get_font(size)
+        self._ui.draw_text_with_outline(
+            surface, font, f"{price:,}", left, y - font.get_height() // 2 - 1, color, scale=2 if size > 14 else 1
+        )
+
+    def _price_width(self, size: int, price: int) -> int:
+        from scripts.menu_theme import pixel_coin_icon
+
+        coin = pixel_coin_icon(size)
+        return self._ui.get_font(size).size(f"{price:,}")[0] + (coin.get_width() + size // 3 if coin is not None else 0)
+
+    def _draw_button(
+        self, surface: pygame.Surface, what: str, rect: pygame.Rect, prompt: str, text: str, price: int | None = None
+    ) -> None:
+        """A button: the key that presses it, what it does and what that costs. Quiet if the coins do not suffice."""
+        from scripts.input_devices import DEVICES
         from scripts.menu_theme import (
-            ACCENT_RIM,
             BAR_ACCENT,
             COIN_GOLD,
-            PANEL_BG_DEEP,
             PILL_ACTIVE_BG,
             PILL_BG,
-            PILL_GOLD_BG,
-            PILL_SUCCESS_BG,
-            PILL_WARN_BG,
             READY_CYAN,
-            SUCCESS_GREEN,
             TEXT_MUTED,
             TEXT_PRIMARY,
-            WARN_RED,
-            draw_card,
-            draw_coin_pill,
-            draw_divider,
             draw_pill,
-            draw_progress_bar,
-            draw_selection_bar,
-            glide,
-            pixel_check_icon,
-            pixel_lock_icon,
-            truncate_text,
         )
+
+        self._buttons[what] = rect
+        ready = price is None or self.cm.coins >= price
+        bg = PILL_ACTIVE_BG if ready else PILL_BG
+        rim = (*BAR_ACCENT, 240) if self._hovered == what else ((*READY_CYAN, 200) if ready else (*TEXT_MUTED, 90))
+        draw_pill(surface, rect, bg=bg, border=rim, radius=5)
+
+        UI = self._ui
+        font, key_font = UI.get_font(16), UI.get_font(12)
+        key = "" if DEVICES.touch else self.loc.translate(prompt)
+        gap = 14
+        widths = [key_font.size(key)[0] if key else 0, font.size(text)[0], self._price_width(16, price) if price else 0]
+        x = rect.centerx - (sum(widths) + gap * (sum(map(bool, widths)) - 1)) // 2
+        if key:
+            UI.draw_text_with_outline(
+                surface,
+                key_font,
+                key,
+                x,
+                rect.centery - key_font.get_height() // 2,
+                READY_CYAN if ready else TEXT_MUTED,
+                scale=1,
+            )
+            x += widths[0] + gap
+        color = TEXT_PRIMARY if ready else TEXT_MUTED
+        UI.draw_text_with_outline(surface, font, text, x, rect.centery - font.get_height() // 2 - 1, color, scale=2)
+        if price:
+            self._draw_price(surface, 16, price, x + widths[1] + gap, rect.centery, COIN_GOLD if ready else TEXT_MUTED)
+
+    def render(self, surface: pygame.Surface) -> None:
+        from scripts.menu_theme import BAR_ACCENT, PILL_ACTIVE_BG, TEXT_MUTED, TEXT_PRIMARY, draw_coin_pill, draw_pill
 
         UI = self._ui
         W, H = surface.get_size()
         UI.render_menu_bg(surface, self.display, self.bg)
+        self._buttons = {}
 
         pad_x = max(16, min(28, W // 40))
-
-        # --- Top Header: Title + Coin Pill ---
         UI.draw_text_with_outline(
             surface, UI.get_font(34), self.loc.translate("armory.title"), pad_x, 18, TEXT_PRIMARY, scale=3
         )
         draw_coin_pill(surface, self.cm.coins, W - pad_x, 18, align="right", highlight=self._coin_flash > 0)
 
-        # --- Category Tab Strip + Current Loadout Summary ---
-        tab_y = 68
-        tab_h = 34
-        tab_gap = 10
-        tab_w = max(140, min(214, (W - pad_x * 2) // 5))
-        tab_font = UI.get_font(14)
-        self._tab_rects = []
-        for ti, cat in enumerate(self.CATEGORIES):
-            tx = pad_x + ti * (tab_w + tab_gap)
-            rect = pygame.Rect(tx, tab_y, tab_w, tab_h)
-            self._tab_rects.append((cat, rect))
+        # Tabs: only the open one is a shape
+        tab_font = UI.get_font(16)
+        tab_w = max(120, min(170, (W - pad_x * 2) // 5))
+        tab = pygame.Rect(pad_x, 68, tab_w, 34)
+        for cat in self.CATEGORIES:
             active = cat == self.category
-            hovered = cat == self._hovered_tab
-            owned_c, total_c = self._category_progress(cat)
-            label = f"{self.loc.translate(f'accessories.{cat}')}  {owned_c}/{total_c}"
-            bg = PILL_ACTIVE_BG if active else (PILL_BG if hovered else PANEL_BG_DEEP)
-            border = (*BAR_ACCENT, 240) if active else ((*READY_CYAN, 200) if hovered else ACCENT_RIM)
-            draw_pill(surface, rect, bg=bg, border=border, radius=4)
+            if active:
+                draw_pill(surface, tab, bg=PILL_ACTIVE_BG, border=(*BAR_ACCENT, 240), radius=4)
+            color = TEXT_PRIMARY if active or self._hovered == cat else TEXT_MUTED
             UI.draw_text_with_outline(
-                surface,
-                tab_font,
-                label,
-                rect.centerx,
-                rect.centery,
-                TEXT_PRIMARY if (active or hovered) else TEXT_MUTED,
-                center=True,
-                scale=2,
+                surface, tab_font, self.loc.translate(f"armory.{cat}"), *tab.center, color, center=True, scale=2
             )
+            self._buttons[cat] = tab
+            tab = tab.move(tab_w + 10, 0)
 
-        # Compact Loadout summary pill on the right of the tab bar
-        tabs_right = pad_x + len(self.CATEGORIES) * (tab_w + tab_gap)
-        loadout_avail = W - pad_x - tabs_right - 8
-        if loadout_avail >= 260:
-            lo_rect = pygame.Rect(W - pad_x - min(540, loadout_avail), tab_y, min(540, loadout_avail), tab_h)
-            draw_pill(surface, lo_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4)
-            passes = self.cm.get_amount("Start Pass")
-            lo_txt = f"FOCUS: {self.equipped('weapons')} / {self.equipped('gear')}   SKIN: {self.equipped('skins')}"
-            if passes:
-                lo_txt += f"   PASS: x{passes}"
-            # As large as fits
-            lo_font = next((f for f in map(UI.get_font, (12, 11)) if f.size(lo_txt)[0] <= lo_rect.w - 20), None)
-            lo_font = lo_font or UI.get_font(10)
-            lo_txt = truncate_text(lo_font, lo_txt, lo_rect.w - 20)
-            UI.draw_text_with_outline(
-                surface, lo_font, lo_txt, lo_rect.centerx, lo_rect.centery, TEXT_MUTED, center=True, scale=1
-            )
-
-        # --- Two-Column Card Body ---
-        body_top = tab_y + tab_h + 14
-        body_bottom = max(body_top + 120, H - 56)
-        body_h = body_bottom - body_top
+        body = pygame.Rect(pad_x, 116, W - pad_x * 2, max(120, H - 56 - 116))
         col_gap = 18
-        left_w = max(250, min(580, round((W - pad_x * 2 - col_gap) * 0.46)))
-        right_w = max(220, W - pad_x * 2 - col_gap - left_w)
-        left_card = pygame.Rect(pad_x, body_top, left_w, body_h)
-        right_card = pygame.Rect(left_card.right + col_gap, body_top, right_w, body_h)
+        left_w = max(250, min(560, round((body.w - col_gap) * 0.45)))
+        self._render_list(surface, pygame.Rect(body.left, body.top, left_w, body.h))
+        left = body.left + left_w + col_gap
+        name = self.selected()
+        if name is not None:
+            self._render_detail(surface, pygame.Rect(left, body.top, body.right - left, body.h), name)
 
-        draw_card(surface, left_card)
-        draw_card(surface, right_card)
-
-        # --- Left Card: Category Progress + Item List ---
-        owned_c, total_c = self._category_progress(self.category)
-        cat_title = self.loc.translate(f"accessories.{self.category}")
-        hdr_font = UI.get_font(16)
-        UI.draw_text_with_outline(
-            surface, hdr_font, cat_title, left_card.left + 18, left_card.top + 14, READY_CYAN, scale=2
-        )
-        prog_str = self.loc.translate("store.owned_count", owned_c, total_c)
-        pw = hdr_font.size(prog_str)[0]
-        UI.draw_text_with_outline(
-            surface, hdr_font, prog_str, left_card.right - 18 - pw, left_card.top + 14, TEXT_MUTED, scale=2
-        )
-        draw_progress_bar(
-            surface,
-            pygame.Rect(left_card.left + 18, left_card.top + 38, left_card.w - 36, 7),
-            owned_c / max(1, total_c),
-            fill_color=COIN_GOLD if owned_c == total_c and total_c > 0 else READY_CYAN,
-        )
-        draw_divider(surface, left_card.left + 16, left_card.right - 16, left_card.top + 54)
-
-        list_top = left_card.top + 66
-        avail_h = max(self.ROW_SPACING, left_card.bottom - 18 - list_top)
-        widget = self.item_widget
-        widget.visible_rows = max(1, min(self.VISIBLE_ROWS, avail_h // self.ROW_SPACING))
-        widget._ensure_visible()
-
-        # Gliding selection bar
-        local_sel = widget.visible_selected_local_index()
-        if 0 <= local_sel < widget.visible_rows and self.items:
-            target_y = list_top + local_sel * self.ROW_SPACING + self.ROW_SPACING // 2
-            self._bar_y = glide(self._bar_y, target_y)
-            bar_r = pygame.Rect(left_card.left + 14, 0, left_card.w - 28, self.ROW_SPACING - 6)
-            bar_r.centery = round(self._bar_y)
-            draw_selection_bar(surface, bar_r)
-
-        font = UI.get_font(widget.font_size)
-        badge_font = UI.get_font(12)
-        widget.clear_hit_rects()
-        for i in range(widget.visible_rows):
-            idx = widget._scroll_offset + i
-            if idx >= len(self.items):
-                break
-            name = self.items[idx]
-            ry = list_top + i * self.ROW_SPACING + self.ROW_SPACING // 2
-            owned = self.owned(name)
-            equipped = self.is_equipped(name)
-            selected = idx == widget.selected_index
-
-            # 1. Crisp pixel status icon
-            if equipped:
-                st_ic = pixel_check_icon(READY_CYAN, 2)
-            elif owned:
-                st_ic = pixel_check_icon(SUCCESS_GREEN, 2)
-            else:
-                st_ic = pixel_lock_icon(True, 2)
-            surface.blit(st_ic, st_ic.get_rect(center=(left_card.left + 28, ry)))
-
-            # 2. Item sprite
-            sprite = self._icon(name)
-            if sprite is not None:
-                if not owned:
-                    sprite = sprite.copy()
-                    sprite.set_alpha(135)
-                bob = -2 if selected and int(self.preview.ticks // 15) % 2 else 0
-                surface.blit(sprite, sprite.get_rect(center=(left_card.left + 64, ry + bob)))
-
-            # 3. Right status / price / upgrade level badge pill
-            price = self.cm.ITEMS.get(name, 0)
-            amt = self.cm.get_amount(name)
-            lv = self.cm.get_level(name)
-            if equipped:
-                if lv > 0:
-                    lv_tag = "MAX" if lv >= 3 else f"LV{lv}"
-                    b_txt = f"{self.loc.translate('armory.equipped_badge')} {lv_tag}"
-                else:
-                    b_txt = self.loc.translate("armory.equipped_badge")
-                b_bg, b_border, b_col = PILL_SUCCESS_BG, (*READY_CYAN, 220), READY_CYAN
-            elif owned and not self.stackable(name):
-                b_txt = ("MAX" if lv >= 3 else f"LV {lv}/3") if lv > 0 else self.loc.translate("armory.owned_badge")
-                b_bg, b_border, b_col = PILL_BG, (*SUCCESS_GREEN, 175), SUCCESS_GREEN
-            elif self.stackable(name) and owned:
-                b_txt = f"x{amt}  ${price}"
-                can_buy = self.cm.coins >= price
-                b_bg = PILL_GOLD_BG if can_buy else PILL_BG
-                b_border = (*COIN_GOLD, 200) if can_buy else (92, 108, 128, 160)
-                b_col = COIN_GOLD if can_buy else TEXT_MUTED
-            else:
-                b_txt = f"${price}"
-                can_buy = self.cm.coins >= price
-                b_bg = PILL_GOLD_BG if can_buy else PILL_WARN_BG
-                b_border = (*COIN_GOLD, 210) if can_buy else (*WARN_RED, 160)
-                b_col = COIN_GOLD if can_buy else WARN_RED
-
-            bw = badge_font.size(b_txt)[0] + 16
-            bh = 24
-            badge_r = pygame.Rect(left_card.right - 18 - bw, ry - bh // 2, bw, bh)
-            draw_pill(surface, badge_r, bg=b_bg, border=b_border, radius=3, outer_border=False)
-            UI.draw_text_with_outline(
-                surface, badge_font, b_txt, badge_r.centerx, badge_r.centery, b_col, center=True, scale=1
-            )
-
-            # 4. Item label
-            name_x = left_card.left + 90
-            max_nw = max(60, badge_r.left - 10 - name_x)
-            name_txt = truncate_text(font, name, max_nw)
-            name_col = UI.SELECTOR_COLOR if selected else (TEXT_PRIMARY if owned else TEXT_MUTED)
-            UI.draw_text_with_outline(surface, font, name_txt, name_x, ry - font.get_height() // 2, name_col, scale=2)
-
-            row_hit = pygame.Rect(left_card.left + 14, ry - self.ROW_SPACING // 2, left_card.w - 28, self.ROW_SPACING)
-            widget.record_row(idx, row_hit, pad_x=0)
-
-        # --- Right Card: Live Showcase Stage + Details + Action Buttons ---
-        self._primary_rect = None
-        self._buy_more_rect = None
-        if self.items and 0 <= widget.selected_index < len(self.items):
-            self._render_detail_card(surface, right_card, self.items[widget.selected_index])
-
-        # --- Footer ---
         self.back.render(surface)
         hint = self.loc.translate("armory.hint")
-        h_font = UI.get_font(14)
-        UI.draw_text_with_outline(surface, h_font, hint, W - pad_x - h_font.size(hint)[0], H - 36, TEXT_MUTED, scale=2)
+        font = UI.get_font(14)
+        UI.draw_text_with_outline(surface, font, hint, W - pad_x - font.size(hint)[0], H - 36, TEXT_MUTED, scale=2)
 
-    def _render_detail_card(self, surface: pygame.Surface, card: pygame.Rect, name: str) -> None:
+    def _render_list(self, surface: pygame.Surface, card: pygame.Rect) -> None:
+        """The items of the open tab, and where the selected one turns up in a level."""
+        from scripts.item_blocks import POOL_GEAR, POOL_WEAPONS
+        from scripts.menu_theme import (
+            COIN_GOLD,
+            READY_CYAN,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_card,
+            draw_selection_bar,
+            glide,
+            pixel_check_icon,
+            truncate_text,
+        )
+
+        UI = self._ui
+        draw_card(surface, card)
+        widget = self.item_widget
+        top = card.top + 28
+        widget.visible_rows = max(1, min(self.VISIBLE_ROWS, (card.h - 56) // self.ROW_SPACING))
+        widget._ensure_visible()
+
+        def row_rect(local: int) -> pygame.Rect:
+            return pygame.Rect(card.left + 14, top + local * self.ROW_SPACING, card.w - 28, self.ROW_SPACING)
+
+        local_sel = widget.visible_selected_local_index()
+        if 0 <= local_sel < widget.visible_rows and self.items:
+            self._bar_y = glide(self._bar_y, row_rect(local_sel).centery)
+            bar = row_rect(0).inflate(0, -6)
+            bar.centery = round(self._bar_y)
+            draw_selection_bar(surface, bar)
+
+        font = UI.get_font(widget.font_size)
+        amount_font = UI.get_font(15)
+        widget.clear_hit_rects()
+        for i, name in enumerate(widget.visible_options()):
+            idx = widget._scroll_offset + i
+            row = row_rect(i)
+            y = row.centery
+            owned = self.owned(name)
+            selected = idx == widget.selected_index
+            widget.record_row(idx, row, pad_x=0)
+            if idx == self._hovered_row and not selected:
+                draw_selection_bar(surface, row.inflate(0, -6), alpha=24, edge_w=0)
+
+            icon = self._icon(name)
+            bob = -2 if selected and int(self.preview.ticks // 15) % 2 else 0
+            surface.blit(icon, icon.get_rect(center=(row.left + 42, y + bob)))
+
+            # One thing on the right: the price, the level, or how many there are
+            right = row.right - 14
+            price = self.cm.ITEMS.get(name, 0)
+            level = self.cm.get_level(name)
+            if not self.is_equippable(name) and owned:
+                amount = f"x{self.cm.get_amount(name)}"
+                right -= amount_font.size(amount)[0]
+                UI.draw_text_with_outline(
+                    surface, amount_font, amount, right, y - amount_font.get_height() // 2, TEXT_PRIMARY, scale=1
+                )
+            elif not owned:
+                right -= self._price_width(15, price)
+                self._draw_price(surface, 15, price, right, y, COIN_GOLD if self.cm.coins >= price else TEXT_MUTED)
+            elif level > 0:
+                right -= 45
+                self._draw_level(surface, (right + 22, y), level, (12, 6))
+            if self.is_equipped(name):
+                check = pixel_check_icon(READY_CYAN, 2)
+                right = (right if level > 0 else right + 14) - 14 - check.get_width()
+                surface.blit(check, check.get_rect(midleft=(right, y)))
+
+            x = row.left + 80
+            if selected:
+                color = UI.SELECTOR_COLOR
+            else:
+                color = TEXT_PRIMARY if owned else TEXT_MUTED
+            text = truncate_text(font, self.label(name), max(60, right - 12 - x))
+            UI.draw_text_with_outline(surface, font, text, x, y - font.get_height() // 2, color, scale=2)
+
+        more_font = UI.get_font(12)
+        last = widget._scroll_offset + widget.visible_rows
+        for more, text, y in (
+            (widget._scroll_offset > 0, "^ more", top - 11),
+            (last < len(self.items), "v more", row_rect(widget.visible_rows).top + 11),
+        ):
+            if more:
+                UI.draw_text_with_outline(surface, more_font, text, card.centerx, y, TEXT_MUTED, center=True, scale=1)
+
+        from_blocks = (*POOL_WEAPONS, *POOL_GEAR, "Default", "None")
+        if (
+            self.category != "skins"
+            and self.selected() in from_blocks
+            and card.bottom - row_rect(len(self.items)).top >= 84
+        ):
+            self._render_block_note(surface, pygame.Rect(card.left + 14, card.bottom - 84, card.w - 28, 64))
+
+    def _render_block_note(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
+        """A ? block, and that weapons and gear come out of it."""
+        from scripts.item_fx import image
+        from scripts.menu_theme import TEXT_MUTED
+
+        fine = bool(self.settings.hd_graphics)
+        key = ("? block", fine)
+        if key not in self._icons:
+            self._icons[key] = self._enlarged(image("tiles/item_block/0.png"), fine)
+        block = self._icons[key]
+        surface.blit(block, block.get_rect(center=(rect.left + 42, rect.centery)))
+        font = self._ui.get_font(13)
+        lines = self._wrapped(font, self.loc.translate("armory.blocks"), rect.w - 94)
+        y = rect.centery - len(lines) * 10
+        for line in lines:
+            self._ui.draw_text_with_outline(surface, font, line, rect.left + 80, y, TEXT_MUTED, scale=1)
+            y += 20
+
+    def _describe(self, name: str) -> tuple[str, str]:
+        """(small line under the name, what it does or who it is)"""
         from scripts.collectableManager import ITEM_DESCRIPTIONS
+
+        skin = self.cm.SKIN_INFO.get(name) if self.category == "skins" else None
+        if skin is not None:
+            epithet = skin.title.partition(" (")[2].rstrip(")")
+            return ("" if name == "Default" else epithet), skin.description
+        if name == "Start Pass":
+            # As Game._apply_start_pass: the charm is worn anyway
+            taken = [self.equipped("weapons"), self.equipped("gear")]
+            taken = [n for n in taken if n not in ("Default", "None", "Lucky Charm") and self.owned(n)]
+            if taken:
+                return "", self.loc.translate("armory.pass_brings", self.loc.translate("armory.and").join(taken))
+        return "", ITEM_DESCRIPTIONS.get(name, "")
+
+    def _render_detail(self, surface: pygame.Surface, card: pygame.Rect, name: str) -> None:
+        """The selected item in action, what it does, and what to do with it."""
+        from scripts.collectableManager import UPGRADE_PERKS
         from scripts.item_showcase import scene_for
         from scripts.menu_theme import (
-            ACCENT,
-            BAR_ACCENT,
-            COIN_GOLD,
-            PILL_ACTIVE_BG,
-            PILL_GOLD_BG,
-            PILL_SUCCESS_BG,
-            PILL_WARN_BG,
             READY_CYAN,
-            SUCCESS_GREEN,
             TEXT_MUTED,
             TEXT_PRIMARY,
             WARN_RED,
-            draw_divider,
+            draw_card,
             draw_media_frame,
-            draw_pill,
+            pixel_check_icon,
         )
-        from scripts.skin_preview import STAGE, wrap_text
+        from scripts.skin_preview import STAGE
 
         UI = self._ui
-        owned = self.owned(name)
-        equipped = self.is_equipped(name)
-        stack = self.stackable(name)
-        price = self.cm.ITEMS.get(name, 0)
-        can_buy = self.cm.coins >= price
+        draw_card(surface, card)
 
-        # Stage fitted cleanly inside top of right card
-        max_sw = max(96, card.w - 40)
-        max_sh = max(56, min(260, round(card.h * 0.48)))
-        scale = max(1, min(max_sw // STAGE[0], max_sh // STAGE[1]))
-        sw, sh = STAGE[0] * scale, STAGE[1] * scale
-        sx = card.centerx - sw // 2
-        sy = card.top + 18
-        if self._shake:
-            sx += round(math.sin(self._shake * 1.9) * 8 * self._shake / self.SHAKE)
-        stage_rect = pygame.Rect(sx, sy, sw, sh)
-        frame_col = READY_CYAN if equipped else (BAR_ACCENT if owned else ACCENT)
-        draw_media_frame(surface, stage_rect, border_color=frame_col)
+        def line(text: str, size: int, y: int, color) -> None:
+            font = UI.get_font(size)
+            UI.draw_text_with_outline(
+                surface, font, text, card.centerx, y, color, center=True, scale=2 if size > 14 else 1
+            )
 
-        skin = self.cm.SKIN_INFO.get(name)
+        # The stage
+        scale = max(1, min((card.w - 48) // STAGE[0], round(card.h * 0.52) // STAGE[1]))
+        stage = pygame.Rect(0, card.top + 24, STAGE[0] * scale, STAGE[1] * scale)
+        stage.centerx = card.centerx
+        draw_media_frame(surface, stage)
+        skin = self.cm.SKIN_INFO.get(name) if self.category == "skins" else None
         if skin is not None:
             self.preview.set_skin(skin.path)
-            title, text, scene = skin.title, skin.description, None
+            self._scene = None
         else:
             self.preview.set_skin(self.cm.SKIN_PATHS[self.settings.selected_skin], showcase=False)
-            title, text = name, ITEM_DESCRIPTIONS.get(name, "")
             if self._scene is None or self._scene.name != name:
                 self._scene = scene_for(name)
                 self.preview.ticks = 0.0
-            scene = self._scene
-        self.preview.render_stage(surface, stage_rect, scene=scene)
+        self.preview.render_stage(surface, stage, scene=self._scene)
 
-        # Title + stock / upgrade level pips
-        from scripts.collectableManager import MAX_UPGRADE_LEVEL, UPGRADE_PERKS
+        # Its name and one or two lines about it
+        y = stage.bottom + 32
+        line(self.label(name), 24, y, TEXT_PRIMARY)
+        y += 28
+        epithet, text = self._describe(name)
+        if epithet:
+            line(epithet, 14, y, TEXT_MUTED)
+            y += 24
+        for row in self._wrapped(UI.get_font(14), text, card.w - 56):
+            line(row, 14, y, TEXT_MUTED)
+            y += 20
 
-        y = stage_rect.bottom + 20
-        UI.draw_text_with_outline(surface, UI.get_font(22), title, card.centerx, y, TEXT_PRIMARY, center=True, scale=2)
-        y += 24
-
-        lv = self.cm.get_level(name)
-        up_cost = self.cm.upgrade_price(name)
-        can_upgrade = up_cost is not None and self.cm.coins >= up_cost
-
-        if stack:
-            idef = self.cm.get_item_def(name)
-            inc = idef.increment if idef else 1
-            stock_txt = f"{self.loc.translate('armory.in_stock', self.cm.get_amount(name))}   (+{inc} for ${price})"
-            UI.draw_text_with_outline(
-                surface, UI.get_font(14), stock_txt, card.centerx, y, READY_CYAN, center=True, scale=2
-            )
-            y += 22
-        elif name in UPGRADE_PERKS:
-            perks = UPGRADE_PERKS[name]
-            # Visual 3-pip level indicator + clear current/next summary
-            pip_w, pip_h, pip_gap = 22, 6, 6
-            total_pw = MAX_UPGRADE_LEVEL * pip_w + (MAX_UPGRADE_LEVEL - 1) * pip_gap
-            px0 = card.centerx - total_pw // 2
-            for p_i in range(MAX_UPGRADE_LEVEL):
-                pr = pygame.Rect(px0 + p_i * (pip_w + pip_gap), y, pip_w, pip_h)
-                filled = p_i < lv
-                fill_col = COIN_GOLD if lv >= MAX_UPGRADE_LEVEL else (READY_CYAN if filled else (46, 58, 78))
-                gpu_renderer.draw_rect(surface, fill_col, pr, border_radius=2)
-                gpu_renderer.draw_rect(surface, (14, 18, 28), pr, width=1, border_radius=2)
-            y += 14
-            if lv > 0:
-                tier_txt = f"Level {lv}/{MAX_UPGRADE_LEVEL}: {perks[lv - 1]}"
-                UI.draw_text_with_outline(
-                    surface, UI.get_font(13), tier_txt, card.centerx, y, READY_CYAN, center=True, scale=1
-                )
-                y += 18
-                if lv < MAX_UPGRADE_LEVEL:
-                    next_txt = f"Next (Lv {lv + 1}): {perks[lv]}"
-                    UI.draw_text_with_outline(
-                        surface, UI.get_font(12), next_txt, card.centerx, y, COIN_GOLD, center=True, scale=1
-                    )
-                    y += 18
-            else:
-                tier_txt = f"Lv 1: {perks[0]}"
-                UI.draw_text_with_outline(
-                    surface, UI.get_font(13), tier_txt, card.centerx, y, READY_CYAN, center=True, scale=1
-                )
-                y += 18
-
-        # Description
-        desc_font = UI.get_font(13)
-        rows = max(2, (card.bottom - 104 - y) // 18)  # down to the buttons
-        for line in wrap_text(desc_font, text, card.w - 48)[:rows]:
-            UI.draw_text_with_outline(surface, desc_font, line, card.centerx, y, TEXT_MUTED, center=True, scale=1)
-            y += 18
-
-        y = max(y + 6, card.bottom - 104)
-        draw_divider(surface, card.left + 20, card.right - 20, y)
-        y += 12
-
-        # Action CTA Pill(s) — dedicated buttons, never overloaded onto a double-click!
-        inner_w = card.w - 40
-        cta_h = 40
-        idef = self.cm.get_item_def(name)
-        inc = idef.increment if idef else 1
-
-        if not self.is_equippable(name):
-            # Stackable consumable (Start Pass)
-            rect = pygame.Rect(card.left + 20, y, inner_w, cta_h)
-            self._primary_rect = rect
-            bg = PILL_GOLD_BG if can_buy else PILL_WARN_BG
-            border = (
-                (*BAR_ACCENT, 240)
-                if self._hovered_cta == "primary"
-                else ((*COIN_GOLD, 220) if can_buy else (*WARN_RED, 180))
-            )
-            draw_pill(surface, rect, bg=bg, border=border, radius=5)
-            lbl = self.loc.translate("armory.buy_more", inc, price)
-            UI.draw_text_with_outline(
-                surface,
-                UI.get_font(18),
-                lbl,
-                rect.centerx,
-                rect.centery,
-                COIN_GOLD if can_buy else WARN_RED,
-                center=True,
-                scale=2,
-            )
-        elif not owned:
-            # Unlock into Item-Block pool & Focus
-            rect = pygame.Rect(card.left + 20, y, inner_w, cta_h)
-            self._primary_rect = rect
-            bg = PILL_GOLD_BG if can_buy else PILL_WARN_BG
-            border = (
-                (*BAR_ACCENT, 240)
-                if self._hovered_cta == "primary"
-                else ((*COIN_GOLD, 220) if can_buy else (*WARN_RED, 180))
-            )
-            draw_pill(surface, rect, bg=bg, border=border, radius=5)
-            lbl = (
-                self.loc.translate("armory.buy_equip", price)
-                if can_buy
-                else f"Need ${price}  (${price - self.cm.coins} short)"
-            )
-            UI.draw_text_with_outline(
-                surface,
-                UI.get_font(18),
-                lbl,
-                rect.centerx,
-                rect.centery,
-                COIN_GOLD if can_buy else WARN_RED,
-                center=True,
-                scale=2,
-            )
-        elif not equipped:
-            if up_cost is not None:
-                # Split buttons: [ENTER Set Focus] + [U Upgrade Lv N ($cost)]
-                half_w = (inner_w - 10) // 2
-                r1 = pygame.Rect(card.left + 20, y, half_w, cta_h)
-                r2 = pygame.Rect(r1.right + 10, y, inner_w - half_w - 10, cta_h)
-                self._primary_rect = r1
-                self._buy_more_rect = r2
-                draw_pill(
-                    surface,
-                    r1,
-                    bg=PILL_ACTIVE_BG,
-                    border=(*BAR_ACCENT, 240) if self._hovered_cta == "primary" else (*READY_CYAN, 210),
-                    radius=5,
-                )
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(15),
-                    self.loc.translate("armory.equip"),
-                    r1.centerx,
-                    r1.centery,
-                    TEXT_PRIMARY,
-                    center=True,
-                    scale=2,
-                )
-                draw_pill(
-                    surface,
-                    r2,
-                    bg=PILL_GOLD_BG if can_upgrade else PILL_WARN_BG,
-                    border=(
-                        (*BAR_ACCENT, 240)
-                        if self._hovered_cta == "buy_more"
-                        else ((*COIN_GOLD, 210) if can_upgrade else (*WARN_RED, 170))
-                    ),
-                    radius=5,
-                )
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(14),
-                    self.loc.translate("armory.upgrade_btn", lv + 1, up_cost),
-                    r2.centerx,
-                    r2.centery,
-                    COIN_GOLD if can_upgrade else WARN_RED,
-                    center=True,
-                    scale=2,
-                )
-            else:
-                rect = pygame.Rect(card.left + 20, y, inner_w, cta_h)
-                self._primary_rect = rect
-                draw_pill(
-                    surface,
-                    rect,
-                    bg=PILL_ACTIVE_BG,
-                    border=(*BAR_ACCENT, 240) if self._hovered_cta == "primary" else (*READY_CYAN, 215),
-                    radius=5,
-                )
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(18),
-                    self.loc.translate("armory.equip"),
-                    rect.centerx,
-                    rect.centery,
-                    TEXT_PRIMARY,
-                    center=True,
-                    scale=2,
-                )
+        # What to do with it
+        buttons = pygame.Rect(card.left + 24, card.bottom - 24 - self.BUTTON_H, card.w - 48, self.BUTTON_H)
+        if self._shake:
+            buttons.x += round(math.sin(self._shake * 1.9) * 6 * self._shake / self.SHAKE)
+        owned = self.owned(name)
+        price = self.cm.ITEMS.get(name, 0)
+        level = self.cm.get_level(name)
+        upgrade = self.cm.upgrade_price(name)
+        note_y = buttons.top - 22  # the line right above the buttons
+        if not self.is_equippable(name) or not owned:
+            self._draw_button(surface, "primary", buttons, "armory.key", self.loc.translate("armory.buy"), price)
+            if self.cm.coins < price:
+                color = WARN_RED if self._coin_flash else TEXT_MUTED
+                line(self.loc.translate("armory.to_go", f"{price - self.cm.coins:,}"), 13, note_y, color)
+            elif not self.is_equippable(name):
+                line(self.loc.translate("armory.in_stock", self.cm.get_amount(name)), 13, note_y, TEXT_MUTED)
         else:
-            # Already focused: status pill on left (non-clickable!), separate Upgrade button on right
-            if up_cost is not None:
-                half_w = (inner_w - 10) // 2
-                r1 = pygame.Rect(card.left + 20, y, half_w, cta_h)
-                r2 = pygame.Rect(r1.right + 10, y, inner_w - half_w - 10, cta_h)
-                self._buy_more_rect = r2
-                draw_pill(surface, r1, bg=PILL_SUCCESS_BG, border=(*SUCCESS_GREEN, 200), radius=5)
+            choose = buttons.copy()
+            if upgrade is not None:
+                choose.w = round((buttons.w - 12) * 0.54)
+                right = pygame.Rect(choose.right + 12, choose.y, buttons.right - choose.right - 12, choose.h)
+                self._draw_button(
+                    surface, "upgrade", right, "armory.upgrade_key", self.loc.translate("armory.upgrade"), upgrade
+                )
+            kind = "skin" if self.category == "skins" else "item"
+            if self.is_equipped(name):
+                # Not a button: it is so already
+                text = self.loc.translate(f"armory.chosen_{kind}")
+                font = UI.get_font(16)
+                check = pixel_check_icon(READY_CYAN, 2)
+                x = choose.centerx - (check.get_width() + 12 + font.size(text)[0]) // 2
+                surface.blit(check, check.get_rect(midleft=(x, choose.centery)))
                 UI.draw_text_with_outline(
                     surface,
-                    UI.get_font(16),
-                    self.loc.translate("armory.equipped_badge"),
-                    r1.centerx,
-                    r1.centery,
-                    SUCCESS_GREEN,
-                    center=True,
-                    scale=2,
-                )
-                draw_pill(
-                    surface,
-                    r2,
-                    bg=PILL_GOLD_BG if can_upgrade else PILL_WARN_BG,
-                    border=(
-                        (*BAR_ACCENT, 240)
-                        if self._hovered_cta == "buy_more"
-                        else ((*COIN_GOLD, 210) if can_upgrade else (*WARN_RED, 170))
-                    ),
-                    radius=5,
-                )
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(14),
-                    self.loc.translate("armory.upgrade_btn", lv + 1, up_cost),
-                    r2.centerx,
-                    r2.centery,
-                    COIN_GOLD if can_upgrade else WARN_RED,
-                    center=True,
+                    font,
+                    text,
+                    x + check.get_width() + 12,
+                    choose.centery - font.get_height() // 2 - 1,
+                    READY_CYAN,
                     scale=2,
                 )
             else:
-                rect = pygame.Rect(card.left + 20, y, inner_w, cta_h)
-                draw_pill(surface, rect, bg=PILL_SUCCESS_BG, border=(*SUCCESS_GREEN, 200), radius=5)
-                badge_lbl = (
-                    f"{self.loc.translate('armory.equipped_badge')}  (MAX)"
-                    if lv >= MAX_UPGRADE_LEVEL
-                    else self.loc.translate("armory.equipped_badge")
-                )
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(18),
-                    badge_lbl,
-                    rect.centerx,
-                    rect.centery,
-                    SUCCESS_GREEN,
-                    center=True,
-                    scale=2,
-                )
+                self._draw_button(surface, "primary", choose, "armory.key", self.loc.translate(f"armory.choose_{kind}"))
+            if level > 0:
+                perks = UPGRADE_PERKS[name]
+                if upgrade is not None:
+                    line(self.loc.translate("armory.next_level", perks[level]), 13, note_y, TEXT_MUTED)
+                line(perks[level - 1], 14, note_y - 22, TEXT_PRIMARY)
+                self._draw_level(surface, (card.centerx, note_y - 40), level, (24, 6))
 
-        # Inline toast feedback under CTA
+        # What just happened, over the lower edge of the stage
         if self.message:
-            toast_y = y + cta_h + 14
-            UI.draw_text_with_outline(
-                surface, UI.get_font(14), self.message, card.centerx, toast_y, self.message_color, center=True, scale=2
-            )
+            self._draw_message(surface, (stage.centerx, stage.bottom - 24))
+
+    def _draw_message(self, surface: pygame.Surface, center: tuple[int, int]) -> None:
+        from scripts.menu_theme import PANEL_BG_DEEP, draw_pill
+
+        font = self._ui.get_font(15)
+        assert self.message is not None
+        rect = pygame.Rect(0, 0, font.size(self.message)[0] + 32, 32)
+        rect.center = center
+        draw_pill(surface, rect, bg=PANEL_BG_DEEP, border=(*self.message_color, 200), radius=4)
+        self._ui.draw_text_with_outline(
+            surface, font, self.message, *rect.center, self.message_color, center=True, scale=1
+        )
 
 
 # Backward-compatible aliases (Store and Accessories are now unified into ArmoryState)
