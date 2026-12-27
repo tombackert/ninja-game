@@ -58,13 +58,16 @@ class Planned:
     problems: list
 
 
-def plan_map(ml: MapLevel, verbose: bool = True, cache=None) -> Planned:
+def plan_map(ml: MapLevel, verbose: bool = True, cache=None, keep: dict | None = None, told=None) -> Planned:
     """Plan `ml`'s route with the physics replica and check it against the flame
     jets' beat and the crumbling blocks (tools/worlds/hazard_check.py). Saves
-    nothing: `plan_level` and the editor's route mode save the plan themselves."""
+    nothing: `plan_level` and the editor save the plan themselves. `keep`, `told`: see
+    `plan_route`."""
     solids = ml.solids()
     spawn_px = ml.spawn_px
-    res = plan_route(solids, spawn_px, ml.route, ml.kill_y(), verbose=verbose, cache=cache, tiles=ml.tilemap)
+    res = plan_route(
+        solids, spawn_px, ml.route, ml.kill_y(), verbose=verbose, cache=cache, tiles=ml.tilemap, keep=keep, told=told
+    )
     trail = [spawn_px] + [
         (s[ph.X], s[ph.Y]) for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn_px), res.frames, solids)
     ]

@@ -12,6 +12,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 from tools.worlds import physics as ph
 from tools.worlds.planner import SegmentResult, SegmentSearch, Waypoint, _arrival_key
@@ -175,6 +176,29 @@ def _first_arrival(s, wp, solids, kill_y, tries, cache):
     return seg, res
 
 
+def _known(plan: dict | None) -> list:
+    """The keys of a plan from stop to stop: (box of the stop, frames) in order."""
+    if plan is None:
+        return []
+    boxes = [(w.x0, w.y0, w.x1, w.y1, w.ground) for w in plan["waypoints"]]
+    return [(box, plan["frame_list"][at : at + n]) for box, (at, n) in zip(boxes, plan["segments"], strict=False)]
+
+
+def _kept(s, wp, solids, kill_y, tries, known: list) -> tuple | None:
+    """The segment as it was planned before, if its keys still get from here to the stop."""
+    for box, frames in known:
+        if box != (wp.x0, wp.y0, wp.x1, wp.y1, wp.ground):
+            continue
+        end, down, dead = s, False, False
+        for f in frames:
+            end, down, dead = ph.apply_frame(end, *f, solids)
+            if dead or end[ph.Y] > kill_y:
+                break
+        if not dead and end[ph.Y] <= kill_y and wp.contains(end, down):
+            return _Cached(s, wp, solids, kill_y, tries, [("kept", 0, True)]), SegmentResult(True, frames, end, 0)
+    return None
+
+
 def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids) -> tuple[list, list, tuple]:
     """The route so far, with a stop where its last segment meets a burning
     flame or a saw (tools/worlds/hazard_check.py), as a player waits for them:
@@ -216,13 +240,18 @@ def plan_route(
     tries=TRIES,
     cache=None,
     tiles: dict | None = None,
+    keep: dict | None = None,
+    told: Callable[[int, int], None] | None = None,
 ) -> RouteResult:
     """Inputs from the spawn through every waypoint of `route` in order. Each
     segment runs the `tries` until one reaches the waypoint; if the next segment
     cannot be planned from there, it is tried from up to ARRIVALS distinct
     arrivals at this waypoint (F5) before the route fails. `cache`: a
     tools.worlds.cache.Store for the segments' first arrivals. `tiles`: the map's
-    tiles, for a route that waits for flames and saws (which the search does not see)."""
+    tiles, for a route that waits for flames and saws (which the search does not see).
+    `keep`: a plan (load_plan) of this route before a change of the map: what of it still
+    gets there stays, only the rest is searched. `told(done, all)` hears of every stop."""
+    known = _known(keep)
     t0 = time.time()
     s = ph.spawn_state(*spawn_px)
     frames: list = IDLE * LEAD_IN
@@ -233,7 +262,9 @@ def plan_route(
     i = 0
     while i < len(route):
         wp = route[i]
-        seg, res = _first_arrival(s, wp, solids, kill_y, tries, cache)
+        if told is not None:
+            told(i, len(route))
+        seg, res = _kept(s, wp, solids, kill_y, tries, known) or _first_arrival(s, wp, solids, kill_y, tries, cache)
         while res is None and prev is not None and prev.arrivals < ARRIVALS:
             # F5: go on from another arrival at the waypoint before
             alt = prev.next()

@@ -13,7 +13,7 @@ import pytest  # noqa: E402
 
 from scripts import map_format  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
-from tools.worlds import draft, plan, route  # noqa: E402
+from tools.worlds import draft, lint, plan, route  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
 from tools.worlds.mapfile import MapLevel, route_from_json, route_to_json  # noqa: E402
 from tools.worlds.planner import Waypoint  # noqa: E402
@@ -289,3 +289,20 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     monkeypatch.setattr(route, "ARRIVALS", 1)
     layer.plan(wait=True)
     assert layer.status.startswith("UNREACHED") and layer.failed_at is not None
+
+
+def test_after_a_small_change_only_the_way_around_it_is_planned_again(monkeypatch):
+    """Level 6, where a plan from nothing takes most of a minute."""
+    ml, old = MapLevel.load(6), route.load_plan(6)
+    same = plan.plan_map(ml, verbose=False, keep=old)
+    assert same.res.frames == old["frame_list"] and same.res.seconds < 5
+    ml.tilemap["47;-35"] = {"type": "grass", "variant": 4, "pos": [47, -35]}  # in the way after a third
+    ml = MapLevel(6, ml.data)
+    assert lint.play_plan(ml, old)["missed"] is not None
+    told = []
+    new = plan.plan_map(ml, verbose=False, keep=old, told=lambda i, n: told.append((i, n)))
+    assert new.res.ok and told[-1] == (len(ml.route) - 1, len(ml.route))
+    kept = [stat.tries[0][0] == "kept" for stat in new.res.stats]
+    assert kept.count(True) > len(kept) / 2 and False in kept
+    joined = {**old, "frame_list": new.res.frames, "waypoints": ml.route}
+    assert lint.play_plan(ml, joined)["missed"] is None
