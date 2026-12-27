@@ -32,9 +32,12 @@ Read [docs/sounds.md](docs/sounds.md) before you add, change or remove a sound. 
 
 ## Git and PRs
 
+- If you have a skill named `commit` (`anthropic-skills:commit` in the cloud), load it before the first commit, branch, worktree or PR.
 - Never commit to `main`. It accepts only PRs that are up to date with `main` and have green `lint` and `test`.
-- Work on a branch off `main` named `<tag>/<topic>` (e.g. `fix/shuriken-walls`) and open a PR using the template.
+- Work on a branch off `main` named `<tag>/<topic>` (e.g. `fix/shuriken-walls`) and open a PR using the template. Rename a branch a tool made up (`claude/...`, `worktree-...`) before the first push.
 - PRs are merged with a merge commit, so every commit stays in history: keep each one meaningful.
-- Commit subject: `<tag>: <imperative summary>`, lowercase. Tags: `add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`.
+- Commit subject: `<tag>: <imperative summary>`, lowercase. Tags: `add`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `style`, `remove`. PR titles have the same form.
+- No attribution in commits, PRs, issues or comments: no `Co-authored-by:`, no session links, no "Generated with ...". Commits carry the name and email of the person you work for, never an agent's.
+- `tools/git_policy.py` checks commits, branch names and PR titles: as a commit hook (`pre-commit install`, once per clone, covers its worktrees), in `tools/ci.sh lint` and in CI. The line Claude's cloud adds to every PR description is removed on GitHub (`pr-description.yml`), a few seconds after each edit.
 - Player-facing changes: add a line under `## [Unreleased]` in `CHANGELOG.md`.
 - Releases: follow [docs/releasing.md](docs/releasing.md).

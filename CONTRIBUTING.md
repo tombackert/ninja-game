@@ -15,7 +15,7 @@ The game runs on Python 3.10+. `tools/ci.sh` needs the exact version in `.python
 git clone https://github.com/<you>/ninja-game.git && cd ninja-game
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && pip install -e .
-pre-commit install          # ruff + black on every commit
+pre-commit install          # ruff + black on every commit, and the commit message format
 ninja-game                  # play; ninja-editor opens the level editor
 ```
 
