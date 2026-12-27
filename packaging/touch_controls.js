@@ -116,6 +116,8 @@
         for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
             for (const zone of [stickZone, buttonZone]) zone.addEventListener(name, onTouch, { passive: false });
         }
+        // The picture gets its size only when the game starts, long after the page is there
+        new ResizeObserver(layout).observe(document.getElementById("canvas"));
     }
 
     // A panel over the page: its title, a link to a new tab (or null) and the button that closes it.
