@@ -39,7 +39,8 @@
     let active = only;
     let shown = { stick: false, buttons: [] };
     let unit = 1;
-    let layer, stickZone, buttonZone, ring, knob, turn, full;
+    let margins = { left: 0, right: 0 }; // kept clear for the bars of a phone held upright
+    let layer, stickZone, buttonZone, ring, knob, full;
     let buttons = []; // {id, index, el, x, y, r}
     const fingers = new Map(); // touch id -> {stick: {x, y}} or {button, loose}
     const pressed = new Set(); // since the game last looked: a tap shorter than a frame counts
@@ -62,8 +63,6 @@
         #touch .ring.down { opacity: 1; background: rgba(10, 15, 28, 0.42); }
         #touch .knob { position: absolute; width: 46%; height: 46%; border-radius: 50%;
             background: rgba(118, 226, 255, 0.6); }
-        #touch .turn { position: absolute; top: 24px; left: 0; right: 0; text-align: center;
-            color: #96afc8; font: 10px/2 "Press Start 2P", monospace; }
         #panel { position: fixed; inset: 0; z-index: 1000000; display: flex; flex-direction: column;
             align-items: center; justify-content: center; gap: 14px; padding: 12px;
             background: rgba(10, 15, 28, 0.95); color: #e8f2fa; text-align: center;
@@ -111,8 +110,6 @@
         Object.assign(buttonZone.style, { right: 0, width: `${(1 - STICK_SIDE) * 100}%` });
         ring = make("div", "round ring", layer);
         knob = make("div", "knob", ring);
-        turn = make("div", "turn", layer);
-        turn.textContent = "Turn the screen for a bigger picture";
         full = make("div", "round corner", layer);
         drawIcon(full, FULLSCREEN);
         full.addEventListener("click", goFullscreen);
@@ -122,10 +119,10 @@
     }
 
     // A panel over the page: its title, a link to a new tab (or null) and the button that closes it.
-    function showPanel(title, link, close) {
+    function showPanel(title, link, close, parent = document.body) {
         const old = document.getElementById("panel");
         if (old) old.remove();
-        const panel = make("div", "", document.body);
+        const panel = make("div", "", parent);
         panel.id = "panel";
         make("h1", "", panel).textContent = title;
         const body = make("section", "", panel);
@@ -146,8 +143,10 @@
 
     // How to get the game onto an iPhone's Home Screen. From anywhere else (itch.io)
     // that takes a tab with the page for it first, where this comes up by itself.
+    // Outside of the body it is not turned (landscape.js): it stands as Safari's buttons do.
     function showHomeScreen() {
-        const body = showPanel("Full screen on your iPhone", atHome ? null : { text: "Open own tab", url: HOME }, "Play here");
+        const link = atHome ? null : { text: "Open own tab", url: HOME };
+        const body = showPanel("Full screen on your iPhone", link, "Play here", document.documentElement);
         const steps = make("ol", "", body);
         for (const step of [
             ...(atHome ? [] : ["Open the game in its own tab"]),
@@ -200,7 +199,7 @@
 
     function restRing() {
         const size = STICK.size * unit;
-        placeRing(STICK.left * unit + size / 2, window.innerHeight - STICK.bottom * unit - size / 2);
+        placeRing(Math.max(STICK.left * unit, margins.left) + size / 2, window.innerHeight - STICK.bottom * unit - size / 2);
     }
 
     function layout() {
@@ -216,12 +215,17 @@
         const side = left || right ? 18 : 6; // clear of the round corners of a phone without bars
         const up = Math.max(side, top + 6);
         const room = corner + side + 6;
+        // Held upright (landscape.js), a phone has its clock under the left thumb, and a
+        // swipe from the edge under the right one leaves the game. (?.: a browser can still
+        // have the page from before landscape.js in its cache, but this file anew)
+        margins = window.__ninjaTurned?.() ? { left, right } : { left: 0, right: 0 };
+        const inward = Math.max(0, margins.right - PLACES.jump.right * unit);
         for (const b of buttons) {
             const place = PLACES[b.id];
             const size = place ? place.size * unit : corner;
             b.r = size / 2;
             if (place) {
-                b.x = w - place.right * unit - b.r;
+                b.x = w - inward - place.right * unit - b.r;
                 b.y = h - place.bottom * unit - b.r;
             } else { // top right: in the bar, else under the clock
                 b.x = w - side - b.r;
@@ -230,9 +234,6 @@
             put(b.el, b.x, b.y, size);
         }
         if (![...fingers.values()].some((f) => f.stick)) restRing();
-        const portrait = h > w;
-        turn.hidden = !portrait;
-        turn.style.top = `${Math.max(8, box.top - 40)}px`;
         full.hidden = !(document.fullscreenEnabled || viaHomeScreen) || !(bar >= room || above >= room);
         put(full, side + corner / 2, up + corner / 2, corner);
     }

@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Always in landscape on phones and tablets:** Held upright, your phone now shows the game lying on its side in full size, instead of a small picture with empty space above and below. Turn the phone and play, even with its rotation lock on.
+
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
 - **No pop-up question on the iPhone:** Swiping up to leave the game could touch a link at the bottom of the title menu, and the iPhone asked whether the site may open a pop-up. Links now open only when you tap them.
