@@ -422,6 +422,9 @@ class PageMusic:
         self._player.stop()
         self._busy = False
 
+    def unload(self) -> None:  # (called by pygbag's pygame.quit)
+        self.stop()
+
     def pause(self) -> None:
         self._player.pause()
 

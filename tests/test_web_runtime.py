@@ -561,6 +561,7 @@ def test_the_page_plays_the_music(monkeypatch: pytest.MonkeyPatch) -> None:
     audio.stop_music()
     assert calls == [("pause",), ("unpause",), ("stop",)]
     assert not pygame.mixer.music.get_busy()
+    pygame.mixer.music.unload()  # pygbag's pygame.quit calls it: without it every closed page left a crash report
 
     calls.clear()
     pygame.mixer.music.set_volume(0.25)
