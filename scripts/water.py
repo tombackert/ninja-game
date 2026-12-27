@@ -29,6 +29,7 @@ import math
 import random
 import sys
 from collections import Counter, deque
+from typing import NamedTuple
 
 import pygame
 
@@ -46,6 +47,20 @@ BACK_ALPHA = (216, 255)  # shallow, deep: the sky shows through only near the to
 WATER_COLOR = (34, 112, 190)
 SHALLOW_ALPHA, DEEP_ALPHA = 40, 72
 SURFACE_ALPHA = 230
+
+
+class Tint(NamedTuple):
+    """The colours of one kind of water."""
+
+    shallow: tuple[int, int, int]
+    deep: tuple[int, int, int]
+    body: tuple[int, int, int]  # over the level
+    cast: tuple[int, int, int] = (255, 255, 255)  # multiplied into the crest and the streaks
+
+
+SEA = Tint(SHALLOW_COLOR, DEEP_COLOR, WATER_COLOR)
+# The water takes its colour from its banks. In the jungle the leaves stand over it
+TINTS = {"jungle": Tint((74, 190, 168), (12, 70, 82), (20, 128, 112), (236, 255, 226))}
 FRAME_TICKS = 8  # simulation ticks per crest frame
 CREST_H = 4  # rows of the wave crest at the top of a surface tile
 
@@ -167,6 +182,19 @@ def _tiled(img: pygame.Surface, width: int, alpha: int) -> pygame.Surface:
         return out
 
     return hd.derive(lay(img, 1), img, lay)
+
+
+def _cast(img: pygame.Surface, tint: Tint) -> pygame.Surface:
+    """`img` in the light of `tint`; the sea leaves it as it is."""
+    if tint.cast == SEA.cast:
+        return img
+
+    def dyed(picture: pygame.Surface, _k: int = 1) -> pygame.Surface:
+        out = picture.copy()
+        out.fill(tint.cast, special_flags=pygame.BLEND_RGB_MULT)
+        return out
+
+    return hd.derive(dyed(img), img, dyed)
 
 
 def _streak(length: int, level: int, flow: int) -> pygame.Surface:
@@ -907,8 +935,6 @@ def _build_drop_sprites() -> dict[tuple[int, int, int], pygame.Surface]:
 
 
 _DEEP_EXTRA_H = 400
-_DEEP_BACK_RGBA = DEEP_COLOR + (BACK_ALPHA[1],)
-_DEEP_BODY_RGBA = WATER_COLOR + (DEEP_ALPHA,)
 _BUILD_CACHE: dict[tuple, tuple] = {}
 _BUILD_CACHE_MAX = 8
 _RECT_BAND = 16  # tile rows per vertical spatial band for calm water rects
@@ -1020,6 +1046,10 @@ class WaterRenderer:
                     cx = 0 if dx < 0 else tile_size - 2
                     cy = 0 if dy < 0 else tile_size - 2
                     self._corners.setdefault(ty, []).append((tx, cx, cy))
+        banks = Counter(solid_type(*n) for n in sorted(adj_solid))
+        self.tint = TINTS.get(banks.most_common(1)[0][0], SEA) if banks else SEA
+        self._deep_back_rgba = self.tint.deep + (BACK_ALPHA[1],)
+        self._deep_body_rgba = self.tint.body + (DEEP_ALPHA,)
         self.lanes_h, self.lanes_v = current_lanes(water, is_solid, tile_size)
         self._baked_h: dict[int, list] = {}
         self._baked_v: dict[int, list] = {}
@@ -1049,7 +1079,8 @@ class WaterRenderer:
         w = (width // ts + 2) * ts
         crest_frames = self.assets["water/surface"]
         bubble_frames = self.assets["particle/bubble"].images[:4]
-        cache_key = (w, ts, tuple(id(f) for f in crest_frames), tuple(id(f) for f in bubble_frames))
+        tint = self.tint
+        cache_key = (w, ts, tint, tuple(id(f) for f in crest_frames), tuple(id(f) for f in bubble_frames))
         cached = _BUILD_CACHE.get(cache_key)
         if cached is None:
             grad_h = GRADIENT_ROWS * ts
@@ -1058,15 +1089,15 @@ class WaterRenderer:
             body = hd.plain(pygame.Surface((w, total_h), pygame.SRCALPHA))
             for y in range(grad_h):
                 t = depth_shade(y, ts)
-                back.fill(_mix(SHALLOW_COLOR, DEEP_COLOR, t) + _mix(BACK_ALPHA[:1], BACK_ALPHA[1:], t), (0, y, w, 1))
-                body.fill(WATER_COLOR + (round(SHALLOW_ALPHA + (DEEP_ALPHA - SHALLOW_ALPHA) * t),), (0, y, w, 1))
-            back.fill(_DEEP_BACK_RGBA, (0, grad_h, w, _DEEP_EXTRA_H))
-            body.fill(_DEEP_BODY_RGBA, (0, grad_h, w, _DEEP_EXTRA_H))
-            crest = [_tiled(frame, w, SURFACE_ALPHA) for frame in crest_frames]
-            wave_caps_normal, wave_caps_peak = _build_wave_caps()
-            drop_sprites = _build_drop_sprites()
+                back.fill(_mix(tint.shallow, tint.deep, t) + _mix(BACK_ALPHA[:1], BACK_ALPHA[1:], t), (0, y, w, 1))
+                body.fill(tint.body + (round(SHALLOW_ALPHA + (DEEP_ALPHA - SHALLOW_ALPHA) * t),), (0, y, w, 1))
+            back.fill(self._deep_back_rgba, (0, grad_h, w, _DEEP_EXTRA_H))
+            body.fill(self._deep_body_rgba, (0, grad_h, w, _DEEP_EXTRA_H))
+            crest = [_cast(_tiled(frame, w, SURFACE_ALPHA), tint) for frame in crest_frames]
+            wave_caps_normal, wave_caps_peak = ([_cast(cap, tint) for cap in caps] for caps in _build_wave_caps())
+            drop_sprites = {key: _cast(img, tint) for key, img in _build_drop_sprites().items()}
             streaks = {
-                (flow, length, level): _streak(length, level, flow)
+                (flow, length, level): _cast(_streak(length, level, flow), tint)
                 for flow in (RIGHT, LEFT, UP, DOWN)
                 for length in range(STREAK_LEN[0], STREAK_LEN[1] + 1)
                 for level in range(1, FADE_LEVELS + 1)
@@ -1477,7 +1508,7 @@ class WaterRenderer:
         back = self._back
         top_row = self.top
         deep_ty = top_row + GRADIENT_ROWS - 1
-        deep_rgba = _DEEP_BACK_RGBA
+        deep_rgba = self._deep_back_rgba
         calm_bands = self._calm_bands
         for band in range(y0_vis // _RECT_BAND, y1_vis // _RECT_BAND + 1):
             rects = calm_bands.get(band)
