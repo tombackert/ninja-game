@@ -22,6 +22,31 @@ def test_levels_json_is_written_as_it_is_kept():
         assert campaign.dumps(campaign.load()) == f.read()
 
 
+def test_the_page_about_the_campaign_is_in_step():
+    """docs/campaign.md takes its tables from data/levels.json: python -m tools.campaign docs."""
+    with open(campaign.DOCS_FILE, encoding="utf-8") as f:
+        page = f.read()
+    assert campaign.docs_text(campaign.load(), page) == page
+    levels = [level for chapter in campaign.load()["chapters"] for level in chapter["levels"]]
+    assert all(level["setting"] and level["gameplay"] for level in levels)
+
+
+def test_a_level_is_changed_in_place_and_keeps_the_order_of_its_fields():
+    data = _data()
+    campaign.change(data, 1, targets=[3, 5, 8], setting="Up", solo=True)
+    assert list(campaign.entry(data, 1).items()) == [
+        ("id", 1),
+        ("name", "a1"),
+        ("setting", "Up"),
+        ("targets", [3, 5, 8]),
+        ("solo", True),
+    ]
+    campaign.change(data, 1, targets=None, solo=False)
+    assert campaign.entry(data, 1) == {"id": 1, "name": "a1", "setting": "Up"}
+    assert campaign.order(data) == [0, 1, 2, 5]
+    assert campaign.entry(data, 77) is None
+
+
 def _data():
     return {
         "chapters": [

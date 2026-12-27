@@ -1,6 +1,6 @@
 # Campaign Overview
 
-The campaign has 43 levels in seven chapters. This page lists each level's name, its place in the story and what the player does there. The menus and the HUD show these names, read from `data/levels.json` (name, chapter, story setting; keep it in step with this page). Map files, saves, replays and best times keep the numbers.
+Every level of the campaign with its name, its place in the story and what the player does there. The tables come from `data/levels.json`, where the menus and the HUD read the names, too: change a level there (or in the level editor, which also writes this page) and run `python -m tools.campaign docs`. Map files, saves, replays and best times keep the numbers.
 
 ## Campaign Order
 
@@ -9,21 +9,24 @@ The order the levels are played in is the order `data/levels.json` lists them, n
 ```bash
 python -m tools.campaign                      # the order, numbered
 python -m tools.campaign move 41 --after 0    # play level 41 right after level 0
-python -m tools.campaign add 43 --name "Name" --setting "Story" --before 9
+python -m tools.campaign add 43 --name "Name" --setting "Story" --gameplay "What the player does" --before 9
 python -m tools.campaign check                # every map listed once, every listed level has a map
+python -m tools.campaign docs                 # write the tables of this page
 ```
 
-`tests/test_campaign.py` runs the check, so a map that is missing from the campaign fails the tests. The tables below are in campaign order; the # column is the id.
+`tests/test_campaign.py` runs the check and compares this page, so a map that is missing from the campaign or a page out of step fails the tests. The tables below are in campaign order; the # column is the id.
 
-Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or hand-picked in its `PICKS`), so the finale stays unseen. Locked levels show it as well, under a padlock.
+Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or picked by hand: `preview` in the level's map), so the finale stays unseen. Locked levels show it as well, under a padlock.
 
-Levels 1-10 and 41 are hand-drawn maps; their names and settings here are proposals. Level 0 and levels 11-40 and 42 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
+Every level is drawn in the [level editor](level-editor.md); its map, `data/maps/<id>.json`, is its only source. The idea behind a level is told in full in its map (`about`), its named stretches and the notes on them are shown on the map in the editor. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
 
 ## The Story in Short
 
 The youngest and last ninja of the Wind Clan follows the stolen Dragon Scroll down the Dragon Road, through every world, and does not stay alone on the way. What is fixed in this story, what stays open on purpose, and who the guardians and the skins are: [story.md](story.md).
 
 The road starts on the floating islands over the clouds and leads down into the caves beneath them and, from there, to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. Then it goes under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie. There the campaign stops for now, but not the road: after the last level the story stays open.
+
+<!-- chapters: written by `python -m tools.campaign docs` -->
 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
@@ -35,9 +38,13 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
 | 7 | 36-40 | The deep sea | From the tide pools down to the leviathan; the last level so far, and the open road behind it |
 
+<!-- /chapters -->
+
 ## Levels
 
 Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 0, 41 and 1 have no hazards.
+
+<!-- levels: written by `python -m tools.campaign docs` -->
 
 ### Chapter 1: Sky Islands (0, 41, 1-8, 42)
 
@@ -53,7 +60,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 6 | Cloud Gardens | Overgrown islands with stone towers | A long course mixing climbs, hops and enemies |
 | 7 | The Arch | A great arch of floating platforms | Platform arcs, a first small labyrinth |
 | 8 | Sky Labyrinths | The largest island course | Two labyrinths and a long drop to the END island |
-| 42 | The Last Shrine | An oni guards the way underground | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
+| 42 | The Last Shrine | An oni guards the way underground (finale) | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 2: Underground (9-10)
 
@@ -116,3 +123,5 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 38 | Kelp Forest | Kelp on rock pillars under the cliffs | Current lanes up and down, gaps in the trunks, little air |
 | 39 | The Drowned City | A coastal town that sank into a cave under the sea | Air only in the attics; alleys with currents, up the bell tower |
 | 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench (finale) | Through the ribcage, air under the spine, out through the skull's teeth |
+
+<!-- /levels -->

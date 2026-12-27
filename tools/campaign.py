@@ -14,13 +14,19 @@ The rules that keep it robust:
 - A new level takes the next free id (`next-id`), wherever it goes.
 - Every map in data/maps is in the campaign exactly once, and every level
   listed has a map (`check`; tests/test_campaign.py runs it).
+- docs/campaign.md shows the same campaign: its tables are written from the
+  file (`docs`, and after every `move` and `add`), never by hand.
+
+The level editor changes the campaign through this module, too: a new level, its
+name, story and medal times, its place.
 
 Usage:
     python -m tools.campaign                      # the order, numbered
     python -m tools.campaign check
     python -m tools.campaign next-id
     python -m tools.campaign move 41 --after 0
-    python -m tools.campaign add 42 --name "Name" --setting "Story" --before 9
+    python -m tools.campaign add 42 --name "Name" --setting "Story" --gameplay "What the player does" --before 9
+    python -m tools.campaign docs                 # write the tables of docs/campaign.md
 """
 
 from __future__ import annotations
@@ -33,6 +39,9 @@ from typing import List, Optional
 
 LEVELS_FILE = os.path.join("data", "levels.json")
 MAPS_DIR = os.path.join("data", "maps")
+DOCS_FILE = os.path.join("docs", "campaign.md")
+# What a level's entry holds, in the order it is written
+FIELDS = ("id", "name", "setting", "gameplay", "targets", "solo")
 
 
 def load(path: str = LEVELS_FILE) -> dict:
@@ -124,16 +133,95 @@ def move(data: dict, lvl: int, after: Optional[int] = None, before: Optional[int
     _insert(data, _take(data, lvl), after, before)
 
 
-def add(data: dict, lvl: int, name: str, setting: str, after=None, before=None) -> None:
+def entry(data: dict, lvl: int) -> Optional[dict]:
+    """The entry of level `lvl`, or None if it is not in the campaign."""
+    for chapter in data.get("chapters", []):
+        for level in chapter.get("levels", []):
+            if int(level["id"]) == lvl:
+                return level
+    return None
+
+
+def change(data: dict, lvl: int, **fields) -> None:
+    """Set fields of level `lvl`'s entry; an empty value takes the field out."""
+    level = entry(data, lvl)
+    if level is None:
+        raise SystemExit(f"level {lvl} is not in the campaign")
+    merged = {**level, **fields}
+    level.clear()
+    keys = [k for k in FIELDS if k in merged] + [k for k in merged if k not in FIELDS]
+    level.update({k: merged[k] for k in keys if merged[k] or k in ("id", "name", "setting")})
+
+
+def add(data: dict, lvl: int, name: str, setting: str, after=None, before=None, gameplay: str = "") -> None:
     if lvl in order(data):
         raise SystemExit(f"level {lvl} is already in the campaign: move it instead")
     if (after is None) == (before is None):
         raise SystemExit("give --after or --before")
-    _insert(data, {"id": lvl, "name": name, "setting": setting}, after, before)
+    new = {"id": lvl, "name": name, "setting": setting, "gameplay": gameplay}
+    _insert(data, {k: v for k, v in new.items() if v or k != "gameplay"}, after, before)
 
 
 def next_id(data: dict, maps: List[int]) -> int:
     return max(order(data) + maps + [-1]) + 1
+
+
+# --- docs/campaign.md --------------------------------------------------------
+
+
+def _ids_text(ids: List[int]) -> str:
+    """[0, 41, 1, 2, 3] -> "0, 41, 1-3"."""
+    runs: List[List[int]] = []
+    for lvl in ids:
+        if runs and lvl == runs[-1][1] + 1:
+            runs[-1][1] = lvl
+        else:
+            runs.append([lvl, lvl])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def _table(head: List[str], rows: List[List[str]]) -> List[str]:
+    lines = ["| " + " | ".join(head) + " |", "| " + " | ".join("---" for _ in head) + " |"]
+    return lines + ["| " + " | ".join(str(cell).replace("|", "\\|") for cell in row) + " |" for row in rows]
+
+
+def tables(data: dict) -> dict:
+    """The generated parts of docs/campaign.md by the name of their markers."""
+    chapters = data.get("chapters", [])
+    ids = [[int(level["id"]) for level in chapter["levels"]] for chapter in chapters]
+    overview = [
+        [str(n), _ids_text(ids[n - 1]), chapter.get("world", ""), chapter.get("arc", "")]
+        for n, chapter in enumerate(chapters, start=1)
+    ]
+    levels: List[str] = []
+    for n, chapter in enumerate(chapters, start=1):
+        rows = [
+            [level["id"], level["name"], level.get("setting", ""), level.get("gameplay", "")]
+            for level in chapter["levels"]
+        ]
+        levels += ["", f"### Chapter {n}: {chapter['name']} ({_ids_text(ids[n - 1])})", ""]
+        levels += _table(["#", "Name", "Story setting", "Gameplay"], rows)
+    return {"chapters": _table(["Chapter", "Levels", "World", "Arc"], overview), "levels": levels[1:]}
+
+
+def docs_text(data: dict, page: str) -> str:
+    """The page with its tables as `data` has them."""
+    for name, lines in tables(data).items():
+        first = page.index("\n", page.index(f"<!-- {name}:")) + 1
+        last = page.index(f"<!-- /{name} -->")
+        page = page[:first] + "\n" + "\n".join(lines) + "\n\n" + page[last:]
+    return page
+
+
+def write_docs(data: dict, path: str = DOCS_FILE) -> bool:
+    """Bring docs/campaign.md in step; True if it changed."""
+    with open(path, encoding="utf-8") as f:
+        old = f.read()
+    new = docs_text(data, old)
+    if new != old:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+    return new != old
 
 
 def main(argv: List[str]) -> int:
@@ -142,6 +230,7 @@ def main(argv: List[str]) -> int:
     sub.add_parser("list")
     sub.add_parser("check")
     sub.add_parser("next-id")
+    sub.add_parser("docs")
     for cmd in ("move", "add"):
         p = sub.add_parser(cmd)
         p.add_argument("level", type=int)
@@ -151,6 +240,7 @@ def main(argv: List[str]) -> int:
         if cmd == "add":
             p.add_argument("--name", required=True)
             p.add_argument("--setting", default="")
+            p.add_argument("--gameplay", default="", help="what the player does there, for docs/campaign.md")
     args = parser.parse_args(argv)
     data = load()
     maps = map_ids()
@@ -164,14 +254,18 @@ def main(argv: List[str]) -> int:
     if args.cmd == "next-id":
         print(next_id(data, maps))
         return 0
+    if args.cmd == "docs":
+        print(f"{DOCS_FILE}: " + ("written" if write_docs(data) else "is in step"))
+        return 0
     if args.cmd in ("move", "add"):
         if args.cmd == "move":
             move(data, args.level, args.after, args.before)
         else:
-            add(data, args.level, args.name, args.setting, args.after, args.before)
+            add(data, args.level, args.name, args.setting, args.after, args.before, args.gameplay)
         save(data)
+        write_docs(data)
         print(f"data/levels.json: level {args.level} is now at place {order(data).index(args.level) + 1}")
-        print("Also: keep docs/campaign.md in step, and render a new level's preview (python tools/thumbnails.py <id>)")
+        print("A new level also needs its preview: python tools/thumbnails.py <id>")
     n = 0
     for c, chapter in enumerate(data["chapters"], start=1):
         print(f"Chapter {c}: {chapter['name']}")
