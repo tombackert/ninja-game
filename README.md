@@ -87,7 +87,9 @@ On phones and tablets the [browser version](https://tombackert.itch.io/ninja-gam
 <details>
 <summary>Level editor (<code>ninja-editor</code>)</summary>
 
-Run `ninja-editor` (or `python editor.py 3`). All shortcuts are shown live in the editor (`H`).
+![The level editor](docs/media/editor/window.jpg)
+
+Run `ninja-editor` (or `python editor.py 3`). It opens every level of the campaign, draws it as the game does and plays it in place with `Return`. The guide: [docs/level-editor.md](docs/level-editor.md).
 
 </details>
 

@@ -130,7 +130,7 @@ AI logic is decoupled from Entity classes using a **Strategy Pattern**.
     - Safe zones (`scripts/safe_start.py`): the start, the checkpoint banner and the flag of a level, up to 4 tiles to either side on their platform. No enemy walks in, attacks a player there or hurts them on touch, and shots vanish at the edge. No enemy spawns within 4 tiles of a banner or a flag: the editor and `Level` refuse to place one, and a test checks every map.
     - Walkers turn at walls, edges, safe zones, spikes and flame jets' reach. An armed enemy holds its fire while one close by just fired (cluster rule).
 - **Integration:** `Enemy(kind=...)` picks the kind's policy, its own character art (`entities/enemy/<kind>/`, made by `tools/gen_enemy_art.py`: ashigaru spearman, sentry automaton, oni, frog ninja, hooded star thrower; the gunner is a ninja of `tools/gen_figures.py`) and numbers. `Enemy.update` shows `run` while moving, `shoot` for `SHOT_POSE_FRAMES` after firing (turret recoil, the thrower's throw), `alert` while awake and standing still (turret lens charging, oni snarling) and `idle` otherwise; a kind without one of these animations shows its idle (`Enemy.set_action`). The jumper's `run` is one hop timed to its air time and plays once; its idle is timed to its stay on the ground. `Enemy.update` delegates decision making to the policy.
-- **Difficulty:** no scaling with the level number. A level's difficulty comes from its cast: which kinds stand where (`tools/worlds/roster.py` introduces the kinds over the campaign and fills in spawners a level script leaves open). Every hit costs a life without a respawn: a bullet, a thrown star, touching a patrol, chaser or jumper, spikes or a flame (`Player.take_hit`). The player is thrown back from a touch and blinks for `HIT_INVULNERABLE_FRAMES` (1.5 s), during which nothing hits them; an armed shield takes the hit instead. Only falls and drowning are deaths (respawn at the last banner). Two ways kill any kind: a dash through it, or landing on it from above (`Player.stomp`), which bounces the player up a little (`STOMP_BOUNCE_VELOCITY`, lower than a jump). A stomp comes before the touch check, so landing on a patrol, chaser or jumper does not hurt; walking or jumping up into one does. The multiplayer client only predicts the bounce (`game.predicting`) and the server makes the kill and credits the coin.
+- **Difficulty:** no scaling with the level number. A level's difficulty comes from its cast: which kinds stand where (`tools/worlds/roster.py` introduces the kinds over the campaign and fills in spawners that code leaves open). Every hit costs a life without a respawn: a bullet, a thrown star, touching a patrol, chaser or jumper, spikes or a flame (`Player.take_hit`). The player is thrown back from a touch and blinks for `HIT_INVULNERABLE_FRAMES` (1.5 s), during which nothing hits them; an armed shield takes the hit instead. Only falls and drowning are deaths (respawn at the last banner). Two ways kill any kind: a dash through it, or landing on it from above (`Player.stomp`), which bounces the player up a little (`STOMP_BOUNCE_VELOCITY`, lower than a jump). A stomp comes before the touch check, so landing on a patrol, chaser or jumper does not hurt; walking or jumping up into one does. The multiplayer client only predicts the bounce (`game.predicting`) and the server makes the kill and credits the coin.
 - **Hazards** (`scripts/hazards.py`, `HazardSystem` built per level load): spikes (hurt, not solid), crumbling blocks (fall `CRUMBLE_DELAY` frames after a step, come back later) and flame jets (burn on a beat: `period`, `on`, `phase` tile fields). Their clock counts ticks since the level was (re)loaded, so every attempt starts on the same beat. Which crumbling blocks fall depends on where players stand, so they are state, not a function of the clock: each block stepped on is a `Crack` (the tick it cracked), snapshots carry the cracks (`crumbles`) and the tilemap follows them (`settle_crumbles`). The route planner sees spikes; `tools/worlds/hazard_check.py` checks a planned route against flames and crumbling blocks.
 
 ### Boss fights (`scripts/boss.py`)
@@ -143,6 +143,11 @@ Three ways to tell it, all with their words in `data/strings.json`:
 - **Conversations** inside a level (`story.say`): GameState holds the world and the clock until the last line is read. Only a GameState lets anybody talk (`Game.talks`), so `Game.step()` plays the same in tests, training and replays.
 
 A line on the **level card** belongs to a place in a chapter, not to a map (`story.level_line`): `story.chapter_<chapter>.<place>`, or `story.chapter_<chapter>.end` for its last level. A chapter keeps telling its story in order when levels are moved or rebuilt. What the story is and which rules its words follow: [story.md](story.md).
+
+### Levels (`data/maps`, `tools/editor`, `tools/worlds`)
+A level has one source, its map file `data/maps/<id>.json`: the ground as rows of letters, everything else one line per thing, so a change reads well in a diff (`scripts/map_format.py`). What the campaign says about it (name, story, medal times, place) is in `data/levels.json`, its words in `data/strings.json`. The planned run (`tools/worlds/plans`), the preview picture and the tables of [campaign.md](campaign.md) follow from these and are made again by `python -m tools.editor.jobs ready <id>`.
+
+People draw levels in the editor ([level-editor.md](level-editor.md)), programs change them through `Level.open` (`tools/worlds/builder.py`); both write the same file and both offer the same ready parts (`tools/worlds/elements.py`). The rules every level keeps are one list (`tools/worlds/lint.py`): the editor shows it while drawing, the tests run it over all levels. The editor draws and plays a level with the game itself: a `Game` without window and saves (`tools/editor/look.py`), driven by the real `GameState` (`tools/editor/play.py`).
 
 ### Drawn art (`tools/art_canvas.py`)
 The first chapter's sky, shrines and boss and all story pictures are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder).
@@ -238,7 +243,7 @@ The `Renderer` (`scripts/renderer.py`) ensures consistent draw order:
 ninja-game/
 ├── app.py                    # Main entry point (StateManager-based)
 ├── game.py                   # Game class: world state and simulation step
-├── editor.py                 # Level editor tool
+├── editor.py                 # Starts the level editor (tools/editor)
 ├── scripts/                  # Core game logic
 │   ├── entities.py           # Player, Enemy, PhysicsEntity
 │   ├── state_manager.py      # Backwards-compatible state re-export facade
@@ -282,14 +287,14 @@ ninja-game/
 │   ├── images/               # Sprites & backgrounds
 │   ├── sfx/                  # Lossless SFX & world ambiences
 │   ├── music/                # Stereo & underwater OGG soundtracks
-│   ├── maps/                 # 43 campaign level JSON files
+│   ├── maps/                 # The levels of the campaign and drafts, one JSON file each
 │   ├── models/               # Shipped Shadow Duel NumPy checkpoints
 │   └── thumbnails/           # Level preview thumbnails
 ├── packaging/                # Desktop (PyInstaller) & HTML5/WASM (pygbag) builds
 ├── rendezvous/               # Cloudflare Worker for online friend-code matchmaking
 ├── tests/                    # Headless pytest suite
 ├── experiments/              # Micro-benchmarks & prototypes
-├── tools/                    # Benchmarks, level builder, RL training & trailer tools
+├── tools/                    # Level editor, route planner, benchmarks, RL training & trailer tools
 ├── CHANGELOG.md              # Concise release history linking to docs/release-notes/
 └── docs/                     # Architecture, guides, release notes & design specs
 ```
