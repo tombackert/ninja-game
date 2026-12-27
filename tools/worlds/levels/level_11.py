@@ -155,8 +155,8 @@ def build() -> Level:
     gx = fx + 55
     island(lv, gx, gx + 14, fy + 4, depth=4)
     lv.wp(gx, fy + 3, gx + 2, fy + 3, ground=True, label="flag island")
-    for x in (gx + 4, gx + 10):
-        lv.enemy(x, fy + 3)
+    lv.enemy(gx + 4, fy + 3)
+    lv.enemy(gx + 7, fy + 3, "jumper")  # the flag's safe zone begins right behind it
     lv.coins(gx + 1, fy + 1, gx + 13, 2)
     lv.flag(gx + 12, fy + 3)
     lv.wp(gx + 12, fy + 3, label="flag")

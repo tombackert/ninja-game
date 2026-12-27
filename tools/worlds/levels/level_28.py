@@ -108,6 +108,7 @@ def build() -> Level:
         x += 10
         fl -= 2
     lv.carve(x, fl - 4, x + 7, fl - 1)
+    lv.enemy(x + 3, fl - 1, "gunner")
 
     # --- Up the dry spring into the wadi, to the oasis ---------------------------------------------------
     sx = x + 5  # the spring's shaft: columns sx..sx+2
@@ -129,7 +130,6 @@ def build() -> Level:
         lv.carve(x0 - 2, top, x0 - 1, BOTTOM)  # a pool of quicksand before each rock
         lv.rect(x0, top - h, x1, top - 1)
         lv.wp(x0, top - h - 1, x1, top - h - 1, ground=True, label=f"wadi rock {i}")
-    lv.enemy(sx + 22, top - 1)
     lv.coins(sx + 4, top - 3, sx + 20, 3)
     lv.flag(sx + 25, top - 1)
     lv.wp(sx + 25, top - 1, label="flag")

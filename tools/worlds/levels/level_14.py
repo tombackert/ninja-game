@@ -80,6 +80,7 @@ def build() -> Level:
     lv.wp(89, plateau - 1, 92, plateau - 1, ground=True, label="plateau edge")
     lv.coins(83, 34, 87, 2)
     lv.enemy(92, plateau - 1)
+    lv.enemy(202, plateau - 1, "jumper")  # east of the pyramid
 
     px0, steps, sw, sh = 96, 8, 5, 4
     for k in range(steps):
@@ -167,7 +168,6 @@ def build() -> Level:
     lv.coins(249, 23, 250)
     lv.rect(255, mesa, 266, BOTTOM)  # flag mesa, two tiles off the right obelisk
     lv.wp(255, mesa - 1, 257, mesa - 1, ground=True, label="flag mesa")
-    lv.enemy(262, mesa - 1)  # not where the obelisk jump lands
     lv.coins(256, mesa - 4, 262, 2)
     lv.flag(264, mesa - 1)
     lv.wp(264, mesa - 1, label="flag")

@@ -106,9 +106,9 @@ def build() -> Level:
     lv.wp(p0 + 2, 50, p0 + 7, 54, label="under the great hall")
     lv.wp(p0 + 9, 49, p0 + 12, 49, ground=True, label="the great hall")
     lv.checkpoint(p0 + 13, 49)
-    lv.enemy(p0 + 17, 49)
     lv.coins(p0 + 10, 46, p1 - 10, 3)
     lv.spikes(p1 - 12, 49, p1 - 11)  # the hall's fallen iron chandelier
+    lv.enemy(p1 - 9, 49, "turret")  # behind it
     lv.wp(p1 - 8, 50, p1 - 2, 54, label="the great hall's east pool")
     lv.carve(p1, 56, p1, 59)  # out into the market
     lv.wp(p1, 56, p1, 59, label="the palace's back door")
@@ -159,6 +159,6 @@ def build() -> Level:
     lv.wp(t1 + 3, 1, label="flag")
 
     # Quay, great-hall & sunken-street turret sentries
-    for ex, ey in ((-22, 29), (3, 40), (13, 47), (26, 65), (46, 65), (71, 49), (101, 45)):
+    for ex, ey in ((-22, 29), (3, 40), (13, 47), (26, 65), (46, 65), (101, 45)):
         lv.enemy(ex, ey)
     return lv

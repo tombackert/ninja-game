@@ -34,8 +34,8 @@ class EnemyKind:
     policy: str  # behavior (scripts/ai/behaviors.py)
     speed: float = 0.0  # px per frame while walking
     bullet_speed: float = 0.0  # px per frame; 0: carries no gun
-    sight_x: int = 0  # fires only at a player this close horizontally (px) ...
-    sight_y: int = 0  # ... and vertically
+    sight_x: int = 0  # reach: notices and attacks a player inside the ellipse this wide (px, half its width) ...
+    sight_y: int = 0  # ... and this high (half its height), see `sees`
     max_range: float | None = None  # px a shot flies before it fizzles out; None: no limit
     fire_period: int = 0  # turret: frames between shots
     contact: bool = False  # touching it costs a life (unless dashing)
@@ -50,35 +50,46 @@ class EnemyKind:
     def armed(self) -> bool:
         return self.bullet_speed > 0
 
+    def sees(self, dx: float, dy: float, reach: float = 1.0) -> bool:
+        """A player dx, dy px away is inside this kind's reach: an ellipse around
+        the enemy, `reach` times its size."""
+        a, b = self.sight_x, self.sight_y
+        return (dx * b) ** 2 + (dy * a) ** 2 < (reach * a * b) ** 2
 
-# Half the default close view (480 px -> 240 px) plus a small margin: an enemy
-# engages right as it enters the screen, never sniping from far off-screen.
-SIGHT_X = 264
+
+# Every reach fits into the closest view (settings.CAMERA_ZOOM_SIZES "closer":
+# 176 px to either side of the player, 99 px up and down), so whatever attacks
+# is in the picture. The ellipse of a gun is flat, as its bullets fly level: far
+# off it fires only at a player on its own height, whom the shot can hit, close
+# by also at one a ledge higher or lower.
+SIGHT_X = 160
 # A bullet flies as far as its shooter sees: it still reaches a player who stands
 # where the enemy opens fire, and hits nobody further off.
 BULLET_RANGE = SIGHT_X
 
 GUNNER = EnemyKind(
-    "gunner", 1, "gunner", speed=0.6, bullet_speed=1.9, sight_x=SIGHT_X, sight_y=20, max_range=BULLET_RANGE
+    "gunner", 1, "gunner", speed=0.6, bullet_speed=1.9, sight_x=SIGHT_X, sight_y=24, max_range=BULLET_RANGE
 )
 PATROL = EnemyKind("patrol", 2, "patrol", speed=0.6, contact=True)
 TURRET = EnemyKind(
-    "turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=28, max_range=BULLET_RANGE, fire_period=96
+    "turret", 3, "turret", bullet_speed=2.2, sight_x=SIGHT_X, sight_y=32, max_range=BULLET_RANGE, fire_period=96
 )
-CHASER = EnemyKind("chaser", 4, "chaser", speed=1.0, sight_x=144, sight_y=36, contact=True)
+CHASER = EnemyKind("chaser", 4, "chaser", speed=1.0, sight_x=144, sight_y=48, contact=True)
 JUMPER = EnemyKind("jumper", 5, "jumper", speed=0.7, contact=True, hop_period=50, hop_velocity=-2.6)
 # A turret on its feet: paces 5 tiles (2.5 to either side) and lobs stars over
-# cover, so a ledge above or below it is no shelter. bullet_speed caps how
-# fast a star flies sideways: at its own height a star reaches about 165 px,
-# further down further; it only throws at a player it can reach.
+# cover, so a ledge above or below it is no shelter: its ellipse is the
+# highest. bullet_speed caps how fast a star flies sideways; it only throws at a
+# player it can reach. The longest arc to a player in its reach is 178 px, so a
+# star that misses ends soon after and does not fall on across the level.
 THROWER = EnemyKind(
     "thrower",
     6,
     "thrower",
     speed=0.45,
     bullet_speed=3.0,
-    sight_x=220,
-    sight_y=112,
+    sight_x=144,
+    sight_y=96,
+    max_range=192,
     fire_period=110,
     projectile="star",
     throw_vy=-2.2,

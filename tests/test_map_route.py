@@ -28,7 +28,7 @@ def _build() -> Level:
     lv.rect(28, 19, 40, 23)
     lv.spawn(3, 19)
     lv.coins(5, 19, 8)
-    lv.enemy(22, 19, "gunner")
+    lv.enemy(24, 19, "gunner")
     lv.wp(15, 19, 17, 19, ground=True, label="second ledge")
     lv.checkpoint(19, 19)
     lv.wp(30, 18, 32, 18, ground=True, label="third ledge", guide=True)
