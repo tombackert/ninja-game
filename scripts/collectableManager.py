@@ -95,7 +95,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Kitsune",
         "kitsune",
         "Kitsune (Fox Spirit)",
-        "A fox spirit, older than the road. She knows how it ends, and will not tell.",
+        "A fox spirit, older than the road. She knows every gate, and will not tell.",
         "kitsune",
         3500,
     ),

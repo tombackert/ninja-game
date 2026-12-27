@@ -66,7 +66,7 @@ class Settings:
         self._fullscreen = False  # GPU-scaled fullscreen (scripts/displayManager.apply_window_mode)
         # The version whose "What's new" the player has seen; a new player starts up to date
         self._whats_new_seen = VERSION
-        self._story_seen = False  # the pictures before the first level (scripts/states/story.py)
+        self._story_seen: set[str] = set()  # the scenes with pictures (scripts/states/story.py)
         self._update_dismissed = ""  # the newer version whose card the player closed (scripts/update_card.py)
         self._dirty = False
         self.playable_levels = {
@@ -256,13 +256,12 @@ class Settings:
             self._dirty = True
             self.flush()
 
-    @property
-    def story_seen(self) -> bool:
-        return self._story_seen
+    def story_seen(self, scene: str) -> bool:
+        return scene in self._story_seen
 
-    def mark_story_seen(self) -> None:
-        if not self._story_seen:
-            self._story_seen = True
+    def mark_story_seen(self, scene: str) -> None:
+        if scene not in self._story_seen:
+            self._story_seen.add(scene)
             self._dirty = True
             self.flush()
 
@@ -387,7 +386,11 @@ class Settings:
         self._fullscreen = bool(data.get("fullscreen", self._fullscreen))
         # Saves from before "What's new" existed count as an update
         self._whats_new_seen = str(data.get("whats_new_seen", ""))
-        self._story_seen = bool(data.get("story_seen", False))
+        seen = data.get("story_seen")
+        if isinstance(seen, list):
+            self._story_seen = {scene for scene in seen if isinstance(scene, str)}
+        elif seen:  # until 3.7.5 only the opening was remembered
+            self._story_seen = {"opening"}
         self._update_dismissed = str(data.get("update_dismissed", ""))
         # Every saved level, not only the defaults (levels 11+ were dropped on restart)
         for level, playable in _dict(data.get("playable_levels")).items():
@@ -439,7 +442,7 @@ class Settings:
             "hd_graphics": self._hd_graphics,
             "fullscreen": self._fullscreen,
             "whats_new_seen": self._whats_new_seen,
-            "story_seen": self._story_seen,
+            "story_seen": sorted(self._story_seen),
             "update_dismissed": self._update_dismissed,
             "key_bindings": self.key_bindings,
             "pad_bindings": self.pad_bindings,

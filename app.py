@@ -30,7 +30,7 @@ from scripts.state_manager import (
     WebMultiplayerInfoState,
     fresh_game_state,
 )
-from scripts.states.story import opening_or
+from scripts.states.story import story_first
 from scripts.touch_controls import TouchControls
 
 
@@ -46,7 +46,7 @@ def _dispatch_state_transitions(
     cur = sm.current
     if isinstance(cur, MenuState):
         if getattr(cur, "start_game", False):
-            sm.set(opening_or(GameState))
+            sm.set(story_first(GameState))
             cur = sm.current
         elif getattr(cur, "quit_requested", False):
             if caps.can_quit:
