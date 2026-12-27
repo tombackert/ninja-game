@@ -43,7 +43,6 @@ EXCLUDED_DATA = {
     "settings.json",
     "music.wav",
 }
-EXCLUDED_MAPS = {"scratch.json", "calibration.json"}
 # Shadow Duel loads only these two checkpoints at runtime (see scripts/duel/policy.py).
 WEB_MODELS = {"shadow_duel_apprentice.npz", "shadow_duel_v3.npz"}
 # Legacy ambient WAV replaced by per-world OGG ambiences.
@@ -264,7 +263,7 @@ def stage_project(stage_dir: Path, *, optimize: bool = True, itch_url: str = "")
         if name == "maps":
             dst.mkdir()
             for f in sorted(entry.glob("*.json")):
-                if f.name not in EXCLUDED_MAPS:
+                if f.stem.isdigit():  # the campaign; a map with a name is a draft or a test course
                     shutil.copy2(f, dst / f.name)
         elif name == "models":
             dst.mkdir()
