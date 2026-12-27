@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+## [v3.7.5](docs/release-notes/v3.7.5.md) — 2026-12-27
+
 - **Every coin once:** You never lose coins, wherever you fall, and also when you leave a level or lose your last life. In return, a coin you took is gone until you start the level anew. Before, every respawn put them all back, and they paid again and again.
 - **The level stays as you left it:** When you come back at the checkpoint, defeated enemies and opened ? blocks stay that way.
 - **Safe at every flag:** Nothing attacks you at a checkpoint or at the flag of a level anymore, just as at the start: enemies stay away from it, and their shots end before they reach you. No enemy waits right beside one, so 23 of them in 21 levels have a new place or are gone.
@@ -12,6 +14,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **The music stays off your iPhone's lock screen:** 3.7.4 was meant to do that, but where the phone had kept the page of an older version, the music still played the old way. Now it no longer depends on the page. The silent switch mutes the game, too.
 - **No false crash message in the browser:** After closing or reloading the page of 3.7.4, the next start could say that the game had crashed. It had not, and it no longer says so.
 - **The browser version is all of one version again:** After an update a phone could start the new game in the old page it had kept, so half of the update was missing. The game now notices an old page and loads the new one by itself, once after an update. Your progress stays.
+
+[Full release notes](docs/release-notes/v3.7.5.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.5)
 
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
