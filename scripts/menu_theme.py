@@ -465,12 +465,24 @@ def draw_coin_pill(
     highlight: bool = False,
 ) -> pygame.Rect:
     """HUD-style coin balance pill for menu headers."""
+    return draw_count_pill(surface, pixel_coin_icon(20), f"{coins:,}", x, y, align=align, highlight=highlight)
+
+
+def draw_count_pill(
+    surface: pygame.Surface,
+    icon: Optional[pygame.Surface],
+    txt: str,
+    x: int,
+    y: int,
+    *,
+    align: str = "right",
+    highlight: bool = False,
+) -> pygame.Rect:
+    """What the player has gathered, in a menu's header: `icon` and how many."""
     from scripts.ui import UI
 
     font = UI.get_font(18)
-    txt = f"{coins:,}"
     tw, th = font.size(txt)
-    icon = pixel_coin_icon(20)
     ic_w = icon.get_width() if icon is not None else 0
     pad_x = 12
     gap = 8 if icon is not None else 0
@@ -495,6 +507,67 @@ def draw_coin_pill(
         scale=2,
     )
     return rect
+
+
+def draw_tab(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    text: str,
+    *,
+    active: bool,
+    hovered: bool = False,
+    color: ColorRGB = TEXT_MUTED,
+) -> None:
+    """One of a menu's tabs. Only the open one is a shape, the others are words in `color`."""
+    from scripts.ui import UI
+
+    if active:
+        draw_pill(surface, rect, bg=PILL_ACTIVE_BG, border=(*BAR_ACCENT, 240), radius=4)
+    UI.draw_text_with_outline(
+        surface,
+        UI.get_font(16),
+        text,
+        *rect.center,
+        TEXT_PRIMARY if active or hovered else color,
+        center=True,
+        scale=2,
+    )
+
+
+def draw_button(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    prompt: str,
+    text: str,
+    *,
+    ready: bool = True,
+    hovered: bool = False,
+    extra: int = 0,
+) -> int:
+    """A button: the key that presses it (`prompt`, not on a touch screen) and what it does.
+
+    Quiet unless `ready`. Leaves `extra` px free after the text and returns
+    where they begin, for what the button costs.
+    """
+    from scripts.input_devices import DEVICES
+    from scripts.ui import UI
+
+    bg = PILL_ACTIVE_BG if ready else PILL_BG
+    rim = (*BAR_ACCENT, 240) if hovered else ((*READY_CYAN, 200) if ready else (*TEXT_MUTED, 90))
+    draw_pill(surface, rect, bg=bg, border=rim, radius=5)
+
+    font, key_font = UI.get_font(16), UI.get_font(12)
+    key = "" if DEVICES.touch else prompt
+    gap = 14
+    widths = [key_font.size(key)[0] if key else 0, font.size(text)[0], extra]
+    x = rect.centerx - (sum(widths) + gap * (sum(map(bool, widths)) - 1)) // 2
+    if key:
+        color = READY_CYAN if ready else TEXT_MUTED
+        UI.draw_text_with_outline(surface, key_font, key, x, rect.centery - key_font.get_height() // 2, color, scale=1)
+        x += widths[0] + gap
+    color = TEXT_PRIMARY if ready else TEXT_MUTED
+    UI.draw_text_with_outline(surface, font, text, x, rect.centery - font.get_height() // 2 - 1, color, scale=2)
+    return x + widths[1] + gap
 
 
 def format_time_ms(ms: int | float | None) -> str:
@@ -665,6 +738,9 @@ __all__ = [
     "pixel_status_dot",
     "pixel_coin_icon",
     "draw_coin_pill",
+    "draw_count_pill",
+    "draw_tab",
+    "draw_button",
     "format_time_ms",
     "format_target_ms",
     "glide",

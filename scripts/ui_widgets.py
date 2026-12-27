@@ -24,6 +24,7 @@ from scripts.audio_service import ui_sound
 from scripts.ui import UI
 
 ActivateCallback = Callable[[str, int], None]
+Name = str | int  # of a button
 
 
 @dataclass
@@ -132,6 +133,39 @@ class ScrollableListWidget:
         self.clear_hit_rects()
         for local, rect in enumerate(rects):
             self.record_row(self._scroll_offset + local, rect)
+
+    def render_more(self, surface: pygame.Surface, center_x: int, top: int, bottom: int) -> None:
+        """Say above the rows (`top`) and below them (`bottom`) that the list goes on there."""
+        from scripts.menu_theme import TEXT_MUTED
+
+        for more, text, y in (
+            (self._scroll_offset > 0, "^ more", top),
+            (self._scroll_offset + self.visible_rows < len(self.options), "v more", bottom),
+        ):
+            if more:
+                UI.draw_text_with_outline(surface, UI.get_font(12), text, center_x, y, TEXT_MUTED, center=True, scale=1)
+
+
+class Buttons(dict[Name, pygame.Rect]):
+    """What the last render drew to click on besides the lists: names and where they are."""
+
+    hovered: Name | None = None
+    _pressed: Name | None = None
+
+    def at(self, pos: Tuple[int, int]) -> Name | None:
+        return next((name for name, rect in self.items() if rect.collidepoint(pos)), None)
+
+    def clicked(self, e: pygame.event.Event) -> Name | None:
+        """Follow the pointer; the name of the button that `e` clicked: pressed and let go on it."""
+        if e.type == pygame.MOUSEMOTION and not getattr(e, "touch", False):
+            self.hovered = self.at(e.pos)
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            self._pressed = self.at(e.pos)
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+            pressed, self._pressed = self._pressed, None
+            if pressed is not None and pressed == self.at(e.pos):
+                return pressed
+        return None
 
 
 class BackButton:
@@ -350,4 +384,4 @@ class PointerRouter:
             pass
 
 
-__all__ = ["ScrollableListWidget", "BackButton", "PointerRouter"]
+__all__ = ["ScrollableListWidget", "Buttons", "BackButton", "PointerRouter"]

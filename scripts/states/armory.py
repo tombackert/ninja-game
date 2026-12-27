@@ -11,7 +11,7 @@ from scripts import gpu_renderer, hd
 
 from scripts.audio_service import ui_sound
 from scripts.states.base import State
-from scripts.ui_widgets import BackButton, ScrollableListWidget
+from scripts.ui_widgets import BackButton, Buttons, ScrollableListWidget
 
 
 class ArmoryState(State):
@@ -62,7 +62,6 @@ class ArmoryState(State):
         self.preview = SkinPreview()
         self._scene = None
         self._icons: dict = {}
-        self._lines: dict = {}
 
         self.category: str = initial_category if initial_category in self.CATEGORIES else "weapons"
         self.items: list[str] = []
@@ -79,9 +78,7 @@ class ArmoryState(State):
         self._shake = 0
         self._bar_y: float | None = None
         # What the last render drew to click on: "primary", "upgrade" or a category
-        self._buttons: dict[str, pygame.Rect] = {}
-        self._hovered: str | None = None
-        self._pressed: str | None = None
+        self._buttons = Buttons()
         self._hovered_row: int | None = None
         self._pointed_row = 0  # the row a click started on
 
@@ -206,28 +203,20 @@ class ArmoryState(State):
         """A click in the list only selects; what costs coins has its button on the right."""
         widget.select(self._pointed_row)
 
-    def _button_at(self, pos) -> str | None:
-        return next((what for what, rect in self._buttons.items() if rect.collidepoint(pos)), None)
-
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         for e in events:
             if e.type == pygame.KEYDOWN and e.key == pygame.K_u:
                 self._upgrade_requested = True
             elif e.type == pygame.MOUSEMOTION and not getattr(e, "touch", False):
-                self._hovered = self._button_at(e.pos)
                 self._hovered_row = self.item_widget.index_at(e.pos)
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                self._pressed = self._button_at(e.pos)
-            elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
-                pressed, self._pressed = self._pressed, None
-                if pressed is None or pressed != self._button_at(e.pos):
-                    continue
-                if pressed in self.CATEGORIES:
-                    ui_sound("menu_move")
-                    self.open_category(pressed)
-                    return
+            clicked = self._buttons.clicked(e)
+            if clicked in self.CATEGORIES:
+                ui_sound("menu_move")
+                self.open_category(clicked)
+                return
+            if clicked is not None:
                 ui_sound("menu_select")
-                if pressed == "upgrade":
+                if clicked == "upgrade":
                     self._upgrade_requested = True
                 else:
                     self.enter = True
@@ -289,20 +278,6 @@ class ArmoryState(State):
     def _enlarged(img: pygame.Surface, fine: bool) -> pygame.Surface:
         return hd.twin(img) if fine else pygame.transform.scale_by(img, hd.DENSITY)
 
-    def _wrapped(self, font: pygame.font.Font, text: str, width: int) -> list[str]:
-        """`text` in as few lines as fit into `width`, all about as long: no last word on its own."""
-        from scripts.skin_preview import wrap_text
-
-        key = (text, font.get_height(), width)
-        if key not in self._lines:
-            lines = wrap_text(font, text, width)
-            for narrower in range(width, width // 2, -12):
-                if len(tighter := wrap_text(font, text, narrower)) > len(lines):
-                    break
-                lines = tighter
-            self._lines[key] = lines
-        return self._lines[key]
-
     def _draw_level(self, surface: pygame.Surface, center: tuple[int, int], level: int, pip: tuple[int, int]) -> None:
         """The upgrade level as filled pips."""
         from scripts.collectableManager import MAX_UPGRADE_LEVEL
@@ -337,54 +312,24 @@ class ArmoryState(State):
     def _draw_button(
         self, surface: pygame.Surface, what: str, rect: pygame.Rect, prompt: str, text: str, price: int | None = None
     ) -> None:
-        """A button: the key that presses it, what it does and what that costs. Quiet if the coins do not suffice."""
-        from scripts.input_devices import DEVICES
-        from scripts.menu_theme import (
-            BAR_ACCENT,
-            COIN_GOLD,
-            PILL_ACTIVE_BG,
-            PILL_BG,
-            READY_CYAN,
-            TEXT_MUTED,
-            TEXT_PRIMARY,
-            draw_pill,
-        )
+        """A button, with what it costs. Quiet if the coins do not suffice."""
+        from scripts.menu_theme import COIN_GOLD, TEXT_MUTED, draw_button
 
         self._buttons[what] = rect
         ready = price is None or self.cm.coins >= price
-        bg = PILL_ACTIVE_BG if ready else PILL_BG
-        rim = (*BAR_ACCENT, 240) if self._hovered == what else ((*READY_CYAN, 200) if ready else (*TEXT_MUTED, 90))
-        draw_pill(surface, rect, bg=bg, border=rim, radius=5)
-
-        UI = self._ui
-        font, key_font = UI.get_font(16), UI.get_font(12)
-        key = "" if DEVICES.touch else self.loc.translate(prompt)
-        gap = 14
-        widths = [key_font.size(key)[0] if key else 0, font.size(text)[0], self._price_width(16, price) if price else 0]
-        x = rect.centerx - (sum(widths) + gap * (sum(map(bool, widths)) - 1)) // 2
-        if key:
-            UI.draw_text_with_outline(
-                surface,
-                key_font,
-                key,
-                x,
-                rect.centery - key_font.get_height() // 2,
-                READY_CYAN if ready else TEXT_MUTED,
-                scale=1,
-            )
-            x += widths[0] + gap
-        color = TEXT_PRIMARY if ready else TEXT_MUTED
-        UI.draw_text_with_outline(surface, font, text, x, rect.centery - font.get_height() // 2 - 1, color, scale=2)
+        hovered = self._buttons.hovered == what
+        extra = self._price_width(16, price) if price else 0
+        x = draw_button(surface, rect, self.loc.translate(prompt), text, ready=ready, hovered=hovered, extra=extra)
         if price:
-            self._draw_price(surface, 16, price, x + widths[1] + gap, rect.centery, COIN_GOLD if ready else TEXT_MUTED)
+            self._draw_price(surface, 16, price, x, rect.centery, COIN_GOLD if ready else TEXT_MUTED)
 
     def render(self, surface: pygame.Surface) -> None:
-        from scripts.menu_theme import BAR_ACCENT, PILL_ACTIVE_BG, TEXT_MUTED, TEXT_PRIMARY, draw_coin_pill, draw_pill
+        from scripts.menu_theme import TEXT_MUTED, TEXT_PRIMARY, draw_coin_pill, draw_tab
 
         UI = self._ui
         W, H = surface.get_size()
         UI.render_menu_bg(surface, self.display, self.bg)
-        self._buttons = {}
+        self._buttons.clear()
 
         pad_x = max(16, min(28, W // 40))
         UI.draw_text_with_outline(
@@ -392,18 +337,11 @@ class ArmoryState(State):
         )
         draw_coin_pill(surface, self.cm.coins, W - pad_x, 18, align="right", highlight=self._coin_flash > 0)
 
-        # Tabs: only the open one is a shape
-        tab_font = UI.get_font(16)
         tab_w = max(120, min(170, (W - pad_x * 2) // 5))
         tab = pygame.Rect(pad_x, 68, tab_w, 34)
         for cat in self.CATEGORIES:
-            active = cat == self.category
-            if active:
-                draw_pill(surface, tab, bg=PILL_ACTIVE_BG, border=(*BAR_ACCENT, 240), radius=4)
-            color = TEXT_PRIMARY if active or self._hovered == cat else TEXT_MUTED
-            UI.draw_text_with_outline(
-                surface, tab_font, self.loc.translate(f"armory.{cat}"), *tab.center, color, center=True, scale=2
-            )
+            active, hovered = cat == self.category, cat == self._buttons.hovered
+            draw_tab(surface, tab, self.loc.translate(f"armory.{cat}"), active=active, hovered=hovered)
             self._buttons[cat] = tab
             tab = tab.move(tab_w + 10, 0)
 
@@ -499,14 +437,7 @@ class ArmoryState(State):
             text = truncate_text(font, self.label(name), max(60, right - 12 - x))
             UI.draw_text_with_outline(surface, font, text, x, y - font.get_height() // 2, color, scale=2)
 
-        more_font = UI.get_font(12)
-        last = widget._scroll_offset + widget.visible_rows
-        for more, text, y in (
-            (widget._scroll_offset > 0, "^ more", top - 11),
-            (last < len(self.items), "v more", row_rect(widget.visible_rows).top + 11),
-        ):
-            if more:
-                UI.draw_text_with_outline(surface, more_font, text, card.centerx, y, TEXT_MUTED, center=True, scale=1)
+        widget.render_more(surface, card.centerx, top - 11, row_rect(widget.visible_rows).top + 11)
 
         from_blocks = (*POOL_WEAPONS, *POOL_GEAR, "Default", "None")
         if (
@@ -520,6 +451,7 @@ class ArmoryState(State):
         """A ? block, and that weapons and gear come out of it."""
         from scripts.item_fx import image
         from scripts.menu_theme import TEXT_MUTED
+        from scripts.skin_preview import wrap_evenly
 
         fine = bool(self.settings.hd_graphics)
         key = ("? block", fine)
@@ -528,7 +460,7 @@ class ArmoryState(State):
         block = self._icons[key]
         surface.blit(block, block.get_rect(center=(rect.left + 42, rect.centery)))
         font = self._ui.get_font(13)
-        lines = self._wrapped(font, self.loc.translate("armory.blocks"), rect.w - 94)
+        lines = wrap_evenly(font, self.loc.translate("armory.blocks"), rect.w - 94)
         y = rect.centery - len(lines) * 10
         for line in lines:
             self._ui.draw_text_with_outline(surface, font, line, rect.left + 80, y, TEXT_MUTED, scale=1)
@@ -563,7 +495,7 @@ class ArmoryState(State):
             draw_media_frame,
             pixel_check_icon,
         )
-        from scripts.skin_preview import STAGE
+        from scripts.skin_preview import STAGE, wrap_evenly
 
         UI = self._ui
         draw_card(surface, card)
@@ -598,7 +530,7 @@ class ArmoryState(State):
         if epithet:
             line(epithet, 14, y, TEXT_MUTED)
             y += 24
-        for row in self._wrapped(UI.get_font(14), text, card.w - 56):
+        for row in wrap_evenly(UI.get_font(14), text, card.w - 56):
             line(row, 14, y, TEXT_MUTED)
             y += 20
 
