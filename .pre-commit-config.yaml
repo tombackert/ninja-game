@@ -3,8 +3,10 @@
 # configured in pyproject.toml). Mypy is intentionally left to CI since it is
 # not auto-fixable and needs the full dependency set to resolve imports.
 #
-# Setup:  pre-commit install
+# Setup:  pre-commit install   (once per clone; its worktrees share the hooks)
 # Manual: pre-commit run --all-files
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.12.9
@@ -16,6 +18,15 @@ repos:
     rev: 25.1.0
     hooks:
       - id: black
+
+  # The commit rules of AGENTS.md; CI checks them again for the whole pull request
+  - repo: local
+    hooks:
+      - id: commit-rules
+        name: commit rules (AGENTS.md)
+        entry: python tools/git_policy.py message
+        language: python
+        stages: [commit-msg]
 
   # Opt-in: `pre-commit install --hook-type pre-push` runs the full CI
   # (tools/ci.sh, the same jobs as GitHub) before every push.

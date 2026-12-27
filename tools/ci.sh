@@ -101,6 +101,11 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
 fi
 
 ensure_venv
+if [[ " ${jobs[*]} " == *" lint "* ]]; then
+    # On GitHub a step of the workflow does this, with the pull request's title too
+    echo "--- commit rules"
+    python tools/git_policy.py branch
+fi
 if [[ $dirty == 0 ]]; then
     # What GitHub checks out: HEAD's tracked files and nothing else
     if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then

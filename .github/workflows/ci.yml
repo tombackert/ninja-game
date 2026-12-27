@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read  # tools/git_policy.py reads the title and the commits
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -32,6 +33,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # Not a job of its own: main requires `lint`. Contributors' forks keep their own ways.
+      - name: Check the commit rules
+        if: >-
+          matrix.job == 'lint' && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/git_policy.py pr ${{ github.event.pull_request.number }}
 
       - name: Setup Python
         uses: actions/setup-python@v7
