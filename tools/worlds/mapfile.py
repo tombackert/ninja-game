@@ -99,7 +99,7 @@ class MapLevel:
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant == 0:
                 return x, y
-        for t in self.data["map_data"].get("offgrid", []):
+        for t in self.offgrid:
             if t["type"] == "spawners" and t.get("variant", 0) == 0:
                 return int(t["pos"][0] // TS), int(t["pos"][1] // TS)
         return None
@@ -118,10 +118,11 @@ class MapLevel:
 
     @property
     def checkpoint_tiles(self) -> list[tuple]:
-        """The air tiles a checkpoint respawns the player on (scripts/checkpoints.py), west to east."""
-        found = [(x, y) for (x, y), (kind, _v) in self.objects.items() if kind == CHECKPOINT]
-        for t in self.data["map_data"].get("offgrid", []):
-            if t["type"] == CHECKPOINT:  # banner's top left (px), two tiles tall
+        """The air tiles a checkpoint respawns the player on (scripts/checkpoints.py), west to
+        east: the lower tile of its banner, which reaches two tiles down from its place."""
+        found = [(x, y + 1) for (x, y), (kind, _v) in self.objects.items() if kind == CHECKPOINT]
+        for t in self.offgrid:
+            if t["type"] == CHECKPOINT:
                 found.append((int(t["pos"][0] // TS), int(t["pos"][1] // TS) + 1))
         return sorted(found)
 
@@ -135,6 +136,16 @@ class MapLevel:
 
     def kill_y(self) -> float:
         return kill_y(self.solids())
+
+    @property
+    def offgrid(self) -> list[dict]:
+        """The objects between the tiles, `pos` in px."""
+        return self.data["map_data"].get("offgrid", [])
+
+    @property
+    def water(self) -> dict:
+        """(x, y) -> flow of the water tiles (scripts/water.py)."""
+        return self.solids().water
 
     @property
     def obstacles(self) -> list[dict]:

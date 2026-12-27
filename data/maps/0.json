@@ -150,5 +150,9 @@
   {"box": [224, 0, 233, 9], "text": "hint.enemy_jumper"},
   {"box": [234, 0, 243, 9], "text": "hint.enemy_thrower"},
   {"box": [244, -4, 262, 9], "text": "hint.flag"}
+ ],
+ "waivers": [
+  {"rule": "enemy-room", "why": "the gallery under the path shows each kind in a sealed chamber"},
+  {"rule": "sealed", "why": "the gallery under the path shows each kind in a sealed chamber"}
  ]
 }

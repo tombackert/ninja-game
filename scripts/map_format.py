@@ -27,6 +27,7 @@ shows an edit as what it is, two blocks less in a row or one enemy moved.
      "route": [...],                     the planner's waypoints (tools/worlds/mapfile.py)
      "hints": [...], "boss": {...}, "scenery": [...],
      "obstacles": [...],                 for the shortcut checker (tools/worlds/shortcuts.py)
+     "waivers": [{"rule": "sealed", "why": "..."}],     for the lint (tools/worlds/lint.py)
      "parts": [{"at": [0, 8, 22, 30], "name": "Beach"}],        for whoever edits the level
      "notes": [{"at": [6, 9, 9, 12], "text": "a rest before the climb"}]        next
     }
@@ -58,7 +59,7 @@ LETTERS = {"grass": "g", "stone": "s", "sand": "a", "mars": "m", "reef": "r", "w
 # The rows start at a multiple of this, so that ground added on the left rarely moves them all
 SNAP = 16
 # Lists of map_data written one entry per line, in this order; further keys follow as they come
-LISTS = ("offgrid", "water", "route", "hints", "scenery", "obstacles", "parts", "notes")
+LISTS = ("offgrid", "water", "route", "hints", "scenery", "obstacles", "waivers", "parts", "notes")
 # Left over in old files: the run's clock, the map's own id and the one song of the first versions
 _JUNK_META = ("timer", "map", "version")
 _OLD_MUSIC = "data/music/music_0.wav"

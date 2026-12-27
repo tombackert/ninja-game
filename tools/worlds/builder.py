@@ -41,12 +41,12 @@ from scripts.hazards import (
     UP,
 )
 from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
-from scripts.safe_start import beside
 from scripts import map_format
 from scripts.autotile import variant_at
-from scripts.water import water_from_rows, water_leaks, water_to_rows
+from scripts.water import water_from_rows, water_to_rows
 from tools.worlds import roster
-from tools.worlds.mapfile import MAPS_DIR, map_path, route_from_json, route_to_json
+from tools.worlds.lint import STRUCTURE, errors, lint
+from tools.worlds.mapfile import MAPS_DIR, MapLevel, map_path, route_from_json, route_to_json
 from tools.worlds.physics import Terrain, lethal_from_tiles
 from tools.worlds.planner import Waypoint
 
@@ -153,7 +153,7 @@ class Level:
 
     def drain(self, x0, y0, x1, y1):
         """Take the water out of tiles x0..x1, y0..y1: an air pocket. Air stays
-        only under rock with rock beside it, water under it (see `to_json`)."""
+        only under rock with rock beside it, water under it (the lint's rule "water")."""
         for x in range(min(x0, x1), max(x0, x1) + 1):
             for y in range(min(y0, y1), max(y0, y1) + 1):
                 self.water_tiles.pop((x, y), None)
@@ -331,53 +331,13 @@ class Level:
         """A note on the map for whoever edits the level next."""
         self.notes.append({"at": [x0, y0, x1, y1], "text": text})
 
-    def _check_hazards(self):
-        """Spikes need a solid tile behind their base, a flame jet air in front
-        of its nozzle, and no enemy may spawn in a jet's flame (it would burn on
-        the first beat) or beside the banner or the flag (scripts/safe_start.py):
-        a later carve or rect can break what was placed."""
-        # (UP, DOWN, ... are the water flows here, FACINGS holds the hazard facings)
-        offsets = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
-        steps = {FACINGS[k]: v for k, v in offsets.items()}
-        bad = []
-        for (x, y), (kind, variant) in self.objects.items():
-            if kind == SPIKES:
-                dx, dy = steps[variant]
-                if not self.is_solid(x - dx, y - dy):
-                    bad.append(f"spikes at {(x, y)} hang in the air")
-        for (x, y), fields in self.fixed.items():
-            if self.solid.get((x, y)) != FLAMEJET:
-                continue
-            dx, dy = steps[fields["variant"]]
-            if self.is_solid(x + dx, y + dy):
-                bad.append(f"flame jet at {(x, y)} fires into rock")
-            for i in range(1, 4):
-                c = (x + dx * i, y + dy * i)
-                if self.is_solid(*c):
-                    break
-                if self.objects.get(c, ("",))[0] == "spawners" and self.objects[c][1] != 0:
-                    bad.append(f"enemy at {c} spawns in the flame of the jet at {(x, y)}")
-        goals = [(t["pos"][0] // 16, t["pos"][1] // 16 + 1) for t in self.offgrid if t["type"] == "checkpoint"]
-        goals += [tile for tile, (kind, _variant) in self.objects.items() if kind == "flag"]
-        for (x, y), (kind, variant) in self.objects.items():
-            if kind == "spawners" and variant != 0:
-                if not self.is_solid(x, y + 1):
-                    bad.append(f"enemy at {(x, y)} has no solid floor beneath it")
-                for goal in goals:
-                    if beside((x, y), goal):
-                        bad.append(f"enemy at {(x, y)} spawns beside the banner or flag at {goal}")
-        if bad:
-            raise ValueError(f"level {self.map_id}: " + "; ".join(bad))
-
     # --- export ----------------------------------------------------------
     def to_json(self) -> dict:
+        """The map as it is held in memory (scripts/map_format.py). Raises ValueError if it
+        breaks a rule every map keeps at any time (tools/worlds/lint.py STRUCTURE)."""
         clash = sorted(set(self.objects) & set(self.solid))
         if clash:  # an object placed first, a solid stamped over it later
             raise ValueError(f"level {self.map_id}: objects inside solid tiles at {clash}")
-        self._check_hazards()
-        leaks = water_leaks(self.water_tiles, self.is_solid)
-        if leaks:  # water with no rock to hold it, beside or under it
-            raise ValueError(f"level {self.map_id}: water would run out into {leaks[:12]}")
         tilemap = {}
         for (x, y), t in self.solid.items():
             fixed = self.fixed.get((x, y))
@@ -414,11 +374,11 @@ class Level:
         }.items():
             if value:
                 map_data[key] = value
-        return {
-            "meta_data": meta,
-            "entities_data": {"players": [], "enemies": []},
-            "map_data": map_data,
-        }
+        data = {"meta_data": meta, "entities_data": {"players": [], "enemies": []}, "map_data": map_data}
+        broken = [str(f) for f in errors(lint(MapLevel(self.map_id, data), rules=STRUCTURE))]
+        if broken:
+            raise ValueError(f"level {self.map_id}: " + "; ".join(broken[:12]))
+        return data
 
     def save(self, maps_dir: str = MAPS_DIR, overwrite: bool = False) -> str:
         """Check the level and write its map file. An existing map is only replaced by a

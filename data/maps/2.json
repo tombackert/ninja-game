@@ -65,5 +65,8 @@
   {"x0": 19, "y0": -11, "x1": 22, "y1": -11, "ground": true, "label": "stone ledge", "guide": false},
   {"x0": 26, "y0": -13, "x1": 30, "y1": -13, "ground": true, "label": "sky island", "guide": false},
   {"x0": 37, "y0": -14, "x1": 37, "y1": -14, "ground": false, "label": "flag", "guide": false}
+ ],
+ "waivers": [
+  {"rule": "banner-middle", "why": "the level is 8 s long, and a better run gets to the banner sooner"}
  ]
 }

@@ -55,5 +55,8 @@
   {"box": [8, 3, 13, 7], "text": "hint.around"},
   {"box": [16, 3, 30, 10], "text": "hint.gunner"},
   {"box": [31, 2, 33, 7], "text": "hint.climb"}
+ ],
+ "waivers": [
+  {"rule": "banner-middle", "why": "the way to the flag is 5 s long, to the west; the banner is for those who explore the islands in the east"}
  ]
 }

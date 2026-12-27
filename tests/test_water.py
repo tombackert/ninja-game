@@ -22,7 +22,7 @@ from scripts.constants import (  # noqa: E402
     WATER_GRAVITY,
 )
 from scripts.snapshot import SnapshotService  # noqa: E402
-from scripts.tilemap import PHYSICS_TILES, Tilemap  # noqa: E402
+from scripts.tilemap import Tilemap  # noqa: E402
 from scripts.water import (  # noqa: E402
     BACK_ALPHA,
     DEEP_ALPHA,
@@ -95,13 +95,6 @@ def test_water_runs_out_where_no_rock_holds_it():
     assert water_leaks(pool, lambda x, y: (x, y) in rock) == [(3, 1)]
     del pool[(1, 2)]  # air under water: the water above would fall into it
     assert (1, 2) in water_leaks(pool, lambda x, y: (x, y) in rock)
-
-
-@pytest.mark.parametrize("name", sorted(f for f in os.listdir(MAPS) if f.endswith(".json")))
-def test_the_water_of_every_level_is_held_by_rock(name):
-    m = map_format.load(os.path.join(MAPS, name))["map_data"]
-    solid = {tuple(t["pos"]) for t in m["tilemap"].values() if t["type"] in PHYSICS_TILES}
-    assert water_leaks(water_from_rows(m.get("water", [])), lambda x, y: (x, y) in solid) == []
 
 
 def test_map_file_keeps_the_water_layer(g, tmp_path):
