@@ -279,8 +279,7 @@ class TrainingEnv:
                     pl.flip = False
                     pl.grapple_point = None
                     pl.shoot_cooldown = 0
-            g.boss_met = False  # an episode starts before the boss fight
-            g.life_hearts = set()
+            g.forget_run()
             g.load_level(self.level_id, lives=3, respawn=True)
             for cp in g.checkpoints:
                 cp.reached = False

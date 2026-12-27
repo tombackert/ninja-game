@@ -140,13 +140,9 @@ def test_a_taken_heart_stays_gone_after_a_fall(maps):
 def test_a_new_run_brings_the_hearts_back(maps):
     g = _game_state().game
     coins = g.cm.coins
-    _take(g)  # it pays coins
+    _take(g)
     g.load_level(MAP_ID, g.player.lives, respawn=True)
-    assert len(g.cm.hearts) == 1 and g.cm.coins == coins
-    g.player.lives = 1
-    _take(g)  # it gives a life, and the lives go on
-    g.load_level(MAP_ID, g.player.lives, respawn=True)
-    assert g.cm.hearts == []
+    assert g.cm.hearts == [] and g.cm.coins == coins + HEART_COINS
     g.load_level(MAP_ID)
     assert len(g.cm.hearts) == 1 and g.hearts_taken == set()
 

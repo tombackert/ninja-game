@@ -165,8 +165,6 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
         if isinstance(hearts_taken, set):
             hearts_taken.add(block_pos)
         if player.lives < _start_lives(player, game):
-            if isinstance(hearts_taken, set):
-                game.life_hearts.add(block_pos)
             player.lives += 1
             emit_popup(game, "+1 LIFE", (pos[0], pos[1] - 4), HEART_RED, life=BIG_LIFE)
         else:
@@ -460,7 +458,7 @@ class ItemBlockSystem:
         self.pickups = shown
 
     def restore(self) -> None:
-        """Restore all blocks to their original unopened variants (the level starts over)."""
+        """Restore all blocks to their original unopened variants (a respawn at the start)."""
         for entry in self.blocks.values():
             entry["spent"] = entry["orig_variant"] == VARIANT_SPENT
             entry["bump"] = 0

@@ -291,8 +291,6 @@ class CollectableManager:
     # Derived price mapping kept for backward compatibility (tests & menu store)
     ITEMS = {name: idef.price for name, idef in _ITEM_DEFS.items()}
 
-    start_coins = 0  # `coins` when the current run of a level began
-
     def __init__(self, game):
         self.coin_list: list = []
         self.ammo_pickups: list = []
@@ -333,27 +331,19 @@ class CollectableManager:
 
         # Coins are tracked solely via `self.coins`
 
-    def start_run(self):
-        self.start_coins = self.coins
-
-    def start_run_over(self):
-        """A respawn at the start: the level has its coins and enemies back, so
-        what they gave goes back too (else falling over and over would pay)."""
-        self.coins = self.start_coins
-
-    def load_collectables_from_tilemap(self, tilemap, run_goes_on=False):
-        """The level's coins, ammo and hearts; if `run_goes_on` (a respawn at
-        the banner) only those the player has not taken yet."""
+    def load_collectables_from_tilemap(self, tilemap, same_run=False):
+        """The level's coins, ammo and hearts; in the same run (a respawn) only
+        those the player has not taken yet, as the coins they gave stay his."""
         coin_tiles = tilemap.extract([("coin", 0)], keep=False)
         ammo_tiles = tilemap.extract([("ammo", 0)], keep=False)
-        if run_goes_on:
+        if same_run:
             for item in self.coin_list + self.ammo_pickups:
                 item.put_back()
         else:
             self.coin_list = [Collectables(self.game, t["pos"], self.game.assets["coin"]) for t in coin_tiles]
             self.ammo_pickups = [Collectables(self.game, t["pos"], self.game.assets["ammo"]) for t in ammo_tiles]
 
-        # The game keeps the hearts that do not come back (Game.hearts_taken)
+        # The game keeps the hearts taken this run (Game.hearts_taken)
         self.hearts = []
         taken: set = getattr(self.game, "hearts_taken", set())
         for tile in tilemap.extract([("heart", 0)], keep=False):
@@ -401,7 +391,6 @@ class CollectableManager:
         game.hearts_taken.add(spot)
         life = player.lives < getattr(game, "start_lives", player.lives)
         if life:
-            game.life_hearts.add(spot)
             player.lives += 1
             emit_popup(game, "+1 LIFE", (heart.pos[0] + 8, heart.pos[1] + 2), HEART_RED, life=BIG_LIFE)
         elif not paid:

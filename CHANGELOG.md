@@ -4,7 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-- **Everything is there once:** When you come back at the checkpoint, the coins, enemies and ? blocks you already took care of stay gone, and your coins stay counted. Before, all of them were back and paid again. If you fall before the checkpoint, the level starts over with everything back in it, and the coins you had found go back too. When you leave a level or lose your last life, you keep your coins.
+- **Every coin once:** You never lose coins, wherever you fall, and also when you leave a level or lose your last life. In return, a coin you took is gone until you start the level anew. Before, every respawn put them all back, and they paid again and again.
+- **The level stays as you left it:** When you come back at the checkpoint, defeated enemies and opened ? blocks stay that way.
 - **Safe at every flag:** Nothing attacks you at a checkpoint or at the flag of a level anymore, just as at the start: enemies stay away from it, and their shots end before they reach you. No enemy waits right beside one, so 23 of them in 21 levels have a new place or are gone.
 - **Enemies attack only when you can see them:** Each enemy now has an oval reach around it, ten tiles to either side at most, where some reached almost seventeen before. Nobody shoots or throws from outside the picture anymore, not even in the "Closer" view, and a throwing star that misses ends soon after instead of falling on across half the level.
 - **Always in landscape on phones and tablets:** Held upright, your phone now shows the game lying on its side in full size, instead of a small picture with empty space above and below. Turn the phone and play, even with its rotation lock on.
