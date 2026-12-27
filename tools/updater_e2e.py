@@ -40,7 +40,9 @@ ROOT = Path(__file__).resolve().parent.parent
 MAC = sys.platform == "darwin"
 APP = "Ninja Game.app" if MAC else "Ninja Game"
 NEW_VERSION = "99.0.0"
-TIMEOUT_S = 120.0
+# For a whole update: download, unpack, copy, swap and start. Longer than the game gives
+# the copy alone (HELPER_TIMEOUT_S in scripts/updater.py), so a slow runner is no failure.
+TIMEOUT_S = 300.0
 SAVE = '{"coins": 4711}'
 
 
