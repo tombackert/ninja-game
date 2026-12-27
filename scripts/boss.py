@@ -740,6 +740,7 @@ class Boss:
             if y >= self.floor - 16:
                 y = float(self.floor - 16)
                 vy, vx, bounces = -vy * 0.55, vx * 0.7, bounces - 1
+            coin.home = (x, float(self.floor - 16))  # (after a respawn it lies there)
             coin.pos[:] = [x, y]
             coin.rect.topleft = (round(x), round(y))
             item[1:] = [vx, vy, bounces]

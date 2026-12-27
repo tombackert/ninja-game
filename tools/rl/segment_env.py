@@ -905,6 +905,9 @@ class SegmentEnv:
         _no_items()
         g = self.game
         same_level = getattr(g, "_rl_loaded_level", None) == self.level
+        if g.level_start is not None:
+            g.player.respawn_pos = list(g.level_start)
+        g.forget_run()
         g.load_level(self.level, respawn=self._loaded and same_level)
         g._rl_loaded_level = self.level
         self._loaded = True

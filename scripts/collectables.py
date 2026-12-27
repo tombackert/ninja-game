@@ -52,8 +52,13 @@ class Collectables:
         self.game = game
         self.pos = list(pos)
         self.size = (16, 16)
+        self.home = tuple(pos)  # where it lies when no coin magnet pulls it
         self.animation = animation.copy()
         self.rect = pygame.Rect(self.pos[0], self.pos[1], self.size[0], self.size[1])
+
+    def put_back(self):
+        self.pos[:] = self.home
+        self.rect.topleft = (self.pos[0], self.pos[1])
 
     def update(self, player_rect):
         self.animation.update()

@@ -292,7 +292,8 @@ class CollectableManager:
     ITEMS = {name: idef.price for name, idef in _ITEM_DEFS.items()}
 
     def __init__(self, game):
-        self.coin_list = []
+        self.coin_list: list = []
+        self.ammo_pickups: list = []
         self.hearts: list = []
         self.game = game
         # Unified state fields persisted to JSON
@@ -330,21 +331,19 @@ class CollectableManager:
 
         # Coins are tracked solely via `self.coins`
 
-    def load_collectables_from_tilemap(self, tilemap):
-        self.coin_list = []
-        self.ammo_pickups = []
-
+    def load_collectables_from_tilemap(self, tilemap, same_run=False):
+        """The level's coins, ammo and hearts; in the same run (a respawn) only
+        those the player has not taken yet, as the coins they gave stay his."""
         coin_tiles = tilemap.extract([("coin", 0)], keep=False)
-        for tile in coin_tiles:
-            self.coin_list.append(Collectables(self.game, tile["pos"], self.game.assets["coin"]))
-
         ammo_tiles = tilemap.extract([("ammo", 0)], keep=False)
-        for tile in ammo_tiles:
-            self.ammo_pickups.append(Collectables(self.game, tile["pos"], self.game.assets["ammo"]))
+        if same_run:
+            for item in self.coin_list + self.ammo_pickups:
+                item.put_back()
+        else:
+            self.coin_list = [Collectables(self.game, t["pos"], self.game.assets["coin"]) for t in coin_tiles]
+            self.ammo_pickups = [Collectables(self.game, t["pos"], self.game.assets["ammo"]) for t in ammo_tiles]
 
-        # Hearts come back with the level only on a new run, not on a respawn
-        # (falls cost no life, so a heart that came back could be farmed):
-        # the game keeps the ones taken this run (Game.hearts_taken)
+        # The game keeps the hearts taken this run (Game.hearts_taken)
         self.hearts = []
         taken: set = getattr(self.game, "hearts_taken", set())
         for tile in tilemap.extract([("heart", 0)], keep=False):
@@ -380,18 +379,21 @@ class CollectableManager:
 
     def take_heart(self, heart):
         """A life back, up to the lives the level started with (with the
-        Lucky Charm one more); with full lives, HEART_COINS coins instead."""
+        Lucky Charm one more); with full lives, HEART_COINS coins instead, but
+        only once for the boss's heart, which he drops in every fight."""
         from scripts.constants import HEART_COINS
         from scripts.world_feedback import BIG_LIFE, GOLD, HEART_RED, emit_popup
 
         game = self.game
         player = game.player
-        game.hearts_taken.add(tuple(heart.pos))
+        spot = tuple(heart.pos)
+        paid = spot in game.hearts_taken
+        game.hearts_taken.add(spot)
         life = player.lives < getattr(game, "start_lives", player.lives)
         if life:
             player.lives += 1
             emit_popup(game, "+1 LIFE", (heart.pos[0] + 8, heart.pos[1] + 2), HEART_RED, life=BIG_LIFE)
-        else:
+        elif not paid:
             self.coins += HEART_COINS
             emit_popup(game, f"+{HEART_COINS}", (heart.pos[0] + 8, heart.pos[1] + 2), GOLD, life=BIG_LIFE)
         death_log.record_heart(game, player, life)

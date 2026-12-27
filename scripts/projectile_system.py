@@ -218,7 +218,7 @@ class ProjectileSystem:
                         award = getattr(self.game, "award_coin", None)
                         if award:
                             award(proj.get("owner_id"))
-                        else:
+                        elif getattr(enemy, "pays", True):
                             self.game.cm.coins += 1
                         spawn_hit_sparks(self.game, enemy.rect().center)
                         emit_enemy_death_fx(self.game, enemy, impact_vel=(proj["vel"][0], proj["vel"][1]))

@@ -67,7 +67,7 @@ class SwordWeapon(Weapon):
                 award = getattr(game, "award_coin", None)
                 if award:
                     award(getattr(player, "id", None))
-                else:
+                elif getattr(enemy, "pays", True):
                     game.cm.coins += 1
                 spawn_hit_sparks(game, enemy.rect().center)
                 game.sparks.append(Spark(enemy.rect().center, 0, 5))

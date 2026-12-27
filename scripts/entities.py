@@ -365,6 +365,8 @@ class Enemy(PhysicsEntity):
         self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop; gunner: post-shot delay
         self.awake = False  # chaser: hunting the player; turret/gunner: locked on
         self.since_shot = CLUSTER_HOLD  # frames since this enemy last fired
+        self.spawn = tuple(pos)  # where the level put it
+        self.pays = True  # a coin when defeated: once per run (Game._load_level)
         self.home = self.pos[0]  # thrower/chaser: spawn anchor to pace/return around
         self.pause = 0  # thrower: frames it stands after a throw
         self.aim_timer = 0  # gunner: telegraph frames before firing
@@ -531,7 +533,7 @@ class Enemy(PhysicsEntity):
         award = getattr(self.game, "award_coin", None)
         if award:
             award(getattr(killer, "id", None))
-        else:
+        elif self.pays:
             self.game.cm.coins += 1
         spawn_hit_sparks(self.game, self.rect().center)
         self.game.sparks.append(Spark(self.rect().center, 0, 5 + rng.random()))
@@ -548,7 +550,8 @@ class Enemy(PhysicsEntity):
         emit_enemy_death_fx(self.game, self, impact_vel=impact_vel)
         from scripts.world_feedback import GOLD, emit_popup
 
-        emit_popup(self.game, "+1", (self.rect().centerx, self.rect().top - 2), GOLD)
+        if award or self.pays:
+            emit_popup(self.game, "+1", (self.rect().centerx, self.rect().top - 2), GOLD)
 
     # Collision with player projectiles handled centrally in ProjectileSystem.update
 
@@ -1240,7 +1243,7 @@ class Player(PhysicsEntity):
                                     award(self.id)
                                 else:
                                     cm_obj = getattr(self.game, "cm", None)
-                                    if cm_obj is not None:
+                                    if cm_obj is not None and enemy.pays:
                                         cm_obj.coins += 1
                             try:
                                 enemies.remove(enemy)

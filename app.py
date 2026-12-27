@@ -236,6 +236,7 @@ def _dispatch_state_transitions(
         if return_to_menu:
             sm.set(MenuState())
         elif restart and isinstance(sm.current, GameState):
+            sm.current.game.cm.save_collectables()  # the new run starts with the coins found so far
             sm.set(fresh_game_state(sm.current.game.level))
     return False
 

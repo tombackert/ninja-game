@@ -458,7 +458,7 @@ class ItemBlockSystem:
         self.pickups = shown
 
     def restore(self) -> None:
-        """Restore all blocks to their original unopened variants (respawn / reload)."""
+        """Restore all blocks to their original unopened variants (a respawn at the start)."""
         for entry in self.blocks.values():
             entry["spent"] = entry["orig_variant"] == VARIANT_SPENT
             entry["bump"] = 0

@@ -9,7 +9,9 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
-from scripts import death_log  # noqa: E402
+import app  # noqa: E402
+from scripts import collectableManager, death_log  # noqa: E402
+from scripts.collectableManager import CollectableManager  # noqa: E402
 from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
 from scripts.settings import settings  # noqa: E402
@@ -28,6 +30,8 @@ MAP_ID = _dl.MAP_ID
 maps = _dl.maps
 deaths = _dl.deaths
 scratch_saves = _dl.scratch_saves
+
+REAL_SAVE = CollectableManager.save_collectables  # (scratch_saves switches it off)
 
 DEATH_FRAMES = AIR_TIME_FATAL + 2 * RESPAWN_DEAD_THRESHOLD + 60
 
@@ -269,6 +273,7 @@ def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
     over = sm.current
     assert over.options_keys == ["game_over.continue", "game_over.start_over", "level_complete.menu"]
     coins, ticks, died = g.cm.coins, g.timer.ticks, gs._deaths_in_run
+    assert over.coins == coins - gs._coins_at_start == 7
     over.render(pygame.Surface((1280, 720)))
     over._age = GameOverState.INTRO
     _press(sm, router, pygame.K_RETURN)
@@ -303,5 +308,35 @@ def test_start_over_after_a_banner_is_a_new_run(maps, deaths):
 
 def test_without_a_banner_there_is_nothing_to_continue(maps, deaths):
     sm = StateManager()
-    _lose_last_life(sm, _running(sm))
+    gs = _running(sm)
+    gs.game.cm.coins += 7
+    _lose_last_life(sm, gs)
     assert sm.current.options_keys == ["game_over.retry", "level_complete.menu"]
+    assert sm.current.coins == 7
+
+
+@pytest.fixture
+def wallet(tmp_path, monkeypatch):
+    """The real save file, in a scratch folder; returns the coins in it."""
+    monkeypatch.setattr(collectableManager, "DATA_FILE", str(tmp_path / "collectables.json"))
+    monkeypatch.setattr(CollectableManager, "save_collectables", REAL_SAVE)
+    return lambda: CollectableManager(None).coins
+
+
+@pytest.mark.parametrize("way", ["menu", "restart", "game over"])
+def test_the_coins_found_are_kept_without_reaching_the_flag(maps, deaths, wallet, way):
+    sm = StateManager()
+    gs = _running(sm)
+    gs.game.cm.coins += 7
+    if way == "game over":
+        _lose_last_life(sm, gs)
+        assert sm.current.coins == 7
+    else:
+        sm.push(PauseState())
+        sm.current.handle_actions(["pause_menu" if way == "menu" else "pause_restart"])
+        app._dispatch_state_transitions(sm, None, None)
+        assert isinstance(sm.current, MenuState if way == "menu" else GameState) and sm.current is not gs
+        assert (sm.current.cm if way == "menu" else sm.current.game.cm).coins == 7
+    assert wallet() == 7
+    sm.set(MenuState())  # a restarted level is left as well
+    assert wallet() == 7 and sm.current.cm.coins == 7
