@@ -9,35 +9,39 @@ import pygame
 
 from scripts import companions, hd
 from scripts.audio_service import ui_sound
+from scripts.collectableManager import EVERY_WORLD
 from scripts.states.base import State
-from scripts.ui_widgets import BackButton, ScrollableListWidget
+from scripts.ui_widgets import BackButton, Buttons, ScrollableListWidget
 
 
 class LevelsState(State):
-    """Level select in the unified Card Design System.
+    """The levels, world by world, built like the Armory (scripts/states/armory.py).
 
-    Features chapter tabs across the top with cleared/unlocked progress bars,
-    a card-framed level list with gliding selection bar and crisp pixel-art
-    status/medal icons on the left, and a preview + medal target card on the
-    right. Below the list stands whoever walks ahead in this world: a mere
-    outline until all its gold medals are won (scripts/companions.py).
+    On top stands the world, below it one tab for each. Left are how much of it
+    is done and its levels, with one thing each on the right: the medal, a check mark for a level
+    done without one, a padlock for one still to be reached. Under them stands
+    whoever walks ahead in this world: a mere outline until all its gold
+    medals are won (scripts/companions.py). Right is the picture of the
+    selected level, the best time, the times its medals ask for and the
+    button that starts it.
+    A click selects a level, a click on the selected one starts it.
     """
 
     living_backdrop = True
     gpu_native = True
     name = "LevelsState"
 
-    VISIBLE_ROWS = 9
-    ROW_SPACING = 44
-    AHEAD_H = 76  # the strip below the list: who walks ahead
+    ROW_SPACING = (38, 54)  # px a row takes: at least, and at most if the whole world still fits
+    AHEAD_H = 84  # below the list: who walks ahead
     FADE_OUT = 14  # frames to black before the level starts
     SHAKE = 18  # frames a locked level's preview shakes
+    PICTURE = (320, 180)  # a preview (tools/thumbnails.py)
 
     def __init__(self) -> None:
         from scripts.collectableManager import CollectableManager
         from scripts.displayManager import DisplayManager
         from scripts.level_cache import list_levels
-        from scripts.level_info import ChapterInfo, chapters, level_name
+        from scripts.level_info import ChapterInfo, chapters, level_info, level_name
         from scripts.localization import LocalizationService
         from scripts.progress_tracker import get_progress_tracker
         from scripts.settings import settings
@@ -82,22 +86,20 @@ class LevelsState(State):
         self.index = initial_row
         self.widget = ScrollableListWidget(
             [level_name(lvl) for lvl in self.levels],
-            visible_rows=self.VISIBLE_ROWS,
-            spacing=self.ROW_SPACING,
-            font_size=18,
+            spacing=self.ROW_SPACING[0],
+            font_size=19,
         )
-        self.widget.selected_index = initial_row
-        self.widget._ensure_visible()
+        self.widget.select(initial_row)
 
         self.best_times = self._load_best_times()
         self.golds = companions.golds()
+        self._golden = [lvl for lvl in self._all_levels if level_info(lvl).gold_ms > 0]  # that have a gold medal
         self.cm = CollectableManager(None)
         if companions.join(self.cm, self.golds):  # won before anybody could join
             self.cm.save_collectables()
         self._figures: dict = {}
+        self._icons: dict = {}
         self._thumbs: dict = {}
-        self.message: str | None = None
-        self.message_timer: float = 0.0
         self.back: BackButton = BackButton()
         self.request_back = False
         self.enter = False
@@ -105,10 +107,9 @@ class LevelsState(State):
         self._shake = 0
         self._black: pygame.Surface | None = None
         self._bar_y: float | None = None
-        self._tab_rects: list[tuple[int, pygame.Rect]] = []
-        self._hovered_tab: int | None = None
-        self._play_rect: pygame.Rect | None = None
-        self._play_hovered = False
+        self._buttons = Buttons()  # "play", and each world's tab by its index in `chapters`
+        self._hovered_row: int | None = None
+        self._pointed_row = 0  # the row a click started on
 
     def select_chapter(self, chapter_index: int) -> None:
         """Switch active chapter tab and refresh the visible level list."""
@@ -131,6 +132,7 @@ class LevelsState(State):
         self.widget.select(row)
         self._bar_y = None
         self._shake = 0
+        self._hovered_row = None
 
     @property
     def accepts_input(self) -> bool:
@@ -152,17 +154,14 @@ class LevelsState(State):
 
         return "gold" if level in self.golds else medal_for_time(level, self._best_time_ms(level))
 
-    def _best_time_text(self, level) -> str:
-        from scripts.menu_theme import format_time_ms
+    def _is_old_gold(self, level) -> bool:
+        """Whether its gold is from before companions.CLOCK_FIXED: it does not count."""
+        return self._medal(level) == "gold" and level not in self.golds
 
-        return format_time_ms(self._best_time_ms(level))
-
-    def _chapter_stats(self, ch) -> tuple[int, int, int]:
-        """Return (cleared, unlocked, total) counts for a chapter."""
-        total = len(ch.level_ids)
-        cleared = sum(1 for lid in ch.level_ids if str(lid) in self.best_times)
-        unlocked = sum(1 for lid in ch.level_ids if self.progress.is_unlocked(lid))
-        return cleared, unlocked, total
+    def _level_before(self, level) -> int | None:
+        """The level that opens `level`."""
+        index = self._all_levels.index(level) if level in self._all_levels else 0
+        return self._all_levels[index - 1] if index else None
 
     def _thumbnail(self, level, size: tuple[int, int]) -> pygame.Surface:
         key = (level, size)
@@ -174,7 +173,10 @@ class LevelsState(State):
             if path is None:
                 surf.fill((20, 26, 44))
             else:
-                surf = pygame.transform.scale(pygame.image.load(path), size)
+                # Enlarged by whole pixels first, so they all come out equally wide
+                picture = pygame.image.load(path).convert(24)
+                times = -(-size[0] // picture.get_width())
+                surf = pygame.transform.smoothscale(pygame.transform.scale_by(picture, times), size)
             self._thumbs[key] = surf
         return self._thumbs[key]
 
@@ -203,55 +205,33 @@ class LevelsState(State):
             figure = self._figures[key] = hd.derive(paint(art), art, paint)
         return figure
 
-    def _render_ahead(self, surface: pygame.Surface, card: pygame.Rect, skin) -> None:
+    def _render_ahead(self, surface: pygame.Surface, rect: pygame.Rect, skin) -> None:
         """Who walks ahead in this world, and how many of the gold medals they ask for are won."""
-        from scripts.menu_theme import (
-            COIN_GOLD,
-            TEXT_MUTED,
-            TEXT_PRIMARY,
-            draw_divider,
-            pixel_medal_icon,
-            truncate_text,
-        )
+        from scripts.menu_theme import COIN_GOLD, TEXT_MUTED, TEXT_PRIMARY, truncate_text
 
         UI = self._ui
-        top = card.bottom - self.AHEAD_H
-        gap = 42 if self.widget._scroll_offset + self.widget.visible_rows < len(self.levels) else 0  # for "v more"
-        draw_divider(surface, card.left + 16, card.centerx - gap, top)
-        draw_divider(surface, card.centerx + gap, card.right - 16, top)
         joined = self.cm.get_amount(skin.name) > 0
         figure = self._figure(skin, joined)
-        surface.blit(figure, figure.get_rect(midbottom=(card.left + 50, card.bottom - 7)))
+        surface.blit(figure, figure.get_rect(midbottom=(rect.left + 42, rect.bottom)))
 
-        won, needed = companions.progress(skin, self.golds)
-        count = f"{won}/{needed}"
-        font = UI.get_font(16)
-        right = card.right - 20 - font.size(count)[0]
-        y = top + 24
-        UI.draw_text_with_outline(
-            surface, font, count, right, y - font.get_height() // 2, COIN_GOLD if won else TEXT_MUTED, scale=2
-        )
-        medal = pixel_medal_icon("gold" if won else "none", 2)
-        right -= medal.get_width() + 8
-        surface.blit(medal, medal.get_rect(midleft=(right, y)))
-
+        font = UI.get_font(13)
+        x, y, right = rect.left + 74, rect.top + 24, rect.right - 14
         kind = "levels.joined" if joined else "levels.ahead"
-        x = card.left + 92
-        title = self._own_words(kind, skin)
-        title_font = next((f for f in map(UI.get_font, (16, 14, 12)) if f.size(title)[0] <= right - 14 - x), None)
-        title_font = title_font or UI.get_font(12)
-        UI.draw_text_with_outline(
-            surface,
-            title_font,
-            truncate_text(title_font, title, right - 14 - x),
-            x,
-            y - title_font.get_height() // 2,
-            COIN_GOLD if joined else TEXT_PRIMARY,
-            scale=2,
-        )
-        hint_font = UI.get_font(12)
-        hint = truncate_text(hint_font, self._own_words(f"{kind}_hint", skin), card.right - 20 - x)
-        UI.draw_text_with_outline(surface, hint_font, hint, x, top + 46, TEXT_MUTED, scale=1)
+        hint = truncate_text(font, self._own_words(f"{kind}_hint", skin), right - x)
+        UI.draw_text_with_outline(surface, font, hint, x, y + 24 - font.get_height() // 2, TEXT_MUTED, scale=1)
+
+        y -= font.get_height() // 2
+        if not joined and skin.won != EVERY_WORLD:  # (all gold medals are counted at the top)
+            won, needed = companions.progress(skin, self.golds)
+            count = f"{won}/{needed}"
+            right -= font.size(count)[0]
+            UI.draw_text_with_outline(surface, font, count, right, y, COIN_GOLD if won else TEXT_MUTED, scale=1)
+            medal = self._icon("gold", pale=not won)
+            right -= medal.get_width() + 8
+            surface.blit(medal, medal.get_rect(midleft=(right, rect.top + 24)))
+            right -= 10
+        title = truncate_text(font, self._own_words(kind, skin), right - x)
+        UI.draw_text_with_outline(surface, font, title, x, y, COIN_GOLD if joined else TEXT_PRIMARY, scale=1)
 
     def _own_words(self, key: str, skin) -> str:
         """The words for `skin` under `key`, or those for everybody else."""
@@ -261,26 +241,38 @@ class LevelsState(State):
     def pointer_widgets(self):
         return (self.widget,)
 
+    def pointer_select(self, widget: ScrollableListWidget, index: int) -> None:
+        """Pointing at a row does not select it yet: on its way to the button
+        the pointer crosses other rows, and the level must not change under it."""
+        self._pointed_row = index
+
+    def pointer_activate(self, widget: ScrollableListWidget, button: int) -> None:
+        """A click selects a level; on the one already selected it starts it."""
+        if self._pointed_row != widget.selected_index:
+            widget.select(self._pointed_row)
+        elif button == 1:
+            self.enter = True
+
     def handle(self, events: Sequence[pygame.event.Event]) -> None:
         if not self.accepts_input:
             return
         for e in events:
-            if e.type == pygame.MOUSEMOTION:
-                self._hovered_tab = next((ci for ci, r in self._tab_rects if r.collidepoint(e.pos)), None)
-                self._play_hovered = bool(self._play_rect is not None and self._play_rect.collidepoint(e.pos))
-            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
-                for ci, r in self._tab_rects:
-                    if r.collidepoint(e.pos):
-                        ui_sound("menu_move")
-                        self.select_chapter(ci)
-                        return
-                if self._play_rect is not None and self._play_rect.collidepoint(e.pos):
-                    ui_sound("menu_select")
-                    self.enter = True
+            if e.type == pygame.MOUSEMOTION and not getattr(e, "touch", False):
+                self._hovered_row = self.widget.index_at(e.pos)
+            clicked = self._buttons.clicked(e)
+            if clicked == "play":
+                ui_sound("menu_select")
+                self.enter = True
+            elif isinstance(clicked, int):
+                ui_sound("menu_move")
+                self.select_chapter(clicked)
+                return
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         if not self.accepts_input:
             return
+        if actions:
+            self._hovered_row = None  # the keys took over
         for a in actions:
             if a == "menu_up":
                 self.widget.move_up()
@@ -305,7 +297,6 @@ class LevelsState(State):
                 if self.progress.is_unlocked(lvl):
                     self.settings.selected_level = lvl
                     self._leaving = 0
-                    self.message = None
                 else:
                     self._shake = self.SHAKE
         if self._shake > 0:
@@ -317,475 +308,58 @@ class LevelsState(State):
                 from scripts.states.story import story_first
 
                 self.manager.set(story_first(GameState))
-                return
-        if self.message_timer > 0:
-            self.message_timer -= dt
-            if self.message_timer <= 0:
-                self.message = None
 
     def render(self, surface: pygame.Surface) -> None:
-        from scripts.level_info import level_info, level_number
         from scripts.menu_theme import (
-            ACCENT_RIM,
-            BAR_ACCENT,
-            COIN_GOLD,
-            MEDAL_TEXT_COLORS,
-            PANEL_BG_DEEP,
-            PILL_ACTIVE_BG,
-            PILL_BG,
-            PILL_GOLD_BG,
-            PILL_SUCCESS_BG,
-            READY_CYAN,
-            SUCCESS_GREEN,
             TEXT_LOCKED,
             TEXT_MUTED,
             TEXT_PRIMARY,
-            draw_card,
-            draw_divider,
-            draw_media_frame,
-            draw_pill,
-            draw_progress_bar,
-            draw_selection_bar,
-            format_target_ms,
-            glide,
-            pixel_check_icon,
-            pixel_lock_icon,
-            pixel_medal_icon,
-            pixel_play_icon,
-            truncate_text,
+            draw_count_pill,
+            draw_tab,
         )
 
         UI = self._ui
         W, H = surface.get_size()
         UI.render_menu_bg(surface, self.display, self.bg)
+        self._buttons.clear()
 
+        # The world, and all gold medals on the road
         pad_x = max(16, min(28, W // 40))
+        world = self.chapters[self.chapter_index]
+        UI.draw_text_with_outline(surface, UI.get_font(34), world.name, pad_x, 18, TEXT_PRIMARY, scale=3)
+        won = f"{len(self.golds.intersection(self._golden))}/{len(self._golden)}"
+        draw_count_pill(surface, self._icon("gold"), won, W - pad_x, 18)
 
-        # --- Top Header ---
-        UI.draw_text_with_outline(
-            surface, UI.get_font(34), self.loc.translate("menu.select_level"), pad_x, 18, TEXT_PRIMARY, scale=3
-        )
-        # Overall campaign progress + gold medal pill (top-right)
-        total_all = max(1, len(self._all_levels))
-        cleared_all = sum(1 for lid in self._all_levels if str(lid) in self.best_times)
-        gold_all = len(self.golds.intersection(self._all_levels))
-        if W >= 600:
-            stat_font = UI.get_font(14)
-            stat_txt = f"CAMPAIGN  {cleared_all}/{total_all}"
-            gold_txt = str(gold_all)
-            g_ic = pixel_medal_icon("gold", 2)
-            sw = stat_font.size(stat_txt)[0]
-            gw = stat_font.size(gold_txt)[0]
-            pill_w = 16 + sw + 18 + g_ic.get_width() + 5 + gw + 14
-            stat_rect = pygame.Rect(W - pad_x - pill_w, 20, pill_w, 34)
-            draw_pill(surface, stat_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4)
-            UI.draw_text_with_outline(
+        # The worlds by number; whatever is no world of the campaign by name
+        tab = pygame.Rect(pad_x, 68, 0, 34)
+        for i, ch in enumerate(self.chapters):
+            text = str(ch.number or ch.name)
+            tab.w = max(64, UI.get_font(16).size(text)[0] + 32)
+            reached = any(map(self.progress.is_unlocked, ch.level_ids))
+            draw_tab(
                 surface,
-                stat_font,
-                stat_txt,
-                stat_rect.left + 14,
-                stat_rect.centery - stat_font.get_height() // 2,
-                TEXT_MUTED,
-                scale=2,
+                tab,
+                text,
+                active=i == self.chapter_index,
+                hovered=i == self._buttons.hovered,
+                color=TEXT_MUTED if reached else TEXT_LOCKED,
             )
-            gx = stat_rect.right - 14 - gw
-            surface.blit(g_ic, (gx - g_ic.get_width() - 5, stat_rect.centery - g_ic.get_height() // 2))
-            UI.draw_text_with_outline(
-                surface, stat_font, gold_txt, gx, stat_rect.centery - stat_font.get_height() // 2, COIN_GOLD, scale=2
-            )
+            self._buttons[i] = tab.copy()
+            tab.x = tab.right + 10
 
-        # --- Chapter Tabs ---
-        tab_y = 68
-        tab_h = 34
-        tab_gap = 8
-        n_tabs = max(1, len(self.chapters))
-        avail_w = W - pad_x * 2
-        tab_w = max(58, (avail_w - tab_gap * (n_tabs - 1)) // n_tabs)
-        tab_font = UI.get_font(13)
-        self._tab_rects = []
-        for ci, ch in enumerate(self.chapters):
-            tx = pad_x + ci * (tab_w + tab_gap)
-            rect = pygame.Rect(tx, tab_y, tab_w, tab_h)
-            self._tab_rects.append((ci, rect))
-            cleared_c, unlocked_c, total_c = self._chapter_stats(ch)
-            active = ci == self.chapter_index
-            hovered = ci == self._hovered_tab
-            locked_ch = unlocked_c == 0
-            if active:
-                bg = PILL_ACTIVE_BG
-                border = (*BAR_ACCENT, 240)
-                tcol = TEXT_PRIMARY
-            elif hovered:
-                bg = PILL_BG
-                border = (*READY_CYAN, 200)
-                tcol = TEXT_PRIMARY
-            else:
-                bg = PANEL_BG_DEEP
-                border = (64, 82, 108, 160) if locked_ch else ACCENT_RIM
-                tcol = TEXT_LOCKED if locked_ch else TEXT_MUTED
-            draw_pill(surface, rect, bg=bg, border=border, radius=4)
-
-            ch_label = f"CH {ch.number}" if ch.number else "EXTRA"
-            prog_label = f"{cleared_c}/{total_c}"
-            label_text = f"{ch_label}  {prog_label}" if tab_w >= 115 else ch_label
-            if locked_ch and tab_w >= 90:
-                lock_sm = pixel_lock_icon(True, 1)
-                tw_txt = tab_font.size(ch_label)[0]
-                start_x = rect.centerx - (lock_sm.get_width() + 5 + tw_txt) // 2
-                surface.blit(lock_sm, (start_x, rect.centery - lock_sm.get_height() // 2))
-                UI.draw_text_with_outline(
-                    surface,
-                    tab_font,
-                    ch_label,
-                    start_x + lock_sm.get_width() + 5,
-                    rect.centery - tab_font.get_height() // 2,
-                    tcol,
-                    scale=1,
-                )
-            else:
-                UI.draw_text_with_outline(
-                    surface, tab_font, label_text, rect.centerx, rect.centery, tcol, center=True, scale=2
-                )
-
-        # --- Two-Column Card Body ---
-        body_top = tab_y + tab_h + 14
-        body_bottom = max(body_top + 120, H - 56)
-        body_h = body_bottom - body_top
+        body = pygame.Rect(pad_x, 116, W - pad_x * 2, max(120, H - 56 - 116))
         col_gap = 18
-        left_w = max(240, min(585, round((W - pad_x * 2 - col_gap) * 0.47)))
-        right_w = max(220, W - pad_x * 2 - col_gap - left_w)
-        left_card = pygame.Rect(pad_x, body_top, left_w, body_h)
-        right_card = pygame.Rect(left_card.right + col_gap, body_top, right_w, body_h)
+        left_w = max(250, min(560, round((body.w - col_gap) * 0.46)))
+        self._render_list(surface, pygame.Rect(body.left, body.top, left_w, body.h))
+        left = body.left + left_w + col_gap
+        if 0 <= self.widget.selected_index < len(self.levels):
+            level = self.levels[self.widget.selected_index]
+            self._render_detail(surface, pygame.Rect(left, body.top, body.right - left, body.h), level)
 
-        draw_card(surface, left_card)
-        draw_card(surface, right_card)
-
-        # --- Left Card: Chapter Header + Progress + Level List ---
-        cur_ch = self.chapters[self.chapter_index]
-        ch_cleared, ch_unlocked, ch_total = self._chapter_stats(cur_ch)
-        ch_title = f"Chapter {cur_ch.number}: {cur_ch.name}" if cur_ch.number else cur_ch.name
-        ch_frac_str = f"{ch_cleared}/{ch_total}"
-
-        ch_font = UI.get_font(16)
-        frac_w = ch_font.size(ch_frac_str)[0]
-        max_ch_w = max(80, left_card.w - 36 - frac_w - 16)
-        title_font = ch_font
-        for sz in (14, 12):
-            if title_font.size(ch_title)[0] <= max_ch_w:
-                break
-            title_font = UI.get_font(sz)
-        ch_title_draw = truncate_text(title_font, ch_title, max_ch_w)
-        ch_title_y = left_card.top + 14 + (ch_font.get_height() - title_font.get_height()) // 2
-        UI.draw_text_with_outline(
-            surface, title_font, ch_title_draw, left_card.left + 18, ch_title_y, READY_CYAN, scale=2
-        )
-        UI.draw_text_with_outline(
-            surface,
-            ch_font,
-            ch_frac_str,
-            left_card.right - 18 - frac_w,
-            left_card.top + 14,
-            COIN_GOLD if ch_cleared == ch_total and ch_total > 0 else TEXT_PRIMARY,
-            scale=2,
-        )
-        pbar_rect = pygame.Rect(left_card.left + 18, left_card.top + 38, left_card.w - 36, 7)
-        draw_progress_bar(
-            surface,
-            pbar_rect,
-            ch_cleared / max(1, ch_total),
-            fill_color=COIN_GOLD if ch_cleared == ch_total and ch_total > 0 else READY_CYAN,
-            secondary_fraction=ch_unlocked / max(1, ch_total),
-        )
-        draw_divider(surface, left_card.left + 16, left_card.right - 16, left_card.top + 54)
-
-        # Dynamically fit visible rows to card height
-        list_top = left_card.top + 66
-        list_bottom = left_card.bottom
-        ahead = companions.ahead_in(cur_ch.name)
-        if left_card.h < 66 + 22 + 3 * self.ROW_SPACING + self.AHEAD_H:
-            ahead = None  # a low window keeps its rows
-        if ahead is not None:
-            list_bottom -= self.AHEAD_H - 12  # (the hint for more rows sits in the line above the strip)
-        avail_list_h = max(self.ROW_SPACING, list_bottom - 22 - list_top)
-        self.widget.visible_rows = max(1, min(self.VISIBLE_ROWS, avail_list_h // self.ROW_SPACING))
-        self.widget._ensure_visible()
-        if ahead is not None:
-            self._render_ahead(surface, left_card, ahead)
-
-        # Gliding selection highlight bar inside Left Card
-        local_sel = self.widget.visible_selected_local_index()
-        if 0 <= local_sel < self.widget.visible_rows and self.levels:
-            target_y = list_top + local_sel * self.ROW_SPACING + self.ROW_SPACING // 2
-            self._bar_y = glide(self._bar_y, target_y)
-            bar_r = pygame.Rect(left_card.left + 14, 0, left_card.w - 28, self.ROW_SPACING - 6)
-            bar_r.centery = round(self._bar_y)
-            draw_selection_bar(surface, bar_r)
-
-        font = UI.get_font(self.widget.font_size)
-        code_font = UI.get_font(13)
-        time_font = UI.get_font(13)
-        self.widget.clear_hit_rects()
-        for i in range(self.widget.visible_rows):
-            idx = self.widget._scroll_offset + i
-            if idx >= len(self.levels):
-                break
-            lvl = self.levels[idx]
-            ry = list_top + i * self.ROW_SPACING + self.ROW_SPACING // 2
-            unlocked = self.progress.is_unlocked(lvl)
-            best_ms = self._best_time_ms(lvl)
-            medal = self._medal(lvl)
-            old_gold = medal == "gold" and lvl not in self.golds  # from before CLOCK_FIXED: it does not count
-            selected = idx == self.widget.selected_index
-
-            # 1. Crisp procedural pixel status icon (replaces downscaled padlock PNG)
-            if not unlocked:
-                icon = pixel_lock_icon(True, 2)
-            elif medal is not None:
-                icon = pixel_medal_icon(medal, 2)
-                if old_gold:
-                    icon = icon.copy()
-                    icon.set_alpha(110)
-            elif best_ms is not None:
-                icon = pixel_check_icon(SUCCESS_GREEN, 2)
-            else:
-                icon = pixel_play_icon(BAR_ACCENT if selected else READY_CYAN, 2)
-            surface.blit(icon, icon.get_rect(center=(left_card.left + 30, ry)))
-
-            # 2. Chapter-level number code
-            num = level_number(lvl)
-            code_txt = f"{cur_ch.number}-{num}" if cur_ch.number and num else f"#{lvl}"
-            code_col = READY_CYAN if (selected and unlocked) else (TEXT_MUTED if unlocked else TEXT_LOCKED)
-            UI.draw_text_with_outline(
-                surface, code_font, code_txt, left_card.left + 48, ry - code_font.get_height() // 2, code_col, scale=1
-            )
-
-            # 3. Right-aligned mini best time
-            time_w = 0
-            if best_ms is not None:
-                t_str = self._best_time_text(lvl)
-                time_w = time_font.size(t_str)[0]
-                t_col = MEDAL_TEXT_COLORS.get(medal, TEXT_PRIMARY) if medal and not old_gold else TEXT_PRIMARY
-                UI.draw_text_with_outline(
-                    surface,
-                    time_font,
-                    t_str,
-                    left_card.right - 20 - time_w,
-                    ry - time_font.get_height() // 2,
-                    t_col,
-                    scale=1,
-                )
-            elif unlocked:
-                t_str = "--:--.--"
-                time_w = time_font.size(t_str)[0]
-                UI.draw_text_with_outline(
-                    surface,
-                    time_font,
-                    t_str,
-                    left_card.right - 20 - time_w,
-                    ry - time_font.get_height() // 2,
-                    TEXT_LOCKED,
-                    scale=1,
-                )
-
-            # 4. Level name (trimmed safely if needed)
-            name_x = left_card.left + 114  # clear of a two-digit level's number
-            max_name_w = max(60, left_card.right - 28 - time_w - name_x)
-            name_txt = truncate_text(font, self.widget.options[idx], max_name_w)
-            if selected:
-                name_col = UI.SELECTOR_COLOR if unlocked else TEXT_MUTED
-            else:
-                name_col = TEXT_PRIMARY if unlocked else TEXT_LOCKED
-            UI.draw_text_with_outline(surface, font, name_txt, name_x, ry - font.get_height() // 2, name_col, scale=2)
-
-            row_hit = pygame.Rect(left_card.left + 14, ry - self.ROW_SPACING // 2, left_card.w - 28, self.ROW_SPACING)
-            self.widget.record_row(idx, row_hit, pad_x=0)
-
-        # Scroll indicators
-        ind_font = UI.get_font(12)
-        if self.widget._scroll_offset > 0:
-            UI.draw_text_with_outline(
-                surface, ind_font, "^ more", left_card.centerx, left_card.top + 61, TEXT_MUTED, center=True, scale=1
-            )
-        if self.widget._scroll_offset + self.widget.visible_rows < len(self.levels):
-            UI.draw_text_with_outline(
-                surface, ind_font, "v more", left_card.centerx, list_bottom - 12, TEXT_MUTED, center=True, scale=1
-            )
-
-        # --- Right Card: Selected Level Preview + Medal Targets ---
-        self._play_rect = None
-        if self.levels and 0 <= self.widget.selected_index < len(self.levels):
-            lvl = self.levels[self.widget.selected_index]
-            info = level_info(lvl)
-            unlocked = self.progress.is_unlocked(lvl)
-            best_ms = self._best_time_ms(lvl)
-            medal = self._medal(lvl)
-            old_gold = medal == "gold" and lvl not in self.golds
-
-            # Thumbnail fitted proportionally inside top of right card
-            max_tw = max(120, right_card.w - 40)
-            max_th = max(80, min(252, round(right_card.h * 0.48)))
-            tw = min(max_tw, round(max_th * 16 / 9))
-            th = round(tw * 9 / 16)
-            tx = right_card.centerx - tw // 2
-            ty = right_card.top + 18
-            if self._shake:
-                tx += round(math.sin(self._shake * 1.9) * 10 * self._shake / self.SHAKE)
-            thumb_rect = pygame.Rect(tx, ty, tw, th)
-            draw_media_frame(surface, thumb_rect, border_color=BAR_ACCENT if unlocked else TEXT_LOCKED)
-            surface.blit(self._thumbnail(lvl, (tw, th)), thumb_rect.topleft)
-
-            if not unlocked:
-                # Crisp pixel-art padlock medallion over the preview
-                lock_big = pixel_lock_icon(True, 5)
-                badge_r = pygame.Rect(0, 0, lock_big.get_width() + 26, lock_big.get_height() + 20)
-                badge_r.center = thumb_rect.center
-                draw_pill(surface, badge_r, bg=PANEL_BG_DEEP, border=(120, 140, 168, 200), radius=6)
-                surface.blit(lock_big, lock_big.get_rect(center=badge_r.center))
-
-            # Level Title + flavor setting
-            cy = thumb_rect.bottom + 18
-            num = level_number(lvl)
-            title_line = f"{info.chapter}-{num}  {info.name}" if info.chapter and num else info.name
-            UI.draw_text_with_outline(
-                surface, UI.get_font(22), title_line, right_card.centerx, cy, TEXT_PRIMARY, center=True, scale=2
-            )
-            cy += 24
-            if info.setting:
-                set_font = UI.get_font(13)
-                lines = self._wrap(info.setting, set_font, right_card.w - 44)[:2]
-                for line in lines:
-                    UI.draw_text_with_outline(
-                        surface, set_font, line, right_card.centerx, cy, TEXT_MUTED, center=True, scale=1
-                    )
-                    cy += 18
-            cy += 6
-            draw_divider(surface, right_card.left + 20, right_card.right - 20, cy)
-            cy += 12
-
-            # Best Time & Medal Targets sub-panel
-            inner_w = right_card.w - 40
-            has_targets = info.gold_ms > 0
-            box_h = 92 if has_targets else 44
-            med_box = pygame.Rect(right_card.left + 20, cy, inner_w, box_h)
-            draw_pill(surface, med_box, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4, outer_border=False)
-
-            # Row 1 inside sub-panel: Best Time + Earned Medal badge
-            lbl_f = UI.get_font(14)
-            val_f = UI.get_font(18)
-            best_lbl = "BEST TIME"
-            best_lbl_w = lbl_f.size(best_lbl)[0]
-            UI.draw_text_with_outline(
-                surface, lbl_f, best_lbl, med_box.left + 14, med_box.top + 13, TEXT_MUTED, scale=1
-            )
-            UI.draw_text_with_outline(
-                surface,
-                val_f,
-                self._best_time_text(lvl),
-                med_box.left + 14 + best_lbl_w + 16,
-                med_box.top + 10,
-                COIN_GOLD if lvl in self.golds else (TEXT_PRIMARY if best_ms is not None else TEXT_LOCKED),
-                scale=2,
-            )
-
-            # Earned medal pill on right of Row 1
-            medal_key = "levels.medal_old" if old_gold else f"levels.medal_{medal or 'none'}"
-            medal_lbl = self.loc.translate(medal_key) if best_ms is not None else "NOT CLEARED"
-            m_ic = pixel_medal_icon(medal or "none", 2)
-            m_col = MEDAL_TEXT_COLORS.get(medal or "none", TEXT_LOCKED)
-            if old_gold:
-                m_ic = m_ic.copy()
-                m_ic.set_alpha(110)
-            mw = lbl_f.size(medal_lbl)[0]
-            mx = med_box.right - 14 - mw
-            surface.blit(m_ic, (mx - m_ic.get_width() - 6, med_box.top + 10))
-            UI.draw_text_with_outline(surface, lbl_f, medal_lbl, mx, med_box.top + 13, m_col, scale=1)
-
-            # Row 2 inside sub-panel: Gold / Silver / Bronze target chips
-            if has_targets:
-                draw_divider(surface, med_box.left + 12, med_box.right - 12, med_box.top + 42)
-                chip_gap = 10
-                chip_w = (med_box.w - 28 - chip_gap * 2) // 3
-                chip_h = 34
-                chip_y = med_box.top + 50
-                targets = (
-                    ("gold", info.gold_ms, PILL_GOLD_BG),
-                    ("silver", info.silver_ms, PILL_ACTIVE_BG),
-                    ("bronze", info.bronze_ms, (74, 46, 28, 210)),
-                )
-                t_font = UI.get_font(13)
-                for ti, (tier, target_ms, hit_bg) in enumerate(targets):
-                    cx = med_box.left + 14 + ti * (chip_w + chip_gap)
-                    chip_r = pygame.Rect(cx, chip_y, chip_w, chip_h)
-                    achieved = best_ms is not None and best_ms <= target_ms
-                    if tier == "gold":
-                        achieved = lvl in self.golds
-                    c_bg = hit_bg if achieved else PILL_BG
-                    c_border = (*MEDAL_TEXT_COLORS[tier], 225) if achieved else (68, 88, 114, 140)
-                    draw_pill(surface, chip_r, bg=c_bg, border=c_border, radius=4, outer_border=False)
-                    ic = pixel_medal_icon(tier, 2)
-                    if not achieved:
-                        ic = ic.copy()
-                        ic.set_alpha(125)
-                    t_txt = format_target_ms(target_ms)
-                    tw_t = t_font.size(t_txt)[0]
-                    content_w = ic.get_width() + 6 + tw_t
-                    sx = chip_r.centerx - content_w // 2
-                    surface.blit(ic, (sx, chip_r.centery - ic.get_height() // 2))
-                    UI.draw_text_with_outline(
-                        surface,
-                        t_font,
-                        t_txt,
-                        sx + ic.get_width() + 6,
-                        chip_r.centery - t_font.get_height() // 2,
-                        MEDAL_TEXT_COLORS[tier] if achieved else TEXT_MUTED,
-                        scale=1,
-                    )
-
-            # Bottom Play / Locked CTA pill
-            cta_h = 40
-            cta_y = min(right_card.bottom - cta_h - 14, med_box.bottom + 14)
-            cta_rect = pygame.Rect(right_card.left + 20, cta_y, inner_w, cta_h)
-            if unlocked:
-                self._play_rect = cta_rect
-                cta_bg = PILL_SUCCESS_BG if self._play_hovered else PILL_ACTIVE_BG
-                cta_border = (*BAR_ACCENT, 245) if self._play_hovered else (*READY_CYAN, 210)
-                draw_pill(surface, cta_rect, bg=cta_bg, border=cta_border, radius=5)
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(20),
-                    self.loc.translate("menu.play_hint"),
-                    cta_rect.centerx,
-                    cta_rect.centery,
-                    TEXT_PRIMARY if self._play_hovered else UI.SELECTOR_COLOR,
-                    center=True,
-                    scale=2,
-                )
-            else:
-                draw_pill(surface, cta_rect, bg=PANEL_BG_DEEP, border=(78, 92, 114, 160), radius=5)
-                UI.draw_text_with_outline(
-                    surface,
-                    UI.get_font(16),
-                    self.loc.translate("menu.locked"),
-                    cta_rect.centerx,
-                    cta_rect.centery,
-                    TEXT_LOCKED,
-                    center=True,
-                    scale=2,
-                )
-
-        # --- Footer ---
         self.back.render(surface)
-        UI.draw_text_with_outline(
-            surface,
-            UI.get_font(14),
-            self.loc.translate("levels.hint"),
-            W - pad_x - UI.get_font(14).size(self.loc.translate("levels.hint"))[0],
-            H - 36,
-            TEXT_MUTED,
-            scale=2,
-        )
-        if self.message:
-            UI.render_menu_msg(surface, self.message, W // 2, H - 64)
+        hint = self.loc.translate("levels.hint")
+        font = UI.get_font(14)
+        UI.draw_text_with_outline(surface, font, hint, W - pad_x - font.size(hint)[0], H - 36, TEXT_MUTED, scale=2)
 
         # Fade to black as the picked level starts
         if self._leaving is not None:
@@ -796,12 +370,216 @@ class LevelsState(State):
             self._black.set_alpha(round(255 * ease_in_cubic(clamp01(self._leaving / self.FADE_OUT))))
             surface.blit(self._black, (0, 0))
 
-    @staticmethod
-    def _wrap(text: str, font, width: int) -> list[str]:
-        lines: list[str] = []
-        for word in text.split():
-            if lines and font.size(lines[-1] + " " + word)[0] <= width:
-                lines[-1] += " " + word
+    def _icon(self, kind: str, pale: bool = False) -> pygame.Surface:
+        """A padlock, a check mark or a medal ("gold" ...); `pale` if it is not won or not open."""
+        icon = self._icons.get((kind, pale))
+        if icon is None:
+            from scripts.menu_theme import READY_CYAN, pixel_check_icon, pixel_lock_icon, pixel_medal_icon
+
+            if kind == "lock":
+                icon = pixel_lock_icon(True, 2)
+            elif kind == "check":
+                icon = pixel_check_icon(READY_CYAN, 2)
             else:
-                lines.append(word)
-        return lines
+                icon = pixel_medal_icon(kind, 2)
+            if pale:
+                icon = icon.copy()
+                icon.set_alpha(130)
+            self._icons[kind, pale] = icon
+        return icon
+
+    def _render_list(self, surface: pygame.Surface, card: pygame.Rect) -> None:
+        """The levels of the open world, and who walks ahead in it."""
+        from scripts.level_info import level_number
+        from scripts.menu_theme import (
+            TEXT_LOCKED,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_card,
+            draw_selection_bar,
+            glide,
+            truncate_text,
+        )
+
+        UI = self._ui
+        draw_card(surface, card)
+        widget = self.widget
+        low, high = self.ROW_SPACING
+        ahead = companions.ahead_in(self.chapters[self.chapter_index].name)
+        if card.h < 3 * low + self.AHEAD_H:
+            ahead = None  # a low window keeps its rows
+        self._render_progress(surface, pygame.Rect(card.left + 28, card.top + 20, card.w - 56, 8))
+        top = card.top + 46
+        room = card.bottom - (self.AHEAD_H if ahead else 24) - top
+        spacing = max(low, min(high, room // max(1, len(self.levels))))
+        widget.spacing = spacing
+        widget.visible_rows = max(1, room // spacing)
+        widget._ensure_visible()
+        widget.scroll(0)  # with more room than before there may be nothing left to scroll
+        if ahead is not None:
+            self._render_ahead(surface, pygame.Rect(card.left + 14, card.bottom - 78, card.w - 28, 64), ahead)
+
+        def row_rect(local: int) -> pygame.Rect:
+            return pygame.Rect(card.left + 14, top + local * spacing, card.w - 28, spacing)
+
+        local_sel = widget.visible_selected_local_index()
+        if 0 <= local_sel < widget.visible_rows and self.levels:
+            self._bar_y = glide(self._bar_y, row_rect(local_sel).centery)
+            bar = row_rect(0).inflate(0, -6)
+            bar.centery = round(self._bar_y)
+            draw_selection_bar(surface, bar)
+
+        font, number_font = UI.get_font(widget.font_size), UI.get_font(14)
+        widget.clear_hit_rects()
+        for i, name in enumerate(widget.visible_options()):
+            idx = widget._scroll_offset + i
+            level = self.levels[idx]
+            row = row_rect(i)
+            y = row.centery
+            unlocked = self.progress.is_unlocked(level)
+            selected = idx == widget.selected_index
+            widget.record_row(idx, row, pad_x=0)
+            if idx == self._hovered_row and not selected:
+                draw_selection_bar(surface, row.inflate(0, -6), alpha=24, edge_w=0)
+
+            number = str(level_number(level) or level)
+            color = TEXT_MUTED if unlocked else TEXT_LOCKED
+            UI.draw_text_with_outline(surface, number_font, number, row.left + 42, y + 2, color, center=True, scale=1)
+
+            # One thing on the right: the medal, that it is done, or that it is locked
+            right = row.right - 14
+            medal = self._medal(level)
+            icon = None
+            if not unlocked:
+                icon = self._icon("lock", pale=True)
+            elif medal is not None:
+                icon = self._icon(medal, pale=self._is_old_gold(level))
+            elif self._best_time_ms(level) is not None:
+                icon = self._icon("check")
+            if icon is not None:
+                surface.blit(icon, icon.get_rect(midright=(right, y)))
+                right -= icon.get_width() + 6
+
+            x = row.left + 74
+            if selected:
+                color = UI.SELECTOR_COLOR
+            else:
+                color = TEXT_PRIMARY if unlocked else TEXT_LOCKED
+            text = truncate_text(font, name, max(60, right - x))
+            UI.draw_text_with_outline(surface, font, text, x, y - font.get_height() // 2, color, scale=2)
+
+        widget.render_more(surface, card.centerx, top - 9, row_rect(widget.visible_rows).top + 7)
+
+    def _render_progress(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
+        """How much of the open world is done, and dimmed behind it how much is open."""
+        from scripts.menu_theme import COIN_GOLD, READY_CYAN, TEXT_MUTED, draw_progress_bar
+
+        total = len(self.levels)
+        done = sum(str(level) in self.best_times for level in self.levels)
+        unlocked = sum(map(self.progress.is_unlocked, self.levels))
+        complete = done == total
+        count = f"{done}/{total}"
+        font = self._ui.get_font(14)
+        w, h = font.size(count)
+        self._ui.draw_text_with_outline(
+            surface, font, count, rect.right - w, rect.centery - h // 2, COIN_GOLD if complete else TEXT_MUTED, scale=1
+        )
+        draw_progress_bar(
+            surface,
+            pygame.Rect(rect.left, rect.top, rect.w - w - 14, rect.h),
+            done / max(1, total),
+            fill_color=COIN_GOLD if complete else READY_CYAN,
+            secondary_fraction=unlocked / max(1, total),
+        )
+
+    def _render_detail(self, surface: pygame.Surface, card: pygame.Rect, level) -> None:
+        """The picture of the selected level, what it asks for, and the button that starts it."""
+        from scripts.level_info import level_info, level_name, level_number
+        from scripts.menu_theme import (
+            MEDAL_TEXT_COLORS,
+            PANEL_BG_DEEP,
+            TEXT_LOCKED,
+            TEXT_MUTED,
+            TEXT_PRIMARY,
+            draw_button,
+            draw_card,
+            draw_media_frame,
+            draw_pill,
+            format_target_ms,
+            format_time_ms,
+            pixel_lock_icon,
+        )
+        from scripts.skin_preview import wrap_evenly
+
+        UI = self._ui
+        draw_card(surface, card)
+        info = level_info(level)
+        unlocked = self.progress.is_unlocked(level)
+
+        def line(text: str, size: int, y: int, color) -> None:
+            font = UI.get_font(size)
+            UI.draw_text_with_outline(
+                surface, font, text, card.centerx, y, color, center=True, scale=2 if size > 14 else 1
+            )
+
+        # The picture, under a padlock as long as the level is locked
+        fits = min((card.w - 48) / self.PICTURE[0], card.h * 0.52 / self.PICTURE[1])
+        fits = max(1, int(fits * 2)) / 2  # by halves, or its pixels come out uneven
+        picture = pygame.Rect(0, card.top + 24, round(self.PICTURE[0] * fits), round(self.PICTURE[1] * fits))
+        picture.centerx = card.centerx
+        if self._shake:
+            picture.x += round(math.sin(self._shake * 1.9) * 10 * self._shake / self.SHAKE)
+        draw_media_frame(surface, picture)
+        surface.blit(self._thumbnail(level, picture.size), picture)
+        if not unlocked:
+            lock = pixel_lock_icon(True, 5)
+            badge = pygame.Rect(0, 0, lock.get_width() + 26, lock.get_height() + 20)
+            badge.center = picture.center
+            draw_pill(surface, badge, bg=PANEL_BG_DEEP, border=(120, 140, 168, 200), radius=6)
+            surface.blit(lock, lock.get_rect(center=badge.center))
+
+        # Its name and what it is like there
+        y = picture.bottom + 32
+        number = f"{info.chapter}-{level_number(level)}  " if info.chapter else ""
+        line(number + info.name, 22, y, TEXT_PRIMARY)
+        y += 28
+        for text in wrap_evenly(UI.get_font(14), info.setting, card.w - 56):
+            line(text, 14, y, TEXT_MUTED)
+            y += 20
+
+        button = pygame.Rect(card.left + 24, card.bottom - 24 - 44, card.w - 48, 44)
+        if not unlocked:
+            before = self._level_before(level)
+            if before is not None:
+                line(self.loc.translate("levels.locked", level_name(before)), 14, button.centery, TEXT_MUTED)
+            return
+
+        self._buttons["play"] = button
+        hovered = self._buttons.hovered == "play"
+        draw_button(surface, button, self.loc.translate("levels.key"), self.loc.translate("menu.play"), hovered=hovered)
+
+        # The times its medals ask for, those won in their colour, and the best time so far
+        y = button.top - 24
+        best = self._best_time_ms(level)
+        old_gold = self._is_old_gold(level)
+        if info.gold_ms > 0:
+            font = UI.get_font(14)
+            column = min(130, (card.w - 48) // 3)
+            for i, (tier, target) in enumerate(
+                (("gold", info.gold_ms), ("silver", info.silver_ms), ("bronze", info.bronze_ms))
+            ):
+                won = level in self.golds or (best is not None and best <= target and not (old_gold and tier == "gold"))
+                icon = self._icon(tier, pale=not won)
+                text = format_target_ms(target)
+                x = card.centerx + (i - 1) * column - (icon.get_width() + 8 + font.size(text)[0]) // 2
+                surface.blit(icon, icon.get_rect(midleft=(x, y)))
+                color = MEDAL_TEXT_COLORS[tier] if won else TEXT_LOCKED
+                UI.draw_text_with_outline(
+                    surface, font, text, x + icon.get_width() + 8, y - font.get_height() // 2, color, scale=1
+                )
+            y -= 27
+        if best is not None:
+            if old_gold:
+                line(self.loc.translate("levels.old_gold"), 13, y, TEXT_MUTED)
+                y -= 21
+            line(self.loc.translate("levels.best", format_time_ms(best)), 14, y, TEXT_PRIMARY)

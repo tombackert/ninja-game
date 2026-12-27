@@ -196,3 +196,14 @@ def wrap_text(font: pygame.font.Font, text: str, width: int) -> list[str]:
     if line:
         lines.append(line)
     return lines
+
+
+@lru_cache(maxsize=128)
+def wrap_evenly(font: pygame.font.Font, text: str, width: int) -> tuple[str, ...]:
+    """`text` in as few lines as fit into `width`, all about as long: no last word on its own."""
+    lines = wrap_text(font, text, width)
+    for narrower in range(width, width // 2, -12):
+        if len(tighter := wrap_text(font, text, narrower)) > len(lines):
+            break
+        lines = tighter
+    return tuple(lines)

@@ -1,6 +1,7 @@
 """Menus follow the mouse: hover selects, a click on a row confirms it, the wheel scrolls."""
 
 import os
+from types import SimpleNamespace
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["NINJA_GAME_TESTING"] = "1"
@@ -8,6 +9,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
+from scripts import companions  # noqa: E402
 from scripts.multiplayer_menu import FriendsState, MultiplayerMenuState  # noqa: E402
 from scripts.state_manager import (  # noqa: E402
     ArmoryState,
@@ -138,9 +140,9 @@ def armory(monkeypatch):
     return state
 
 
-@pytest.mark.parametrize("category", ["weapons", "gear", "skins"])
-@pytest.mark.parametrize("coins", [0, 100_000])
-def test_armory_shows_every_text_in_full_and_none_over_another(armory, category, coins, monkeypatch):
+@pytest.fixture
+def texts(monkeypatch):
+    """Render a menu and get its texts: all of them in full, none over another, those of a button inside it."""
     draw = UI.draw_text_with_outline
     drawn = []
 
@@ -149,16 +151,25 @@ def test_armory_shows_every_text_in_full_and_none_over_another(armory, category,
 
     monkeypatch.setattr(UI, "draw_text_with_outline", staticmethod(record))
 
-    def check():
+    def check(state):
         drawn.clear()
-        _rendered(armory)
+        _rendered(state)
         rects = [rect for _, rect in drawn]
         clash = [(drawn[i][0], drawn[j][0]) for i, r in enumerate(rects) for j in r.collidelistall(rects) if i < j]
         assert clash == []
         assert not any(text.endswith("..") for text, _ in drawn)
-        for button in armory._buttons.values():
+        for button in state._buttons.values():
             assert all(button.contains(rect) for rect in rects if button.colliderect(rect))
-        assert armory._describe(name)[1] in " ".join(text for text, _ in drawn)
+        return [text for text, _ in drawn]
+
+    return check
+
+
+@pytest.mark.parametrize("category", ["weapons", "gear", "skins"])
+@pytest.mark.parametrize("coins", [0, 100_000])
+def test_armory_shows_every_text_in_full_and_none_over_another(armory, category, coins, texts):
+    def check():
+        assert armory._describe(name)[1] in " ".join(texts(armory))
 
     armory.cm.coins = coins
     armory.open_category(category)
@@ -407,6 +418,88 @@ def test_armory_equips_owned_and_tops_up_stackables(armory):
     assert armory.cm.start_token == 2
 
 
+@pytest.fixture
+def levels():
+    """The level menu, everything reached and nothing run yet."""
+    state = LevelsState()
+    state.progress = SimpleNamespace(is_unlocked=lambda level: True)
+    state.best_times, state.golds = {}, frozenset()
+    return state
+
+
+def test_the_level_menu_shows_every_text_in_full_and_none_over_another(levels, texts):
+    from scripts.level_info import level_info
+
+    def check():
+        shown = " ".join(texts(levels))
+        assert info.name in shown and info.setting in shown
+        return shown
+
+    for world in range(len(levels.chapters)):
+        levels.select_chapter(world)
+        joined = companions.ahead_in(levels.chapters[world].name)
+        for row, level in enumerate(levels.levels):
+            levels.widget.select(row)
+            info = level_info(level)
+            levels.progress.is_unlocked = lambda level: False
+            assert "Play" not in check() and "play" not in levels._buttons
+            levels.progress.is_unlocked = lambda level: True
+            assert "Your best" not in check() and "play" in levels._buttons
+            levels.best_times = {str(level): info.gold_ms}  # gold from the old clock, which does not count
+            assert "Run it again" in check()
+            levels.golds = frozenset([level])
+            setattr(levels.cm, joined.attr, 1)
+            assert "Your best" in (shown := check()) and "Run it again" not in shown
+            levels.best_times, levels.golds = {}, frozenset()
+            setattr(levels.cm, joined.attr, 0)
+
+
+def test_a_bar_shows_how_much_of_the_open_world_is_done(levels, texts, monkeypatch):
+    bars = []
+    monkeypatch.setattr(
+        "scripts.menu_theme.draw_progress_bar",
+        lambda surface, rect, done, *, secondary_fraction, **_: bars.append((done, secondary_fraction)),
+    )
+    world = levels.chapters[1].level_ids
+    levels.best_times = {str(world[0]): 90_000}
+    levels.progress.is_unlocked = lambda level: level in world
+    levels.select_chapter(1)
+    assert f"1/{len(world)}" in texts(levels) and bars.pop() == (1 / len(world), 1)
+    levels.select_chapter(2)
+    assert f"0/{len(levels.levels)}" in texts(levels) and bars.pop() == (0, 0)
+
+
+def test_a_locked_level_names_the_one_to_finish_first(levels, texts):
+    from scripts.level_info import level_name
+
+    levels.progress.is_unlocked = lambda level: level == levels._all_levels[0]
+    levels.select_chapter(1)  # the first level of a world opens after the last one of the world before
+    levels.widget.select(0)
+    assert f"Finish {level_name(levels.chapters[0].level_ids[-1])} first" in texts(levels)
+
+
+def test_the_way_to_the_play_button_leaves_the_level_selected(levels):
+    levels.widget.select(0)
+    sm = _manager_with(_rendered(levels))
+    other = _row(levels.widget, 3)
+    sm.handle([_move(other)])  # crossed on the way
+    assert levels.widget.selected_index == 0
+    sm.handle(_click(other))  # a click selects it ...
+    assert levels.widget.selected_index == 3 and not levels.enter
+    sm.handle(_click(other, button=3))
+    assert not levels.enter
+    sm.handle(_click(other))  # ... and the next one starts it
+    assert levels.enter
+
+    levels.enter = False
+    _rendered(levels)
+    play = levels._buttons["play"].center
+    sm.handle([_down(play), _up(other)])  # let go beside the button
+    assert not levels.enter
+    sm.handle(_click(play))
+    assert levels.enter
+
+
 def test_levels_chapter_tabs_and_medals():
     from scripts.level_info import chapters, level_info, medal_for_time
 
@@ -415,14 +508,13 @@ def test_levels_chapter_tabs_and_medals():
     _rendered(lvls)
     assert len(lvls.chapters) == len(chapters())
     assert lvls.chapter_index == 0
-    assert len(lvls._tab_rects) == len(lvls.chapters)
+    assert [name for name in lvls._buttons if name != "play"] == list(range(len(lvls.chapters)))
 
     # Switch chapter via Left/Right action and via mouse click
     lvls.handle_actions(["options_right"])
     assert lvls.chapter_index == 1
     sm = _manager_with(lvls)
-    ch3_tab = next(r for ci, r in lvls._tab_rects if ci == 2)
-    sm.handle(_click(ch3_tab.center))
+    sm.handle(_click(lvls._buttons[2].center))
     assert lvls.chapter_index == 2
 
     # Medal evaluation against level target times
