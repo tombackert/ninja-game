@@ -130,9 +130,22 @@ class Things:
                 jet = FlameJet(t, flame_cells(x, y, t.get("variant", 0), is_solid), TS)
                 self.jets.append((jet, [flame_box(c, jet.facing, TS) for c in jet.cells]))
 
+        boxes = [(d.x0, d.y0, d.x1, d.y1) for d in self.decks]
+        boxes += [(s.min_x, s.min_y, s.max_x, s.max_y) for s in self.saws]
+        for _jet, flames in self.jets if boxes else ():
+            boxes += [(x, y, x + w, y + h) for x, y, w, h in flames]
+        self.boxes = boxes  # px, where something moves at some time
+
     @property
     def moves(self) -> bool:
         return bool(self.decks or self.saws)
+
+    def near(self, x: float, y: float, reach: float) -> bool:
+        """Something that moves comes within `reach` px of a player at x, y at some time."""
+        return any(
+            x0 - reach < x + PW and x < x1 + reach and y0 - reach < y + PH and y < y1 + reach
+            for x0, y0, x1, y1 in self.boxes
+        )
 
 
 class Terrain(set):
@@ -366,6 +379,9 @@ def _step_moving(s: tuple, m: int, solids) -> tuple:
     t = t0 + 1
     s = s[:CLOCK]
     things = solids.things
+    if not things.near(s[X], s[Y], NEAR):
+        s, down, dead = step(s, m, solids)
+        return (*s, t), down, dead
     rx, foot = int(s[X]), int(s[Y]) + PH
     decks = []
     carried = s[VY] < 0

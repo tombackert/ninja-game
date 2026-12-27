@@ -23,6 +23,7 @@ import math
 import os
 import random
 from collections import Counter, deque
+from typing import Callable
 
 from scripts.enemy_kinds import get_kind
 from scripts.constants import PLATFORM_DEFAULT_WIDTH, PLATFORM_PERIOD, SAW_PERIOD, SPRING_VELOCITY
@@ -139,6 +140,34 @@ class Level:
         for x in range(min(x0, x1), max(x0, x1) + 1):
             for y in range(min(y0, y1), max(y0, y1) + 1):
                 self.solid.pop((x, y), None)
+
+    def fill(self, x0, y0, x1, y1, inside: Callable[[int, int], bool], t: str | None = None):
+        """Rock on the tiles of a box where `inside(x, y)` is true: a ring, a slope, a shell."""
+        for x in range(min(x0, x1), max(x0, x1) + 1):
+            for y in range(min(y0, y1), max(y0, y1) + 1):
+                if inside(x, y):
+                    self.solid[(x, y)] = t or self.tile
+
+    def sketch(self, x: int, y: int, art: str):
+        """Draw a place as letters, its top left at (x, y). SKETCH says what they stand for;
+        "." and a blank leave what is there, "x" clears it.
+
+            lv.sketch(10, 20, '''
+                ..o.o..
+                .g...^.
+                #######''')
+        """
+        rows = [row for row in art.split("\n") if row.strip()]
+        indent = min(len(row) - len(row.lstrip()) for row in rows)
+        for dy, row in enumerate(rows):
+            for dx, sign in enumerate(row[indent:]):
+                if sign in ". ":
+                    continue
+                if sign not in SKETCH:
+                    raise ValueError(f"level {self.map_id}: {sign!r} is no sign of a sketch ({' '.join(SKETCH)})")
+                self.solid.pop((x + dx, y + dy), None)
+                self.objects.pop((x + dx, y + dy), None)
+                SKETCH[sign](self, x + dx, y + dy)
 
     def is_solid(self, x, y) -> bool:
         return (x, y) in self.solid
@@ -419,6 +448,32 @@ class Level:
 
 # --- elements ------------------------------------------------------------------
 # All take tile coordinates. "floor y" = the solid row the player stands on.
+
+
+# The letters of Level.sketch, the same as `craft rows` prints (tools/worlds/craft.py)
+SKETCH: dict[str, Callable] = {
+    "x": lambda lv, x, y: None,
+    "#": lambda lv, x, y: lv.rect(x, y, x, y),
+    "%": lambda lv, x, y: lv.crumble(x, y),
+    "?": lambda lv, x, y: lv.item_block(x, y),
+    "~": lambda lv, x, y: lv.water(x, y, x, y),
+    "^": lambda lv, x, y: lv.spikes(x, y, facing="up"),
+    "v": lambda lv, x, y: lv.spikes(x, y, facing="down"),
+    "<": lambda lv, x, y: lv.spikes(x, y, facing="left"),
+    ">": lambda lv, x, y: lv.spikes(x, y, facing="right"),
+    "n": lambda lv, x, y: lv.spring(x, y),
+    "o": lambda lv, x, y: lv.coin(x, y),
+    "h": lambda lv, x, y: lv.heart(x, y),
+    "S": lambda lv, x, y: lv.spawn(x, y),
+    "F": lambda lv, x, y: lv.flag(x, y),
+    "B": lambda lv, x, y: lv.checkpoint(x, y),
+    "g": lambda lv, x, y: lv.enemy(x, y, "gunner"),
+    "p": lambda lv, x, y: lv.enemy(x, y, "patrol"),
+    "t": lambda lv, x, y: lv.enemy(x, y, "turret"),
+    "c": lambda lv, x, y: lv.enemy(x, y, "chaser"),
+    "j": lambda lv, x, y: lv.enemy(x, y, "jumper"),
+    "r": lambda lv, x, y: lv.enemy(x, y, "thrower"),
+}
 
 
 def chimney(lv: Level, x_left: int, inner: int, y_bottom: int, height: int, t=None, ledges=()):

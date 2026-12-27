@@ -63,7 +63,7 @@ class Probe:
         probe = self
         orig = self._orig
 
-        def step(s, m, solids):
+        def step(s, m, solids, *decks):
             x, y = s[0], s[1]
             if x < probe.x0:
                 probe.x0 = x
@@ -73,7 +73,7 @@ class Probe:
                 probe.y0 = y
             if y > probe.y1:
                 probe.y1 = y
-            return orig(s, m, solids)
+            return orig(s, m, solids, *decks)
 
         ph.step = step
         return self

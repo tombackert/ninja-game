@@ -6,6 +6,7 @@ import pytest
 
 from tools.worlds import physics as ph
 from tools.worlds.builder import Level
+from tools.worlds.cache import Store, tiles_hash
 from tools.worlds.planner import Waypoint
 from tools.worlds.route import FIXES, plan_route
 
@@ -92,15 +93,18 @@ def test_a_spring_lifts_a_route_where_no_jump_reaches():
     assert not plan(False).ok
 
 
-def test_a_route_waits_for_the_platform_and_rides_it():
+def test_a_route_waits_for_the_platform_and_rides_it(tmp_path):
     lv = Level(0, "stone")
     lv.rect(0, 20, 6, 22)
     lv.rect(40, 20, 46, 22)  # 33 tiles of nothing between them
     lv.moving_platform(7, 20, dx=29, width=3, period=600, phase=300)  # it starts on the far side
     solids = lv.solids()
     stops = [Waypoint(7, 17, 39, 19, ground=True, label="aboard"), Waypoint(41, 19, 45, 19, ground=True)]
-    res = plan_route(solids, (32, 304), stops, 10**6, verbose=False)
+    store = Store("route", "test", str(tmp_path))
+    res = plan_route(solids, (32, 304), stops, 10**6, verbose=False, cache=store)
     assert res.ok
+    again = plan_route(lv.solids(), (32, 304), stops, 10**6, verbose=False, cache=store)
+    assert again.frames == res.frames and store.hits == len(stops)
     assert len(res.frames) > 400  # the wait and the ride
     assert solids.moves and res.end[ph.CLOCK] == len(res.frames)
 
@@ -120,8 +124,6 @@ def test_a_saw_kills_in_the_search_so_a_route_goes_when_it_is_away():
 
 
 def test_the_caches_tell_platforms_apart():
-    from tools.worlds.cache import tiles_hash
-
     def level(dx):
         lv = _room()
         lv.moving_platform(10, 10, dx=dx)

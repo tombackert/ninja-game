@@ -251,6 +251,7 @@ class FieldGoal:
 
 
 BEAT = 4  # frames the search takes for the same time in a level with a clock
+WAITING = 6 * TS  # px from what moves within which it matters when the player is there
 ACROSS = 48  # frames at most a jump is held until it reaches the next wall (F6)
 
 
@@ -409,10 +410,10 @@ class SegmentSearch:
             yield SegmentResult(True, [], start, 0)
             return
         if len(start) > ph.CLOCK:  # platforms and saws move: the same place at another time is another
-            place = key
+            place, near = key, solids.things.near
 
             def key(s, down):
-                return place(s, down) + (s[ph.CLOCK] // BEAT,)
+                return place(s, down) + (s[ph.CLOCK] // BEAT if near(s[ph.X], s[ph.Y], WAITING) else 0,)
 
         durs = sorted(durations)
         durs_max = durs[-1]
