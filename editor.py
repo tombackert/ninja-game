@@ -16,6 +16,7 @@ import warnings
 import pygame
 
 from scripts import editor_ui as ui
+from scripts import map_format
 from scripts.checkpoints import CHECKPOINT
 from scripts.enemy_kinds import BY_VARIANT
 from scripts.hazards import MOVING_PLATFORM, SAWBLADE, SPRING, MovingPlatform, Sawblade, _assemble_platform_surface
@@ -620,8 +621,15 @@ class Editor:
         else:
             self.flash("Auto-tile: nothing to change", ui.DIM)
 
+    def _write_map(self) -> bool:
+        try:
+            map_format.save(self.map_path, self.tilemap.to_json())
+        except OSError:
+            return False
+        return True
+
     def save(self) -> bool:
-        ok = self.tilemap.save(self.map_path)
+        ok = self._write_map()
         if ok:
             self.unsaved = False
             self.flash(f"Saved {self.map_path}  ·  {time.strftime('%H:%M:%S')}", ui.OK)

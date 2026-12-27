@@ -15,13 +15,12 @@ from a menu (`story_first`).
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Callable, Sequence
 
 import pygame
 
-from scripts import gpu_renderer, hd
+from scripts import gpu_renderer, hd, map_format
 from scripts.states.base import State
 
 BACK_W, FRONT_W, H = 680, 720, 360  # game px; the screen shows 640
@@ -221,8 +220,7 @@ class StoryState(State):
 def _play_ahead(audio, level) -> None:
     """The sound of the world `level` lies in, before the level itself is loaded."""
     try:
-        with open(f"data/maps/{level}.json", encoding="utf-8") as f:
-            data = json.load(f)
+        data = map_format.load(f"data/maps/{level}.json")
     except (OSError, ValueError):
         return
     audio.play_world(data.get("meta_data", {}), level, bool(data.get("map_data", data).get("water")))

@@ -52,13 +52,13 @@ Lines go to data/deaths/<level>.jsonl, a few hundred bytes each:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import time
 from datetime import datetime
 from typing import Any, Callable
 
+from scripts import map_format
 from scripts.logger import get_logger
 
 DEATHS_DIR = os.path.join("data", "deaths")
@@ -259,9 +259,8 @@ class DeathLog:
             return None
         if key not in self._map_sha:
             try:
-                with open(path, "rb") as f:
-                    self._map_sha[key] = hashlib.sha1(f.read()).hexdigest()[:12]
-            except OSError:
+                self._map_sha[key] = map_format.play_hash(path)
+            except (OSError, ValueError):
                 return None
         return self._map_sha[key]
 

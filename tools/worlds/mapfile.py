@@ -17,9 +17,9 @@ and hazard tiles. Maps without a route load with an empty one.
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 
+from scripts import map_format
 from tools.worlds.physics import PHYSICS_TILES, TS, Terrain, terrain_from_map
 from tools.worlds.planner import Waypoint
 
@@ -48,10 +48,9 @@ def map_path(map_id, maps_dir: str = MAPS_DIR) -> str:
     return os.path.join(maps_dir, f"{map_id}.json")
 
 
-def write_map(path: str, data: dict) -> None:
-    """Compact JSON, as Tilemap.save and builder.Level.save write maps."""
-    with open(path, "w") as f:
-        json.dump(data, f, separators=(",", ":"))
+def read_map(map_id, maps_dir: str = MAPS_DIR) -> dict:
+    """The map as it is held in memory (scripts/map_format.py)."""
+    return map_format.load(map_path(map_id, maps_dir))
 
 
 def kill_y(solids) -> float:
@@ -92,8 +91,7 @@ class MapLevel:
     @classmethod
     def load(cls, map_id, maps_dir: str = MAPS_DIR) -> "MapLevel":
         path = map_path(map_id, maps_dir)
-        with open(path) as f:
-            return cls(map_id, json.load(f), path)
+        return cls(map_id, map_format.load(path), path)
 
     # --- what the planner reads -------------------------------------------
     @property
@@ -167,5 +165,5 @@ class MapLevel:
 
     def save(self, path: str | None = None) -> str:
         path = path or self.path or map_path(self.map_id)
-        write_map(path, self.data)
+        map_format.save(path, self.data)
         return path

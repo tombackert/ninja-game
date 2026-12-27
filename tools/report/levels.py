@@ -17,6 +17,7 @@ from typing import Any, Dict
 
 from tools.worlds import physics as ph
 from tools.worlds.build import LEVELS, build_level
+from tools.worlds.mapfile import MapLevel
 from tools.worlds.route import load_plan, plan_route
 
 # Levels with a best-time replay of a human: difficulty reference for the built ones
@@ -68,8 +69,7 @@ def replica_speed(steps: int = 200000) -> int:
     import time
 
     map_id = LEVELS[-1]
-    with open(f"data/maps/{map_id}.json") as f:
-        solids = ph.terrain_from_map(json.load(f)["map_data"])
+    solids = MapLevel.load(map_id).solids()
     plan = load_plan(map_id)
     frames = plan["frame_list"]
     s = ph.spawn_state(*plan["spawn"])

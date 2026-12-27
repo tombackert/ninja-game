@@ -1,6 +1,5 @@
 """The boss fight (scripts/boss.py), from the shut gate to the way out."""
 
-import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -11,7 +10,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from game import Game  # noqa: E402
-from scripts import boss as bossfight  # noqa: E402
+from scripts import boss as bossfight, map_format  # noqa: E402
 from scripts.boss import EFFECTS, HITS, HITS_PER_PHASE, INTRO, LOOKS, POSES, SOUNDS  # noqa: E402
 from scripts.constants import HEART_COINS  # noqa: E402
 from scripts.shrine_hall import solid_cells  # noqa: E402
@@ -476,7 +475,7 @@ def test_boss_levels_stay_offline():
     from scripts.level_cache import list_levels, list_online_levels
 
     assert LEVEL in list_levels() and LEVEL not in list_online_levels()
-    bosses = [i for i in list_levels() if json.load(open(f"data/maps/{i}.json"))["map_data"].get("boss")]
+    bosses = [i for i in list_levels() if map_format.load(f"data/maps/{i}.json")["map_data"].get("boss")]
     assert not set(bosses) & set(list_online_levels())
 
 

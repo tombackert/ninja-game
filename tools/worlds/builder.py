@@ -11,7 +11,6 @@ tools/worlds/mapfile.py).
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import random
@@ -35,7 +34,8 @@ from scripts.hazards import (
 )
 from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
 from scripts.safe_start import beside
-from scripts.tilemap import AUTOTILE_SIDES, autotile_variant
+from scripts import map_format
+from scripts.autotile import AUTOTILE_SIDES, autotile_variant
 from scripts.water import water_leaks, water_to_rows
 from tools.worlds import roster
 from tools.worlds.mapfile import route_to_json
@@ -356,8 +356,7 @@ class Level:
     def save(self, maps_dir: str = "data/maps") -> str:
         path = os.path.join(maps_dir, f"{self.map_id}.json")
         data = self.to_json()  # checks first: a failed check leaves the old map in place
-        with open(path, "w") as f:
-            json.dump(data, f, separators=(",", ":"))
+        map_format.save(path, data)
         return path
 
     def solids(self) -> Terrain:

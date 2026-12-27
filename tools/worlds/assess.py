@@ -59,8 +59,10 @@ import re
 import sys
 from collections import defaultdict
 
+from scripts import map_format
 from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD
 from tools.worlds import physics as ph
+from tools.worlds.mapfile import map_path
 from tools.worlds.planner import Waypoint, plan_segment
 from tools.worlds.route import LEAD_IN, PLANS_DIR, load_plan
 
@@ -76,8 +78,7 @@ PLAYTIME_SAMPLES = 60
 
 
 def _map_data(map_id: int) -> dict:
-    with open(f"data/maps/{map_id}.json") as f:
-        return json.load(f)["map_data"]
+    return map_format.load(map_path(map_id))["map_data"]
 
 
 def load_map(map_id: int):

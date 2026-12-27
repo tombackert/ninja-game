@@ -8,7 +8,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from scripts import bindings, hints  # noqa: E402
+from scripts import bindings, hints, map_format  # noqa: E402
 
 BASE_W = 640
 
@@ -44,8 +44,7 @@ def test_every_hint_text_fits_on_screen_and_names_known_actions():
 def test_island_hop_sends_a_new_player_the_easy_way_around():
     """The flag of level 1 is in sight on the left, but the climb straight to it
     is the hardest move of the first levels. The way for a new player leads right."""
-    with open("data/maps/1.json", encoding="utf-8") as f:
-        tilemap = SimpleNamespace(tile_size=16, hints=json.load(f)["map_data"]["hints"])
+    tilemap = SimpleNamespace(tile_size=16, hints=map_format.load("data/maps/1.json")["map_data"]["hints"])
 
     def hint_at(x, y):
         return hints.active_hint(tilemap, SimpleNamespace(rect=lambda: pygame.Rect(x * 16, y * 16, 8, 15)))

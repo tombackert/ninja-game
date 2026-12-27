@@ -1,7 +1,6 @@
 """Hearts: a life back once per run (scripts/collectableManager.py), placed
 along the route by the danger on it (tools/worlds/hearts.py)."""
 
-import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -11,7 +10,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
-from scripts import death_log  # noqa: E402
+from scripts import death_log, map_format  # noqa: E402
 from scripts.collectableManager import CollectableManager  # noqa: E402
 from scripts.constants import AIR_TIME_FATAL, HEART_COINS, RESPAWN_DEAD_THRESHOLD  # noqa: E402
 from scripts.state_manager import GameState  # noqa: E402
@@ -216,6 +215,5 @@ def test_danger_counts_enemies_and_hazards():
 
 @pytest.mark.parametrize("level", hearts.HEART_LEVELS)
 def test_the_test_levels_have_hearts(level):
-    with open(f"data/maps/{level}.json") as f:
-        tiles = json.load(f)["map_data"]["tilemap"].values()
+    tiles = map_format.load(f"data/maps/{level}.json")["map_data"]["tilemap"].values()
     assert sum(1 for t in tiles if t["type"] == "heart") >= 1

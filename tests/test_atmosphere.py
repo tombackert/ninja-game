@@ -1,12 +1,11 @@
 """Per-world atmosphere (scripts/atmosphere.py): layers, particles, light."""
 
-import json
 import os
 
 import pygame
 import pytest
 
-from scripts import ruins
+from scripts import map_format, ruins
 from scripts.atmosphere import WORLDS, Atmosphere, look_for, vignette, world_for
 from scripts.renderer import Renderer
 
@@ -24,8 +23,7 @@ def test_every_map_background_has_a_world():
     for name in os.listdir(os.path.join(ROOT, "data", "maps")):
         if not name.endswith(".json"):
             continue
-        with open(os.path.join(ROOT, "data", "maps", name)) as f:
-            meta = json.load(f).get("meta_data", {})
+        meta = map_format.load(os.path.join(ROOT, "data", "maps", name)).get("meta_data", {})
         bg = meta.get("background")
         look = look_for(bg)
         # An unknown background falls back to the sky: only the default may

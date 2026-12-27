@@ -1,6 +1,5 @@
 """Water world: the water layer, swimming, breath and currents."""
 
-import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -11,6 +10,7 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from game import Game  # noqa: E402
+from scripts import map_format  # noqa: E402
 from scripts.constants import (  # noqa: E402
     AIR_TIME_FATAL,
     BREATH_FRAMES,
@@ -99,8 +99,7 @@ def test_water_runs_out_where_no_rock_holds_it():
 
 @pytest.mark.parametrize("name", sorted(f for f in os.listdir(MAPS) if f.endswith(".json")))
 def test_the_water_of_every_level_is_held_by_rock(name):
-    with open(os.path.join(MAPS, name)) as f:
-        m = json.load(f)["map_data"]
+    m = map_format.load(os.path.join(MAPS, name))["map_data"]
     solid = {tuple(t["pos"]) for t in m["tilemap"].values() if t["type"] in PHYSICS_TILES}
     assert water_leaks(water_from_rows(m.get("water", [])), lambda x, y: (x, y) in solid) == []
 
@@ -120,8 +119,7 @@ def test_dry_maps_are_saved_without_a_water_layer(g, tmp_path):
     g.tilemap.water = {}  # whichever level the local settings start the game on
     path = str(tmp_path / "dry.json")
     g.tilemap.save(path)
-    with open(path) as f:
-        assert "water" not in json.load(f)["map_data"]
+    assert "water" not in map_format.load(path)["map_data"]
 
 
 def test_sinks_slowly_and_never_falls_to_death(g):

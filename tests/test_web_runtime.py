@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pygame
 import pytest
 
-from scripts import web_runtime
+from scripts import map_format, web_runtime
 
 
 class _FakeStorage:
@@ -209,7 +209,7 @@ def test_every_level_finds_its_music_in_the_browser() -> None:
     finally:
         del sys.modules[packed.__name__]
     for path in (root / "data" / "maps").glob("*.json"):
-        meta = json.loads(path.read_text(encoding="utf-8"))["meta_data"]
+        meta = map_format.load_meta(str(path))
         track = packed.music_for(meta, level=path.stem)
         assert track.endswith(".ogg") and (root / track).is_file(), (path.name, track)
 

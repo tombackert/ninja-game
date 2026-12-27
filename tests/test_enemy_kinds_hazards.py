@@ -14,6 +14,7 @@ pygame.init()
 
 import scripts.collectableManager as cm_module  # noqa: E402
 from game import Game  # noqa: E402
+from scripts import map_format  # noqa: E402
 from scripts.ai.behaviors import THROW_FLAT_VY, TURRET_WINDUP, _cluster_clear, throw_velocity  # noqa: E402
 from scripts.enemy_kinds import (  # noqa: E402
     GUNNER,
@@ -995,14 +996,12 @@ def test_roster_respects_headroom_runway_water_and_level_41():
 
 
 def test_campaign_maps_have_clean_enemy_placements():
-    import json
     from scripts.enemy_kinds import BY_VARIANT, ENEMY_VARIANTS
     from scripts.tilemap import PHYSICS_TILES
     from scripts.water import water_from_rows
 
     for level in list_levels():
-        with open(f"data/maps/{level}.json") as f:
-            md = json.load(f)["map_data"]
+        md = map_format.load(f"data/maps/{level}.json")["map_data"]
         tm = md["tilemap"]
         water = water_from_rows(md.get("water", []))
 

@@ -1,11 +1,10 @@
 """The level editor's window: painting, undo, zoom, the palette and route mode (editor.py)."""
 
-import json
-
 import pygame
 import pytest
 
 from scripts import editor_ui as ui
+from scripts import map_format
 
 MAP = "3"
 
@@ -132,7 +131,7 @@ def test_route_mode_edits_waypoints_with_undo_and_saves(ed, tmp_path):
     _key(ed, pygame.K_z, pygame.KMOD_CTRL)
     assert len(ed.route_layer.route) == n
     _key(ed, pygame.K_o)
-    saved = json.loads((tmp_path / "3.json").read_text())
+    saved = map_format.load(str(tmp_path / "3.json"))
     assert len(saved["map_data"].get("route", [])) == n and not ed.unsaved
 
 
@@ -191,7 +190,7 @@ def test_a_hovered_platform_gets_its_path_width_and_speed_edited_with_undo(ed, t
     _key(ed, pygame.K_z, pygame.KMOD_META)
     assert ed.tilemap.tilemap[key]["width"] == 4 and "period" not in ed.tilemap.tilemap[key]
     _key(ed, pygame.K_o)
-    saved = json.loads((tmp_path / "3.json").read_text())["map_data"]["tilemap"][key]
+    saved = map_format.load(str(tmp_path / "3.json"))["map_data"]["tilemap"][key]
     assert (saved["dx"], saved["dy"], saved["width"]) == (5, -1, 4)
 
     _click(ed, body, button=3)  # a right click on its body erases the platform

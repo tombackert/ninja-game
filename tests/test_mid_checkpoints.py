@@ -1,6 +1,5 @@
 """Every campaign level has one checkpoint banner, about halfway."""
 
-import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -9,6 +8,7 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 
 import pytest  # noqa: E402
 
+from scripts import map_format  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds.hearts import route_states  # noqa: E402
 from tools.worlds.mapfile import MapLevel  # noqa: E402
@@ -27,7 +27,7 @@ TILE = 16
 
 def _banners(level: int) -> list[tuple[int, int]]:
     """Air tile each banner of the map stands on."""
-    data = json.load(open(f"data/maps/{level}.json"))["map_data"]
+    data = map_format.load(f"data/maps/{level}.json")["map_data"]
     tiles = [t for t in data["offgrid"] if t["type"] == "checkpoint"]
     spots = [(int(t["pos"][0]) // TILE, int(t["pos"][1]) // TILE + 1) for t in tiles]
     grid = [t["pos"] for t in data["tilemap"].values() if t["type"] == "checkpoint"]

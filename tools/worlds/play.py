@@ -576,6 +576,7 @@ def bot_main(level: int, out: str, video: bool) -> int:
     from scripts import state_manager as smod
     from scripts.entities import Player
     from tools.worlds import physics as ph
+    from tools.worlds.mapfile import MapLevel
     from tools.worlds.route import load_plan
 
     data = load_plan(level)
@@ -585,8 +586,7 @@ def bot_main(level: int, out: str, video: bool) -> int:
     bot = Bot(level, plan, out, video)
 
     # Precomputed route: state after every update, segment of every frame
-    with open(os.path.join("data", "maps", f"{level}.json")) as f:
-        solids = ph.terrain_from_map(json.load(f)["map_data"])
+    solids = MapLevel.load(level).solids()
     s = ph.spawn_state(*data["spawn"])
     pre_states = [s]
     for m, j, d in plan:

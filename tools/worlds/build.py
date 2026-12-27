@@ -31,11 +31,11 @@ import argparse
 import contextlib
 import importlib
 import io
-import json
 import os
 import sys
 from dataclasses import dataclass
 
+from scripts import map_format
 from tools.worlds import physics as ph
 from tools.worlds.hearts import HEART_LEVELS
 from tools.worlds.mapfile import MAPS_DIR, MapLevel, map_path
@@ -58,9 +58,8 @@ def routed_maps(maps_dir: str = MAPS_DIR) -> list[int]:
         stem, ext = os.path.splitext(name)
         if ext != ".json" or not stem.lstrip("-").isdigit():
             continue
-        with open(os.path.join(maps_dir, name)) as f:
-            if json.load(f)["map_data"].get("route"):
-                out.append(int(stem))
+        if map_format.load(os.path.join(maps_dir, name))["map_data"].get("route"):
+            out.append(int(stem))
     return sorted(out)
 
 

@@ -11,6 +11,7 @@ os.environ.setdefault("NINJA_GAME_TESTING", "1")
 
 import pytest  # noqa: E402
 
+from scripts import map_format  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import build, draft, route  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
@@ -38,8 +39,7 @@ def _build() -> Level:
 
 
 def _read(path) -> dict:
-    with open(path) as f:
-        return json.load(f)
+    return map_format.load(path)
 
 
 def test_waypoints_round_trip_with_all_fields():
@@ -53,12 +53,10 @@ def test_waypoints_round_trip_with_all_fields():
         route_from_json([{"x0": 1, "y0": 2, "x1": 1, "y1": 2, "speed": 3}])
 
 
-def test_a_built_level_saves_its_route_compactly(tmp_path):
+def test_a_built_level_saves_its_route(tmp_path):
     lv = _build()
     path = lv.save(str(tmp_path))
-    text = open(path).read()
-    assert ", " not in text and ": " not in text  # compact JSON
-    assert route_from_json(json.loads(text)["map_data"]["route"]) == lv.route
+    assert route_from_json(_read(path)["map_data"]["route"]) == lv.route
 
 
 def test_tilemap_keeps_the_route_through_load_and_save(tmp_path):
@@ -175,7 +173,7 @@ def test_hearts_go_into_an_editor_map_only_when_asked(editor_map, monkeypatch):
     assert editor_map.read_bytes() == before
     assert build.process_level(MAP_ID, _args(hearts=True)) == 0
     assert MapLevel.load(MAP_ID).hearts()
-    assert ", " not in editor_map.read_text()
+    assert map_format.dumps(_read(editor_map)) == editor_map.read_text()  # written as the editor does
 
 
 # --- route from a replay ----------------------------------------------------------

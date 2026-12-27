@@ -27,8 +27,12 @@ import math
 import os
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 
-from scripts import death_log
+from scripts import death_log, map_format
+from tools.worlds.mapfile import map_path
+
+OLD_NAMES = os.path.join(os.path.dirname(__file__), "old_map_versions.json")  # {name up to 3.7.6: name since}
 
 
 @dataclass
@@ -53,7 +57,7 @@ def observed(level, lines: list | None = None, map_hash: str | None = None) -> O
     last_tick = 0
     deaths = hits = saves = 0
     entries = 1
-    stale = sum(1 for ln in lines if map_hash and ln.get("map") != map_hash)
+    stale = sum(1 for ln in lines if map_hash and version_of(ln) != map_hash)
     for ln in lines:
         if ln["tick"] < last_tick:  # ticks start over: the level was entered again
             total += last_tick
@@ -72,13 +76,24 @@ def observed(level, lines: list | None = None, map_hash: str | None = None) -> O
 
 
 def map_hash(level) -> str | None:
-    import hashlib
-
+    """The version of a level's map, as the death log names it (scripts/map_format.py play_hash)."""
     try:
-        with open(f"data/maps/{level}.json", "rb") as f:
-            return hashlib.sha1(f.read()).hexdigest()[:12]
+        return map_format.play_hash(map_path(level))
     except OSError:
         return None
+
+
+@lru_cache(maxsize=1)
+def _old_names() -> dict:
+    with open(OLD_NAMES, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def version_of(line: dict) -> str | None:
+    """The version of the map a line of the death log was played on. Up to 3.7.6 a version
+    was named after the bytes of the map's file, before map format 3 rewrote them all."""
+    name = line.get("map")
+    return _old_names().get(name, name)
 
 
 def rated(level) -> tuple[list, list]:

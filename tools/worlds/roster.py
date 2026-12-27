@@ -34,10 +34,10 @@ from __future__ import annotations
 
 import argparse
 import collections
-import json
 import os
 import zlib
 
+from scripts import map_format
 from scripts.enemy_kinds import ENEMY_VARIANTS, KINDS
 from scripts.tilemap import PHYSICS_TILES
 from scripts.water import water_from_rows
@@ -201,14 +201,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     for level in _ids(args.levels):
         path = map_path(level)
-        with open(path) as f:
-            data = json.load(f)
+        data = map_format.load(path)
         counts = cast_map(level, data)
         line = ", ".join(f"{k} {counts[k]}" for k in KINDS if counts[k])
         print(f"level {level}: {sum(counts.values())} enemies: {line}")
         if args.apply:
-            with open(path, "w") as f:
-                json.dump(data, f, separators=(",", ":"))
+            map_format.save(path, data)
     return 0
 
 

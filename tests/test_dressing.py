@@ -9,7 +9,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame
 import pytest
 
-from scripts import dressing
+from scripts import dressing, map_format
 from scripts.hints import active_hint
 from scripts.tilemap import HAND_DECOR, PHYSICS_TILES, Tilemap
 
@@ -51,8 +51,7 @@ def test_no_map_places_decor_of_its_own():
     for path in glob.glob(os.path.join("data", "maps", "*.json")):
         if not os.path.basename(path)[:-5].isdigit():
             continue  # the campaign's maps, not a scratch map of the editor
-        with open(path) as f:
-            md = json.load(f)["map_data"]
+        md = map_format.load(path)["map_data"]
         tiles = list(md["tilemap"].values()) + md["offgrid"]
         assert not [t for t in tiles if t["type"] in HAND_DECOR], path
 
