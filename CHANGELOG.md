@@ -9,6 +9,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **The story goes all the way:** Every level now tells a piece of it on its card, from the first island to the floor of the deepest sea. Follow the tracks of the Red Clan and find out, bit by bit, what they are looking for.
 - **From world to world:** A gate of the Dragon Road now stands on every way into a new world, and the music of that world leads you in. If you stop after the last level of a world and carry on later from the level select, you no longer miss the way.
 - **The road goes on:** After the last level the story does not just stop anymore. Two new pictures show who walks beside you from here on, and what lies behind the next gate.
+- **See where the road leads:** The level select now shows the picture of every level, also of those you have not reached yet. A padlock on it tells you which ones are still locked.
 
 ## [v3.7.5](docs/release-notes/v3.7.5.md) — 2026-12-27
 
