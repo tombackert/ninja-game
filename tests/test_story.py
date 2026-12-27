@@ -21,7 +21,16 @@ from scripts.localization import LocalizationService  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.states.base import State, StateManager  # noqa: E402
 from scripts.states.game import GameState  # noqa: E402
-from scripts.states.story import AFTER_CHAPTER, FADE, SCENES, StoryState, next_level_state, opening_or  # noqa: E402
+from scripts.states.levels import LevelsState  # noqa: E402
+from scripts.states.story import (  # noqa: E402
+    AFTER_CHAPTER,
+    FADE,
+    OPEN_END,
+    SCENES,
+    StoryState,
+    next_level_state,
+    story_first,
+)
 from scripts.ui import UI  # noqa: E402
 
 BOSS_LEVEL = 42
@@ -36,7 +45,7 @@ def _words(key):
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
     pygame.init()
-    monkeypatch.setattr(settings, "_story_seen", False)
+    monkeypatch.setattr(settings, "_story_seen", set())
     monkeypatch.setattr(settings, "_selected_level", 0)
     monkeypatch.setattr(settings, "flush", lambda: None)
 
@@ -62,14 +71,14 @@ def test_every_page_has_its_pictures_and_words():
             _words(f"talk.{speaker}")
 
 
-def test_every_world_tells_a_part_on_its_level_cards():
+def test_every_level_tells_a_part_on_its_card():
     font = UI.get_font(8)
     told = []
     for chapter in chapters():
         lines = [story.level_line(level) for level in chapter.level_ids]
-        assert lines[0], f"nothing is told on the way into {chapter.name}"
-        assert chapter.number > 1 or all(lines)
-        told += filter(None, lines)
+        silent = [n for n, line in enumerate(lines, 1) if not line]
+        assert not silent, f"{chapter.name}: no story.chapter_{chapter.number}.<place> for {silent}"
+        told += lines
     assert story.level_line(BOSS_LEVEL) == _words("story.chapter_1.end")
     assert story.level_line("calibration") == ""
     assert all(font.size(line)[0] <= 500 for line in told)  # the card's dark band fades out beyond
@@ -93,15 +102,58 @@ def test_the_opening_comes_once_before_the_first_chapter(monkeypatch):
     class Next(State):
         pass
 
-    opening = opening_or(Next)
+    opening = story_first(Next)
     assert isinstance(opening, StoryState) and opening.scene == "opening"
-    assert not settings.story_seen
+    assert not settings.story_seen("opening")
     opening.on_enter(None)
-    assert settings.story_seen and isinstance(opening_or(Next), Next)
+    assert settings.story_seen("opening") and isinstance(story_first(Next), Next)
     # Who is already further on is not held up
-    monkeypatch.setattr(settings, "_story_seen", False)
+    monkeypatch.setattr(settings, "_story_seen", set())
+    monkeypatch.setattr(settings, "_selected_level", 10)
+    assert isinstance(story_first(Next), Next)
+
+
+def test_who_took_a_break_between_two_worlds_sees_the_way_from_the_level_menu(monkeypatch):
+    for before, chapter in zip(chapters(), chapters()[1:]):
+        first, second = chapter.level_ids[:2]
+        monkeypatch.setattr(settings, "_selected_level", second)
+        assert type(story_first(State)) is State
+        monkeypatch.setattr(settings, "_selected_level", first)
+        way = story_first(State)
+        assert way.scene == AFTER_CHAPTER[before.number]
+        way.on_enter(None)
+        assert type(story_first(State)) is State  # once
+    # Straight from the last level into the next world, it is not told again there either
+    monkeypatch.setattr(settings, "_story_seen", set())
     monkeypatch.setattr(settings, "_selected_level", 9)
-    assert isinstance(opening_or(Next), Next)
+    next_level_state(BOSS_LEVEL, State).on_enter(None)
+    assert type(story_first(State)) is State
+
+
+def test_the_level_menu_starts_a_new_world_with_the_way_into_it(monkeypatch):
+    monkeypatch.setattr(settings, "_selected_level", 11)
+    manager = StateManager()
+    levels = LevelsState()
+    monkeypatch.setattr(levels.progress, "is_unlocked", lambda level: True)
+    manager.set(levels)
+    levels.enter = True
+    _run(levels, LevelsState.FADE_OUT)
+    assert manager.current.name == "StoryState" and manager.current.scene == "daylight"
+
+
+def test_the_scenes_seen_are_saved_and_an_old_save_keeps_the_opening(tmp_path, monkeypatch):
+    from scripts.settings import Settings
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(Settings, "SETTINGS_FILE", str(path))
+    fresh = Settings()
+    assert not fresh.story_seen("opening")
+    fresh.mark_story_seen("shore")
+    assert Settings().story_seen("shore") and not Settings().story_seen("sand")
+    data = json.loads(path.read_text())
+    for old, seen in ((True, True), (False, False)):
+        path.write_text(json.dumps({**data, "story_seen": old}))
+        assert Settings().story_seen("opening") is seen and not Settings().story_seen("shore")
 
 
 def test_the_words_under_a_picture_fit_the_screen():
@@ -119,13 +171,29 @@ def test_a_scene_leads_from_every_world_into_the_next():
         *others, last = chapter.level_ids
         assert all(type(next_level_state(level, State)) is State for level in others)
         after = next_level_state(last, State)
-        if chapter is chapters()[-1]:  # the ending comes with the last boss
-            assert type(after) is State
-        else:
-            assert after.scene == AFTER_CHAPTER[chapter.number]
-            told.append(after.scene)
+        assert after.scene == AFTER_CHAPTER[chapter.number]
+        told.append(after.scene)
+    assert after.then().scene == OPEN_END and type(after.then().then()) is State
     assert type(next_level_state("calibration", State)) is State
-    assert told == list(SCENES)  # in the order of the road, and none is left over
+    assert [*told, OPEN_END] == list(SCENES)  # in the order of the road, and none is left over
+
+
+def test_the_story_stays_open_after_whichever_level_is_the_last(monkeypatch):
+    """A world added at the end takes the open road along; the way into it is told then."""
+    last = chapters()[-1].level_ids[-1]
+    way = next_level_state(last, State)
+    way.on_enter(None)
+    way.then().on_enter(None)
+    assert not any(settings.story_seen(scene) for scene in (way.scene, OPEN_END))
+    monkeypatch.setattr(level_info_module, "_chapters_cache", list(level_info_module._chapters_cache))
+    monkeypatch.setattr(level_info_module, "_cache", dict(level_info_module._cache))
+    new = replace(chapters()[-1], number=len(chapters()) + 1, level_ids=(900,))
+    level_info_module._chapters_cache.append(new)
+    level_info_module._cache[900] = replace(level_info(last), id=900, chapter=new.number)
+    assert type(next_level_state(last, State).then()) is State
+    assert next_level_state(900, State).scene == OPEN_END
+    monkeypatch.setattr(settings, "_selected_level", 900)
+    assert story_first(State).scene == way.scene
 
 
 def test_the_way_into_the_next_world_moves_with_the_last_level(monkeypatch):
@@ -165,6 +233,55 @@ def test_esc_leaves_the_story_and_it_goes_on_by_itself():
         if manager.current is scene:
             _run(scene, FADE + 1)
         assert manager.current is after
+
+
+def test_one_skip_passes_the_open_road_too():
+    manager, after = StateManager(), State()
+    scene = next_level_state(chapters()[-1].level_ids[-1], lambda: after)
+    manager.set(scene)
+    scene.handle_actions(["menu_quit"])
+    _run(scene, FADE + 1)
+    assert manager.current is after
+
+
+def test_after_the_last_level_the_road_goes_on():
+    from scripts.states.level_complete import ONWARD, LevelCompleteState
+
+    last = chapters()[-1].level_ids[-1]
+    manager = StateManager()
+    done = LevelCompleteState(last, None, "00:12.34", "00:10.00", time_ms=12340)
+    manager.set(done)
+    assert done.options_keys[done.widget.selected_index] == ONWARD
+    for size in ((640, 360), (1280, 720)):
+        done.render(pygame.Surface(size))
+    done._leave(ONWARD)
+    for scene in (AFTER_CHAPTER[chapters()[-1].number], OPEN_END):
+        assert manager.current.scene == scene
+        _run(manager.current, 1000)
+    assert manager.current.name == "LevelsState"
+    # A map outside the campaign has no road
+    assert ONWARD not in LevelCompleteState("calibration", None, "00:12.34", "00:10.00").options_keys
+
+
+def test_the_music_of_the_world_ahead_leads_into_its_level(monkeypatch):
+    from scripts import audio_service
+
+    class Audio(AudioService):
+        def __init__(self):
+            super().__init__()
+            self.asked = []
+
+        def play_music(self, track="", loops=-1, fade_ms=0, with_underwater=False):
+            self.asked.append((track, with_underwater))
+
+    audio = Audio()
+    monkeypatch.setattr(audio_service, "audible", lambda: audio)
+    for level, track, water in ((9, "music_cave.ogg", False), (21, "music_sea.ogg", True)):
+        settings.selected_level = level
+        audio.dim_music(0.0)
+        StoryState("gate_open", State).on_enter(None)
+        assert audio.asked[-1] == (f"data/music/{track}", water)
+        assert audio.music_level == 1.0
 
 
 @pytest.mark.parametrize("size", [(640, 360), (1280, 720)])

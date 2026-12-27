@@ -1,14 +1,21 @@
-"""The story's pictures: how it began, and the way from each world into the next.
+"""The story's pictures: how it began, the way from each world into the next, and the
+open road after the last one.
 
 `StoryState(scene, then)` shows the scene's pictures one after the other, each
 with a line of words under it, and goes on to the state `then` makes. A key
 completes the line, the next one turns the page, Esc or a click on "Skip" leaves;
 a page also turns by itself. The pictures (tools/gen_story_art.py, tools/gen_road_art.py) are two
 layers that drift past each other; embers, petals, fireflies or dust fly over them.
+The music of the world ahead comes in with the first picture and leads into its level.
+
+A way is shown whenever the last level of a world is cleared and the player goes on
+(`next_level_state`). Who took a break there sees it as they start the next world
+from a menu (`story_first`).
 """
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Callable, Sequence
 
@@ -33,6 +40,8 @@ SCENES = {
     "sand": ("firefly", "dust"),
     "red_sky": ("dust", "firefly"),
     "deep": ("dust", "firefly"),
+    "fox": ("firefly",),
+    "onward": ("petal",),
 }
 FLYING = {  # count, colors, speed across and down (px a frame), size
     "ember": (46, ((255, 214, 110), (255, 150, 60), (240, 84, 50)), (0.5, -0.9), 1.4),
@@ -40,9 +49,11 @@ FLYING = {  # count, colors, speed across and down (px a frame), size
     "firefly": (26, ((190, 226, 255), (140, 196, 240)), (0.16, -0.12), 1.0),
     "dust": (30, ((255, 238, 200), (240, 206, 160), (222, 178, 132)), (1.5, 0.12), 1.2),
 }
-# The scene after a chapter's last level, on the way into the next world. The last
-# chapter has none: the ending comes with the last boss (docs/story.md)
-AFTER_CHAPTER = {1: "gate_open", 2: "daylight", 3: "shore", 4: "sand", 5: "red_sky", 6: "deep"}
+# The scene after a chapter's last level, on the way into the next world
+AFTER_CHAPTER = {1: "gate_open", 2: "daylight", 3: "shore", 4: "sand", 5: "red_sky", 6: "deep", 7: "fox"}
+# After the last level there is, whichever chapter it is in: the story has no end, the
+# road goes on (docs/story.md)
+OPEN_END = "onward"
 
 
 class StoryState(State):
@@ -55,7 +66,7 @@ class StoryState(State):
         self.page = 0
         self.age = 0
         self.leaving = 0  # frames since the last page began to fade
-        self.last = False
+        self.last = False  # skipped
         self._layers: dict = {}
         self._texts: dict = {}
         self._skip = pygame.Rect(0, 0, 0, 0)  # where the last render drew it, and around it
@@ -68,10 +79,16 @@ class StoryState(State):
         return LocalizationService.get().translate(f"story.{self.scene}.{self.page + 1}")
 
     def on_enter(self, previous: "State | None") -> None:
+        from scripts.audio_service import audible
+        from scripts.level_info import chapters
         from scripts.settings import settings
 
-        if self.scene == "opening":
-            settings.mark_story_seen()
+        # (what follows the last world is not: a world added there later has a way to show)
+        if self.scene not in (AFTER_CHAPTER.get(len(chapters())), OPEN_END):
+            settings.mark_story_seen(self.scene)
+        audio = audible()
+        if audio is not None:
+            _play_ahead(audio, settings.selected_level)
 
     def handle_actions(self, actions: Sequence[str]) -> None:
         if "menu_select" in actions:
@@ -104,6 +121,11 @@ class StoryState(State):
         return max(0, int((self.age - WORDS_FROM) * LETTERS))
 
     def update(self, dt: float) -> None:
+        from scripts.audio_service import audible
+
+        audio = audible()
+        if audio is not None:
+            audio.update()  # the music fades in here (no GameState runs)
         self.age += 1
         if not self.leaving and self.age >= PAGE + len(self.words):
             self.leaving = 1
@@ -114,7 +136,10 @@ class StoryState(State):
             return
         if self.last or self.page + 1 >= len(SCENES[self.scene]):
             if self.manager is not None:
-                self.manager.set(self.then())
+                state = self.then()
+                while self.last and isinstance(state, StoryState):  # skipped, with the scene behind it
+                    state = state.then()
+                self.manager.set(state)
             return
         self.page += 1
         self.age = self.leaving = 0
@@ -193,24 +218,41 @@ class StoryState(State):
             surface.fill(colors[i % len(colors)], (round(x * k), round(y * k), px, px))
 
 
-def opening_or(then: Callable[[], State]) -> State:
-    """The state `then` makes, after the story's opening if nobody has seen it
-    yet and a level of the first chapter is about to start."""
-    from scripts.level_info import level_info
+def _play_ahead(audio, level) -> None:
+    """The sound of the world `level` lies in, before the level itself is loaded."""
+    try:
+        with open(f"data/maps/{level}.json", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return
+    audio.play_world(data.get("meta_data", {}), level, bool(data.get("map_data", data).get("water")))
+
+
+def story_first(then: Callable[[], State]) -> State:
+    """The state `then` makes to start the selected level from a menu, after the scene
+    that leads there if nobody has seen it yet: the opening on the first world, the
+    way from the world before on the first level of every other."""
+    from scripts.level_info import chapter_of, level_number
     from scripts.settings import settings
 
-    if settings.story_seen or level_info(settings.selected_level).chapter != 1:
+    level = settings.selected_level
+    chapter = chapter_of(level)
+    scene = "opening" if chapter == 1 else AFTER_CHAPTER.get(chapter - 1) if level_number(level) == 1 else None
+    if scene is None or settings.story_seen(scene):
         return then()
-    return StoryState("opening", then)
+    return StoryState(scene, then)
 
 
 def next_level_state(cleared, then: Callable[[], State]) -> State:
-    """The state `then` makes, after the scene on the way into the next world if
-    the level `cleared` was the last one of its chapter."""
-    from scripts.level_info import chapter_of, ends_chapter
+    """The state `then` makes, after the scene on the way out of the world if the level
+    `cleared` was the last one of its chapter, and the open road if it was the last of all."""
+    from scripts.level_info import campaign_order, chapter_of, ends_chapter
 
-    scene = AFTER_CHAPTER.get(chapter_of(cleared)) if ends_chapter(cleared) else None
-    return then() if scene is None else StoryState(scene, then)
+    if not ends_chapter(cleared):
+        return then()
+    after = (lambda: StoryState(OPEN_END, then)) if int(cleared) == campaign_order()[-1] else then
+    scene = AFTER_CHAPTER.get(chapter_of(cleared))
+    return after() if scene is None else StoryState(scene, after)
 
 
-__all__ = ["AFTER_CHAPTER", "SCENES", "StoryState", "next_level_state", "opening_or"]
+__all__ = ["AFTER_CHAPTER", "OPEN_END", "SCENES", "StoryState", "next_level_state", "story_first"]

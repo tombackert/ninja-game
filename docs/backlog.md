@@ -33,7 +33,7 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). The other finales are long levels without a boss.
 - Let testers play him: how many tries, what kills them (`boss` and `shockwave` in the death log), whether the hint is enough. Tune `PHASES`
 - Then one per chapter, if the trial is fun; who guards which gate is in `docs/story.md`. RL-trained bosses later
-- The last boss brings the ending: pictures of the way home (`docs/story.md`)
+- No boss ends the story: the road stays open after the last world (`docs/story.md`)
 - Online he is left out (`list_online_levels`); the server would have to run him
 - Done when the trial boss is beaten by testers and asked for again
 

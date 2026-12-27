@@ -108,16 +108,9 @@ class ResultScreen(State):
     # Sound ------------------------------------------------------------
     @staticmethod
     def _audio():
-        import os
+        from scripts.audio_service import audible
 
-        if os.environ.get("NINJA_GAME_TESTING") == "1":
-            return None
-        try:
-            from scripts.audio_service import AudioService
-
-            return AudioService.get()
-        except Exception:  # pragma: no cover - audio optional
-            return None
+        return audible()
 
     def _sound(self, name: str, volume: float = 1.0) -> None:
         audio = self._audio()

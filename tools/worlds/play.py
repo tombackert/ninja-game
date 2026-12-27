@@ -67,7 +67,7 @@ def build_sandbox(root: str, level: int) -> None:
         "selected_weapon": 0,
         "selected_gear": 0,
         "playable_levels": {"0": True, str(level): True},
-        "story_seen": True,  # straight into the level
+        "story_seen": ["opening"],
         "show_perf_overlay": False,
         "ghost_enabled": True,  # records the run (replays/); a fresh sandbox has no ghost to show
         "ghost_mode": "best",
@@ -228,7 +228,7 @@ class Bot:
             self.menu_levels(cur)
         elif name == "GameState":
             self.play(cur)
-        elif name == "PauseState":
+        elif name in ("PauseState", "StoryState"):  # (a way into the level's world is skipped)
             self.tap(pygame.K_ESCAPE)
             self.wait = self.MENU_DELAY
         elif name == "LevelCompleteState":

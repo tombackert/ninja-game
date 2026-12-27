@@ -23,7 +23,7 @@ Levels 1-10 and 41 are hand-drawn maps; their names and settings here are propos
 
 The youngest and last ninja of the Wind Clan follows the stolen Dragon Scroll down the Dragon Road, through every world, and does not stay alone on the way. What is fixed in this story, what stays open on purpose, and who the guardians and the skins are: [story.md](story.md).
 
-The road starts on the floating islands over the clouds and leads down into the caves beneath them and, from there, to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. Then it goes under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie.
+The road starts on the floating islands over the clouds and leads down into the caves beneath them and, from there, to every edge of the world: through ruins and fortresses, deserts and jungles, all the way to the top of Olympus Mons. Then it goes under the sea. Three last journeys follow, each deeper into the past: a desert full of the monuments of forgotten kings, Mars and the traces of whoever was there before us, and the sea floor, where the bones of the leviathan lie. There the campaign stops for now, but not the road: after the last level the story stays open.
 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
 | 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
 | 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
-| 7 | 36-40 | The deep sea | From the tide pools down to the leviathan; the final level |
+| 7 | 36-40 | The deep sea | From the tide pools down to the leviathan; the last level so far, and the open road behind it |
 
 ## Levels
 
@@ -115,4 +115,4 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 37 | The Whirlpool | Two tides meet and the sea never stops turning | Ride eddies, break out at the right moment |
 | 38 | Kelp Forest | Kelp on rock pillars under the cliffs | Current lanes up and down, gaps in the trunks, little air |
 | 39 | The Drowned City | A coastal town that sank into a cave under the sea | Air only in the attics; alleys with currents, up the bell tower |
-| 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench (finale of the campaign) | Through the ribcage, air under the spine, out through the skull's teeth |
+| 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench (finale) | Through the ribcage, air under the spine, out through the skull's teeth |

@@ -10,11 +10,13 @@ after those of tools/gen_story_art.py.
     red_sky/0   Shogun bows to his king once more
     red_sky/1   an old gate, and behind it another sky
     deep/0      Chrome walks with the others, under two moons
-    deep/1      the last water, and what lies on its floor
+    deep/1      the oldest water, and what lies on its floor
+    fox/0       out of the deep, over still water: Kitsune no longer runs ahead
+    onward/0    the open road, wherever the campaign ends: one more gate, and the lands behind it
 
-With every world one more walks along; a white fox sits somewhere in the
-second picture of each way. Nothing here shows a level or a boss, so both can
-change without a new picture.
+With every world one more walks along; the second picture of each way shows a gate
+of the road and somewhere a white fox. Nothing here shows a level or a boss, so both
+can change without a new picture.
 
 Usage:
     python tools/gen_road_art.py [--only SCENE ...] [--preview PATH]
@@ -40,6 +42,7 @@ from tools.gen_boss_art import FIRE, flame  # noqa: E402
 from tools.gen_shrine_art import torii  # noqa: E402
 from tools.gen_story_art import (  # noqa: E402
     BACK_W,
+    DAWN,
     GOLD,
     MOONLIT,
     PALE,
@@ -47,12 +50,15 @@ from tools.gen_story_art import (  # noqa: E402
     H,
     Look,
     dragon,
+    fox,
+    gate,
     ground,
     heaven,
     ninja,
     orb,
     paint,
     paste,
+    sea,
     stars,
 )
 
@@ -234,6 +240,37 @@ def chrome_front(cv: Canvas, at, s: float, f: int, p: dict) -> None:
     cv.ball(x, y, 1.0 * s, 1.0 * s, skins.CYAN, 0, 0.3)
 
 
+def kitsune_head(cv: Canvas, x: float, y: float, s: float, f: int) -> None:
+    cv.limb(((x + 1.6 * s * f, y + 1 * s), (x + 5 * s * f, y + 1.7 * s)), (2.1 * s, 0.8 * s), skins.SILK, 0.3)
+    cv.flat(cv.disc(x + 5.4 * s * f, y + 1.4 * s, 0.8 * s, 0.7 * s), (56, 30, 48))
+    for dx, lean in ((-2.2, -1.0), (1.9, 0.5)):
+        for k, ramp, tone in ((1.0, skins.SILK, 0.7), (0.5, rgb("b04a62", "f0889a"), 0.6)):
+            foot = y - 2.2 * s
+            ear = [(x + (dx - 2 * k) * s * f, foot), (x + (dx + 2 * k) * s * f, foot)]
+            cv.put(cv.poly([*ear, (x + (dx + lean) * s * f, foot - 6.4 * k * s)]), ramp, tone)
+    cv.ball(x, y, 3.8 * s, 3.8 * s, skins.SILK, 0.6)
+    for dx, dy in ((1.4, -2.5), (-1.6, 1.4), (-1.9, -0.2)):  # painted marks
+        cv.limb(((x + dx * s * f, y + dy * s), (x + (dx + 1.3) * s * f, y + (dy + 0.3) * s)), (0.5 * s, 0.2 * s),
+                skins.FOX[1:3], 0.0)  # fmt: skip
+    for dx in (0.5, 2.6):
+        cv.flat(cv.box(x + dx * s * f - 0.75 * s, y - 0.7 * s, 1.5 * s, 1.1 * s), (62, 34, 52))
+        cv.flat(cv.box(x + dx * s * f - 0.25 * s, y - 0.45 * s, 0.8 * s, 0.7 * s), (255, 214, 84))
+
+
+def kitsune_back(cv: Canvas, at, s: float, f: int, p: dict) -> None:
+    """Two tails, tipped with white."""
+    hx, hy = p["hip"]
+    for turn, length, base in ((0.75, 17, 2.4), (0.2, 20, 2.9)):
+        pts, radii = [], []
+        for k in range(9):
+            t = k / 8
+            a = turn + 0.9 * t * t
+            pts.append(at(hx - 1.4 - math.cos(a) * length * t, hy - 1 - math.sin(a) * length * t))
+            radii.append(base * (0.45 + math.sin(math.pi * min(1.0, 0.1 + 0.86 * t))) * s if k < 8 else 0.5 * s)
+        cv.limb(pts[:7], radii[:7], skins.FOX, 0.4)
+        cv.limb(pts[5:], [r * 1.03 for r in radii[5:]], skins.SILK[1:], 0.0)
+
+
 CRYSTAL = Look(skins.ICE, skins.ICE[1:], skins.ICE[2:], skins.VIOLET, crystal_head, scarf=skins.VIOLET,
                back=crystal_back, front=crystal_front)  # fmt: skip
 HOMURA = Look(skins.CRIMSON, skins.SOOT, skins.SOOT, skins.SOOT, homura_head, scarf=skins.EMBERS, collar=GOLD)
@@ -245,6 +282,9 @@ SHOGUN = Look(skins.ARMOR, skins.LACQUER, PALE, skins.VERMILION, shogun_head, le
 CHROME = Look(skins.STEEL, skins.GUNMETAL, skins.GUNMETAL, skins.GUNMETAL, chrome_head, scarf=skins.CYAN,
               front=chrome_front)  # fmt: skip
 
+KITSUNE = Look(skins.SILK, skins.SILK, skins.SILK, GOLD, kitsune_head, scarf=skins.MIKO, collar=skins.MIKO,
+               legs=skins.MIKO, back=kitsune_back)  # fmt: skip
+
 
 def person(cv: Canvas, look: Look, x: float, y: float, s: float, pose: str, flip=False, tint=None) -> None:
     """Somebody with their feet at (x, y); `tint`: (color, share) of the light around them."""
@@ -254,23 +294,6 @@ def person(cv: Canvas, look: Look, x: float, y: float, s: float, pose: str, flip
     if tint:
         part.blend(part.alpha > 0, *tint)
     paste(cv, part, x - w / 2, y - up)
-
-
-def fox(cv: Canvas, x: float, y: float, s: float, flip: bool = False) -> None:
-    """The white fox, sitting, about 14 px * `s` tall."""
-    f = -1 if flip else 1
-    fur = skins.SILK
-
-    def at(dx: float, dy: float):
-        return x + dx * f * s, y + dy * s
-
-    cv.limb((at(-3, -1.4), at(-7, -1.6), at(-9, -4.4), at(-8, -7.6)), (1.2 * s, 2.1 * s, 1.9 * s, 0.3 * s), fur, 0.3)
-    cv.limb((at(-2, -2.6), at(1, -7.4)), (3 * s, 2 * s), fur, 0.3)
-    cv.limb((at(1.6, -6), at(2, -0.6)), (1.1 * s, 0.8 * s), fur, 0.3)
-    for dx in (0.4, 2.6):
-        cv.put(cv.poly([at(dx - 1.2, -11), at(dx + 1.2, -11), at(dx - 0.2, -14.8)]), fur, 0.7)
-    cv.limb((at(1.4, -9.8), at(4.6, -9)), (2.2 * s, 0.7 * s), fur, 0.3)
-    cv.flat(cv.box(at(2.6, 0)[0] - 0.35 * s, y - 10.2 * s, 0.7 * s, 0.7 * s), (62, 34, 52))
 
 
 # --- what the pictures are made of -----------------------------------------------------
@@ -286,15 +309,6 @@ def land(cv: Canvas, draw, h: int, y: float, haze=None, mirror: bool = False) ->
         part.blend(strip.on, *haze)
     paste(cv, part, 0, y)
     paste(cv, part, lands.W, y, flip=mirror)
-
-
-def gate(cv: Canvas, x: float, foot: float, s: float, tint=None) -> None:
-    """A gate of the road, its posts' feet at row `foot`, 72 px * `s` tall."""
-    part = Canvas(80, 72, cv.scale * s)
-    torii(part, 80, 72)
-    if tint:
-        part.blend(part.alpha > 0, *tint)
-    paste(cv, part, x - 40 * s, foot - 72 * s)
 
 
 def rock(cv: Canvas, mask, ramp, edge, seed: int, deep: float = 60) -> None:
@@ -595,6 +609,7 @@ def kings_back(cv: Canvas) -> None:
     stone_face(cv, 618, 238, 0.55, mix(rgb("7a5648", "a4765a", "c4946c", "dcb284", "f0d0a0"), haze, 0.45), 3)
     sand = rgb("c89a66", "d9b07a", "e8c78e", "f3dba6", "fdedc2")
     line = 236 + 9 * np.sin(cv.x / 63 + 1) + 4 * np.sin(cv.x / 27)
+    gate(cv, 602, 268, 1.15, (haze, 0.22))  # the road's gate, half sunk
     cv.put(cv.y >= line, mix(sand, haze, 0.35), 0.9 - (cv.y - line) / 70)
     stone_face(cv, 468, 262, 1.78, rgb("7a5040", "a06c50", "c08a62", "dcac7c", "f4d0a0"), 5)
     dune = 262 + 14 * np.sin(cv.x / 78 + 2.6) + 5 * np.sin(cv.x / 31)
@@ -877,12 +892,119 @@ def abyss_front(cv: Canvas) -> None:
     fox(cv, 248, 101, 0.8)
 
 
+# --- and on --------------------------------------------------------------------------------
+STILL = 214  # the row where the still water begins
+
+
+def still_back(cv: Canvas) -> None:
+    """Night over water without a wave: every star is there twice."""
+    sky = Canvas(BACK_W, H, cv.scale)
+    heaven(sky, ((0, (10, 12, 42)), (110, (28, 34, 88)), (180, (74, 70, 132)), (STILL, (150, 116, 160))))
+    stars(sky, 190, 21)
+    orb(sky, 418, 132, 74, (246, 240, 220), (170, 160, 214))
+    for x, y, r in ((394, 112, 12), (442, 152, 16), (446, 104, 8), (388, 160, 7)):
+        sky.blend(sky.disc(x, y, r, r * 0.86), (214, 206, 198), 0.5)
+    for x, y, length, t in ((150, 176, 220, 7), (566, 190, 200, 7)):
+        sky_art.mist(sky, MOONLIT, x, y, length, t)
+    paste(cv, sky, 0, 0)
+    first = round(STILL * cv.scale)
+    rows = np.arange(first, cv.rgb.shape[0])
+    depth = (rows - first) / cv.scale
+    sway = np.round((0.6 + depth * 0.035) * np.sin(depth * 1.1) * cv.scale).astype(int)
+    columns = np.clip(np.arange(cv.rgb.shape[1])[None] + sway[:, None], 0, cv.rgb.shape[1] - 1)
+    cv.rgb[rows] = sky.rgb[np.maximum(2 * first - 1 - rows, 0)[:, None], columns]
+    water = cv.y >= STILL
+    cv.blend(water, (30, 40, 96), np.clip(0.2 + (cv.y - STILL) / 260, 0, 0.6))
+    cv.put(water & (cv.y < STILL + 1.2), rgb("d8c4dc"))
+
+
+def mirrored(cv: Canvas, look: Look, x: float, y: float, s: float, pose: str, tint) -> None:
+    """Somebody who stands in the still water, and their mirror image."""
+    part = Canvas(round(80 * s), round(62 * s), cv.scale)
+    person(part, look, 40 * s, 60 * s, s, pose, tint=tint)
+    image = Canvas(round(80 * s), round(62 * s), cv.scale)
+    image.rgb, image.alpha = part.rgb[::-1].copy(), part.alpha[::-1].copy()
+    image.blend(image.alpha > 0, (58, 56, 118), 0.62)
+    image.alpha[(image.y > 6 * s) & (np.mod(image.y, 7) < np.clip((image.y - 6 * s) / 16, 0, 3.4))] = 0
+    paste(cv, image, x - 40 * s, y - 2 * s)
+    for r in (10, 17) if s > 2 else (10,):  # rings around the feet
+        ring = cv.disc(x, y - 0.6 * s, r * s, r * 0.17 * s) & ~cv.disc(x, y - 0.6 * s, r * s - 1.2, r * 0.17 * s - 0.7)
+        cv.blend(ring & (cv.alpha > 0), (206, 196, 232), 0.5)
+        cv.put(ring & (cv.alpha == 0), rgb("a89cc8", "d2c8e4"), 0.8 - 0.03 * r)
+    paste(cv, part, x - 40 * s, y - 60 * s)
+
+
+def still_front(cv: Canvas) -> None:
+    night = ((44, 44, 104), 0.3)
+    for i, look in enumerate((CHROME, CRYSTAL, HOMURA, SHOGUN, ONI, SHADOW)):
+        mirrored(cv, look, 316 - i * 48, 244, 1.55, "walk", night)
+    mirrored(cv, WIND_CLAN, 402, 268, 2.8, "walk", ((60, 60, 120), 0.12))
+    mirrored(cv, KITSUNE, 506, 268, 2.8, "walk", ((60, 60, 120), 0.1))
+
+
+def onward_back(cv: Canvas) -> None:
+    """The road runs on from land to land, up into the morning."""
+    heaven(cv, ((0, (112, 128, 182)), (140, (176, 166, 204)), (250, (240, 196, 200)), (360, (255, 224, 196))))
+    orb(cv, 470, 150, 92, (255, 246, 226), (255, 220, 206))
+    for x, y, length, t in ((110, 214, 240, 9), (610, 196, 220, 9)):
+        sky_art.mist(cv, DAWN, x, y, length, t)
+    sea(cv, DAWN, 226)
+
+    def road(u):  # from the gate (0) to where nobody can see it any more (1)
+        return 528 - 122 * np.sin(u * 7.6) * (1 - 0.5 * u) - 30 * u, 292 - 226 * u**0.62
+
+    haze = rgb("8a7cac", "9c8ab6", "baa2c0", "7c6ea2")
+    lands_ahead = ((92, 136, 46, "pyramid"), (214, 92, 27, "slabs"), (624, 118, 36, "flags"), (330, 62, 15, "pine"))
+    for x, y, half, what in lands_ahead:
+        k = 1 - half / 60  # the farther, the paler
+        pale = mix(haze, (212, 188, 208), k)
+        sky_art.island(cv, pale, x, y, half, half * 1.1, 20 + x)
+        if what == "pyramid":
+            peak = cv.poly([(x - 26, y + 1), (x + 22, y + 1), (x - 2, y - 26)])
+            cv.put(peak, pale[:3], 0.2 + 0.6 * (cv.x > x - 2 + (cv.y - y + 26) * 0.2))
+        elif what == "slabs":
+            for dx, tall in ((-12, 15), (-1, 25), (10, 18)):
+                cv.put(cv.box(x + dx - 2.2, y - tall, 4.4, tall + 1), pale[:3], 0.3)
+        elif what == "flags":  # those they follow were here
+            for dx in (-14, 8):
+                cv.limb(((x + dx, y), (x + dx, y - 25)), (0.7, 0.6), pale[:2], 0.3)
+                cloth = cv.poly([(x + dx, y - 25), (x + dx + 13, y - 24), (x + dx + 12, y - 18), (x + dx + 14, y - 12),
+                                 (x + dx, y - 13)])  # fmt: skip
+                cv.put(cloth, rgb("b84858", "d86468", "f08c80"), 0.55 + 0.24 * np.sin((cv.x - x - dx) * 0.7))
+        else:
+            sky_art.tree(cv, pale, x, y + 1, 0.55, what, DAWN.bloom[0])
+    for u in np.linspace(1, 0, 900):
+        x, y = road(u)
+        r = 0.6 + 6 * (1 - u) ** 1.7
+        cv.put(cv.disc(x, y, r * 2, r * 0.62), rgb("e8b49c", "ffe2b0", "fffaf0"), 0.95 - 0.5 * (np.abs(cv.x - x) > r))
+    for u, s in ((0.93, 0.2), (0.78, 0.32), (0.55, 0.52), (0.27, 0.95)):
+        x, y = road(u)
+        sky_art.gate(cv, (None, None, None, (184, 84, 92)), float(x), float(y) + 1, 1.7 * s)
+
+
+def onward_front(cv: Canvas) -> None:
+    def top(x):
+        return 288 + 8 * np.sin(x / 120 + 1.2) + 3 * np.sin(x / 31)
+
+    part = Canvas(80, 72, cv.scale * 2)
+    torii(part, 80, 72)
+    paste(cv, part, 530 - 80, float(top(np.array(530.0))) - 72 * 2 + 5)
+    cv.blend(cv.alpha > 0, (120, 84, 116), 0.16)
+    ground(cv, top, rgb("241c38", "3a2e50", "54426a", "76608a", "a088a8"), 6, rgb("3a3054", "5a4c74", "8a78a0"))
+    dawn = ((150, 110, 150), 0.12)
+    for i, look in enumerate((WIND_CLAN, KITSUNE, CHROME, CRYSTAL, HOMURA, SHOGUN, ONI, SHADOW)):
+        x = 400 - i * 45
+        person(cv, look, x, float(top(np.array(float(x)))) + 1, 2.2, "stand", tint=dawn)
+
+
 SCENES = {
     "daylight": ((climb_back, climb_front), (world_back, world_front)),
     "shore": ((fire_back, fire_front), (shore_back, shore_front)),
     "sand": ((coast_back, coast_front), (kings_back, kings_front)),
     "red_sky": ((throne_back, throne_front), (ring_back, ring_front)),
     "deep": ((moons_back, moons_front), (abyss_back, abyss_front)),
+    "fox": ((still_back, still_front),),
+    "onward": ((onward_back, onward_front),),
 }
 
 

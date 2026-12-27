@@ -56,7 +56,7 @@
    {"id": 37, "name": "The Whirlpool", "setting": "Two tides meet and the sea never stops turning", "targets": [75, 110, 155]},
    {"id": 38, "name": "Kelp Forest", "setting": "Kelp on rock pillars under the cliffs", "targets": [65, 95, 135]},
    {"id": 39, "name": "The Drowned City", "setting": "A coastal town that sank into a cave under the sea", "targets": [60, 90, 130]},
-   {"id": 40, "name": "The Leviathan's Bones", "setting": "The skeleton of a sea monster in the trench (finale of the campaign)", "targets": [75, 115, 160]}
+   {"id": 40, "name": "The Leviathan's Bones", "setting": "The skeleton of a sea monster in the trench (finale)", "targets": [75, 115, 160]}
   ]}
  ]
 }

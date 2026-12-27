@@ -102,18 +102,9 @@ class GameState(State):
         if os.environ.get("NINJA_GAME_TESTING") != "1" and not self._initialized_audio:
             try:  # Best-effort; audio is ancillary.
                 # Each world + finale has its own 44.1 kHz stereo OGG track & ambient loop
-                from scripts.audio_service import DEFAULT_AMBIENCE, DEFAULT_MUSIC, ambience_for, music_for
-
                 meta = getattr(getattr(self._game, "tilemap", None), "meta_data", {}) or {}
-                track = music_for(meta, level=getattr(self._game, "level", None)) if meta else DEFAULT_MUSIC
-                amb = ambience_for(meta) if meta else DEFAULT_AMBIENCE
                 has_water = bool(getattr(getattr(self._game, "tilemap", None), "water", None))
-
-                # A new world's track fades in; the same one goes on and
-                # comes back up from the level-complete screen's dim
-                self._game.audio.play_music(track, loops=-1, fade_ms=1200, with_underwater=has_water)
-                self._game.audio.dim_music(1.0, 45)
-                self._game.audio.play_world_ambience(amb, fade_frames=40)
+                self._game.audio.play_world(meta, getattr(self._game, "level", None), has_water)
                 self._game.audio.set_underwater(False, immediate=True)
                 if has_water and hasattr(self._game.audio, "preload_underwater_ambience"):
                     self._game.audio.preload_underwater_ambience()  # now, not on the first dive

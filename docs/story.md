@@ -4,7 +4,7 @@ What the game tells, and how much of it is fixed. The story is vague on purpose:
 
 ## The Story
 
-A dragon once flew through the dark, and where it passed, worlds were left behind. Its path still joins them: the **Dragon Road**, from the islands above the clouds to the floor of the deepest sea.
+A dragon once flew through the dark, and where it passed, worlds were left behind. Its path still joins them: the **Dragon Road**, from the islands above the clouds to the floor of the deepest sea, and on from there.
 
 The **Dragon Scroll** is the key to that road. It opens the gates between the worlds. The **Wind Clan** kept it safe above the clouds, until one night the **Red Clan** came with fire and took it.
 
@@ -14,11 +14,13 @@ At the gates stand the **guardians**. No thief ever got past them, but the Red C
 
 And the ninja does not stay alone. The road is full of others who have lost something: a clan, a king, a gate, a purpose. They come along, one after the other.
 
-At the end of the road lies the dragon, and there waits the one who took the scroll.
+They say the road ends on the floor of the deepest sea, where the dragon lies. The tracks of the thieves lead on. There stands a gate that not even the white fox has seen, and behind it the road runs on, from land to land, farther than anybody can see.
 
-The last of the Wind Clan set out alone. Whoever comes home with the scroll is the first of a new clan.
+The last of the Wind Clan set out alone. Whoever stands at that gate is the first of a new clan.
 
-**In one sentence:** The last ninja of a clan follows a stolen scroll through every world, and by the end is not the last any more.
+**In one sentence:** The last ninja of a clan follows a stolen scroll from world to world, and is not the last any more.
+
+**The story has no end.** The game keeps growing, and the road with it: behind the last world there is always one more gate. The scroll stays one step ahead, and nothing in the game says that it is over.
 
 ## What Is Fixed
 
@@ -27,7 +29,7 @@ The last of the Wind Clan set out alone. Whoever comes home with the scroll is t
 3. The ninja is the youngest and the last of the Wind Clan.
 4. A world ends at a gate, a gate has a guardian, and the guardian is under the Red Clan's seal. A beaten guardian is freed, never killed.
 5. Whoever joins the ninja on the road belongs to the new clan. That is what a skin is.
-6. The road ends where the dragon lies. The scroll comes home.
+6. The road has no end. After the last world there is always another gate, and the scroll is still ahead.
 
 Everything else is open and may change with the game.
 
@@ -40,10 +42,12 @@ The game may hint at these, but does not answer them. They are room for later.
 - Is the dragon dead, or does it sleep?
 - Who built the old things on Mars and in the desert?
 - What does the white fox know?
+- What did the thieves read aloud in the deep, and what listened?
+- Who opens gates that even the fox has never seen?
 
 ## The Worlds
 
-The road starts in the light and leads down, out and back in time: the farther it goes, the older the worlds. Chapters are defined in [campaign.md](campaign.md); this is only what each one means.
+The road starts in the light and leads down, out and back in time: the farther it goes, the older the worlds, as far as the deepest sea. What comes after that nobody has seen yet, so a new world is free to be anything. Chapters are defined in [campaign.md](campaign.md); this is only what each one means.
 
 | World | What it means on the road | Who joins here | Its guardian |
 | --- | --- | --- | --- |
@@ -53,7 +57,7 @@ The road starts in the light and leads down, out and back in time: the farther i
 | The Sea | The road goes under | Shadow | *Idea:* the tide, with a will of its own |
 | The Desert of Kings | Older than any clan | Shogun | *Idea:* the king of stone gets up from his throne |
 | Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
-| The Deep Sea | Where the road began | Kitsune | No guardian and no seal: the one who took the scroll, beside the dragon |
+| The Deep Sea | Where the road began, and where they say it ends | Kitsune | *Idea:* no seal. One of the Red Clan who stands there of their own will, and falls back through the gate |
 
 The ideas are suggestions. A guardian's name, shape and moves are free, only the role is fixed.
 
@@ -70,7 +74,7 @@ Every skin is somebody from the road. Its text in the shop (`SKIN_DEFS` in `scri
 | Crystal | Grew in the dark, towards the light |
 | Shadow | Sent by the Red Clan to stop the ninja, and chose to walk along |
 | Oni | A guardian whose gate fell long ago |
-| Kitsune | A fox spirit, older than the road. Knows how it ends and will not tell |
+| Kitsune | A fox spirit, older than the road. Knows every gate and will not tell, until there is one she does not know |
 
 Some are not for sale (`won` in `SKIN_DEFS`), they have to be won: all gold medals of their world, and all of the campaign for the golden headband (`scripts/companions.py`). They walk ahead of the ninja, and only who is fast enough catches up. Until then the level select shows an outline and says "somebody", never who. Each of them has the ninja's own body, one found thing on the head and at most one thing in the wind:
 
@@ -106,17 +110,19 @@ Some are not for sale (`won` in `SKIN_DEFS`), they have to be won: all gold meda
 
 ## Adding Something
 
-- **A level:** nothing to do. The lines on the cards belong to a place in the chapter, not to a map (`level_line` in `scripts/story.py`), so the order of the story stays when levels move.
-- **A world:** another stretch of the Dragon Road. Write its first line, `story.chapter_<n>.1` in `data/strings.json`. If it goes between two others, the lines of the chapters after it move up a number. The way into the next world is a scene of two pictures after the chapter's last level: its name in `AFTER_CHAPTER` and `SCENES` (`scripts/states/story.py`), its words as `story.<scene>.<picture>`, its pictures in `tools/gen_road_art.py`.
-- **A boss:** the guardian of that world's gate. It wears the Red Clan's seal, speaks before the fight and is free after it. Its level gets the line `story.chapter_<n>.end`. The scene after the chapter then follows the fight by itself; a picture of the freed guardian can go in front, as in `gate_open`. The last boss is the exception: no seal, but a will of its own.
+- **A level:** one more line for its chapter, `story.chapter_<n>.<place>` in `data/strings.json`; `tests/test_story.py` says which one is missing. The lines belong to a place in the chapter, not to a map (`level_line` in `scripts/story.py`), so moving or rebuilding a level changes nothing.
+- **A world:** another stretch of the Dragon Road, with a line for each of its levels. If it goes between two others, the lines of the chapters after it move up a number. The way into the next world is a scene of two pictures after the chapter's last level: its name in `AFTER_CHAPTER` and `SCENES` (`scripts/states/story.py`), its words as `story.<scene>.<picture>`, its pictures in `tools/gen_road_art.py`. The first picture shows the clan with whoever joined in the world it leaves, the second one the gate to the next world, and somewhere ahead the white fox.
+- **A world after the last one:** the same, and the open road moves behind it by itself (`OPEN_END`). The way out of what was the last world until then (`fox`) has one picture so far and gets its second one, the gate to the new world. Players who saw only the first part are shown the whole way as they start it.
+- **A boss:** the guardian of that world's gate. It wears the Red Clan's seal, speaks before the fight and is free after it. Its level gets the line `story.chapter_<n>.end`. The scene after the chapter then follows the fight by itself; a picture of the freed guardian can go in front, as in `gate_open`. No boss ends the story, not even the one of the last world.
 - **A skin:** somebody who lost or left something and joins the ninja. Two short sentences in the shop, and if it fits, a line in the world they come from. One that has to be won names its world in `won` and gets the line `levels.ahead.<attr>` in `data/strings.json`.
 
 ## Where It Is Told Today
 
-- **Pictures** before the first level and on the way from every world into the next, two each (`scripts/states/story.py`). With every world one more companion walks along, and the white fox is always somewhere ahead
-- **A line on the level card:** on every level of the Sky Islands, on the first level of every other world and where somebody joins
+- **Pictures** before the first level and on the way from every world into the next, two each (`scripts/states/story.py`). With every world one more companion walks along, there is always a gate, and the white fox is always somewhere ahead. The music of the next world comes in with the first picture
+- **The open road** after the last level: the white fox walks along from here on, and before the clan stands a gate that not even she knows
+- **A line on every level card**, from the first level to the last. Between the lines about each world runs the chase: what the thieves were looking for and how close they are
 - **Conversations** with the guardians (`scripts/story.py`)
 - **The shop:** every skin's text
 - **The level select:** who walks ahead in a world, until all its gold medals are won
 
-Not in the game yet: the other guardians and the ending. The ending comes with the last boss.
+Not in the game yet: the other guardians.
