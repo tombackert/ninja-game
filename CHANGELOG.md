@@ -5,6 +5,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 ## [Unreleased]
 
 - **Coins count once:** After a respawn all coins of the level were back, but the ones you had collected stayed with you as well, so every respawn paid for them again. Now they go back into the level. Coins from a heart or from the first boss stay yours, because those do not come back.
+- **Always in landscape on phones and tablets:** Held upright, your phone now shows the game lying on its side in full size, instead of a small picture with empty space above and below. Turn the phone and play, even with its rotation lock on.
 
 ## [v3.7.4](docs/release-notes/v3.7.4.md) — 2026-12-26
 
