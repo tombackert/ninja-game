@@ -319,6 +319,11 @@ class Renderer:
         # Finalize full frame timing (sample available next frame)
         self.perf_hud.end_frame(clock=getattr(game, "clock", None))
 
+    def render_level(self, game) -> pygame.Surface:
+        """The level alone at game size, without a sky behind it, where the camera is:
+        a piece of a map picture (the level editor). The surface is used again."""
+        return self._render_world(game, game.display_2, None, True, game.view_h, False)[0]
+
     def _render_world(self, game, target_surface, seq, clean: bool, view_h: int, gpu_target: bool) -> tuple:
         """Steps 1 to 5: the world at game size. Returns (the picture, the whole
         pixels the camera is at, if the picture is opaque)."""

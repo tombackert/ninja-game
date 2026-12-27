@@ -155,7 +155,7 @@ def clip_pool(clips: Optional[Sequence[dict]] = None, first: int = 0) -> List[di
 # --- The game behind the menu ---------------------------------------------
 
 
-class _Silent:
+class Silent:
     """Stands in for the AudioService: every call does nothing."""
 
     def __getattr__(self, name):
@@ -166,7 +166,7 @@ def _nothing(*_args, **_kwargs):
     return None
 
 
-class _NoReplay:
+class NoReplay:
     """Stands in for the ReplayManager: no recording and no ghost."""
 
     recording = None
@@ -176,6 +176,9 @@ class _NoReplay:
         pass
 
     def update(self, *_args) -> None:
+        pass
+
+    def step_ghost(self) -> None:
         pass
 
     def render_ghost(self, *_args) -> None:
@@ -191,12 +194,12 @@ class DemoGame(Game):
 
     def __init__(self, level) -> None:
         self.clip_level = level
-        super().__init__(fullscreen=False, audio=_Silent(), replay=_NoReplay(), level=level)
+        super().__init__(fullscreen=False, audio=Silent(), replay=NoReplay(), level=level)
 
     def load_level(self, map_id=None, lives=DEMO_LIVES, respawn=False):
         self.level = self.clip_level
-        self.audio = _Silent()
-        self.replay = _NoReplay()
+        self.audio = Silent()
+        self.replay = NoReplay()
         self.cm.save_collectables = _nothing  # coins the demo picks up are not the player's
         # The demo lasts the session: each clip shows the skin and gear the
         # player has now (picked in the Accessories, bought in the Store since)

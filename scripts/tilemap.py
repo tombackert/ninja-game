@@ -79,6 +79,7 @@ class Tilemap:
     _min_solid_x: int | None = None
     boss = None
     scenery: list = []
+    source = None  # a function that gives the map to load instead of its file (the editor's unsaved level)
     barriers: dict[tuple[int, int], dict] = {}
 
     def __init__(self, game, tile_size=16):
@@ -528,7 +529,7 @@ class Tilemap:
 
     def load(self, path, load_entities=True):
         try:
-            data = self._migrate(map_format.load(path))
+            data = self._migrate(map_format.load(path) if self.source is None else self.source())
 
             self.meta_data = data.get("meta_data", {})
             self.version = self.meta_data.get("version", 1)

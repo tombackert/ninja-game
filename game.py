@@ -145,20 +145,7 @@ class Game:
         self.WIN_W = dm.WIN_W
         self.WIN_H = dm.WIN_H
 
-        from scripts import gpu_renderer
-
-        if gpu_renderer.active():
-            self.screen = gpu_renderer.screen_surface()
-        else:
-            pygame.display.set_caption("Ninja Game")
-            if fullscreen:
-                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-            else:
-                # Every level start builds a new Game: keep a window that is
-                # already open at this size (recreating it stalls 5-12 ms)
-                self.screen = pygame.display.get_surface()
-                if self.screen is None or self.screen.get_size() != (self.WIN_W, self.WIN_H):
-                    self.screen = pygame.display.set_mode((self.WIN_W, self.WIN_H))
+        self.screen = self._open_window(fullscreen)
         self.WIN_W, self.WIN_H = self.screen.get_size()
 
         # World viewport size in game pixels (independent of canonical BASE_W/BASE_H HUD size).
@@ -228,6 +215,22 @@ class Game:
         # Global simulation tick counter for multiplayer synchronization
         # Incremented once per simulation tick in step()
         self.tick = 0
+
+    def _open_window(self, fullscreen: bool) -> pygame.Surface:
+        """The window the game shows in: the one that is open, if it has the size."""
+        from scripts import gpu_renderer
+
+        if gpu_renderer.active():
+            return gpu_renderer.screen_surface()
+        pygame.display.set_caption("Ninja Game")
+        if fullscreen:
+            return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        # Every level start builds a new Game: keep a window that is
+        # already open at this size (recreating it stalls 5-12 ms)
+        screen = pygame.display.get_surface()
+        if screen is None or screen.get_size() != (self.WIN_W, self.WIN_H):
+            screen = pygame.display.set_mode((self.WIN_W, self.WIN_H))
+        return screen
 
     # Backward compatibility shim for old calls (will be removed):
     def update_sound_volumes(self):  # pragma: no cover - compatibility
