@@ -17,8 +17,8 @@ from scripts.ui_widgets import BackButton, Buttons, ScrollableListWidget
 class LevelsState(State):
     """The levels, world by world, built like the Armory (scripts/states/armory.py).
 
-    On top stands the world, below it one tab for each. Left are its levels
-    with one thing each on the right: the medal, a check mark for a level
+    On top stands the world, below it one tab for each. Left are how much of it
+    is done and its levels, with one thing each on the right: the medal, a check mark for a level
     done without one, a padlock for one still to be reached. Under them stands
     whoever walks ahead in this world: a mere outline until all its gold
     medals are won (scripts/companions.py). Right is the picture of the
@@ -31,7 +31,7 @@ class LevelsState(State):
     gpu_native = True
     name = "LevelsState"
 
-    ROW_SPACING = (40, 54)  # px a row takes: at least, and at most if the whole world still fits
+    ROW_SPACING = (38, 54)  # px a row takes: at least, and at most if the whole world still fits
     AHEAD_H = 84  # below the list: who walks ahead
     FADE_OUT = 14  # frames to black before the level starts
     SHAKE = 18  # frames a locked level's preview shakes
@@ -408,7 +408,8 @@ class LevelsState(State):
         ahead = companions.ahead_in(self.chapters[self.chapter_index].name)
         if card.h < 3 * low + self.AHEAD_H:
             ahead = None  # a low window keeps its rows
-        top = card.top + 24
+        self._render_progress(surface, pygame.Rect(card.left + 28, card.top + 20, card.w - 56, 8))
+        top = card.top + 46
         room = card.bottom - (self.AHEAD_H if ahead else 24) - top
         spacing = max(low, min(high, room // max(1, len(self.levels))))
         widget.spacing = spacing
@@ -468,6 +469,28 @@ class LevelsState(State):
             UI.draw_text_with_outline(surface, font, text, x, y - font.get_height() // 2, color, scale=2)
 
         widget.render_more(surface, card.centerx, top - 9, row_rect(widget.visible_rows).top + 7)
+
+    def _render_progress(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
+        """How much of the open world is done, and dimmed behind it how much is open."""
+        from scripts.menu_theme import COIN_GOLD, READY_CYAN, TEXT_MUTED, draw_progress_bar
+
+        total = len(self.levels)
+        done = sum(str(level) in self.best_times for level in self.levels)
+        unlocked = sum(map(self.progress.is_unlocked, self.levels))
+        complete = done == total
+        count = f"{done}/{total}"
+        font = self._ui.get_font(14)
+        w, h = font.size(count)
+        self._ui.draw_text_with_outline(
+            surface, font, count, rect.right - w, rect.centery - h // 2, COIN_GOLD if complete else TEXT_MUTED, scale=1
+        )
+        draw_progress_bar(
+            surface,
+            pygame.Rect(rect.left, rect.top, rect.w - w - 14, rect.h),
+            done / max(1, total),
+            fill_color=COIN_GOLD if complete else READY_CYAN,
+            secondary_fraction=unlocked / max(1, total),
+        )
 
     def _render_detail(self, surface: pygame.Surface, card: pygame.Rect, level) -> None:
         """The picture of the selected level, what it asks for, and the button that starts it."""

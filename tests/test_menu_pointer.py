@@ -454,6 +454,21 @@ def test_the_level_menu_shows_every_text_in_full_and_none_over_another(levels, t
             setattr(levels.cm, joined.attr, 0)
 
 
+def test_a_bar_shows_how_much_of_the_open_world_is_done(levels, texts, monkeypatch):
+    bars = []
+    monkeypatch.setattr(
+        "scripts.menu_theme.draw_progress_bar",
+        lambda surface, rect, done, *, secondary_fraction, **_: bars.append((done, secondary_fraction)),
+    )
+    world = levels.chapters[1].level_ids
+    levels.best_times = {str(world[0]): 90_000}
+    levels.progress.is_unlocked = lambda level: level in world
+    levels.select_chapter(1)
+    assert f"1/{len(world)}" in texts(levels) and bars.pop() == (1 / len(world), 1)
+    levels.select_chapter(2)
+    assert f"0/{len(levels.levels)}" in texts(levels) and bars.pop() == (0, 0)
+
+
 def test_a_locked_level_names_the_one_to_finish_first(levels, texts):
     from scripts.level_info import level_name
 
