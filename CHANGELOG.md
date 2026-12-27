@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **A tidy Armory:** One look tells you what is yours, what it costs and what it does. The list shows a price, a level or a check mark and nothing else, every item says in one plain sentence what it is good for, and a button only offers what you can do right now. "Focus" and "In pool" are gone: you make a weapon and a piece of gear your favorite, and it turns up most often in the ? blocks. All prices are the same as before.
+- **No wrong clicks in the Armory:** With the mouse, the way to the buttons no longer selects every item you cross. A click in the list only selects, so nothing is bought by accident.
 - **The story goes all the way:** Every level now tells a piece of it on its card, from the first island to the floor of the deepest sea. Follow the tracks of the Red Clan and find out, bit by bit, what they are looking for.
 - **From world to world:** A gate of the Dragon Road now stands on every way into a new world, and the music of that world leads you in. If you stop after the last level of a world and carry on later from the level select, you no longer miss the way.
 - **The road goes on:** After the last level the story does not just stop anymore. Two new pictures show who walks beside you from here on, and what lies behind the next gate.

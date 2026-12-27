@@ -158,37 +158,38 @@ SKIN_DEFS: List[SkinDef] = [
     ),
 ]
 
-# What each weapon and gear item does (Armory & item-block pool descriptions)
+# What each weapon and gear item does, in the Armory. That it comes out of ? blocks
+# stands beside the list (armory.blocks in data/strings.json).
 ITEM_DESCRIPTIONS = {
-    "Default": "Your dash. Dash into enemies to defeat them. Every level starts as pure ninja.",
-    "Gun": "Unlocks Pistol in Item Blocks (short-range shots, lost on hit). Focus for 3x drop rate.",
-    "Ammo": "25 reserve bullets for multiplayer or custom loadouts.",
-    "Rifle": "Unlocks Rifle in Item Blocks (fast sniper shots, limited ammo, lost on hit). Focus for 3x drop rate.",
-    "Ninja Stars": "Focus & upgrade throwing stars in Item Blocks (arcing, piercing, lost on hit).",
-    "Sword": "Unlocks Katana in Item Blocks (melee slash & bullet parry, lost on hit). Focus for 3x drop rate.",
-    "Grapple Hook": "Unlocks Grapple Hook in Item Blocks (wall pull mobility, lost on hit). Focus for 3x drop rate.",
-    "None": "No gear focus selected.",
-    "Shield": "Focus & upgrade Shield in Item Blocks (blocks a hit without losing your weapon or life).",
-    "Moon Boots": "Unlocks Moon Boots in Item Blocks (extra air jump, lost on hit). Focus for 3x drop rate.",
-    "Coin Magnet": "Unlocks Coin Magnet in Item Blocks (pulls nearby coins, lost on hit). Focus for 3x drop rate.",
-    "Lucky Charm": "Passive charm: +1 life on fresh level start (plus bonus clear coins when upgraded).",
-    "Super Star": "Unlocks Super Star in Item Blocks (timed invulnerability, speed boost & contact kills!).",
-    "Start Pass": "Consumable: start your next level with your focused Weapon & Gear equipped (still lost on hit).",
+    "Default": "Your body is the weapon. Every level starts with nothing else.",
+    "Gun": "Quick shots at short range.",
+    "Ammo": "25 bullets for multiplayer.",
+    "Rifle": "Few shots, but fast and far.",
+    "Ninja Stars": "Fly in an arc and through enemies. In the ? blocks from the start.",
+    "Sword": "Cuts whoever stands close, and stops bullets.",
+    "Grapple Hook": "Bites into walls and pulls you over.",
+    "None": "Just you. All your gear turns up equally often.",
+    "Shield": "Takes a hit for you. In the ? blocks from the start.",
+    "Moon Boots": "Jump once more in the air.",
+    "Coin Magnet": "Pulls in the coins around you.",
+    "Lucky Charm": "One more life at the start of every level, as long as it is your favorite.",
+    "Super Star": "For a few seconds you are faster, and nothing can hurt you.",
+    "Start Pass": "Start your next level with your favorite weapon and gear.",
 }
 
-# Upgrade tier descriptions (Lv 1, Lv 2, Lv 3) shown in the Armory detail panel
+# What a weapon or gear item can do at level 1, 2 and 3 (a tile is 16 px)
 MAX_UPGRADE_LEVEL = 3
 UPGRADE_PERKS: Dict[str, tuple[str, str, str]] = {
-    "Gun": ("8 shots, 130px range", "10 shots, faster fire (8f)", "12 shots, 155px range"),
-    "Rifle": ("4 shots, 195px range", "5 shots, faster fire (20f)", "6 shots, piercing rounds"),
-    "Ninja Stars": ("8 stars, piercing arc", "11 stars, faster throw", "15 stars, swift piercing arc"),
-    "Sword": ("Melee slash + bullet parry", "Parry REFLECTS bullets back!", "Reflect + wider reach (26px)"),
-    "Grapple Hook": ("140px reach, 45f cd", "155px reach, 36f cd", "170px reach, 28f cd"),
-    "Shield": ("1 shield charge per block", "Faster shield re-arm (6s)", "2 shield charges per block"),
-    "Moon Boots": ("1 extra air jump", "Stronger air jump lift", "2 extra air jumps!"),
-    "Coin Magnet": ("48px pull radius", "68px radius, faster pull", "92px radius, turbo pull"),
-    "Lucky Charm": ("+1 life at level start", "+1 life & +15% clear coins", "+1 life & +30% clear coins"),
-    "Super Star": ("9s invulnerability + speed", "10.5s star duration", "12s duration & +2 coins/kill"),
+    "Gun": ("8 shots", "10 shots, faster", "12 shots, faster and farther"),
+    "Rifle": ("4 shots", "5 shots, faster", "6 shots, right through enemies"),
+    "Ninja Stars": ("8 stars", "11 stars, faster throws", "15 stars, faster flight"),
+    "Sword": ("Stops bullets", "Sends bullets back", "Sends bullets back, longer reach"),
+    "Grapple Hook": ("9 tiles of rope", "10 tiles of rope, ready sooner", "11 tiles of rope, ready soonest"),
+    "Shield": ("Takes one hit", "Takes one hit, ready again sooner", "Takes two hits"),
+    "Moon Boots": ("One jump in the air", "One higher jump in the air", "Two jumps in the air"),
+    "Coin Magnet": ("Reaches 3 tiles", "Reaches 4 tiles, pulls faster", "Reaches 6 tiles, pulls fastest"),
+    "Lucky Charm": ("+1 life", "+1 life, 15% more coins at the flag", "+1 life, 30% more coins at the flag"),
+    "Super Star": ("Lasts 9 seconds", "Lasts 10.5 seconds", "Lasts 12 seconds, more coins per enemy"),
 }
 
 # Sprite beside an item's name in the Armory lists and Item-Block pickups
@@ -234,11 +235,6 @@ class CollectableManager:
         """Equip index of a skin folder name (also the replaced skins' names); 0 if unknown."""
         path = LEGACY_SKIN_PATHS.get(path, path)
         return cls.SKIN_PATHS.index(path) if path in cls.SKIN_PATHS else 0
-
-    @classmethod
-    def display_name(cls, item: str) -> str:
-        info = cls.SKIN_INFO.get(item)
-        return info.title if info else item
 
     # Active weapons (single equip slot, index = settings.selected_weapon)
     WEAPONS = [

@@ -74,11 +74,11 @@ last. The server log records the mode (`session` line, `host_cmd` events).
   instead of costing a life (Mario rule); shot empty, the weapon is gone.
 - **Each block opens once for everybody.** Whoever opens it first rolls
   the drop from their own save: the items they unlocked in the store (with
-  their upgrade levels) and their Armory focus (3x drop weight), so players
+  their upgrade levels) and their favorites in the Armory (3x drop weight), so players
   do not need the same unlocks. Only the opener can grab what pops out;
   for everyone else the block is spent until the next round.
-- The **Lucky Charm** is the one item worn from the start: focused and
-  owned, it gives +1 life every round. The Start Pass stays single player.
+- The **Lucky Charm** is the one item worn from the start: owned and the
+  favorite gear, it gives +1 life every round. The Start Pass stays single player.
 - **Race (PvP):** player projectiles and the sword hit **other players**
   (never the shooter): the hit takes the held powerup, without one a life.
   The first player at the flag wins.
