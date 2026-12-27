@@ -344,9 +344,66 @@ def toggle_page_fullscreen() -> None:
         pass
 
 
+# The music, in place of pygbag's pygame.mixer.music. That one plays an audio element, and an
+# iPhone treats an element as a song: it shows it on the lock screen and in the Dynamic Island,
+# still there after the game was closed, and plays it with the silent switch on. It shows Web
+# Audio only for a page that sets navigator.audioSession.type to "playback"
+# (https://bugs.webkit.org/show_bug.cgi?id=261554).
+# The game brings this along instead of leaving it to packaging/web.tmpl: a phone can start the
+# new game in the page of an old release (refresh_page), and v3.7.4 played an element there.
+_PAGE_MUSIC = r"""(function initMusic() {
+    let ctx = null;
+    let volume = null;
+    let level = 1;
+    let track = null; // the one that plays, or is about to once it is decoded
+
+    function stop() {
+        if (track && track.source) track.source.stop();
+        track = null;
+    }
+
+    window.__ninjaMusic = {
+        // Loop the file at `path` in Python's file system, from silence to full in `fadeMs`
+        play(path, fadeMs) {
+            stop();
+            if (!ctx) {
+                ctx = new AudioContext();
+                volume = ctx.createGain();
+                volume.gain.value = level;
+                volume.connect(ctx.destination);
+            }
+            const mine = (track = { source: null });
+            ctx.decodeAudioData(FS.readFile(path).buffer).then((buffer) => {
+                if (track !== mine) return; // another one was asked for meanwhile
+                const fade = ctx.createGain();
+                fade.gain.setValueAtTime(fadeMs > 0 ? 0 : 1, ctx.currentTime);
+                fade.gain.linearRampToValueAtTime(1, ctx.currentTime + fadeMs / 1000);
+                fade.connect(volume);
+                mine.source = ctx.createBufferSource();
+                mine.source.buffer = buffer;
+                mine.source.loop = true;
+                mine.source.connect(fade);
+                mine.source.start();
+            }).catch((err) => console.warn("cannot play", path, err)); // (no OGG before iOS 18.4)
+        },
+        stop,
+        volume(v) {
+            level = v;
+            if (volume) volume.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
+        },
+        pause() {
+            if (ctx) ctx.suspend().catch(() => {});
+        },
+        unpause() {
+            if (ctx) ctx.resume().catch(() => {});
+        },
+    };
+})()"""
+
+
 class PageMusic:
     """Stands in for ``pygame.mixer.music`` in the browser: the page plays the track
-    (``__ninjaMusic`` in packaging/web.tmpl, which says why). It always loops."""
+    (``_PAGE_MUSIC``, which says why). It always loops."""
 
     def __init__(self, player: Any) -> None:
         self._player = player
@@ -385,8 +442,14 @@ class PageMusic:
 
 def page_music() -> Optional[PageMusic]:
     """The music player of the page; None outside a browser."""
-    player = getattr(_browser_window(), "__ninjaMusic", None)
-    return PageMusic(player) if player is not None else None
+    win = _browser_window()
+    if win is None:
+        return None
+    try:
+        win.eval(_PAGE_MUSIC)
+        return PageMusic(win.__ninjaMusic)
+    except Exception:
+        return None  # (pygbag's own is better than none)
 
 
 def user_agent() -> str:

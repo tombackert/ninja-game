@@ -539,7 +539,14 @@ def test_the_page_plays_the_music(monkeypatch: pytest.MonkeyPatch) -> None:
         **{name: lambda *args, name=name: calls.append((name, *args)) for name in ("play", "stop", "pause", "unpause")},
         volume=lambda v: calls.append(("volume", v)),
     )
-    monkeypatch.setattr(web_runtime, "_browser_window", lambda: SimpleNamespace(__ninjaMusic=player))
+    page = SimpleNamespace()  # whichever: the game brings the player along
+
+    def run(script: str) -> None:
+        assert "window.__ninjaMusic = {" in script and "new AudioContext()" in script
+        page.__dict__["__ninjaMusic"] = player
+
+    page.eval = run
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
     monkeypatch.setattr(pygame.mixer, "music", pygame.mixer.music)  # (put back after the test)
     monkeypatch.setattr(AudioService, "_instance", None)
     audio = AudioService.get()
