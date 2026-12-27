@@ -6,7 +6,7 @@ first level, and how the Gatekeeper's level ends.
     opening/2  the youngest ninja, alone at the broken gate, at dawn
     opening/3  across the islands on their trail
     gate_open/0  the Gatekeeper bows, the way down lies open
-    gate_open/1  the stairs into the dark
+    gate_open/1  the stairs into the dark, a gate at their foot
 
 The ways into the later worlds are in tools/gen_road_art.py. Each picture is two
 layers that move at different speeds: back (BACK_W wide) and front (FRONT_W, with
@@ -35,6 +35,7 @@ from tools import gen_sky_art as sky_art  # noqa: E402
 from tools.art_canvas import HIGH, Canvas, mix, noise, rgb, save  # noqa: E402
 from tools.gen_boss_art import FIRE, flame, oni, poses  # noqa: E402
 from tools.gen_shrine_art import torii  # noqa: E402
+from tools.gen_skins import SILK  # noqa: E402
 
 BACK_W, FRONT_W, H = 680, 720, 360
 
@@ -390,6 +391,32 @@ def dragon(cv: Canvas, cx: float, cy: float, s: float) -> None:
         )
 
 
+def gate(cv: Canvas, x: float, foot: float, s: float, tint=None) -> None:
+    """A gate of the road, its posts' feet at row `foot`, 72 px * `s` tall."""
+    part = Canvas(80, 72, cv.scale * s)
+    torii(part, 80, 72)
+    if tint:
+        part.blend(part.alpha > 0, *tint)
+    paste(cv, part, x - 40 * s, foot - 72 * s)
+
+
+def fox(cv: Canvas, x: float, y: float, s: float, flip: bool = False) -> None:
+    """The white fox, sitting, about 14 px * `s` tall."""
+    f = -1 if flip else 1
+    fur = SILK
+
+    def at(dx: float, dy: float):
+        return x + dx * f * s, y + dy * s
+
+    cv.limb((at(-3, -1.4), at(-7, -1.6), at(-9, -4.4), at(-8, -7.6)), (1.2 * s, 2.1 * s, 1.9 * s, 0.3 * s), fur, 0.3)
+    cv.limb((at(-2, -2.6), at(1, -7.4)), (3 * s, 2 * s), fur, 0.3)
+    cv.limb((at(1.6, -6), at(2, -0.6)), (1.1 * s, 0.8 * s), fur, 0.3)
+    for dx in (0.4, 2.6):
+        cv.put(cv.poly([at(dx - 1.2, -11), at(dx + 1.2, -11), at(dx - 0.2, -14.8)]), fur, 0.7)
+    cv.limb((at(1.4, -9.8), at(4.6, -9)), (2.2 * s, 0.7 * s), fur, 0.3)
+    cv.flat(cv.box(at(2.6, 0)[0] - 0.35 * s, y - 10.2 * s, 0.7 * s, 0.7 * s), (62, 34, 52))
+
+
 # --- the pictures -------------------------------------------------------------------
 def shrine_night(cv: Canvas) -> None:
     heaven(cv, ((0, (12, 14, 48)), (150, (26, 36, 88)), (260, (52, 74, 138)), (360, (92, 126, 184))))
@@ -587,6 +614,10 @@ def depth_back(cv: Canvas) -> None:
                 0.35 + 0.5 * (cv.x > x + dx + lean * k * 0.5),
                 0.4,
             )
+    ledge = 262 + 3 * np.sin(cv.x / 17) + 26 * np.clip((424 - cv.x) / 22, 0, 9)  # at the foot of the stairs
+    cv.put((cv.y >= ledge) & (cv.x > 380), ROCK, 0.3 - (cv.y - ledge) / 160 + 0.55 * (cv.y < ledge + 1.6))
+    gate(cv, 482, 264, 1.05, ((24, 62, 104), 0.42))
+    fox(cv, 438, 262, 0.95, flip=True)
 
 
 def depth_front(cv: Canvas) -> None:

@@ -12,6 +12,7 @@ from scripts.menu_theme import LinkClicks
 from scripts.states.results import ResultScreen
 
 NEXT, REPLAY = "level_complete.next_level", "level_complete.replay"
+ONWARD = "level_complete.onward"  # in place of NEXT after the campaign's last level
 LEVELS, MENU = "level_complete.levels", "level_complete.menu"
 TIERS = ("bronze", "silver", "gold")
 NOTCHES = (0.3, 0.62, 0.94)  # where the medals' times are on the time bar
@@ -124,9 +125,10 @@ class LevelCompleteState(ResultScreen):
         joined=(),  # the skins this run won (scripts/companions.py)
     ):
         from scripts.confetti import Confetti
-        from scripts.level_info import level_info, medal_for_time
+        from scripts.level_info import ends_chapter, level_info, medal_for_time
 
-        keys = ([NEXT] if next_level is not None else []) + [REPLAY, LEVELS, MENU]
+        ahead = [NEXT] if next_level is not None else [ONWARD] if ends_chapter(current_level) else []
+        keys = [*ahead, REPLAY, LEVELS, MENU]
         super().__init__(current_level, keys, backdrop)
         self.widget.spacing = self.ROW_H
         self.current_level = current_level
@@ -210,12 +212,12 @@ class LevelCompleteState(ResultScreen):
                 self._sound("land", 0.4)
                 self._sound("checkpoint")
                 self._chips.burst(self._share(self._joined_x(n), self.RIGHT.y - 30), 30, speed=9, spread=150)
-        if self._leaving == 1 and self._choice in (NEXT, REPLAY):
+        if self._leaving == 1 and self._choice in (NEXT, ONWARD, REPLAY):
             self._sound("dash", 0.6)
 
         # The preview follows the selection
         key = self.options_keys[self.widget.selected_index]
-        wanted = key if key in (NEXT, REPLAY) else (self._shown_thumb or self.options_keys[0])
+        wanted = key if key in (NEXT, ONWARD, REPLAY) else (self._shown_thumb or self.options_keys[0])
         if wanted != self._shown_thumb:
             self._thumb_age = 0 if self._shown_thumb is not None else 99
             self._shown_thumb = wanted
@@ -234,6 +236,8 @@ class LevelCompleteState(ResultScreen):
         if choice == NEXT:
             settings.selected_level = self.next_level
             manager.set(next_level_state(self.current_level, GameState))
+        elif choice == ONWARD:
+            manager.set(next_level_state(self.current_level, LevelsState))
         elif choice == REPLAY:
             manager.set(fresh_game_state(self.current_level))
         elif choice == LEVELS:
@@ -660,7 +664,9 @@ class LevelCompleteState(ResultScreen):
         x0, y0 = card.x + dx, card.y
         shown = self._shown_thumb or self.options_keys[0]
         level = self.next_level if shown == NEXT else self.current_level
-        if self.next_level is None:
+        if shown == ONWARD:
+            head = "level_complete.road_goes_on"
+        elif self.next_level is None:
             head = "level_complete.last_level"
         else:
             head = "level_complete.up_next" if shown == NEXT else "level_complete.play_again"
@@ -798,7 +804,7 @@ class LevelCompleteState(ResultScreen):
             k = (t - 12) / 10
             squash = 0.26 * (1 - k) * math.cos(k * math.pi * 1.5)
             sx, sy = 1 + squash, 1 - squash
-        if self._leaving is not None and self._leaving > behind and self._choice in (NEXT, REPLAY):
+        if self._leaving is not None and self._leaving > behind and self._choice in (NEXT, ONWARD, REPLAY):
             k = clamp01((self._leaving - behind) / 12)
             pose = (poses["jump"] or frames)[0]
             x += 260 * k * k
