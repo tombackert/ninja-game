@@ -87,6 +87,10 @@ config = {
     fb_height : "{{cookiecutter.height}}"
 };
 
+// The release this page is from (packaging/build_web.py fills it in). The game compares it
+// with its own: an old page out of the browser's cache is loaded anew (web_runtime.refresh_page).
+window.__ninjaVersion = "@VERSION@";
+
 // Fill the loading bar from the bytes that arrive. Installed before pythons.js,
 // which starts the downloads: the runtime files, then the game, then the wheels.
 (function initLoadingProgress() {
@@ -213,7 +217,7 @@ config = {
 })();
 
 // Everything the game plays goes through Web Audio: the effects by SDL, the music by
-// __ninjaMusic below. Contexts are tracked from before pythons.js / SDL2 start, so
+// web_runtime.PageMusic. Contexts are tracked from before pythons.js / SDL2 start, so
 // backgrounding or closing the page silences and releases the audio cleanly.
 (function initAudioLifecycle() {
     const audioContexts = new Set();
@@ -353,67 +357,7 @@ config = {
         }
     });
     window.addEventListener("beforeunload", shutdownAudio);
-    window.__ninjaAudio = {
-        suspend: suspendAudio,
-        resume: resumeAudio,
-        shutdown: shutdownAudio,
-        unlock: unlockAudioOnGesture,
-    };
-})();
-
-// The music, in place of pygbag's pygame.mixer.music (web_runtime.PageMusic). That one
-// plays an audio element, and an iPhone treats an element as a song: it shows it on the
-// lock screen and in the Dynamic Island, still there after the game was closed. It shows
-// Web Audio only for a page that sets navigator.audioSession.type to "playback"
-// (https://bugs.webkit.org/show_bug.cgi?id=261554). Without that the phone's silent
-// switch mutes the game, as it does other games.
-(function initMusic() {
-    let ctx = null;
-    let volume = null;
-    let level = 1;
-    let track = null; // the one that plays, or is about to once it is decoded
-
-    function stop() {
-        if (track && track.source) track.source.stop();
-        track = null;
-    }
-
-    window.__ninjaMusic = {
-        // Loop the file at `path` in Python's file system, from silence to full in `fadeMs`
-        play(path, fadeMs) {
-            stop();
-            if (!ctx) {
-                ctx = new AudioContext();
-                volume = ctx.createGain();
-                volume.gain.value = level;
-                volume.connect(ctx.destination);
-            }
-            const mine = (track = { source: null });
-            ctx.decodeAudioData(FS.readFile(path).buffer).then((buffer) => {
-                if (track !== mine) return; // another one was asked for meanwhile
-                const fade = ctx.createGain();
-                fade.gain.setValueAtTime(fadeMs > 0 ? 0 : 1, ctx.currentTime);
-                fade.gain.linearRampToValueAtTime(1, ctx.currentTime + fadeMs / 1000);
-                fade.connect(volume);
-                mine.source = ctx.createBufferSource();
-                mine.source.buffer = buffer;
-                mine.source.loop = true;
-                mine.source.connect(fade);
-                mine.source.start();
-            }).catch((err) => console.warn("cannot play", path, err)); // (no OGG before iOS 18.4)
-        },
-        stop,
-        volume(v) {
-            level = v;
-            if (volume) volume.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
-        },
-        pause() {
-            if (ctx) ctx.suspend().catch(() => {});
-        },
-        unpause() {
-            if (ctx) ctx.resume().catch(() => {});
-        },
-    };
+    window.__ninjaAudio = { unlock: unlockAudioOnGesture };
 })();
 
 // Normalize browser keyboard/focus quirks before pythons.js / SDL2 attach:
