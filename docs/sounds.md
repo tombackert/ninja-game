@@ -114,6 +114,7 @@ They loop for as long as the ninja is there. Without them the music would stand 
 | `ambience_mars` | Mars | Thin wind and a hum in the ground make it strange. It must not be a second desert | An eerie hum, tuned down, on shaped noise |
 | `ambience_lagoon` | Lagoon, above water | Waves and gulls say sea before the water is in the picture | Waves and gulls |
 | `ambience_deep` | Deep sea, above water | A long drone and single bubbles make the depth heavy, as fits the last chapter | A hum tuned far down, bubbles, shaped noise |
+| `ambience_jungle` | Jungle | Water falls far away, insects breathe in the leaves and something large calls across the valley: warm, high and full of life that is not in the picture | Birds, partly tuned down until they are big, frogs, leaves and a drop on shaped noise |
 | `ambience_underwater` | Head under water; the music turns dull as well | The change reminds the player that the air is running out | Flowing water, bubbles, and under them a dark, even rush that goes slowly round the head |
 
 ## Music
@@ -129,12 +130,15 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 | `music_mars` | Mars | Carries the strange mood that picture and ambience set | Synthesized |
 | `music_sea` | Lagoon | Goes along with diving and coming up | Synthesized |
 | `music_deep` | Deep sea | Sets the dark depth apart from the sunny lagoon | Synthesized |
+| `music_jungle` | Jungle | Two marimbas that fill each other's gaps sound like a wood where everything grows into everything, and the flute above them climbs like the ninja | Synthesized |
 | `music_finale` | The last level of a chapter, from Olympus Mons on | Says that everything is at stake now | Synthesized |
 | `music_boss` | The fight against the Gatekeeper | Gives the fight its pace and lifts it out of the normal level | Synthesized |
 
 ## Decisions
 
-What was decided by ear, and why, newest first. As of 26 December 2026 all 45 effects, the seven ambiences and the nine pieces of music are accepted.
+What was decided by ear, and why, newest first. As of 26 December 2026 all 45 effects, seven ambiences and nine pieces of music are accepted.
+
+**Not heard yet:** `ambience_jungle` and `music_jungle`. They were measured (as loud as the other places and pieces, no seam in the loop), nobody has listened to them so far.
 
 **26 December 2026, third round.** The last three sounds were accepted, and with them the whole set.
 

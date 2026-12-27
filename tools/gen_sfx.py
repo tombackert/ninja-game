@@ -841,6 +841,40 @@ def lagoon() -> Clip:
     return place(sea, waves + gulls)
 
 
+def cicadas(seed: int, tone: float, every: float) -> Clip:
+    """Insects in the leaves: a thin rattle in pulses, `every` seconds a new breath."""
+    t = np.arange(n(LOOP)) / RATE
+    rattle = 0.5 + 0.5 * np.sin(2 * np.pi * 37 * t)  # whole turns in the loop: no seam
+    breath = np.clip(np.sin(2 * np.pi * round(LOOP / every) / LOOP * t + seed), 0, 1) ** 0.6
+    return hush(seed, tone, tone * 1.25, 0.8) * (rattle * breath)[:, None]
+
+
+def jungle() -> Clip:
+    """Under the giants: water that falls far away, insects, big birds that call across the valley, frogs, drops."""
+    fall = 0.8 * hush(160, 160, 900, 0.9) + 0.22 * hush(161, 900, 3200, 0.9) * (0.7 + 0.3 * drift(162, 3.0))[:, None]
+    insects = 0.05 * cicadas(163, 4300, 6.0) + 0.035 * cicadas(164, 5600, 4.8)
+    song = [rec("opengameart/forest-1", at, dur, 0.4, 0.15) for at, dur in ((0.6, 1.8), (4.4, 2.2), (9.8, 2.0))]
+    call = rec("opengameart/bird-5", 0, 2.6, 0.3, 0.05)
+    frogs = [band(rec(f"opengameart/frog-{k}", 0, 0.9, 0.3, 0.01), 200, 3500) for k in (3, 4)]
+    leaves = band(rec("opengameart/leaves-2", 0, 1.4, 0.6, 0.4), 800, 7000)
+    drop = band(rec("freesound/drip-2", 0, 0.5, 0.25, 0.0005), 250)
+    return place(
+        fall + insects,
+        [
+            (1.4, far(pitch(call, -5), 2.4, -3), -7, 0.7),  # tuned down it is a large bird
+            (4.9, far(song[0], 1.8), -9, -0.5),
+            (7.6, far(frogs[0], 1.2, -8), -11, -0.7),
+            (8.5, far(pitch(frogs[1], -2), 1.2, -8), -12, 0.5),
+            (10.8, far(pitch(song[1], -3), 2.2, -4), -8, 0.3),
+            (13.1, room(drop, 2.0, -5, seed=22), -11, 0.2),
+            (14.6, leaves, -12, -0.4),
+            (16.2, far(pitch(call, -8), 2.6, -2), -9, -0.6),
+            (19.0, far(song[2], 1.8), -10, 0.6),
+            (21.3, far(pitch(frogs[0], 1), 1.2, -8), -12, 0.1),
+        ],
+    )
+
+
 def below(low: float) -> Clip:
     """Water all around: a dull rush that swells and sinks."""
     return hush(150, low, low * 3, 1.0) * (0.6 + 0.4 * drift(151, 4.0))[:, None]
@@ -925,6 +959,7 @@ AMBIENCES = {
     lagoon: -26.5,
     deep: -33.0,
     underwater: -28.6,
+    jungle: -28.0,
 }
 
 
