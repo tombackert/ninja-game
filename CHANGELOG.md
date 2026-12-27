@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **See where the road leads:** The level select now shows the picture of every level, also of those you have not reached yet. A padlock on it tells you which ones are still locked.
+
 ## [v3.7.5](docs/release-notes/v3.7.5.md) — 2026-12-27
 
 - **Every coin once:** You never lose coins, wherever you fall, and also when you leave a level or lose your last life. In return, a coin you took is gone until you start the level anew. Before, every respawn put them all back, and they paid again and again.

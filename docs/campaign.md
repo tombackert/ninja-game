@@ -15,7 +15,7 @@ python -m tools.campaign check                # every map listed once, every lis
 
 `tests/test_campaign.py` runs the check, so a map that is missing from the campaign fails the tests. The tables below are in campaign order; the # column is the id.
 
-Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or hand-picked in its `PICKS`), so the finale stays unseen. Locked levels show it pixelated under a padlock.
+Each level has a preview in the level menu, `data/thumbnails/levels/<id>.png`, rendered by `python tools/thumbnails.py [ids]`: a 320x180 frame of the real game from the first 30% of the run, chosen for the most to see (or hand-picked in its `PICKS`), so the finale stays unseen. Locked levels show it as well, under a padlock.
 
 Levels 1-10 and 41 are hand-drawn maps; their names and settings here are proposals. Level 0 and levels 11-40 and 42 are built from code in `tools/worlds/levels/`, and each file's docstring tells its story in full. The first levels show control hints in a panel at the bottom of the screen where a move or an enemy kind first appears (`map_data.hints`, scripts/hints.py); the keys in them are the player's own key bindings.
 

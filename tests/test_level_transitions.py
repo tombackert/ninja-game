@@ -264,3 +264,26 @@ def test_a_locked_level_in_the_level_menu_stays_put_and_shakes():
     levels.render(pygame.Surface((1280, 720)))
     assert sm.current is levels and levels._leaving is None
     assert levels._shake > 0
+
+
+def test_a_locked_level_shows_its_whole_preview_under_a_padlock(monkeypatch):
+    from scripts import menu_theme
+    from scripts.state_manager import LevelsState
+
+    pygame.init()
+    frames = []
+    monkeypatch.setattr(menu_theme, "draw_media_frame", lambda surface, rect, **_: frames.append(rect.copy()))
+    levels = LevelsState()
+
+    def preview(unlocked: bool) -> pygame.Surface:
+        levels.progress.is_unlocked = lambda lvl: unlocked
+        screen = pygame.Surface((1280, 720))
+        levels.render(screen)
+        return screen.subsurface(frames[-1]).copy()
+
+    locked, opened = preview(False), preview(True)
+    padlock = pygame.mask.from_threshold(locked, (0, 0, 0), (1, 1, 1, 255), opened)
+    padlock.invert()  # where the two differ
+    (box,) = padlock.get_bounding_rects()
+    assert box.center == pytest.approx(locked.get_rect().center, abs=2)
+    assert box.w * box.h < locked.get_width() * locked.get_height() * 0.1

@@ -164,8 +164,8 @@ class LevelsState(State):
         unlocked = sum(1 for lid in ch.level_ids if self.progress.is_unlocked(lid))
         return cleared, unlocked, total
 
-    def _thumbnail(self, level, locked: bool, size: tuple[int, int]) -> pygame.Surface:
-        key = (level, locked, size)
+    def _thumbnail(self, level, size: tuple[int, int]) -> pygame.Surface:
+        key = (level, size)
         if key not in self._thumbs:
             from scripts.level_info import thumbnail_path
 
@@ -174,12 +174,7 @@ class LevelsState(State):
             if path is None:
                 surf.fill((20, 26, 44))
             else:
-                img = pygame.image.load(path)
-                if locked:  # only the colours of the world show through
-                    img = pygame.transform.scale(img, (max(1, img.get_width() // 10), max(1, img.get_height() // 10)))
-                surf = pygame.transform.scale(img, size)
-                if locked:
-                    surf.fill((82, 88, 112), special_flags=pygame.BLEND_RGB_MULT)
+                surf = pygame.transform.scale(pygame.image.load(path), size)
             self._thumbs[key] = surf
         return self._thumbs[key]
 
@@ -636,10 +631,10 @@ class LevelsState(State):
                 tx += round(math.sin(self._shake * 1.9) * 10 * self._shake / self.SHAKE)
             thumb_rect = pygame.Rect(tx, ty, tw, th)
             draw_media_frame(surface, thumb_rect, border_color=BAR_ACCENT if unlocked else TEXT_LOCKED)
-            surface.blit(self._thumbnail(lvl, not unlocked, (tw, th)), thumb_rect.topleft)
+            surface.blit(self._thumbnail(lvl, (tw, th)), thumb_rect.topleft)
 
             if not unlocked:
-                # Crisp pixel-art padlock medallion over dimmed thumbnail
+                # Crisp pixel-art padlock medallion over the preview
                 lock_big = pixel_lock_icon(True, 5)
                 badge_r = pygame.Rect(0, 0, lock_big.get_width() + 26, lock_big.get_height() + 20)
                 badge_r.center = thumb_rect.center
