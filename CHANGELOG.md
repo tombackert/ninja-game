@@ -4,6 +4,10 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **The right way in Island Hop:** The third level shows its flag right at the start, and its hint sent you straight at it, up the hardest climb of the first levels. Now it points to the way around, which is much easier. The climb is still there if you want it.
+
+## [v3.7.6](docs/release-notes/v3.7.6.md) — 2026-12-27
+
 - **A tidy Armory:** One look tells you what is yours, what it costs and what it does. The list shows a price, a level or a check mark and nothing else, every item says in one plain sentence what it is good for, and a button only offers what you can do right now. "Focus" and "In pool" are gone: you make a weapon and a piece of gear your favorite, and it turns up most often in the ? blocks. All prices are the same as before.
 - **No wrong clicks in the Armory:** With the mouse, the way to the buttons no longer selects every item you cross. A click in the list only selects, so nothing is bought by accident.
 - **A tidy level select, too:** It now looks and works like the Armory. The name of the world stands on top, a bar shows how much of it you have done, every world fits on the screen without scrolling, and a level shows one thing: its medal, a check mark or a padlock. On the right is a bigger picture with your best time, the times for the medals and the button to play, and a locked level tells you which one to finish first.
@@ -12,7 +16,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **From world to world:** A gate of the Dragon Road now stands on every way into a new world, and the music of that world leads you in. If you stop after the last level of a world and carry on later from the level select, you no longer miss the way.
 - **The road goes on:** After the last level the story does not just stop anymore. Two new pictures show who walks beside you from here on, and what lies behind the next gate.
 - **See where the road leads:** The level select now shows the picture of every level, also of those you have not reached yet. A padlock on it tells you which ones are still locked.
-- **The right way in Island Hop:** The third level shows its flag right at the start, and its hint sent you straight at it, up the hardest climb of the first levels. Now it points to the way around, which is much easier. The climb is still there if you want it.
+
+[Full release notes](docs/release-notes/v3.7.6.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.6)
 
 ## [v3.7.5](docs/release-notes/v3.7.5.md) — 2026-12-27
 
