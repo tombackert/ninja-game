@@ -319,8 +319,9 @@ class LevelsState(State):
             self._leaving += 1
             if self._leaving >= self.FADE_OUT and self.manager:
                 from scripts.states.game import GameState
+                from scripts.states.story import story_first
 
-                self.manager.set(GameState())
+                self.manager.set(story_first(GameState))
                 return
         if self.message_timer > 0:
             self.message_timer -= dt

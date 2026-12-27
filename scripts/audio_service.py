@@ -963,6 +963,13 @@ class AudioService:
 
         _DECODER.submit(_decode)
 
+    def play_world(self, meta_data: dict, level: int | str | None, has_water: bool) -> None:
+        """The music and the ambience of the world a level lies in. A new world's
+        track fades in; the same one goes on and comes back up from a dim."""
+        self.play_music(music_for(meta_data, level=level), loops=-1, fade_ms=1200, with_underwater=has_water)
+        self.dim_music(1.0, 45)
+        self.play_world_ambience(ambience_for(meta_data), fade_frames=40)
+
     def stop_ambience(self, fade_frames: int = 20) -> None:
         """Fade out and stop world and underwater ambient loops."""
         if fade_frames <= 0:
@@ -1136,6 +1143,16 @@ class AudioService:
         self.apply_volumes()
 
 
+def audible() -> Optional[AudioService]:
+    """The service, or None under the test suite and where there is no sound."""
+    if os.environ.get("NINJA_GAME_TESTING") == "1":
+        return None
+    try:
+        return AudioService.get()
+    except Exception:  # pragma: no cover - audio optional
+        return None
+
+
 def ui_sound(name: str) -> None:
     """A menu sound (move, select, back); silent under the test suite."""
     if os.environ.get("NINJA_GAME_TESTING") == "1":
@@ -1158,6 +1175,7 @@ __all__ = [
     "WORLD_AMBIENCE",
     "WORLD_MUSIC",
     "ambience_for",
+    "audible",
     "earshot_volume",
     "earshot_volume_for",
     "finale_levels",
