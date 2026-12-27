@@ -12,6 +12,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **From world to world:** A gate of the Dragon Road now stands on every way into a new world, and the music of that world leads you in. If you stop after the last level of a world and carry on later from the level select, you no longer miss the way.
 - **The road goes on:** After the last level the story does not just stop anymore. Two new pictures show who walks beside you from here on, and what lies behind the next gate.
 - **See where the road leads:** The level select now shows the picture of every level, also of those you have not reached yet. A padlock on it tells you which ones are still locked.
+- **The right way in Island Hop:** The third level shows its flag right at the start, and its hint sent you straight at it, up the hardest climb of the first levels. Now it points to the way around, which is much easier. The climb is still there if you want it.
 
 ## [v3.7.5](docs/release-notes/v3.7.5.md) — 2026-12-27
 

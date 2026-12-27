@@ -388,6 +388,7 @@
   "hint.flag": "Touch the flag\nThat finishes the level",
   "hint.enemy": "Defeat enemies\nLand on them or [dash] dash into them. A touch from the side hurts",
   "hint.gunner": "Gunners shoot!\nJump over the bullets or [dash] dash right through them",
+  "hint.around": "Go right\nThe way to the flag leads around, from island to island",
   "hint.climb": "Too high to jump?\nWall-jump up the side, or jump and [dash] dash",
   "hint.checkpoint": "Checkpoint\nTouch the banner: from now on you start again here",
   "hint.platform": "Moving platform\nJump on and ride across. Missed it? Wait, it comes back",
