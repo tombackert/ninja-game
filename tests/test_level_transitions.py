@@ -11,6 +11,7 @@ import pytest  # noqa: E402
 
 from scripts.banners import SNAP  # noqa: E402
 from scripts.constants import TRANSITION_START  # noqa: E402
+from scripts.level_info import chapters, level_info  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.state_manager import GameState, LevelCompleteState, MenuState, StateManager  # noqa: E402
 from scripts.transitions import LevelOutro, card_lines, iris_center, iris_radius, on_picture, zoom_crop  # noqa: E402
@@ -221,9 +222,11 @@ def test_a_respawn_shows_no_level_card_but_a_new_level_does(maps):
 
 
 def test_the_level_card_names_chapter_and_place_in_it():
-    assert card_lines(41) == ("SKY ISLANDS  1-2", "First Steps")  # the place in the campaign, not the id
-    assert card_lines(1) == ("SKY ISLANDS  1-3", "Island Hop")
-    assert card_lines(9) == ("UNDERGROUND  2-1", "Root Caves")
+    for number, chapter in enumerate(chapters(), start=1):
+        first, last = chapter.level_ids[0], chapter.level_ids[-1]
+        world = chapter.name.upper()
+        assert card_lines(first) == (f"{world}  {number}-1", level_info(first).name)  # the place, not the id
+        assert card_lines(last) == (f"{world}  {number}-{len(chapter.level_ids)}", level_info(last).name)
     assert card_lines("calibration") == ("", "calibration")
 
 
