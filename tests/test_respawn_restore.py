@@ -13,6 +13,7 @@ from scripts.constants import HEART_COINS  # noqa: E402
 from scripts.item_blocks import apply_powerup  # noqa: E402
 
 LEVEL = 6  # coins, enemies, and coins and spawners placed offgrid
+BLOCK_LEVEL = 7  # ? blocks
 
 
 def _state(g):
@@ -69,35 +70,72 @@ def _collect(g, n) -> int:
     return lying - len(g.cm.coin_list)
 
 
-def test_a_respawn_takes_back_the_coins_it_puts_back():
+def _at_the_banner(g):
+    """From here on a respawn goes on with the run (Game.midway)."""
+    g.player.respawn_pos = [g.level_start[0] + 32, g.level_start[1]]
+
+
+def _open_block(g):
+    g.item_blocks._trigger(next(iter(g.item_blocks.blocks)), g.player, g)
+    return [entry["spent"] for entry in g.item_blocks.blocks.values()]
+
+
+def _start(level=LEVEL, coins=500):
     pygame.init()
     g = Game()
-    g.cm.coins = 500
-    g.load_level(LEVEL)
-    lying = len(g.cm.coin_list)
-    first = _collect(g, 5)
-    g.enemies[0].die(killer=g.player)  # enemies come back as well
-    assert g.cm.coins == 500 + first + 1
-
-    g.load_level(LEVEL, lives=2, respawn=True)
-    assert g.cm.coins == 500 and len(g.cm.coin_list) == lying
-    second = _collect(g, 2)
-    assert g.cm.coins == 500 + second  # without the first ones
-
-    g.load_level(LEVEL)  # a new run: the coins of the last one are safe
-    assert g.cm.coins == 500 + second
-    _collect(g, 2)
-    g.load_level(LEVEL, respawn=True)
-    assert g.cm.coins == 500 + second
+    g.cm.coins = coins
+    g.load_level(level)
+    return g
 
 
-def test_coins_for_what_does_not_come_back_survive_a_respawn():
-    pygame.init()
-    g = Game()
-    g.load_level(LEVEL)
-    before = g.cm.coins
+def test_a_respawn_at_the_banner_leaves_the_level_as_it_was():
+    g = _start()
+    _at_the_banner(g)
+    found = _collect(g, 5)
+    lying = [tuple(c.pos) for c in g.cm.coin_list]
+    g.cm.coin_list[0].pos[0] += 9  # a coin magnet pulls it
+    defeated = g.enemies.pop(1)
+    defeated.die(killer=g.player)
+    standing = [e.spawn for e in g.enemies]
+    g.enemies[0].pos[0] += 5
+    assert g.cm.coins == 500 + found + 1
+
+    for lives in (2, 1):
+        g.load_level(LEVEL, lives=lives, respawn=True)
+        assert g.cm.coins == 500 + found + 1
+        assert [tuple(c.pos) for c in g.cm.coin_list] == lying
+        assert [tuple(c.rect.topleft) for c in g.cm.coin_list] == [(int(x), int(y)) for x, y in lying]
+        assert [e.spawn for e in g.enemies] == standing and tuple(g.enemies[0].pos) == standing[0]
+    assert not [t for t in g.tilemap.offgrid_tiles if t["type"] == "coin"]  # none is left as a mere picture
+
+
+def test_opened_blocks_stay_open_after_a_respawn_at_the_banner():
+    g = _start(BLOCK_LEVEL)
+    _at_the_banner(g)
+    spent = _open_block(g)
+    assert any(spent) and len(g.item_blocks.pickups) == 1
+    g.load_level(BLOCK_LEVEL, lives=2, respawn=True)
+    assert [entry["spent"] for entry in g.item_blocks.blocks.values()] == spent
+    assert len(g.item_blocks.pickups) == 1  # what came out still waits
+    g.load_level(BLOCK_LEVEL)
+    assert not any(entry["spent"] for entry in g.item_blocks.blocks.values())
+
+
+def test_a_respawn_at_the_start_starts_the_run_over():
+    g = _start(BLOCK_LEVEL)
+    lying, enemies = len(g.cm.coin_list), len(g.enemies)
+    _collect(g, 5)
+    _open_block(g)
     apply_powerup(g.player, g, "Heart", (0, 0), (3, 4))  # full lives: it pays coins
-    found = _collect(g, 3)
-    assert g.cm.coins == before + HEART_COINS + found
-    g.load_level(LEVEL, respawn=True)
-    assert g.cm.coins == before + HEART_COINS
+    if enemies:
+        g.enemies.pop(0)
+    assert g.cm.coins > 500 + HEART_COINS and g.hearts_taken
+
+    g.load_level(BLOCK_LEVEL, lives=2, respawn=True)
+    assert g.cm.coins == 500 and len(g.cm.coin_list) == lying and len(g.enemies) == enemies
+    assert not any(entry["spent"] for entry in g.item_blocks.blocks.values()) and not g.item_blocks.pickups
+    assert not g.hearts_taken
+    apply_powerup(g.player, g, "Heart", (0, 0), (3, 4))
+    assert g.player.lives == 3
+    g.load_level(BLOCK_LEVEL, lives=3, respawn=True)
+    assert g.hearts_taken == {(3, 4)}  # it gave a life, and the lives go on

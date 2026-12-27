@@ -713,9 +713,7 @@ class Boss:
         from scripts.collectables import HEART_IMAGE, Heart
 
         spot = [self.arena.centerx - 8, self.floor - 20]
-        heart = Heart(spot, item_fx.image(HEART_IMAGE))
-        heart.comes_back = True  # in every fight anew
-        self.game.cm.hearts.append(heart)
+        self.game.cm.hearts.append(Heart(spot, item_fx.image(HEART_IMAGE)))  # in every fight anew
         self._sparks(6, (spot[0] + 8, spot[1] + 8))
 
     def _spill_coins(self) -> None:
@@ -724,7 +722,6 @@ class Boss:
 
         for i in range(COINS):
             coin = Collectables(self.game, (self.x - 8, self.y - 30), self.game.assets["coin"])
-            coin.comes_back = False  # he stays beaten
             spread = i * 0.618 % 1 * 2 - 1
             self.coins.append([coin, spread * 2.4, -2.2 - i / COINS * 2.0, BOUNCES])
 
@@ -743,6 +740,7 @@ class Boss:
             if y >= self.floor - 16:
                 y = float(self.floor - 16)
                 vy, vx, bounces = -vy * 0.55, vx * 0.7, bounces - 1
+            coin.home = (x, float(self.floor - 16))  # (after a respawn it lies there)
             coin.pos[:] = [x, y]
             coin.rect.topleft = (round(x), round(y))
             item[1:] = [vx, vy, bounces]

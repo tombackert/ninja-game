@@ -365,6 +365,7 @@ class Enemy(PhysicsEntity):
         self.cooldown = 0  # turret: frames to the next shot; jumper: to the next hop; gunner: post-shot delay
         self.awake = False  # chaser: hunting the player; turret/gunner: locked on
         self.since_shot = CLUSTER_HOLD  # frames since this enemy last fired
+        self.spawn = tuple(pos)  # where the level put it
         self.home = self.pos[0]  # thrower/chaser: spawn anchor to pace/return around
         self.pause = 0  # thrower: frames it stands after a throw
         self.aim_timer = 0  # gunner: telegraph frames before firing

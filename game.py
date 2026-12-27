@@ -205,7 +205,8 @@ class Game:
 
         # Collectable Manager
         self.start_lives = 3  # lives of the current run's start (Game.load_level)
-        self.hearts_taken: set = set()  # hearts picked up this run (tile px), kept through respawns
+        self.hearts_taken: set = set()  # hearts picked up this run (tile px; of a block its tile)
+        self.life_hearts: set = set()  # those that gave a life: gone even when the run starts over
         self.cm = CollectableManager(self)
         self.cm.load_collectables()
 
@@ -249,6 +250,9 @@ class Game:
                 self._load_level(map_id, lives, respawn)
 
     def _load_level(self, map_id, lives, respawn):
+        """Within a run every coin, enemy and item is there once: a respawn at
+        the banner (`midway`) leaves the level as the player left it. A respawn
+        at the start starts the run over, with everything back in the level."""
         self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
         # Back at a checkpoint the run goes on, and so do its clock and its ghost;
         # back at the start it begins again
@@ -258,13 +262,14 @@ class Game:
         if hasattr(self, "popups"):
             self.popups.clear()
         path = "data/maps/" + str(map_id) + ".json"
-        if respawn and self.tilemap.loaded_path == path:
+        same_tiles = respawn and self.tilemap.loaded_path == path
+        if same_tiles:
             # Tiles only change by extraction (spawners, pickups) and by
             # crumbling blocks: put those back instead of parsing the map
             # file again (up to ~45 ms)
             if getattr(self, "hazards", None) is not None:
                 self.hazards.restore()
-            if getattr(self, "item_blocks", None) is not None:
+            if getattr(self, "item_blocks", None) is not None and not midway:
                 self.item_blocks.restore()
             self.tilemap.restore_extracted()
         else:
@@ -290,12 +295,15 @@ class Game:
         # Spikes, crumbling blocks and flame jets
         self.hazards = HazardSystem(self.tilemap)
         # Mario-style Item Blocks (run powerups)
-        self.item_blocks = ItemBlockSystem(self.tilemap)
+        if not (midway and same_tiles):
+            self.item_blocks = ItemBlockSystem(self.tilemap)
 
         # A boss and the gates of his hall. Beaten once, he stays beaten for the
         # run; met once, his entrance is short
+        if not midway:
+            self.boss_beaten = False
         if not respawn:
-            self.boss_beaten = self.boss_met = False
+            self.boss_met = False
         self.boss = make_boss(self)
         self.talk = None
 
@@ -303,6 +311,7 @@ class Game:
         self.checkpoints = find_checkpoints(self.tilemap)
 
         # START LOAD LEVEL
+        alive = {enemy.spawn for enemy in self.enemies} if midway else None  # the others stay defeated
         self.enemies = []
         # Only clear players if this is a fresh load, not a respawn
         if not respawn:
@@ -332,8 +341,12 @@ class Game:
                 if hasattr(player, "clear_run_powerups"):
                     player.clear_run_powerups()
             for spawner in self.tilemap.extract(SPAWNER_IDS):
-                if spawner["variant"] != 0:
+                if spawner["variant"] != 0 and (alive is None or tuple(spawner["pos"]) in alive):
                     self.enemies.append(self._spawn_enemy(spawner, id_gen.next_id()))
+            if not midway:
+                # The lives go on, so a heart that gave one stays gone (falls
+                # cost no life: it could be farmed)
+                self.hearts_taken = set(self.life_hearts)
         else:
             # Capture RNG state at start of level
             self.level_rng_state = rng.get_state()
@@ -351,7 +364,7 @@ class Game:
                 lives += 1
             # A new run: hearts take lives back up to this, and all are there again
             self.start_lives = lives
-            self.hearts_taken = set()
+            self.hearts_taken, self.life_hearts = set(), set()
             for spawner in self.tilemap.extract(SPAWNER_IDS):
                 if spawner["variant"] == 0:
                     player = Player(
@@ -412,11 +425,11 @@ class Game:
         else:
             self.level_card = None
 
-        if respawn:
-            self.cm.respawned()
-        else:
-            self.cm.run_started()
-        self.cm.load_collectables_from_tilemap(self.tilemap)
+        if not respawn:
+            self.cm.bank()
+        elif not midway:
+            self.cm.drop_run_coins()
+        self.cm.load_collectables_from_tilemap(self.tilemap, run_goes_on=midway)
         # Initialise replay state now that level and player exist
         player_ref = getattr(self, "player", None)
         if player_ref is not None:

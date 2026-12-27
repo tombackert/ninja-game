@@ -165,6 +165,8 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
         if isinstance(hearts_taken, set):
             hearts_taken.add(block_pos)
         if player.lives < _start_lives(player, game):
+            if isinstance(hearts_taken, set):
+                game.life_hearts.add(block_pos)
             player.lives += 1
             emit_popup(game, "+1 LIFE", (pos[0], pos[1] - 4), HEART_RED, life=BIG_LIFE)
         else:
@@ -173,7 +175,7 @@ def apply_powerup(player, game, kind: str, pos, block_pos: tuple[int, int] = (0,
             if award is not None:  # multiplayer: the player's own score
                 award(getattr(player, "id", None), HEART_COINS)
             elif cm is not None:
-                cm.earn(HEART_COINS, comes_back=False)  # (hearts_taken)
+                cm.coins += HEART_COINS
             emit_popup(game, f"+{HEART_COINS}", (pos[0], pos[1] - 4), GOLD, life=BIG_LIFE)
         if audio is not None:
             audio.play("heart")
@@ -458,7 +460,7 @@ class ItemBlockSystem:
         self.pickups = shown
 
     def restore(self) -> None:
-        """Restore all blocks to their original unopened variants (respawn / reload)."""
+        """Restore all blocks to their original unopened variants (the level starts over)."""
         for entry in self.blocks.values():
             entry["spent"] = entry["orig_variant"] == VARIANT_SPENT
             entry["bump"] = 0

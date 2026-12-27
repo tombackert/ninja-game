@@ -259,7 +259,7 @@ class TrainingEnv:
 
         RNGService.get().seed(self.seed_val)
         g = self.game
-        g.cm.coins = g.cm.safe_coins = self._base_coins
+        g.cm.coins = self._base_coins
 
         # Fast in-memory restore avoids re-parsing JSON and rebuilding Atmosphere/images
         reuse = self._loaded_level == self.level_id and bool(g.players)
@@ -279,9 +279,9 @@ class TrainingEnv:
                     pl.flip = False
                     pl.grapple_point = None
                     pl.shoot_cooldown = 0
-            g.boss_beaten = g.boss_met = False  # an episode starts before the boss fight
+            g.boss_met = False  # an episode starts before the boss fight
+            g.life_hearts = set()
             g.load_level(self.level_id, lives=3, respawn=True)
-            g.hearts_taken = set()
             for cp in g.checkpoints:
                 cp.reached = False
         else:

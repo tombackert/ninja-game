@@ -13,6 +13,7 @@ import pytest  # noqa: E402
 from game import Game  # noqa: E402
 from scripts import boss as bossfight  # noqa: E402
 from scripts.boss import EFFECTS, HITS, HITS_PER_PHASE, INTRO, LOOKS, POSES, SOUNDS  # noqa: E402
+from scripts.constants import HEART_COINS  # noqa: E402
 from scripts.shrine_hall import solid_cells  # noqa: E402
 from scripts.training_env import TrainingEnv, _SilentAudio, _SilentReplay  # noqa: E402
 from tests.boss_bot import BossBot, fight  # noqa: E402
@@ -257,12 +258,25 @@ def test_the_reward_and_the_way_out(game):
     assert len(game.cm.coin_list) + game.cm.coins == coins + bossfight.COINS
     lying = [c for c in game.cm.coin_list if b.arena.colliderect(c.rect)]
     assert lying and all(c.rect.bottom <= b.floor for c in lying)
-    earned = game.cm.coins
-    game.cm.update(lying[0].rect.copy())
-    assert game.cm.coins > earned
-    earned = game.cm.coins
+    game.player.respawn_pos = list(b.arena.center)  # (past the banner)
     game.load_level(LEVEL, respawn=True)
-    assert game.cm.coins == earned  # he stays beaten, so his coins stay earned
+    assert game.boss.state == "gone"
+    assert [c for c in game.cm.coin_list if b.arena.colliderect(c.rect)] == lying  # they wait for him
+
+
+def test_his_heart_pays_coins_only_once(game):
+    b = game.boss
+    game.player.respawn_pos = list(b.arena.center)
+    coins = game.cm.coins
+    for _ in range(2):
+        game.boss._drop_heart()
+        game.cm.update(game.cm.hearts[-1].rect.copy())
+        assert game.cm.coins == coins + HEART_COINS
+        game.load_level(LEVEL, respawn=True)
+    game.player.lives = 2
+    game.boss._drop_heart()  # but he drops it in every fight
+    game.cm.update(game.cm.hearts[-1].rect.copy())
+    assert game.player.lives == 3
 
 
 def test_he_speaks_when_the_coins_lie_still_and_then_opens_the_gates(game):
@@ -292,6 +306,7 @@ def test_a_respawn_starts_the_fight_again_but_not_after_the_victory(game):
     b = game.boss
     assert b.hp == HITS and b.state == "wait" and not game.tilemap.solid_check(b.way_in.rect.center)
     game.boss_beaten = True
+    game.player.respawn_pos = list(b.arena.center)  # (past the banner)
     game.load_level(LEVEL, respawn=True)
     assert game.boss.state == "gone"
     assert not game.tilemap.solid_check(game.boss.way_out.rect.center)

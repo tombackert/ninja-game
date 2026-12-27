@@ -10,12 +10,14 @@ import pygame  # noqa: E402
 import pytest  # noqa: E402
 
 from scripts import death_log  # noqa: E402
+from scripts.collectableManager import CollectableManager  # noqa: E402
 from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.state_manager import (  # noqa: E402
     GameOverState,
     GameState,
+    LevelCompleteState,
     MenuState,
     PauseState,
     StateManager,
@@ -268,8 +270,8 @@ def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
     g = gs.game
     over = sm.current
     assert over.options_keys == ["game_over.continue", "game_over.start_over", "level_complete.menu"]
-    coins, ticks, died = gs._coins_at_start, g.timer.ticks, gs._deaths_in_run
-    assert over.coins == g.cm.coins - coins == 7
+    coins, ticks, died = g.cm.coins, g.timer.ticks, gs._deaths_in_run
+    assert over.coins == coins - gs._coins_at_start == 7
     over.render(pygame.Surface((1280, 720)))
     over._age = GameOverState.INTRO
     _press(sm, router, pygame.K_RETURN)
@@ -277,8 +279,7 @@ def test_continue_goes_on_from_the_banner_with_full_lives(maps, deaths):
     assert sm.current is gs and not gs.game_over
     assert g.player.lives == g.start_lives
     assert g.player.pos == list(g.player.respawn_pos) != list(g.level_start)
-    assert g.cm.coins == coins  # those of the level are back in it
-    assert 0 < ticks <= g.timer.ticks <= ticks + 1
+    assert g.cm.coins == coins and 0 < ticks <= g.timer.ticks <= ticks + 1
     assert gs._deaths_in_run > died  # no no-death bonus
     assert g.checkpoints[0].hoisted
     events = [line["event"] for line in death_log.read(MAP_ID, str(deaths))]
@@ -305,5 +306,32 @@ def test_start_over_after_a_banner_is_a_new_run(maps, deaths):
 
 def test_without_a_banner_there_is_nothing_to_continue(maps, deaths):
     sm = StateManager()
-    _lose_last_life(sm, _running(sm))
+    gs = _running(sm)
+    gs.game.cm.coins += 7
+    _lose_last_life(sm, gs)
     assert sm.current.options_keys == ["game_over.retry", "level_complete.menu"]
+    assert sm.current.coins == 0  # they stay in the level
+
+
+def test_the_coins_of_a_run_are_saved_only_at_the_flag(maps, deaths, monkeypatch):
+    saved = []
+    monkeypatch.setattr(CollectableManager, "save_collectables", lambda cm: saved.append(cm.coins))
+    sm = StateManager()
+    gs = _running(sm)
+    before = gs.game.cm.coins
+    gs.game.cm.coins += 7
+    sm.set(MenuState())
+    assert saved == [before]
+
+    saved.clear()
+    gs = _running(sm)
+    g = gs.game
+    g.cm.coins = before + 7
+    g.player.pos = [g.flags[0].x, g.flags[0].y]
+    for _ in range(600):
+        if sm.current is not gs:
+            break
+        sm.update(1 / 60)
+        gs.render(pygame.Surface((640, 360)))
+    assert isinstance(sm.current, LevelCompleteState)
+    assert set(saved) == {before + sm.current.coins} and sm.current.coins > 7  # with the clear bonus

@@ -11,8 +11,6 @@ class Heart:
     (CollectableManager.take_heart). Drawn at the sprite's own size in the
     middle of its tile, bobbing a pixel up and down."""
 
-    comes_back = False  # with a respawn (CollectableManager.earn)
-
     def __init__(self, pos, image):
         self.pos = list(pos)
         self.size = (16, 16)
@@ -50,14 +48,17 @@ def _scaled_collectable_frame(frame: pygame.Surface) -> tuple:
 
 
 class Collectables:
-    comes_back = True  # with a respawn (CollectableManager.earn)
-
     def __init__(self, game, pos, animation):
         self.game = game
         self.pos = list(pos)
         self.size = (16, 16)
+        self.home = tuple(pos)  # where it lies when no coin magnet pulls it
         self.animation = animation.copy()
         self.rect = pygame.Rect(self.pos[0], self.pos[1], self.size[0], self.size[1])
+
+    def put_back(self):
+        self.pos[:] = self.home
+        self.rect.topleft = (self.pos[0], self.pos[1])
 
     def update(self, player_rect):
         self.animation.update()

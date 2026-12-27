@@ -144,7 +144,13 @@ class GameState(State):
         except Exception:  # pragma: no cover - logging never blocks leaving
             pass
         try:
-            self._game.cm.save_collectables()
+            # What the run found is the player's only at the flag (update banks
+            # it); "Continue" goes on with it, so it stays in memory
+            cm = self._game.cm
+            coins = cm.coins
+            cm.drop_run_coins()
+            cm.save_collectables()
+            cm.coins = coins
             # Commit any pending replay if we finished a level?
             # Actually, replay commit happens on level completion, which is inside update() usually.
             # But if we quit, we might want to abort.
@@ -157,10 +163,9 @@ class GameState(State):
     def continue_run(self) -> None:
         """Go on from the last checkpoint after a game over, with full lives.
 
-        It counts as one more death of the same run: the clock goes on, the
-        coins go back into the level, the opened banner and the hearts taken
-        stay as they are, and there is no no-death bonus. GameOverState sets
-        this state again."""
+        It counts as one more death of the same run: the clock and the coins
+        go on, the level stays as the player left it (Game._load_level), and
+        there is no no-death bonus. GameOverState sets this state again."""
         from scripts import death_log
 
         g = self._game
@@ -356,6 +361,7 @@ class GameState(State):
                 from scripts import companions
 
                 joined = companions.join(g.cm, companions.golds(g.timer.best_times))
+                g.cm.bank()
                 g.cm.save_collectables()
 
                 # Identify next level
@@ -431,19 +437,21 @@ class GameState(State):
                 death_log.record_death(g, restart=True)
                 if self.manager:
                     self.game_over = True
+                    goes_on = bool(getattr(g.player, "checkpoints_reached", None))  # "Continue" is offered
                     self.manager.set(
                         GameOverState(
                             level=g.level,
                             time_ms=g.timer.elapsed_time,
-                            coins=g.cm.coins - self._coins_at_start,
+                            coins=g.cm.coins - self._coins_at_start if goes_on else 0,
                             best_time_str=g.timer.best_time_text,
                             backdrop=self.level_complete_capture,
                             progress=self._run_progress(g),
-                            run=self if getattr(g.player, "checkpoints_reached", None) else None,
+                            run=self if goes_on else None,
                         )
                     )
                     return
                 # Without a state manager (tests, headless drivers) the level starts over
+                g.cm.drop_run_coins()
                 g.load_level(g.level)
 
         # --- Input (legacy direct keyboard polling) ---
