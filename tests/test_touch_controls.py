@@ -209,6 +209,50 @@ def test_the_page_turns_before_anything_measures_it():
     assert all(tmpl.index(first) < tmpl.index(other) for other in others)
 
 
+# --- the full screen button ---------------------------------------------------------
+
+# packaging/touch_controls.js on an iPhone, in as much of a page as it needs. For each place
+# of the picture on the screen it prints whether the full screen button is there.
+CORNER_PAGE = """
+const on = {}, sized = [];
+const element = () => ({ style: {}, classList: { toggle() {} }, children: [], addEventListener() {}, remove() {},
+    getContext: () => ({ fillRect() {} }), appendChild(el) { this.children.push(el); } });
+let rect;
+const canvas = { getBoundingClientRect: () => ({ left: rect[0], top: rect[1], width: rect[2], height: rect[3],
+    right: rect[0] + rect[2], bottom: rect[1] + rect[3] }) };
+const window = { innerWidth: SCREEN[0], innerHeight: SCREEN[1], matchMedia: true, top: null, addEventListener() {} };
+const matchMedia = (query) => ({ matches: query.includes("coarse") });
+const location = { href: "" }, getComputedStyle = () => ({});
+const document = { fullscreenEnabled: false, head: element(), body: element(), createElement: element,
+    getElementById: (id) => (id === "canvas" ? canvas : null), addEventListener: (name, hear) => { on[name] = hear; } };
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "iPhone" }, configurable: true });
+class ResizeObserver {
+    constructor(hear) { this.hear = hear; }
+    observe(el) { if (el === canvas) sized.push(this.hear); }
+}
+rect = PICTURES[0];
+eval(SOURCE);
+on.DOMContentLoaded();
+const button = document.body.children[0].children.find((el) => el.className === "round corner");
+for (rect of PICTURES) {
+    for (const hear of sized) hear(); // nothing else happens: the window stays as it is
+    console.log(JSON.stringify(!button.hidden));
+}
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_full_screen_button_never_covers_the_picture():
+    pictures = [
+        [137, 0, 390, 390],  # loading: a square, with room beside it
+        [0, 8, 664, 374],  # the game has started and fills the screen
+        [60, 40, 544, 306],
+    ]
+    script = f"const SOURCE = {json.dumps(PAGE)}, SCREEN = [664, 390], PICTURES = {json.dumps(pictures)};{CORNER_PAGE}"
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    assert [json.loads(line) for line in out.splitlines()] == [True, False, True]
+
+
 # --- which controls -----------------------------------------------------------------
 
 
