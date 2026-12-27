@@ -1,30 +1,27 @@
-"""The editor's route mode: the waypoints of map_data.route over the map.
+"""The editor's route mode: the stops of the level's route, edited and planned in place.
 
-R in the editor switches it on and off. While it is on, tiles stay as they
-are and the mouse edits the route instead (tools/worlds/mapfile.py):
+R in the editor switches it on and off. While it is on, tiles stay as they are
+and the mouse edits the route instead (tools/worlds/mapfile.py): drag a new stop,
+click one to select it, right click deletes it; KEYS has the rest. The planner
+works in a process of its own (tools/editor/jobs.py) and keeps what of the last
+plan still gets there, so after a small change only the part around it is
+searched again.
 
-    left drag      a new waypoint over the tiles dragged (after the selected one, else at the end)
-    left click     select the waypoint under the mouse
-    right click    delete the waypoint under the mouse
-    Q / E          select the previous / next waypoint
-    , / .          move the selected waypoint one place earlier / later
-    F / U          the selected waypoint: ground (stand in it) / guide (only for the planner) on or off
-    Del            delete the selected waypoint
-    N              draft route: spawn, checkpoints, flag (Shift+N replaces a route)
-    L              route from the replay of the best run, data/replays/<id>.json (Shift+L replaces)
-    P              save the map and plan its route in the background; the plan is saved when it is OK
-
-The planned path is drawn over the map, the waypoint the planner could not
-reach in red. Any change to the route takes the shown plan away.
+The planned path is drawn over the map, the stop the planner could not reach in
+red. A change of the route takes the shown plan away.
 """
 
 from __future__ import annotations
 
 import json
-import threading
+import os
+from typing import Callable
 
 import pygame
 
+from scripts.tilemap import PHYSICS_TILES
+from tools.editor import jobs
+from tools.editor.document import Document
 from tools.worlds.mapfile import MapLevel, route_from_json, route_to_json
 from tools.worlds.planner import Waypoint
 
@@ -34,35 +31,33 @@ GUIDE = (210, 140, 0)
 SELECTED = (240, 0, 200)
 FAILED = (230, 30, 30)
 TRAIL = (255, 90, 0)
-TEXT = (0, 0, 0)
 TRAIL_EVERY = 3  # frames per point of the drawn path
+OUT_DIR = os.path.join("out", "editor", "plan")
 # The keys of route mode, as the editor lists them: (keys, what they do)
 KEYS = [
-    ("Drag", "new waypoint"),
-    ("Click", "select a waypoint"),
-    ("Right click", "delete a waypoint"),
-    ("Q / E", "select previous / next"),
-    (", / .", "move it earlier / later"),
-    ("F", "ground on / off"),
-    ("U", "guide on / off"),
+    ("Drag", "new stop"),
+    ("Click", "select a stop"),
+    ("Right click", "delete a stop"),
+    ("Q  E", "select previous / next"),
+    (",  .", "move it earlier / later"),
+    ("F", "stand in it, on / off"),
+    ("U", "only a guide, on / off"),
     ("Del", "delete the selected one"),
-    ("N", "draft from checkpoints"),
-    ("Shift N", "draft, replace route"),
-    ("L", "route from best replay"),
-    ("Shift L", "replay, replace route"),
+    ("N", "draft from the banners"),
+    ("Shift N", "draft, replace the route"),
+    ("L", "route from my best run"),
+    ("Shift L", "best run, replace the route"),
     ("P", "save and plan the route"),
 ]
-HELP = "drag new | click select | RMB del | Q/E sel | ,/. order | F ground | U guide | N draft | L replay | P plan"
 
 
 class RouteLayer:
-    """Route editing on a Tilemap (its `route` rows), for map `map_id`. `save`
-    writes the map file (the editor's save); planning calls it first, so the
-    plan belongs to the map on disk."""
+    """The route of `doc`. `save` writes the map file (the editor's save); planning calls it
+    first, so the plan belongs to the map on disk."""
 
-    def __init__(self, tilemap, map_id, save):
-        self.tilemap = tilemap
-        self.map_id = int(map_id) if str(map_id).lstrip("-").isdigit() else map_id  # plans name numbered maps by int
+    def __init__(self, doc: Document, save: Callable[[], object]):
+        self.doc = doc
+        self.map_id = doc.map_id
         self._save = save
         self.active = False
         self.selected: int | None = None
@@ -70,53 +65,54 @@ class RouteLayer:
         self.status = ""
         self.trail: list | None = None
         self.failed_at: int | None = None
-        self._thread: threading.Thread | None = None
-        self._outcome = None  # (MapLevel, Planned) or an Exception, from the planning thread
-        self._spawn: tuple | None = None  # the player spawner's tile, found once per switch-on
+        self.job: jobs.Job | None = None
+        self._planned: MapLevel | None = None  # the level the job plans
         self._overlay: pygame.Surface | None = None
 
     def toggle_active(self) -> None:
         """Route mode on or off (the editor's R)."""
         self.active = not self.active
         self.drag_start = None
-        self._spawn = None
 
     # --- the route -----------------------------------------------------------
     @property
-    def route(self) -> list[Waypoint]:
-        return route_from_json(self.tilemap.route)
+    def rows(self) -> list[dict]:
+        return self.doc.get("route", [])
 
-    def _set(self, route: list[Waypoint], selected: int | None = None) -> None:
-        self.tilemap.route = route_to_json(route)
+    @property
+    def route(self) -> list[Waypoint]:
+        return route_from_json(self.rows)
+
+    def _set(self, route: list[Waypoint], label: str, selected: int | None = None) -> None:
+        with self.doc.step(label):
+            self.doc.set("route", route_to_json(route))
         self.selected = selected if selected is not None and 0 <= selected < len(route) else None
         self.trail = None
         self.failed_at = None
 
     def hit(self, tile: tuple) -> int | None:
-        """The waypoint whose box holds tile (x, y); the latest of several."""
+        """The stop whose box holds tile (x, y); the latest of several."""
         x, y = tile
-        for i in range(len(self.tilemap.route) - 1, -1, -1):
-            w = self.tilemap.route[i]
+        for i in range(len(self.rows) - 1, -1, -1):
+            w = self.rows[i]
             if w["x0"] <= x <= w["x1"] and w["y0"] <= y <= w["y1"]:
                 return i
         return None
 
     def _solid(self, x: int, y: int) -> bool:
-        from scripts.tilemap import PHYSICS_TILES
-
-        t = self.tilemap.tilemap.get(f"{x};{y}")
+        t = self.doc.at((x, y))
         return t is not None and t["type"] in PHYSICS_TILES
 
     def add(self, a: tuple, b: tuple) -> int:
-        """A waypoint over tiles a..b, after the selected one (else at the end); a
-        ground waypoint when rock lies under its bottom row. Returns its index."""
+        """A stop over tiles a..b, after the selected one (else at the end); one to stand in
+        when rock lies under its bottom row. Returns its index."""
         x0, x1 = sorted((a[0], b[0]))
         y0, y1 = sorted((a[1], b[1]))
         ground = any(self._solid(x, y1 + 1) and not self._solid(x, y1) for x in range(x0, x1 + 1))
         route = self.route
         at = len(route) if self.selected is None else self.selected + 1
         route.insert(at, Waypoint(x0, y0, x1, y1, ground, f"{x0};{y0}"))
-        self._set(route, at)
+        self._set(route, "Add a stop", at)
         return at
 
     def delete(self, i: int) -> None:
@@ -127,7 +123,7 @@ class RouteLayer:
             sel = min(i, len(route) - 1)
         elif sel is not None and sel > i:
             sel -= 1
-        self._set(route, sel)
+        self._set(route, "Delete a stop", sel)
 
     def toggle(self, field: str) -> None:
         if self.selected is None:
@@ -135,20 +131,26 @@ class RouteLayer:
         route = self.route
         w = route[self.selected]
         setattr(w, field, not getattr(w, field))
-        self._set(route, self.selected)
+        self._set(route, "Change a stop", self.selected)
+
+    def rename(self, label: str) -> None:
+        if self.selected is not None:
+            route = self.route
+            route[self.selected].label = label
+            self._set(route, "Name a stop", self.selected)
 
     def move(self, delta: int) -> None:
-        """Move the selected waypoint `delta` places in the order."""
+        """Move the selected stop `delta` places in the order."""
         if self.selected is None:
             return
         route = self.route
         j = self.selected + delta
         if 0 <= j < len(route):
             route[self.selected], route[j] = route[j], route[self.selected]
-            self._set(route, j)
+            self._set(route, "Order the stops", j)
 
     def select_step(self, delta: int) -> None:
-        n = len(self.tilemap.route)
+        n = len(self.rows)
         if n == 0:
             return
         if self.selected is None:
@@ -156,21 +158,17 @@ class RouteLayer:
         else:
             self.selected = (self.selected + delta) % n
 
-    def map_level(self) -> MapLevel:
-        """The map as it would be saved, as the planner reads it (a copy)."""
-        return MapLevel(self.map_id, json.loads(json.dumps(self.tilemap.to_json())))
-
     def _replace(self, make, force: bool, what: str) -> None:
-        if self.tilemap.route and not force:
-            self.status = f"there is a route already: Shift+{what} replaces it"
+        if self.rows and not force:
+            self.status = f"There is a route already: Shift+{what} replaces it"
             return
         try:
-            route = make(self.map_level())
+            route = make(self.doc.level())
         except (OSError, ValueError) as e:
-            self.status = f"no route: {e}"
+            self.status = f"No route: {e}"
             return
-        self._set(route)
-        self.status = f"{len(route)} waypoints"
+        self._set(route, "Draft the route")
+        self.status = f"{len(route)} stops"
 
     def draft(self, force: bool = False) -> None:
         from tools.worlds.draft import draft_route
@@ -185,60 +183,76 @@ class RouteLayer:
     # --- planning ----------------------------------------------------------------
     @property
     def planning(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        return self.job is not None
 
-    def plan(self, wait: bool = False) -> None:
-        """Save the map, then plan its route in a thread (`wait`: until it is done)."""
+    def plan(self, wait: bool = False) -> bool:
+        """Save the map, then plan its route in the background (`wait`: here and now)."""
         if self.planning:
-            return
-        ml = self.map_level()
+            return False
+        ml = self.doc.level()
         if not ml.route:
-            self.status = "no route to plan (N drafts one)"
-            return
+            self.status = "No route to plan (N drafts one)"
+            return False
         if ml.spawn_tile is None:
-            self.status = "no player spawner in the map"
-            return
-        self._save()
+            self.status = "No start: put a player spawner on the map"
+            return False
+        if self._save() is False:
+            self.status = "The map could not be saved"
+            return False
         self.trail = None
         self.failed_at = None
-        self.status = f"planning {len(ml.route)} waypoints ..."
-
-        def job():
-            from tools.worlds.plan import plan_map
-
-            try:
-                self._outcome = (ml, plan_map(ml, verbose=False))
-            except Exception as e:  # shown in the editor, not raised in its loop
-                self._outcome = e
-
-        self._outcome = None
-        self._thread = threading.Thread(target=job, daemon=True)
-        self._thread.start()
+        self.status = f"Planning {len(ml.route)} stops ..."
+        self._planned = ml
         if wait:
-            self._thread.join()
-        self.poll()
+            self._finish(jobs.plan(self.map_id, self.doc.path))
+            return True
+        os.makedirs(OUT_DIR, exist_ok=True)
+        self.job = jobs.Job("Plan the route", "plan", self.map_id, self.doc.path, self._out)
+        return True
 
-    def poll(self) -> None:
-        """Take over a finished plan: show it, and save it when it is OK."""
-        if self._outcome is None or self.planning:
-            return
-        outcome, self._outcome = self._outcome, None
-        if isinstance(outcome, Exception):
-            self.status = f"planner error: {outcome}"
-            return
-        ml, planned = outcome
-        res = planned.res
-        self.trail = planned.trail
-        if not res.ok:
-            self.failed_at = res.failed_at
-            w = ml.route[res.failed_at]
-            self.status = f"UNREACHED waypoint {res.failed_at} '{w.label}' ({len(res.frames)} frames up to it)"
-            return
-        from tools.worlds.route import save_plan
+    @property
+    def _out(self) -> str:
+        return os.path.join(OUT_DIR, f"{self.map_id}.json")
 
-        path = save_plan(self.map_id, ml.spawn_px, res.frames, ml.route, res.segments)
-        hazards = f", hazard: {planned.problems[0]}" if planned.problems else ""
-        self.status = f"OK {len(res.frames)} frames ({len(res.frames) / 60:.1f} s), saved {path}{hazards}"
+    def stop(self) -> None:
+        """Give up planning (Esc)."""
+        if self.job is not None:
+            self.job.stop()
+            self.job = None
+            self.status = "Planning stopped"
+
+    def poll(self) -> bool:
+        """Take over a finished plan: show it, and save it when it gets to the flag. True if
+        there was one."""
+        job = self.job
+        if job is None:
+            return False
+        if job.running:
+            if job.all:
+                self.status = f"Planning: stop {job.done + 1} of {job.all} ..."
+            return False
+        self.job = None
+        if not job.ok:
+            self.status = f"The planner broke: {job.outcome}"
+            return True
+        with open(self._out, encoding="utf-8") as f:
+            self._finish(json.load(f))
+        os.remove(self._out)
+        return True
+
+    def _finish(self, result: dict) -> None:
+        ml, self._planned = self._planned, None
+        assert ml is not None
+        self.trail = [tuple(p) for p in result["trail"]]
+        if not result["ok"]:
+            i = self.failed_at = result["failed_at"]
+            self.status = f"The ninja does not get to stop {i + 1} '{ml.route[i].label}'"
+            return
+        jobs.save(ml, result)
+        n = len(result["frames"])
+        kept = f", {result['kept']} of {len(ml.route)} stops as before" if result["kept"] else ""
+        hazards = f". Hazard: {result['problems'][0]}" if result["problems"] else ""
+        self.status = f"The route holds: {n / 60:.1f} s{kept}{hazards}"
 
     # --- input and drawing ---------------------------------------------------------
     def handle_event(self, event, tile: tuple) -> bool:
@@ -256,12 +270,12 @@ class RouteLayer:
                 if i is not None:
                     self.delete(i)
                 return True
-            return event.button in (4, 5)  # the wheel picks no tiles here
+            return False
         if event.type == pygame.MOUSEBUTTONUP:
             if event.button == 1 and self.drag_start is not None:
                 self.add(self.drag_start, tuple(tile))
                 self.drag_start = None
-            return event.button in (1, 3, 4, 5)
+            return event.button in (1, 3)
         if event.type == pygame.KEYDOWN:
             shift = bool(event.mod & pygame.KMOD_SHIFT)
             actions = {
@@ -282,18 +296,17 @@ class RouteLayer:
                 return True
         return False
 
-    def render(
-        self, surf, scroll: tuple, font, tile: tuple | None = None, ts: int = 16, zoom: float = 1.0, hud: bool = True
-    ) -> None:
-        """Draw the route onto `surf`, world px `scroll` at its top left, `zoom`
-        screen px per world px; `hud`: the two status lines at the bottom too."""
-        self.poll()
+    def render(self, surf, scroll: tuple, font, tile: tuple | None = None, ts: int = 16, zoom: float = 1.0) -> None:
+        """Draw the route onto `surf`, world px `scroll` at its top left, `zoom` screen px
+        per world px."""
         if self._overlay is None or self._overlay.get_size() != surf.get_size():
             self._overlay = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
         overlay = self._overlay
         overlay.fill((0, 0, 0, 0))
         sx, sy = scroll
         route = self.route
+        if self.selected is not None and self.selected >= len(route):
+            self.selected = None  # (gone with an undo)
         z = zoom
         thin = 1 if z < 2 else 2
 
@@ -308,12 +321,7 @@ class RouteLayer:
             pts = [pt(x + 4, y + 7) for x, y in self.trail[::TRAIL_EVERY]]
             if len(pts) > 1:
                 pygame.draw.lines(overlay, TRAIL + (230,), False, pts, thin + (1 if z >= 3 else 0))
-        if self._spawn is None:
-            spawners = [
-                t["pos"] for t in self.tilemap.tilemap.values() if t["type"] == "spawners" and t["variant"] == 0
-            ]
-            self._spawn = tuple(spawners[0]) if spawners else ()
-        spawn = self._spawn or None
+        spawn = self.doc.start
         prev = pt(spawn[0] * ts + 8, spawn[1] * ts + 8) if spawn else None
         label_ok = ts * z >= 10  # numbers only where a box is big enough to read them
         for i, w in enumerate(route):
@@ -328,7 +336,7 @@ class RouteLayer:
             if w.ground:  # the floor the player stands on in it
                 pygame.draw.line(overlay, color + (255,), (r.left, r.bottom - 1), (r.right - 1, r.bottom - 1), thin + 1)
             if label_ok or sel:
-                img = font.render(str(i), True, (255, 255, 255))
+                img = font.render(str(i + 1), True, (255, 255, 255))
                 tag = pygame.Rect(r.x, r.y - img.get_height() - 2, img.get_width() + 6, img.get_height() + 2)
                 overlay.fill((SELECTED if sel else color) + (230,), tag)
                 overlay.blit(img, (tag.x + 3, tag.y + 1))
@@ -339,15 +347,3 @@ class RouteLayer:
             overlay.fill(SELECTED + (50,), r)
             pygame.draw.rect(overlay, SELECTED + (255,), r, thin + 1)
         surf.blit(overlay, (0, 0))
-        if not hud:
-            return
-
-        sel = ""
-        if self.selected is not None and self.selected < len(route):
-            w = route[self.selected]
-            sel = f" | {self.selected}: '{w.label}'{' ground' if w.ground else ''}{' guide' if w.guide else ''}"
-        lines = [f"ROUTE {len(route)} waypoints{sel}", self.status or HELP]
-        h = surf.get_height()
-        for k, line in enumerate(lines):
-            img = font.render(line, True, TEXT)
-            surf.blit(img, (5, h - 12 * (len(lines) - k) - 2))

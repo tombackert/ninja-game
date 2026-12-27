@@ -332,9 +332,8 @@ class Level:
         self.notes.append({"at": [x0, y0, x1, y1], "text": text})
 
     # --- export ----------------------------------------------------------
-    def to_json(self) -> dict:
-        """The map as it is held in memory (scripts/map_format.py). Raises ValueError if it
-        breaks a rule every map keeps at any time (tools/worlds/lint.py STRUCTURE)."""
+    def data(self) -> dict:
+        """The map as it is held in memory (scripts/map_format.py), as far as it is drawn."""
         clash = sorted(set(self.objects) & set(self.solid))
         if clash:  # an object placed first, a solid stamped over it later
             raise ValueError(f"level {self.map_id}: objects inside solid tiles at {clash}")
@@ -374,7 +373,12 @@ class Level:
         }.items():
             if value:
                 map_data[key] = value
-        data = {"meta_data": meta, "entities_data": {"players": [], "enemies": []}, "map_data": map_data}
+        return {"meta_data": meta, "entities_data": {"players": [], "enemies": []}, "map_data": map_data}
+
+    def to_json(self) -> dict:
+        """The finished map, as `data` gives it. Raises ValueError if it breaks a rule every
+        map keeps at any time (tools/worlds/lint.py STRUCTURE)."""
+        data = self.data()
         broken = [str(f) for f in errors(lint(MapLevel(self.map_id, data), rules=STRUCTURE))]
         if broken:
             raise ValueError(f"level {self.map_id}: " + "; ".join(broken[:12]))

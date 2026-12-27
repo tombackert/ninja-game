@@ -1,0 +1,850 @@
+"""The level editor's window (tools/editor): what the mouse, the keys and the buttons do.
+
+Every test works in a copy of the project's data (`home`), so that saving, new
+levels and the campaign can be tried for real.
+"""
+
+import json
+import os
+import shutil
+
+import pygame
+import pytest
+
+from scripts import level_info, map_format
+from scripts.settings import settings
+from tools import campaign
+from tools.editor import app, commands, jobs, pages, ui
+from tools.editor import selection as sel_
+from tools.worlds import lint
+from tools.worlds import route as route_mod
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+COPIED = ("maps", "levels.json", "strings.json")
+SHIFT, CMD, ALT = pygame.KMOD_SHIFT, pygame.KMOD_META, pygame.KMOD_ALT
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A project of its own: the pictures are linked, what the editor writes is copied."""
+    data = tmp_path / "data"
+    data.mkdir()
+    for name in os.listdir(os.path.join(ROOT, "data")):
+        source = os.path.join(ROOT, "data", name)
+        if name == "maps":
+            shutil.copytree(source, data / name)
+        elif name in COPIED:
+            shutil.copy(source, data / name)
+        else:
+            os.symlink(source, data / name)
+    (tmp_path / "docs").mkdir()
+    shutil.copy(os.path.join(ROOT, "docs", "campaign.md"), tmp_path / "docs")
+    shutil.copytree(route_mod.PLANS_DIR, tmp_path / "plans")
+    monkeypatch.setattr(route_mod, "PLANS_DIR", str(tmp_path / "plans"))
+    monkeypatch.setattr(settings, "save_settings", lambda *a, **k: None)
+    monkeypatch.chdir(tmp_path)
+    level_info.reload()
+    yield tmp_path
+    level_info.reload()
+
+
+@pytest.fixture
+def ed(home):
+    e = open_editor("3")
+    yield e
+    pygame.key.set_mods(0)
+    pygame.display.quit()
+
+
+def open_editor(name):
+    e = app.Editor(name)
+    e.screen = pygame.display.set_mode((1400, 860), pygame.RESIZABLE)
+    e.center_on_start()
+    e.draw()
+    return e
+
+
+def _ev(kind, **kw):
+    return pygame.event.Event(kind, **kw)
+
+
+def _over(e, tile):
+    """Screen px over the middle of a tile."""
+    v = e.layout()["view"]
+    x, y = e.to_screen(tile[0] * 16 + 8, tile[1] * 16 + 8)
+    return v.x + x, v.y + y
+
+
+def _hover(e, pos):
+    e.handle_event(_ev(pygame.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(0, 0, 0)))
+
+
+def _press(e, pos, button=1):
+    _hover(e, pos)
+    e.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=pos, button=button))
+
+
+def _release(e, pos, button=1):
+    _hover(e, pos)
+    e.handle_event(_ev(pygame.MOUSEBUTTONUP, pos=pos, button=button))
+
+
+def _click(e, pos, button=1):
+    _press(e, pos, button)
+    _release(e, pos, button)
+
+
+def _drag(e, a, b, button=1):
+    _press(e, a, button)
+    _hover(e, ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2))
+    _release(e, b, button)
+
+
+def _key(e, key, mod=0, text=""):
+    pygame.key.set_mods(mod)
+    try:
+        going = e.handle_event(_ev(pygame.KEYDOWN, key=key, mod=mod, unicode=text))
+        e.handle_event(_ev(pygame.KEYUP, key=key, mod=mod))
+    finally:
+        pygame.key.set_mods(0)
+    return going
+
+
+def _type(e, text):
+    for ch in text:
+        _key(e, ord(ch.lower()) if ord(ch) < 128 else 0, text=ch)
+
+
+def _wheel(e, y, mod=0):
+    pygame.key.set_mods(mod)
+    try:
+        e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=y, precise_x=0.0, precise_y=float(y), flipped=False))
+    finally:
+        pygame.key.set_mods(0)
+
+
+def _button(e, tip):
+    """The control whose tip begins like this."""
+    e.draw()
+    return next(h for h in e.ui.hits if h.tip.startswith(tip))
+
+
+def _room(e, w=1, h=1):
+    """A tile in sight with w x h empty tiles from it on (and none beside them)."""
+    view = e.layout()["view"].inflate(-60, -60)
+    x0, y0 = e.tile_at(view.topleft)
+    x1, y1 = e.tile_at(view.bottomright)
+    for y in range(y0 + 1, y1 - h):
+        for x in range(x0 + 1, x1 - w):
+            around = [(x + i, y + j) for i in range(-1, w + 1) for j in range(-1, h + 1)]
+            clear = all(e.doc.at(c) is None and c not in e.doc.water for c in around)
+            if clear and e.offgrid_at(((x + 0.5) * 16, (y + 0.5) * 16)) is None:
+                return x, y
+    raise AssertionError("no empty place in view")
+
+
+# --- painting ------------------------------------------------------------------------
+
+
+def test_a_palette_click_picks_the_tile_and_painting_undoes_and_redoes(ed):
+    _click(ed, _button(ed, "Spawner · Turret").rect.center)
+    assert (ed.group, ed.variant) == ("spawners", 3)
+    tile = _room(ed)
+    _click(ed, _over(ed, tile))
+    assert ed.doc.at(tile)["type"] == "spawners"
+    assert ed.doc.unsaved and len(ed.doc.done) == 1
+    ed.draw()
+    _key(ed, pygame.K_z, CMD)
+    assert ed.doc.at(tile) is None and not ed.doc.unsaved
+    _key(ed, pygame.K_z, CMD | SHIFT)
+    assert ed.doc.at(tile) is not None
+    _click(ed, _over(ed, tile), button=3)  # a right click erases
+    assert ed.doc.at(tile) is None
+    assert len(ed.doc.done) == 2
+
+
+def test_a_stroke_fills_the_tiles_between_two_mouse_positions_and_gets_its_edges(ed):
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 6)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 5, y)))
+    row = [ed.doc.at((x + i, y)) for i in range(6)]
+    assert all(t["type"] == "stone" for t in row)
+    assert row[0]["variant"] != row[1]["variant"] == row[4]["variant"] != row[5]["variant"]  # ends and middle
+    assert len(ed.doc.done) == 1  # one stroke, one step
+
+
+def test_esc_takes_back_the_stroke_that_is_going_on(ed):
+    before = ed.doc.text()
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 4)
+    _press(ed, _over(ed, (x, y)))
+    _hover(ed, _over(ed, (x + 3, y)))
+    assert ed.doc.at((x + 3, y)) is not None
+    assert _key(ed, pygame.K_ESCAPE)
+    _release(ed, _over(ed, (x + 3, y)))
+    assert ed.doc.text() == before and not ed.doc.done
+
+
+def test_shift_click_draws_a_line_and_the_box_tool_a_box(ed):
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 7, 4)
+    _click(ed, _over(ed, (x, y)))
+    pygame.key.set_mods(SHIFT)
+    _click(ed, _over(ed, (x + 5, y)))
+    pygame.key.set_mods(0)
+    assert all(ed.doc.at((x + i, y)) for i in range(6))
+    _key(ed, pygame.K_z, CMD)
+    _key(ed, pygame.K_z, CMD)
+    _key(ed, pygame.K_u)
+    pygame.key.set_mods(SHIFT)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 4, y + 3)))
+    pygame.key.set_mods(0)
+    assert ed.doc.at((x, y)) and ed.doc.at((x + 4, y + 3)) and ed.doc.at((x + 2, y + 1)) is None  # only the frame
+    _key(ed, pygame.K_f)
+    _click(ed, _over(ed, (x + 2, y + 1)))
+    assert ed.doc.at((x + 2, y + 1)) and ed.doc.at((x + 3, y + 2))  # the room in it is full
+    _key(ed, pygame.K_z, CMD)
+    _click(ed, _over(ed, (x + 2, y - 1)))
+    assert "open" in ed.message[0] and ed.doc.at((x + 2, y - 1)) is None
+
+
+def test_fill_turns_ground_into_another_kind_and_pick_takes_a_tile(ed):
+    ground = next(c for c in map(_cell, ed.doc.tiles) if ed.doc.at(c)["type"] in ("grass", "stone"))
+    ed.go_to((*ground, *ground))
+    piece = sel_.joined(ed.doc, ground).tiles
+    ed.select_tile("sand", 0)
+    _key(ed, pygame.K_f)
+    _click(ed, _over(ed, ground))
+    assert all(ed.doc.at(c)["type"] == "sand" for c in piece)
+    ed.select_tile("coin", 0)
+    pygame.key.set_mods(ALT)
+    _click(ed, _over(ed, ground))
+    pygame.key.set_mods(0)
+    assert ed.group == "sand"
+
+
+def _cell(key):
+    return tuple(map(int, key.split(";")))
+
+
+def test_every_group_of_the_palette_can_be_picked_and_placed(ed):
+    tips = set()
+    for scroll in range(0, 3000, 200):  # the palette scrolls: collect its cells all the way down
+        ed.scrolls["palette"] = scroll
+        ed.draw()
+        tips.update(h.tip for h in ed.ui.hits)
+    for tip in ("Moving platform · horizontal", "Sawblade · vertical", "Spring · facing up", "Water · still"):
+        assert tip in tips
+    for group in ed.assets:
+        ed.select_tile(group, 0)
+        at = _room(ed, 5, 4)
+        _click(ed, _over(ed, at))
+        ed.draw()
+        if group == "water":
+            assert ed.doc.water[at] == 0
+        else:
+            assert ed.doc.at(at)["type"] == group, group
+        _key(ed, pygame.K_z, CMD)
+
+
+def test_moving_elements_place_one_per_click(ed):
+    ed.select_tile("moving_platform", 0)
+    x, y = _room(ed, 8, 2)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 3, y)))
+    placed = [c for c, _t in ed.doc.objects("moving_platform") if c[1] == y and abs(c[0] - x) <= 4]
+    assert placed == [(x, y)]  # a drag leaves one platform
+
+
+def test_free_placement_goes_between_the_tiles_but_springs_stay_on_the_grid(ed):
+    _key(ed, pygame.K_g)
+    n = len(ed.doc.offgrid)
+    ed.select_tile("coin", 0)
+    x, y = _room(ed, 3, 3)
+    px = _over(ed, (x, y))
+    _click(ed, (px[0] + 5, px[1] + 3))
+    assert len(ed.doc.offgrid) == n + 1 and ed.doc.offgrid[-1]["type"] == "coin"
+    ed.select_tile("spring", 0)  # the game reads springs from the grid
+    _click(ed, _over(ed, (x + 2, y + 2)))
+    assert ed.doc.at((x + 2, y + 2))["type"] == "spring"
+    _click(ed, (px[0] + 5, px[1] + 3), button=3)
+    assert len(ed.doc.offgrid) == n
+
+
+def test_no_enemy_can_be_placed_beside_a_flag_nor_a_flag_beside_an_enemy(ed):
+    from tools.editor.mouse import paint, place_free, spawners_of
+
+    ed.doc.map.tilemap.clear()
+    ed.doc.map.offgrid_tiles.clear()
+
+    def put(group, variant, cell):
+        ed.group, ed.variant = group, variant
+        with ed.doc.step("Put"):
+            paint(ed, cell)
+
+    put("flag", 0, (0, 0))
+    put("spawners", 2, (4, 0))
+    with ed.doc.step("Put"):
+        place_free(ed, (4 * 16 + 3, 5))
+    assert spawners_of(ed.doc) == [] and "No enemy" in ed.message[0]
+    put("spawners", 2, (5, 0))
+    put("spawners", 0, (1, 0))  # the player's own spawner may stand there
+    assert [variant for _pos, variant in spawners_of(ed.doc)] == [2, 0]
+    put("spawners", 0, (2, 0))  # and there is one of it: it moves
+    assert ed.doc.start == (2, 0) and ed.doc.at((1, 0)) is None
+    for group in ("flag", "checkpoint"):
+        put(group, 0, (8, 0))
+        assert ed.doc.at((8, 0)) is None
+        put(group, 0, (10, 0))
+        assert ed.doc.at((10, 0))["type"] == group
+
+
+# --- the view ----------------------------------------------------------------------------
+
+
+def test_zoom_goes_out_to_the_whole_map_and_back_with_a_click_on_the_zoom(ed):
+    assert ed.zoom == ui.DEFAULT_ZOOM
+    _key(ed, pygame.K_0)  # whole map
+    b, v = ui.map_bounds(ed.doc.map), ed.layout()["view"]
+    assert b.w * ed.zoom <= v.w and b.h * ed.zoom <= v.h
+    zoom, s = _button(ed, "Click: default zoom").rect, ed.layout()["status"]
+    assert zoom.right > s.right - 20 and s.collidepoint(zoom.center)  # bottom right corner
+    _click(ed, zoom.center)
+    assert ed.zoom == ui.DEFAULT_ZOOM
+    pos = (v.x + 100, v.y + 80)
+    before = ed.world_at(pos)
+    _hover(ed, pos)
+    _wheel(ed, 1)
+    after = ed.world_at(pos)
+    assert ed.zoom > ui.DEFAULT_ZOOM
+    assert abs(after[0] - before[0]) < 1 and abs(after[1] - before[1]) < 1  # zoomed at the mouse
+
+
+def test_the_window_can_be_resized_and_the_panels_hidden(ed):
+    ed.screen = pygame.display.set_mode((1100, 700), pygame.RESIZABLE)
+    ed.handle_event(_ev(pygame.VIDEORESIZE, size=(1100, 700), w=1100, h=700))
+    lay = ed.layout()
+    assert lay["status"].bottom == 700 and lay["view"].right <= 1100
+    ed.draw()
+    _key(ed, pygame.K_h)  # the right panel hides, the level gets its room
+    assert ed.layout()["view"].right == 1100
+    _key(ed, pygame.K_h, SHIFT)  # and only the level
+    assert ed.layout()["view"].w == 1100
+    ed.draw()
+    assert _key(ed, pygame.K_ESCAPE)
+    assert ed.layout()["view"].x > 0
+
+
+def test_tab_shows_the_level_as_plain_tiles_and_both_looks_draw_at_every_zoom(ed):
+    for _look in range(2):
+        for zoom in (ui.MIN_ZOOM, 0.5, 1, 2, 4):
+            ed.set_zoom(zoom)
+            ed.draw()
+        _key(ed, pygame.K_TAB)
+    assert ed.prefs["look"] == "game" and not ed.level.look.error
+    for key in (pygame.K_p, pygame.K_j, pygame.K_n, pygame.K_c, pygame.K_q):  # motion, jumps, map, news, marks
+        _key(ed, key)
+        ed.update(1 / 60)
+        ed.draw()
+
+
+def test_a_level_the_game_cannot_show_is_drawn_as_tiles_with_the_reason(ed):
+    start = ed.doc.start
+    with ed.doc.step("Take the start away"):
+        ed.doc.put(start, None)
+    ed.draw()
+    assert "start" in ed.level.look.error
+    _key(ed, pygame.K_z, CMD)
+    ed.draw()
+    assert not ed.level.look.error
+
+
+# --- selecting ------------------------------------------------------------------------------
+
+
+def test_a_selection_is_moved_nudged_copied_and_mirrored(ed):
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 12, 3)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 2, y)))
+    ed.select_tile("coin", 0)
+    _click(ed, _over(ed, (x, y - 1)))
+    _key(ed, pygame.K_v)
+    ed.prefs["marks"] = False
+    _drag(ed, _over(ed, (x - 1, y - 1)), _over(ed, (x + 3, y + 1)))
+    assert ed.selection_text() == "3 tiles, 1 object"
+    assert ed.panel_tab == "properties"
+    _drag(ed, _over(ed, (x + 1, y)), _over(ed, (x + 5, y + 1)))  # drag it by any of its tiles
+    assert ed.doc.at((x, y)) is None and ed.doc.at((x + 4, y))["type"] == "coin"
+    _key(ed, pygame.K_LEFT)
+    _key(ed, pygame.K_LEFT)
+    assert ed.doc.at((x + 2, y))["type"] == "coin"
+    done = len(ed.doc.done)
+    _key(ed, pygame.K_x)  # the coin is over the other end now
+    assert ed.doc.at((x + 4, y))["type"] == "coin" and len(ed.doc.done) == done + 1
+    _key(ed, pygame.K_c, CMD)
+    _key(ed, pygame.K_v, CMD)
+    assert ed.floating is not None
+    ed.draw()
+    _click(ed, _over(ed, (x + 8, y + 1)))
+    assert ed.floating is None and sum(1 for c in ed.sel.tiles) == 4
+    _key(ed, pygame.K_DELETE)
+    assert not ed.sel and ed.doc.at((x + 4, y))["type"] == "coin"
+
+
+def test_a_frame_takes_the_route_and_the_hints_with_the_tiles(home):
+    ed = open_editor("0")
+    _key(ed, pygame.K_a, CMD)
+    n = len(ed.doc.get("hints"))
+    assert f"{n} hints" in ed.selection_text() and "stops" in ed.selection_text()
+    before = ed.doc.text()
+    _key(ed, pygame.K_RIGHT)
+    assert ed.doc.text() != before
+    _key(ed, pygame.K_LEFT)
+    assert ed.doc.text() == before  # the same file to the letter
+
+
+def test_a_note_is_a_small_sign_that_opens_under_the_mouse(ed):
+    x, y = _room(ed, 6, 4)
+    with ed.doc.step("Write"):
+        ed.doc.set("notes", [{"at": [x, y, x + 5, y + 3], "text": "a rest before the climb"}])
+    _key(ed, pygame.K_v)
+    _click(ed, _over(ed, (x + 3, y + 2)))  # the level under a note stays free to work on
+    assert not ed.sel
+    v = ed.layout()["view"]
+    sign = ed.to_screen(x * 16 + 3, y * 16 + 3)
+    at = v.x + sign[0], v.y + sign[1]
+    _hover(ed, at)
+    assert ed.mark_at((x, y), ed.world_at(at))[:2] == ("notes", 0)
+    ed.draw()
+    _click(ed, at)
+    assert ed.sel.marks == {("notes", 0)} and ed.panel_tab == "properties"
+    _drag(ed, _over(ed, (x + 3, y + 2)), _over(ed, (x + 4, y + 2)))  # now all of it can be taken
+    assert ed.doc.get("notes")[0]["at"] == [x + 1, y, x + 6, y + 3]
+
+
+def test_a_double_click_takes_the_whole_piece(ed):
+    ground = next(c for c in map(_cell, ed.doc.tiles) if ed.doc.at(c)["type"] in ("grass", "stone"))
+    ed.go_to((*ground, *ground))
+    ed.prefs["marks"] = False
+    _key(ed, pygame.K_v)
+    _click(ed, _over(ed, ground))
+    _click(ed, _over(ed, ground))
+    assert ed.sel.tiles == sel_.joined(ed.doc, ground).tiles
+
+
+# --- objects -----------------------------------------------------------------------------------
+
+
+def test_a_hovered_platform_gets_its_path_width_and_speed_edited_with_undo(ed, home):
+    ed.select_tile("moving_platform", 0)
+    x, y = _room(ed, 12, 4)
+    _click(ed, _over(ed, (x, y)))
+    body = _over(ed, (x + 2, y))  # the platform's third tile counts as the platform
+    _hover(ed, body)
+    assert ed.hovered_mover() is ed.doc.at((x, y))
+    _key(ed, pygame.K_RIGHT, SHIFT)
+    _key(ed, pygame.K_UP, SHIFT)
+    assert (ed.doc.at((x, y))["dx"], ed.doc.at((x, y))["dy"]) == (5, -1)  # from the default 4,0
+    _key(ed, pygame.K_PERIOD)
+    assert ed.doc.at((x, y))["width"] == 4
+    zoom = ed.zoom
+    _wheel(ed, -1, ALT)
+    assert ed.doc.at((x, y))["period"] == 380  # slower: one step on the default 360
+    assert ed.zoom == zoom  # Option Wheel over a platform does not zoom
+    _key(ed, pygame.K_z, CMD)
+    assert ed.doc.at((x, y))["width"] == 4 and "period" not in ed.doc.at((x, y))
+    _key(ed, pygame.K_o)
+    saved = map_format.load(str(home / "data" / "maps" / "3.json"))["map_data"]["tilemap"][f"{x};{y}"]
+    assert (saved["dx"], saved["dy"], saved["width"]) == (5, -1, 4)
+    _click(ed, body, button=3)  # a right click on its body erases the platform
+    assert ed.doc.at((x, y)) is None
+
+
+def test_sawblades_have_no_width(ed):
+    from tools.editor.catalog import path_of
+
+    ed.select_tile("sawblade", 1)
+    x, y = _room(ed, 3, 3)
+    _click(ed, _over(ed, (x, y)))
+    _key(ed, pygame.K_PERIOD)
+    assert "width" not in ed.doc.at((x, y)) and path_of(ed.doc.at((x, y))) == (0, -4)
+
+
+def test_a_platform_is_edited_with_its_handles_and_in_the_panel(ed):
+    ed.set_zoom(1)
+    ed.select_tile("moving_platform", 0)
+    x, y = _room(ed, 14, 4)
+    _click(ed, _over(ed, (x, y)))
+    _key(ed, pygame.K_v)
+    _click(ed, _over(ed, (x, y)))
+    ed.draw()
+    v = ed.layout()["view"]
+    end, _act, _label = ed.tool.handles(ed.canvas())[0]
+    at = (v.x + end.centerx, v.y + end.centery)
+    _drag(ed, at, (at[0] + round(3 * 16 * ed.zoom), at[1] + round(2 * 16 * ed.zoom)))
+    assert (ed.doc.at((x, y))["dx"], ed.doc.at((x, y))["dy"]) == (7, 2)
+    assert ed.doc.done[-1].label == "Change the path"
+    _button(ed, "Soft slows at the ends")
+    steady = [h for h in ed.ui.hits if h.tip.startswith("Soft slows")][1]
+    _click(ed, steady.rect.center)
+    assert ed.doc.at((x, y))["motion"] == "linear"
+    soft = [h for h in ed.ui.hits if h.tip.startswith("Soft slows")][0]
+    _click(ed, soft.rect.center)
+    assert "motion" not in ed.doc.at((x, y))  # the game's default needs no words in the file
+
+
+def test_enemies_change_their_kind_together(ed):
+    from tools.editor.catalog import KIND
+
+    enemies = {c for c, t in ed.doc.objects("spawners") if t["variant"]}
+    assert len(enemies) > 1
+    ed.sel = sel_.Selection(tiles=set(enemies))
+    ed.set_prop(KIND, 2)
+    assert {ed.doc.at(c)["variant"] for c in enemies} == {2}
+    _key(ed, pygame.K_z, CMD)
+    assert not ed.doc.unsaved
+
+
+def test_a_hint_gets_its_words_in_the_panel(home):
+    ed = open_editor("0")
+    ed.choose(sel_.Selection(marks={("hints", 0)}))
+    name = ed.doc.get("hints")[0]["text"]
+    ed.draw()
+    field = next(h for h in ed.ui.hits if h.cursor == "text")
+    _click(ed, field.rect.center)
+    _key(ed, pygame.K_a, CMD)
+    _type(ed, "Walk")
+    _key(ed, pygame.K_RETURN, CMD)
+    assert ed.hint_words(name) == "Walk" and ed.doc.unsaved
+    assert ed.save()
+    with open(home / "data" / "strings.json", encoding="utf-8") as f:
+        assert json.load(f)["en-US"][name] == "Walk"
+
+
+# --- elements and stamps -------------------------------------------------------------------------
+
+
+def test_an_element_is_made_to_measure_and_placed(ed):
+    _key(ed, pygame.K_e)
+    ed.hold_element("Island", width=9, depth=2, root=0)
+    ed.draw()
+    assert ed.floating.clip.size[0] == 9
+    x, y = _room(ed, 11, 4)
+    _click(ed, _over(ed, (x + 5, y + 1)))
+    assert len(ed.sel.tiles) == len(ed.floating.clip.tiles) and ed.floating is not None  # it stays for the next place
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.floating is None
+
+
+def test_a_stamp_is_kept_with_the_project_and_placed_in_another_level(ed, home):
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 4)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 3, y)))
+    ed.sel = sel_.in_box(ed.doc, (x, y, x + 3, y), marks=False)
+    ed.save_stamp("Small ledge")
+    assert os.path.exists(home / "tools" / "worlds" / "stamps" / "small-ledge.json")
+    ed.open("5")
+    ed.palette_tab = "stamps"
+    ed.draw()
+    clip = ed.stamp_clips()["small-ledge"]
+    ed.hold(clip, "Place", stays=True)
+    n = len(ed.doc.tiles)
+    _click(ed, _over(ed, _room(ed, 6, 3)))
+    assert len(ed.doc.tiles) >= n + 3
+
+
+# --- the route -------------------------------------------------------------------------------------
+
+
+def test_route_mode_edits_stops_with_undo_and_saves(ed, home):
+    _key(ed, pygame.K_r)
+    assert ed.route.active
+    n = len(ed.route.route)
+    _click(ed, _over(ed, _room(ed)))  # a click on empty map: a one-tile stop
+    assert len(ed.route.route) == n + 1
+    ed.draw()
+    _key(ed, pygame.K_z, CMD)
+    assert len(ed.route.route) == n
+    _key(ed, pygame.K_o)
+    saved = map_format.load(str(home / "data" / "maps" / "3.json"))
+    assert len(saved["map_data"].get("route", [])) == n and not ed.doc.unsaved
+
+
+def test_saving_a_level_whose_planned_run_broke_plans_it_again(ed, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ed.route, "plan", lambda wait=False: asked.append(True))
+    ed.level.checks.run(wait=True)
+    assert not ed.level.checks.needs_plan
+    ed.save()
+    assert not asked
+    x, y = ed.doc.start
+    with ed.doc.step("Move the start"):
+        ed.doc.put((x, y), None)
+        ed.doc.put((x + 1, y), {"type": "spawners", "variant": 0})
+    ed.level.checks.run(wait=True)
+    assert ed.level.checks.needs_plan
+    ed.save()
+    assert asked == [True]
+
+
+# --- playing ----------------------------------------------------------------------------------------
+
+
+def test_return_plays_the_unsaved_level_from_the_mouse_and_esc_comes_back(ed):
+    x, y = ed.doc.start
+    _hover(ed, _over(ed, (x, y - 2)))
+    before = ed.doc.text()
+    ed.prefs["sound"] = False
+    _key(ed, pygame.K_RETURN)
+    assert ed.play is not None
+    ed.handle_event(_ev(pygame.KEYDOWN, key=pygame.K_d, mod=0, unicode="d"))
+    for _ in range(40):
+        ed.update(1 / 60)
+    ed.draw()
+    ed.handle_event(_ev(pygame.KEYDOWN, key=pygame.K_F6, mod=0, unicode=""))
+    assert ed.play.slow
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.play is None and ed.level.trail
+    ed.draw()
+    assert ed.doc.text() == before and not ed.doc.unsaved
+
+
+def test_the_planned_run_can_be_watched(ed):
+    ed.prefs["sound"] = False
+    _key(ed, pygame.K_F8)
+    assert ed.play.plan
+    ed.draw()
+    for _ in range(60 * 60):
+        ed.update(1 / 60)
+        if ed.play is None:
+            break
+    assert ed.level.trail.finished and not ed.level.trail.deaths
+
+
+def test_a_single_change_goes_back_to_the_last_commit(ed, monkeypatch):
+    before, text = ed.doc.copy(), ed.doc.text()
+    monkeypatch.setattr("tools.editor.diff.committed", lambda path: before)
+    ed.select_tile("stone", 0)
+    x, y = _room(ed, 9, 2)
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 2, y)))
+    _click(ed, _over(ed, (x + 7, y)))
+    _key(ed, pygame.K_c)
+    assert "4 new" in ed.message[0]
+    ed.draw()
+    _hover(ed, _over(ed, (x + 1, y)))
+    _key(ed, pygame.K_c, SHIFT)
+    assert ed.doc.at((x, y)) is None and ed.doc.at((x + 2, y)) is None and ed.doc.at((x + 7, y))
+    _hover(ed, _over(ed, (x + 7, y)))
+    ed.draw()
+    _key(ed, pygame.K_c, SHIFT)
+    assert ed.doc.text() == text and not ed.level.changes.diff.piece((x + 7, y))
+
+
+# --- the levels ---------------------------------------------------------------------------------------
+
+
+def test_levels_stay_open_with_their_undo_and_the_browser_finds_them(ed):
+    ed.select_tile("stone", 0)
+    at = _room(ed)
+    _click(ed, _over(ed, at))
+    _key(ed, pygame.K_PAGEDOWN)
+    order = campaign.order(campaign.load())
+    assert ed.doc.name == str(order[order.index(3) + 1])
+    assert not ed.doc.unsaved
+    _key(ed, pygame.K_o, CMD)
+    assert isinstance(ed.page, pages.Browser)
+    ed.draw()
+    _type(ed, "2-1")
+    ed.draw()
+    _key(ed, pygame.K_RETURN)
+    assert ed.page is None and ed.place_of(ed.doc.name) == "2-1"
+    ed.open("3")
+    assert ed.doc.unsaved
+    _key(ed, pygame.K_z, CMD)
+    assert ed.doc.at(at) is None
+
+
+def test_a_new_level_becomes_part_of_the_campaign(ed, home):
+    new = campaign.next_id(campaign.load(), campaign.map_ids())
+    old = {lvl: campaign.card(lvl)["line"] for lvl in campaign.order(campaign.load())}
+    _key(ed, pygame.K_n, CMD)
+    _type(ed, "Lantern Bridge")
+    ed.draw()
+    _key(ed, pygame.K_RETURN)
+    assert ed.doc.name == "lantern-bridge" and ed.doc.unsaved
+    ed.level.checks.run(wait=True)
+    assert [f.rule for f in ed.level.checks.errors] == ["route"]  # it is whole but for its route
+    ed.save()
+    assert os.path.exists(home / "data" / "maps" / "lantern-bridge.json")
+    ed.open_place()
+    ed.page.pick("41")
+    assert ed.doc.map_id == new and ed.level.title == "Lantern Bridge" and ed.place_of(str(new)) == "1-3"
+    assert not os.path.exists(home / "data" / "maps" / "lantern-bridge.json")
+    data = campaign.load()
+    assert campaign.order(data)[:3] == [0, 41, new] and not campaign.problems(data, campaign.map_ids())
+    assert "Lantern Bridge" in (home / "docs" / "campaign.md").read_text(encoding="utf-8")
+    assert level_info.level_info(new).name == "Lantern Bridge"
+    # every other level still tells its part, and the checks say what the new one lacks
+    assert {lvl: campaign.card(lvl)["line"] for lvl in old} == old and ed.card_line() == ""
+    ed.route.draft()
+    ed.route.plan(wait=True)
+    ed.level.checks.load_plan()
+    ed.level.checks.run(wait=True)
+    assert [f.rule for f in ed.level.checks.errors] == ["card"] * 4
+    ed.set_card_line("Somebody still lights the lanterns.")
+    ed.edit_entry(setting="A bridge of lanterns", gameplay="One jump")
+    ed.suggest_targets()
+    ed.level.checks.run(wait=True)
+    assert not ed.level.checks.errors
+    ed.save()
+    assert (
+        campaign.card(new)["line"] == "Somebody still lights the lanterns." and lint.errors(lint.lint_level(new)) == []
+    )
+
+
+def test_name_story_and_medals_are_edited_in_the_panel_and_saved_with_the_level(ed, home):
+    ed.edit_entry(name="Another Name", setting="Another story")
+    ed.set_target(0, "1,5")
+    ed.set_target(1, "3")
+    ed.set_target(2, "2")  # bronze cannot be shorter than silver
+    entry = ed.doc.get("entry")
+    assert entry["targets"][:2] == [1.5, 3] and entry["targets"][2] > 3
+    assert campaign.entry(campaign.load(), 3)["name"] != "Another Name"
+    ed.save()
+    assert campaign.entry(campaign.load(), 3) == entry
+    assert "Another Name" in (home / "docs" / "campaign.md").read_text(encoding="utf-8")
+    _key(ed, pygame.K_z, CMD)
+    assert ed.doc.unsaved
+    for _ in range(3):
+        _key(ed, pygame.K_z, CMD)
+    ed.save()
+    with open(os.path.join(ROOT, "data", "levels.json"), encoding="utf-8") as f:
+        assert (home / "data" / "levels.json").read_text(encoding="utf-8") == f.read()
+
+
+def test_a_file_changed_by_something_else_is_loaded_or_asked_about(ed, home):
+    path = home / "data" / "maps" / "3.json"
+    other = map_format.load(str(path))
+    other["map_data"]["about"] = ["Changed outside"]
+    map_format.save(str(path), other)
+    ed._disk_at = -9
+    ed.look_at_disk()
+    assert ed.doc.get("about") == ["Changed outside"] and not ed.doc.unsaved
+    ed.set_field("about", ["Mine"], "Change the notes")
+    other["map_data"]["about"] = ["Changed again"]
+    map_format.save(str(path), other)
+    ed._disk_at = -9
+    ed.look_at_disk()
+    assert ed.level.banner is not None and ed.doc.get("about") == ["Mine"]
+    ed.draw()
+    ed.level.banner.answers[1][1]()  # keep mine
+    ed.save()
+    assert map_format.load(str(path))["map_data"]["about"] == ["Mine"]
+
+
+def test_unsaved_work_is_offered_again_after_a_crash(ed):
+    ed.set_field("about", ["Not saved"], "Change the notes")
+    assert ed.doc.autosave(now_too=True)
+    again = open_editor("3")
+    assert again.level.banner is not None and again.doc.get("about") != ["Not saved"]
+    again.level.banner.answers[0][1]()
+    assert again.doc.get("about") == ["Not saved"] and again.doc.unsaved
+    again.save()
+    assert again.doc.recovery() is None
+
+
+def test_esc_closes_one_thing_after_the_other_then_saves_and_quits(ed, home):
+    ed.select_all()
+    ed.show_reach = True
+    assert _key(ed, pygame.K_ESCAPE) and not ed.sel
+    assert _key(ed, pygame.K_ESCAPE) and not ed.show_reach
+    ed.set_field("about", ["Saved on the way out"], "Change the notes")
+    assert _key(ed, pygame.K_ESCAPE) and "again" in ed.message[0]
+    assert not _key(ed, pygame.K_ESCAPE)
+    assert map_format.load(str(home / "data" / "maps" / "3.json"))["map_data"]["about"] == ["Saved on the way out"]
+
+
+def test_closing_the_window_asks_about_unsaved_work(ed, home):
+    ed.set_field("about", ["Not saved"], "Change the notes")
+    assert ed.handle_event(_ev(pygame.QUIT))
+    assert isinstance(ed.page, pages.Dialog)
+    ed.draw()
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.page is None and not ed.closing
+    ed.handle_event(_ev(pygame.QUIT))
+    ed.page.answer(ed.page.answers[1][1])  # do not save
+    assert ed.closing and not ed.handle_event(_ev(pygame.QUIT))
+    assert "about" not in map_format.load(str(home / "data" / "maps" / "3.json"))["map_data"]
+
+
+# --- the checks, the commands ----------------------------------------------------------------------------
+
+
+def test_the_checks_find_what_is_wrong_and_a_reason_allows_it(ed):
+    at = ed.doc.start
+    with ed.doc.step("Take the start away"):
+        ed.doc.put(at, None)
+    ed.level.checks.run(wait=True)
+    assert [f.rule for f in ed.level.checks.errors] == ["start"]
+    ed.panel_tab = "checks"
+    ed.draw()
+    ed.show_finding(ed.level.checks.errors[0])
+    ed.waive("start", "a test without a start")
+    ed.level.checks.run(wait=True)
+    assert not ed.level.checks.errors
+    ed.draw()
+    ed.waive("start", "")
+    _key(ed, pygame.K_z, CMD)
+    assert ed.doc.get("waivers")
+
+
+def test_every_command_has_its_own_key_and_the_palette_finds_it(ed):
+    keys = [k for c in ed.commands for k in c.keys]
+    assert len(keys) == len(set(keys))
+    _key(ed, pygame.K_k, CMD)
+    assert isinstance(ed.page, pages.Palette)
+    _type(ed, "plain tiles")
+    ed.draw()
+    _key(ed, pygame.K_RETURN)
+    assert ed.page is None and ed.prefs["look"] == "tiles"
+
+
+def test_keys_work_on_other_keyboards_and_names_follow_the_computer(monkeypatch):
+    def press(key, mod=0, text=""):
+        return _ev(pygame.KEYDOWN, key=key, mod=mod, unicode=text)
+
+    assert commands.matches("[", press(pygame.K_5, ALT, "["))  # a German Mac keyboard: Option 5
+    assert commands.matches("0", press(pygame.K_KP0, 0, "0"))
+    assert not commands.matches("Z", press(pygame.K_z, CMD, "z"))
+    assert not commands.matches("Cmd Z", press(pygame.K_z, CMD | SHIFT, "z"))
+    monkeypatch.setattr(commands, "MAC", False)
+    assert commands.shown_key("Cmd Shift Z") == "Ctrl Shift Z" and commands.shown_key("Option drag") == "Alt drag"
+
+
+def test_every_panel_draws_for_every_level(home):
+    ed = open_editor("0")
+    for name in [*map(str, campaign.order(campaign.load())), "calibration"]:
+        ed.open(name)
+        ed.level.checks.run(wait=True)
+        for tab in ("properties", "level", "checks", "keys"):
+            ed.panel_tab = tab
+            ed.draw()
+        assert not ed.level.look.error, name
+        assert not ed.doc.unsaved
+        del ed.levels[name]
+
+
+def test_the_editor_runs_and_remembers_its_state(home, monkeypatch):
+    monkeypatch.setenv("EDITOR_MAX_FRAMES", "3")
+    monkeypatch.setattr(pygame, "quit", lambda: None)
+    e = open_editor("5")
+    e.toggle("map")
+    e.run()
+    again = app.Editor()
+    assert again.doc.name == "5" and again.prefs["map"] and isinstance(again.page, pages.Browser)
+    again.draw()
+
+
+def test_a_worker_says_how_far_it_is_and_what_came_of_it(monkeypatch):
+    monkeypatch.chdir(ROOT)
+    job = jobs.Job("Nonsense", "nonsense").wait()
+    assert not job.ok and job.outcome

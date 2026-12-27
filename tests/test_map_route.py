@@ -221,13 +221,13 @@ def test_a_replay_gives_stops_where_the_run_stood(editor_map):
 def layer(editor_map):
     import pygame
 
-    from tools.worlds.editor_route import RouteLayer
+    from tools.editor.document import Document
+    from tools.editor.route import RouteLayer
 
     pygame.init()
-    tm = Tilemap(None)
-    tm.load(str(editor_map), load_entities=False)
+    doc = Document(MAP_ID, path=str(editor_map))
     saved = []
-    lay = RouteLayer(tm, str(MAP_ID), lambda: saved.append(tm.save(str(editor_map))))
+    lay = RouteLayer(doc, lambda: saved.append(doc.save()))
     lay.toggle_active()
     lay.saved = saved
     return lay
@@ -276,8 +276,8 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     assert "Shift+N" in layer.status
     layer.render(surf, (0, 200), font, (5, 19))
     layer.plan(wait=True)
-    assert layer.saved == [True]
-    assert layer.status.startswith("OK"), layer.status
+    assert layer.saved == [None]
+    assert layer.status.startswith("The route holds"), layer.status
     assert layer.trail and layer.failed_at is None
     plan = route.load_plan(MAP_ID)
     assert plan["waypoints"] == layer.route
@@ -288,7 +288,7 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     # Failing takes every search from every arrival; one arrival is enough to show the report
     monkeypatch.setattr(route, "ARRIVALS", 1)
     layer.plan(wait=True)
-    assert layer.status.startswith("UNREACHED") and layer.failed_at is not None
+    assert "does not get to stop" in layer.status and layer.failed_at is not None
 
 
 def test_after_a_small_change_only_the_way_around_it_is_planned_again(monkeypatch):
@@ -306,3 +306,17 @@ def test_after_a_small_change_only_the_way_around_it_is_planned_again(monkeypatc
     assert kept.count(True) > len(kept) / 2 and False in kept
     joined = {**old, "frame_list": new.res.frames, "waypoints": ml.route}
     assert lint.play_plan(ml, joined)["missed"] is None
+
+
+def test_after_the_start_has_moved_the_route_is_not_planned_from_nothing():
+    ml, old = MapLevel.load(24), route.load_plan(24)
+    tiles = ml.data["map_data"]["tilemap"]
+    key, start = next((k, t) for k, t in tiles.items() if t["type"] == "spawners" and t["variant"] == 0)
+    x, y = start["pos"]
+    del tiles[key]
+    tiles[f"{x + 1};{y}"] = {**start, "pos": [x + 1, y]}
+    ml = MapLevel(24, ml.data)
+    new = plan.plan_map(ml, verbose=False, keep=old)
+    joined = {**old, "spawn": ml.spawn_px, "frame_list": new.res.frames}
+    assert new.res.ok and lint.play_plan(ml, joined)["missed"] is None
+    assert sum(stat.tries[0][0] == "kept" for stat in new.res.stats) > len(ml.route) / 2
