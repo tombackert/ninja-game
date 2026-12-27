@@ -14,7 +14,7 @@ data/images_hd/ruins), its cells listed in `ruins.CELLS`:
 
     desert  sandstone and gold                mars    the steel of an abandoned base
     lagoon  marble, coral and weed            deep    black basalt with glowing signs
-    cave    hewn rock, iron and candles
+    cave    hewn rock, iron and candles       jungle  a temple of the dragon under roots and moss
 
 They stand farther back than the ground: softer in contrast and tinted by the
 air (or water) of their world.
@@ -95,6 +95,15 @@ def look(world: str) -> Look:
             air(rgb("0a3444", "12525a", "1e746c", "38987e", "6cc498"), haze, 0.12),
             rgb("0c5c78", "22b4bc", "a6fff0"),
             14,
+        )
+    if world == "jungle":
+        haze = (150, 196, 150)
+        return Look(
+            air(rgb("22302c", "3a4a3e", "586850", "7c8862", "a6a87c", "d2cea0"), haze, 0.16),
+            air(rgb("3a4434", "646a48", "949058", "c4b878", "eee4ae"), haze, 0.12),
+            air(rgb("0f4640", "1c6e4c", "3a9a52", "7ccc58", "c4ee72"), haze, 0.08),
+            rgb("167864", "58e0a8", "e0ffe0"),
+            13,
         )
     haze = (44, 38, 62)  # cave
     return Look(
@@ -203,6 +212,37 @@ def coral(c: Canvas, x: float, y: float, ramp, size: float, seed: int) -> None:
         c.limb([((x + tip[0]) / 2, (y + tip[1]) / 2), fork], [1.1, 1.0], ramp[1:], contact=0.2)
 
 
+def petals(c: Canvas, x: float, y: float) -> None:
+    """Two small orchids in the moss."""
+    for dx, dy in ((0, 0), (4.5, 1)):
+        for k in range(5):
+            a = k * math.tau / 5 + 0.3
+            at = (x + dx + math.cos(a) * 1.3, y + dy + math.sin(a) * 1.3)
+            c.limb([at, (at[0] + 0.1, at[1])], [1.0, 1.0], rgb("ac3c9c", "e66cc0", "ffb8e4"), contact=0.2, bias=0.2)
+        c.limb([(x + dx, y + dy), (x + dx + 0.1, y + dy)], [0.7, 0.7], GOLD[2:3], contact=0)
+
+
+BARK = rgb("26241f", "47432f", "6c6244", "968659", "beae80")
+
+
+def root(c: Canvas, x: float, top: float, base: float, seed: int, half: float = 7.0) -> None:
+    """A strangler's roots: they let themselves down over the stones, `half` to each side at
+    most, and part on the way."""
+    rng = np.random.default_rng(seed + 70)
+    way = rng.choice((-1, 1))
+    for start, lean, r in ((-1.6, -0.55, 1.5), (1.8, 0.7, 1.2), (0.0, 0.12, 2.1)):
+        line = []
+        for k in range(9):
+            t = k / 8
+            at = start + way * lean * half * t**1.5 + 1.5 * math.sin(k * 1.1 + start * 2 + seed)
+            line.append((x + at, top + (base - top) * t))
+        c.limb(line, [r * (1 - 0.06 * k) for k in range(9)], BARK, contact=0.5)
+        if r > 1.4:
+            k = 4 if r > 2 else 5
+            fork = [line[k], (line[k][0] - way * 2.5, line[k + 1][1] + 1), (line[k][0] - way * 4, line[k + 2][1] + 2)]
+            c.limb(fork, [1.1, 0.9, 0.7], BARK, contact=0.4)
+
+
 def drift(c: Canvas, x0: float, x1: float, peak: float, base: float, high: float, ramp) -> None:
     """Sand blown against a foot, its crest in the light."""
     t = np.where(c.x < peak, (c.x - x0) / max(peak - x0, 1), (x1 - c.x) / max(x1 - peak, 1))
@@ -228,6 +268,15 @@ def dress(c: Canvas, world: str, lk: Look, laid, x0: int, x1: int, base: int, se
             if rng.random() < (0.62 if world != "cave" else 0.4):
                 a = b[0] + rng.uniform(0, 4)
                 moss(c, a, min(b[2] - 1, a + rng.uniform(8, 18)), b[1] + 0.8, lk.growth, seed + i, 9)
+    if world == "jungle":
+        for i, b in enumerate(free):
+            a = b[0] + rng.uniform(-2, 3)
+            moss(c, a, min(b[2] + 1, a + rng.uniform(12, 26)), b[1] + 0.6, lk.growth, seed + i, 15)
+            if i % 2 == 0:
+                petals(c, a + rng.uniform(3, 9), b[1] - 0.6)
+        if free:
+            b = min(free, key=lambda b: (b[1], -b[2] + b[0]))
+            root(c, (b[0] + b[2]) / 2, b[1] + 1, base, seed, min(9.0, (b[2] - b[0]) / 2))
     if world == "lagoon":
         for i in range(2):
             x = x0 + rng.uniform(5, 12) if i else x1 - rng.uniform(5, 12)
@@ -342,6 +391,9 @@ def opening(c: Canvas, world: str, mid: float, half: float, spring: float, base:
     if world in ("desert", "deep"):  # pointed: where two circles overlap
         r, off = half * 1.45 + grow, half * 0.45
         crown = np.maximum(np.hypot(dx - off, dy), np.hypot(dx + off, dy)) <= r
+    elif world == "jungle":  # stones pushed out over each other until they meet
+        step = np.ceil(np.clip(-dy, 0, None) / 7)
+        crown = (np.abs(dx) <= h - step * half * 0.17) & (-dy <= half * 1.25 + grow)
     elif world == "mars":  # a hatch with cut corners
         crown = (np.abs(dx) <= h) & (-dy <= h * 0.8) & (np.abs(dx) * 0.75 - dy <= h * 1.05)
     else:
@@ -357,7 +409,7 @@ def arch(world: str, tiles: int, high: int) -> Callable[[Canvas], None]:
         lk = look(world)
         w, base = tiles * 32, c_height(c)
         mid, half = (w - 1) / 2, w * 0.23 if tiles == 3 else w * 0.21
-        rise = half * (1.4 if world in ("desert", "deep") else 0.8 if world == "mars" else 1.0)
+        rise = half * {"desert": 1.4, "deep": 1.4, "jungle": 1.25, "mars": 0.8}.get(world, 1.0)
         crown = base - high * 2 + 17
         spring = crown + rise
         ring = 8.0
@@ -396,7 +448,7 @@ def arch(world: str, tiles: int, high: int) -> Callable[[Canvas], None]:
             top = crown - ring - 2
             key = [(mid - 5, top), (mid + 5, top), (mid + 3.4, crown + 3), (mid - 3.4, crown + 3)]
             c.shape(key, ramp, 0.72, (0, -0.02), 0.5)
-            if world in ("desert", "deep", "lagoon"):
+            if world in ("desert", "deep", "lagoon", "jungle"):
                 c.limb([(mid, top + 6), (mid + 0.1, top + 6)], [1.8, 1.8], lk.glow, contact=0.4)
         else:
             block(c, mid - 7, crown - 9, mid + 8, crown - 3, lk.stone[:4], 0.3, contact=0.4)
@@ -496,6 +548,55 @@ def idol(c: Canvas, lk: Look, w: int, base: int) -> None:
     moss(c, 14, 30, base - 8, lk.growth, 6, 5)
 
 
+def guardian(c: Canvas, lk: Look, w: int, base: int) -> None:
+    """The dragon that keeps the temple, in a disc of stone: horns, a broad snout, eyes of jade."""
+    mid, high = 47.5, base - 47.0
+    block(c, 8, base - 9, w - 8, base, lk.stone, 0.42)
+    block(c, 14, base - 16, w - 14, base - 8, lk.stone, 0.52, contact=0.4)
+    dx, dy = c.x - mid, c.y - high
+    r, a = np.hypot(dx, dy), np.arctan2(dy, dx)
+    lit = -(0.42 * dx * -1 + 0.9 * dy) / np.maximum(r, 1)
+    chipped = 38 - np.clip(4 * np.sin(a * 2.0 + 0.4) - 2.6, 0, 9) * 2.5
+    disc = (r < chipped) & (c.y < base - 15)
+    c.put(disc, 0.44 + 0.12 * lit, lk.stone, 0.5)
+    c.put(disc & (r > 34), 0.6 + 0.16 * lit, lk.trim)
+    ray = np.abs(np.mod(a / math.tau * 20, 1) - 0.5)  # its rays
+    c.put(disc & (r > 27) & (r < 33) & (ray < 0.2), 0.62 + 0.12 * lit, lk.trim)
+    c.put(disc & ((np.abs(r - 34) < 0.7) | (np.abs(r - 26.4) < 0.7)), np.full(c.x.shape, 0.1), lk.stone)
+    for s in (-1, 1):
+        horn = [
+            (mid + s * 8, high - 13),
+            (mid + s * 17, high - 21),
+            (mid + s * 25, high - 22),
+            (mid + s * 29, high - 31),
+        ]
+        c.limb(horn, [4.4, 3.8, 2.8, 1.0], lk.trim, contact=0.5)
+        mane = [(mid + s * 14, high + 2), (mid + s * 23, high + 5), (mid + s * 25, high + 14)]
+        c.limb(mane, [4.0, 2.8, 1.0], lk.stone[1:], contact=0.5)
+    skull = (np.abs(dx) / 17) ** 2.6 + (np.abs(dy + 4) / 15) ** 2.6 < 1
+    c.put(skull, 0.56 - dy * 0.008 + dx * 0.004, lk.stone, 0.5)
+    snout = (np.abs(dx) / 12.5) ** 3 + (np.abs(dy - 11) / 10.5) ** 3 < 1
+    c.put(snout, 0.66 - (dy - 11) * 0.016, lk.stone, 0.5)
+    for s in (-1, 1):
+        c.limb([(mid + s * 3, high - 3), (mid + s * 15, high - 9)], [2.6, 2.2], lk.trim, contact=0.5)
+        c.limb([(mid + s * 6, high + 0.6), (mid + s * 12, high - 1.6)], [2.6, 2.2], lk.stone[:1], contact=0)
+        c.limb([(mid + s * 7, high + 0.6), (mid + s * 10.6, high - 0.8)], [1.6, 1.4], lk.glow, contact=0, bias=0.1)
+        c.limb([(mid + s * 5, high + 7), (mid + s * 5.2, high + 7)], [1.5, 1.5], lk.stone[:1], contact=0)
+    jaw = (np.abs(dx) < 11) & (np.abs(dy - 16 + (dx / 9) ** 2) < 2.4)
+    c.put(jaw, np.full(c.x.shape, 0.03), lk.stone)
+    c.put(
+        jaw & (np.abs(np.mod(dx + 2.2, 4.4) - 2.2) < 1.4) & (dy < 17 - (dx / 9) ** 2), np.full(c.x.shape, 0.8), lk.trim
+    )
+    root(c, mid + 29, high - 23, base - 9, 41, 5)
+    root(c, mid - 33, high - 12, base - 9, 43, 4)
+    moss(c, mid - 20, mid + 14, high - 37, lk.growth, 3, 13)
+    moss(c, mid + 20, mid + 34, high - 24, lk.growth, 8, 16)
+    moss(c, 9, 30, base - 9, lk.growth, 6, 6)
+    moss(c, 60, 86, base - 9, lk.growth, 12, 6)
+    petals(c, mid + 5, high - 38)
+    petals(c, 16, base - 17)
+
+
 def tomb(c: Canvas, lk: Look, w: int, base: int) -> None:
     """A door into the rock with an iron ring, candles burning on its steps."""
     laid = courses(c, 5, w - 5, base, lambda x: base - 86 + 12 * abs(x - 48) / 30, lk, 77, 0.42)
@@ -535,7 +636,7 @@ def terrace(c: Canvas, lk: Look, w: int, base: int) -> None:
     moss(c, 8, 24, base - 86, lk.growth, 2, 24)
 
 
-MARKS = {"sky": terrace, "desert": obelisk, "lagoon": colonnade, "deep": idol, "cave": tomb}
+MARKS = {"sky": terrace, "desert": obelisk, "lagoon": colonnade, "deep": idol, "cave": tomb, "jungle": guardian}
 
 
 # --- pillars -------------------------------------------------------------------
@@ -553,7 +654,7 @@ def column(c: Canvas, lk: Look, world: str, mid: float, half: float, top: float,
         else:
             tone += np.where(np.mod(np.floor((c.x - mid) / 2), 2) == 0, -0.07, 0.03)
     c.put(mask, tone, lk.stone)
-    pitch = {"sky": 44, "lagoon": 44, "desert": 36, "deep": 32, "cave": 40}[world]
+    pitch = {"sky": 44, "lagoon": 44, "desert": 36, "deep": 32, "cave": 40, "jungle": 46}[world]
     low = np.mod(np.floor(c.y), pitch)
     if world in ("sky", "lagoon", "cave"):  # joints between its drums
         c.put(mask & (low == 0), tone - 0.3, lk.stone)
@@ -567,6 +668,19 @@ def column(c: Canvas, lk: Look, world: str, mid: float, half: float, top: float,
     if world == "deep":  # rings, and a sign that glows between two of them
         c.put(mask & (low < 5), tone + 0.14 - low * 0.05, lk.trim)
         c.put(mask & (low == 5), tone - 0.3, lk.stone)
+    if world == "jungle":  # carved bands, and a root that winds down it
+        band = mask & (low < 13)
+        c.put(band, tone + 0.04, lk.trim)
+        c.put(band & ((low < 1) | (low == 12)), tone - 0.32, lk.trim)
+        fret = np.mod(c.x - mid + np.where(low < 6, 0, 4), 8)
+        c.put(band & (low > 2) & (low < 10) & (fret < 3), tone - 0.2, lk.trim)
+        c.put(mask & ((low == 29) | (low == 30)), tone - 0.26 + (low == 30) * 0.36, lk.stone)
+        for turn, thick in ((0.0, 2.0), (2.4, 1.3)):
+            swing = np.sin(c.y / 176 * math.tau * 2 + turn)  # it closes after one length of the shaft
+            x = mid + swing * (half + 1)
+            d = np.abs(c.x - x) / thick
+            seen = (d < 1) & (np.cos(c.y / 176 * math.tau * 2 + turn) > -0.35) & (c.y >= top) & (c.y < bottom)
+            c.put(seen, 0.62 + 0.3 * (c.x - x) / thick, BARK, 0.5)
     if world == "cave":  # iron bands with bolts
         band = mask & (low >= 16) & (low < 22)
         c.put(band, tone + 0.05 - (low - 16) * 0.03, lk.trim)
@@ -676,6 +790,9 @@ def head(c: Canvas, lk: Look, world: str, mid: float, half: float, w: int) -> No
             moss(c, 5, 17, 1.5, lk.growth, 8, 15)
         if world == "cave":
             moss(c, w - 18, w - 6, 7.5, lk.growth, 5, 8)
+        if world == "jungle":
+            moss(c, 3, w - 12, 1.5, lk.growth, 8, 17)
+            petals(c, w - 13, 3)
 
 
 def foot(c: Canvas, lk: Look, world: str, mid: float, half: float, w: int, h: int) -> None:
@@ -725,7 +842,7 @@ def draw_sheet(world: str, scale: float) -> Image.Image:
 
 
 SKIES = {"sky": (74, 176, 226), "desert": (128, 184, 230), "mars": (228, 160, 116), "lagoon": (120, 200, 230),
-         "deep": (24, 78, 124), "cave": (40, 32, 48)}  # fmt: skip
+         "deep": (24, 78, 124), "cave": (40, 32, 48), "jungle": (176, 212, 170)}  # fmt: skip
 
 
 def main() -> None:
