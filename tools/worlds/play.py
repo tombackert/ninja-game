@@ -587,7 +587,7 @@ def bot_main(level: int, out: str, video: bool) -> int:
 
     # Precomputed route: state after every update, segment of every frame
     solids = MapLevel.load(level).solids()
-    s = ph.spawn_state(*data["spawn"])
+    s = ph.spawn_state(*data["spawn"], solids)
     pre_states = [s]
     for m, j, d in plan:
         s, _down, _dead = ph.apply_frame(s, m, j, d, solids)

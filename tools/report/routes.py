@@ -72,7 +72,7 @@ def route_data(map_id: int, offset: Tuple[int, int], size: Tuple[int, int]) -> D
     plan = load_plan(map_id)
     frames = plan["frame_list"]
 
-    states = [ph.spawn_state(*plan["spawn"])]
+    states = [ph.spawn_state(*plan["spawn"], solids)]
     for m, j, d in frames:
         states.append(ph.apply_frame(states[-1], m, j, d, solids)[0])
 

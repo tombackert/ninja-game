@@ -754,7 +754,7 @@ def analyse_route(
     from tools.worlds.assess import section_name
     from tools.worlds.route import LEAD_IN
 
-    s = ph.spawn_state(*spawn_px)
+    s = ph.spawn_state(*spawn_px, solids)
     states = [s]
     for m, j, d in plan_frames:
         s, _down, _dead = ph.apply_frame(s, m, j, d, solids)

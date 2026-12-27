@@ -169,7 +169,7 @@ def run_check(
         "summary": res.summary(),
     }
 
-    s = ph.spawn_state(*spawn)
+    s = ph.spawn_state(*spawn, solids)
     states = [s]
     for m, j, d in res.frames:
         s = ph.apply_frame(s, m, j, d, solids)[0]

@@ -138,7 +138,7 @@ def route_states(lv, frames: list) -> list:
 
     solids = lv.solids()
     spawn = (lv.spawn_tile[0] * 16, lv.spawn_tile[1] * 16)
-    return [s for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn), frames, solids)]
+    return [s for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn, solids), frames, solids)]
 
 
 def place(lv, frames: list, segments: list, budget: float = BUDGET) -> list[tuple]:

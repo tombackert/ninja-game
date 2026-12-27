@@ -84,7 +84,11 @@ TRIES = (
     ("field w2", {"weight": 2.0, "max_expand": 120000, **FIXES}),
     ("plain w2", {"weight": 2.0, "max_expand": 120000}),
 )
-TRY_LIMITS = {name: kw["max_expand"] for name, kw in TRIES}
+# In a level with a clock (physics.Terrain.moves) a player waits for the platform before he
+# goes. The search is poor at that, so each try stands still a while longer first (`idle`).
+RIDE_WAITS = tuple(range(0, 481, 20))
+RIDES = tuple((f"after {n}", {"weight": 5.0, "max_expand": 3000, "idle": n, **FIXES}) for n in RIDE_WAITS)
+TRY_LIMITS = {name: kw["max_expand"] for name, kw in RIDES + TRIES}
 IDLE = [(0, False, False)]
 WAIT_STEP, WAIT_MAX = 6, 240  # frames a segment's start is put off by until its flames and saws let it pass
 WAIT_BACK = 4  # segments before it to look for a place to wait
@@ -96,7 +100,7 @@ class _Segment:
 
     def __init__(self, start: tuple, wp: Waypoint, solids, kill_y: float, tries=TRIES):
         self.start, self.wp, self.solids, self.kill_y = start, wp, solids, kill_y
-        self.tries = list(tries)
+        self.tries = [*RIDES, *tries] if getattr(solids, "moves", False) else list(tries)
         self.k = 0  # current try
         self.search: SegmentSearch | None = None
         self.log: list = []  # (name, nodes, found)
@@ -110,8 +114,14 @@ class _Segment:
         try:
             while self.k < len(self.tries):
                 name, kw = self.tries[self.k]
+                idle = kw.get("idle", 0)
                 if self.search is None:
-                    self.search = SegmentSearch(self.start, self.wp, self.solids, kill_y=self.kill_y, **kw)
+                    start = self._rested(idle)
+                    if start is None:  # there is no standing here for so long
+                        self.k += 1
+                        continue
+                    how = {k: v for k, v in kw.items() if k != "idle"}
+                    self.search = SegmentSearch(start, self.wp, self.solids, kill_y=self.kill_y, **how)
                     self.log.append([name, 0, False])
                 res = self.search.next_arrival()
                 self.log[-1][1] = self.search.expanded
@@ -125,10 +135,20 @@ class _Segment:
                 self.seen.add(key)
                 self.log[-1][2] = True
                 self.arrivals += 1
+                res.frames = IDLE * idle + res.frames
                 return res
             return None
         finally:
             self.t += time.time() - t0
+
+    def _rested(self, idle: int) -> tuple | None:
+        """The start after `idle` frames of standing still (None if that is a fall)."""
+        s = self.start
+        for _ in range(idle):
+            s, _down, dead = ph.step(s, 0, self.solids)
+            if dead or s[ph.AIR] > 4:
+                return None
+        return s
 
     def stat(self, arrival: int) -> SegmentStat:
         return SegmentStat(self.wp.label, [tuple(x) for x in self.log], round(self.t, 2), arrival)
@@ -207,11 +227,11 @@ def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids) -> tuple[l
     the way is clear at once or no wait helps."""
     from tools.worlds.hazard_check import check_route
 
-    if not tiles or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
+    if not tiles or solids.moves or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
         return frames, segments, end
     for i in range(len(segments) - 1, max(-1, len(segments) - 2 - WAIT_BACK), -1):
         at = segments[i][1]
-        s = _play(ph.spawn_state(*spawn_px), frames[:at], solids)
+        s = _play(ph.spawn_state(*spawn_px, solids), frames[:at], solids)
         for wait in range(WAIT_STEP, WAIT_MAX + 1, WAIT_STEP):
             s = _play(s, IDLE * WAIT_STEP, solids)
             last = _play(s, frames[at:], solids)
@@ -253,7 +273,7 @@ def plan_route(
     gets there stays, only the rest is searched. `told(done, all)` hears of every stop."""
     known = _known(keep)
     t0 = time.time()
-    s = ph.spawn_state(*spawn_px)
+    s = ph.spawn_state(*spawn_px, solids)
     frames: list = IDLE * LEAD_IN
     for _ in range(LEAD_IN):
         s, _down, _dead = ph.step(s, 0, solids)

@@ -43,7 +43,7 @@ def _route_forbidden_cells(level_id: int, data: dict) -> set[tuple[int, int]]:
     spawn = plan.get("spawn")
     if not spawn:
         return set()
-    st = spawn_state(spawn[0], spawn[1])
+    st = spawn_state(spawn[0], spawn[1], terrain)
     forbidden: set[tuple[int, int]] = set()
     for _i, s, _d, _dead in simulate(st, frames, terrain):
         x0 = int(s[X]) // TS
@@ -67,7 +67,7 @@ def _verify_plan_still_passes(level_id: int, data: dict) -> bool:
     if not frames or not spawn:
         return True
     terrain = terrain_from_map(data.get("map_data", data))
-    st = spawn_state(spawn[0], spawn[1])
+    st = spawn_state(spawn[0], spawn[1], terrain)
     last_dead = False
     for _i, _s, _d, dead in simulate(st, frames, terrain):
         if dead:

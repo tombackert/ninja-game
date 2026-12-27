@@ -47,7 +47,7 @@ from scripts.water import water_from_rows, water_to_rows
 from tools.worlds import roster
 from tools.worlds.lint import STRUCTURE, errors, lint
 from tools.worlds.mapfile import MAPS_DIR, MapLevel, map_path, route_from_json, route_to_json
-from tools.worlds.physics import Terrain, lethal_from_tiles
+from tools.worlds.physics import Terrain, terrain_of
 from tools.worlds.planner import Waypoint
 
 FACINGS = {"up": UP, "down": DOWN, "left": LEFT, "right": RIGHT}
@@ -396,8 +396,12 @@ class Level:
         return path
 
     def solids(self) -> Terrain:
-        spikes = [{"type": k, "variant": v, "pos": [x, y]} for (x, y), (k, v) in self.objects.items() if k == SPIKES]
-        return Terrain(self.solid, dict(self.water_tiles), lethal_from_tiles(spikes))
+        tiles = [
+            {"type": kind, "variant": variant, "pos": [x, y], **self.object_fields.get((x, y), {})}
+            for (x, y), (kind, variant) in self.objects.items()
+        ]
+        tiles += [{"type": self.solid[xy], "pos": list(xy), **fields} for xy, fields in self.fixed.items()]
+        return terrain_of(self.solid, dict(self.water_tiles), tiles)
 
     def stats(self) -> dict:
         xs = [x for x, _ in self.solid]

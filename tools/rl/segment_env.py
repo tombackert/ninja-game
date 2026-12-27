@@ -291,7 +291,7 @@ def plan_start(level: int, start: int) -> tuple[tuple, bool]:
     which matches the game frame for frame."""
     plan, starts = route_starts(level)
     solids = terrain(level)
-    s, down = ph.spawn_state(*plan["spawn"]), True
+    s, down = ph.spawn_state(*plan["spawn"], solids), True
     for m, j, d in plan["frame_list"][: starts[start].frame]:
         s, down, _dead = ph.apply_frame(s, m, j, d, solids)
     return s, down

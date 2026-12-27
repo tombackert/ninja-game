@@ -250,6 +250,7 @@ class FieldGoal:
         return max(d0, f - TS)
 
 
+BEAT = 4  # frames the search takes for the same time in a level with a clock
 ACROSS = 48  # frames at most a jump is held until it reaches the next wall (F6)
 
 
@@ -407,6 +408,12 @@ class SegmentSearch:
         if goal.contains(start, start_down):
             yield SegmentResult(True, [], start, 0)
             return
+        if len(start) > ph.CLOCK:  # platforms and saws move: the same place at another time is another
+            place = key
+
+            def key(s, down):
+                return place(s, down) + (s[ph.CLOCK] // BEAT,)
+
         durs = sorted(durations)
         durs_max = durs[-1]
         durs_len = len(durs)

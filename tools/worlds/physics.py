@@ -12,13 +12,18 @@ so the trajectory depends on the inputs alone.
 The level is a `Terrain`: the set of solid tiles, carrying the level's
 water layer ({(tx, ty): flow}, see scripts/water.py) and its spikes
 ({(tx, ty): [deadly box (x, y, w, h) in px]}, see scripts/hazards.py) along.
-Crumbling blocks and flame jet nozzles are solid tiles here. The model is
-time-blind: a crumbling block never falls and a flame never burns, so a
-route over them is only checked in the real game (tools/worlds/play.py).
+Crumbling blocks and flame jet nozzles are solid tiles here, springs throw the
+player as in the game (`Things`).
 
 State is an immutable tuple so the route planner can hash and branch it:
     (x, y, vx, vy, air_time, jumps, wall_slide, dashing, flip, last_m,
      breath, swim_cooldown, kick_side, kick_y)
+
+A level without anything that moves is time-blind: a crumbling block never falls and a
+flame never burns, so a route over them is checked afterwards (tools/worlds/hazard_check.py).
+With a moving platform or a saw in it (`Terrain.moves`) the state has one number more, the
+level's clock: platforms carry the player, saws and flames kill him at their time. Only the
+crumbling blocks never fall there either. Start such a state with `spawn_state(x, y, solids)`.
 """
 
 from __future__ import annotations
@@ -46,7 +51,21 @@ from scripts.constants import (
     WATER_MAX_SINK,
     WATER_MOVE_SCALE,
 )
-from scripts.hazards import SPIKES, spike_box
+from scripts.hazards import (
+    FLAMEJET,
+    MOVING_PLATFORM,
+    SAWBLADE,
+    SPIKES,
+    SPRING,
+    FlameJet,
+    MovingPlatform,
+    Sawblade,
+    SpringPad,
+    flame_box,
+    flame_cells,
+    spike_box,
+    spring_box,
+)
 from scripts.tilemap import NEIGHBOR_OFFSET, PHYSICS_TILES
 from scripts.wall_kick import kick
 
@@ -54,6 +73,7 @@ TS = 16
 PW, PH = 8, 15  # player hitbox
 
 X, Y, VX, VY, AIR, JUMPS, WALL, DASH, FLIP, LASTM, BREATH, SWIM, KICK_SIDE, KICK_Y = range(14)
+CLOCK = 14  # ticks since the level was loaded; only in the states of a level that moves
 
 _DRY: dict = {}
 
@@ -71,13 +91,61 @@ def _build_lethal_hit(lethal: dict) -> dict:
     return {k: tuple(v) for k, v in tmp.items()}
 
 
+class Deck:
+    """A moving platform: where its top left is at every tick of its period."""
+
+    def __init__(self, plat: MovingPlatform):
+        self.w = plat.w_px
+        self.period = plat.period
+        self.path = [plat.pos_at(t) for t in range(plat.period)]
+        self.x0, self.x1 = plat.min_x, plat.max_x
+        self.y0, self.y1 = plat.min_y, plat.max_y
+
+
+class Things:
+    """What a level has besides rock, water and spikes that moves the player or moves
+    itself: springs, moving platforms, saws, and the flames for a level with a clock."""
+
+    def __init__(self, tiles, is_solid):
+        self.springs: dict = {}  # tile -> [(its box, SpringPad)]
+        self.decks: list = []
+        self.saws: list = []
+        self.jets: list = []  # (FlameJet, its deadly boxes)
+        found = sorted(
+            (t for t in tiles if t["type"] in (SPRING, MOVING_PLATFORM, SAWBLADE, FLAMEJET)),
+            key=lambda t: t["type"] != SPRING,
+        )
+        self.key = repr([sorted((k, str(v)) for k, v in t.items()) for t in found])  # for the caches
+        for t in found:
+            x, y = t["pos"]
+            if t["type"] == SPRING:
+                self.springs.setdefault((int(x), int(y)), []).append(
+                    (spring_box(int(x), int(y), t.get("variant", 0), TS), SpringPad(t, TS))
+                )
+            elif t["type"] == MOVING_PLATFORM:
+                self.decks.append(Deck(MovingPlatform(t, TS)))
+            elif t["type"] == SAWBLADE:
+                self.saws.append(Sawblade(t, TS))
+            else:
+                jet = FlameJet(t, flame_cells(x, y, t.get("variant", 0), is_solid), TS)
+                self.jets.append((jet, [flame_box(c, jet.facing, TS) for c in jet.cells]))
+
+    @property
+    def moves(self) -> bool:
+        return bool(self.decks or self.saws)
+
+
 class Terrain(set):
     """Solid tiles {(tx, ty)} of a level, with its water layer as `.water`, its
-    spikes as `.lethal` and the line a fall ends at as `.kill_y` (Tilemap.kill_line)."""
+    spikes as `.lethal`, its springs, platforms and saws as `.things` and the line a
+    fall ends at as `.kill_y` (Tilemap.kill_line)."""
 
-    def __init__(self, solids=(), water=None, lethal=None):
+    def __init__(self, solids=(), water=None, lethal=None, things=None):
         super().__init__(solids)
         self.water = water or _DRY
+        self.things: Things | None = things or getattr(solids, "things", None)
+        self.springs = (self.things.springs if self.things else None) or None
+        self.moves = bool(self.things and self.things.moves)
         if lethal is None:
             lethal = getattr(solids, "lethal", None)
         self.lethal = lethal or _DRY
@@ -134,7 +202,14 @@ def solids_from_map(tilemap: dict, water_rows=None) -> Terrain:
     from scripts.water import water_from_rows
 
     solids = [(t["pos"][0], t["pos"][1]) for t in tilemap.values() if t["type"] in PHYSICS_TILES]
-    return Terrain(solids, water_from_rows(water_rows or []), lethal_from_tiles(tilemap.values()))
+    return terrain_of(solids, water_from_rows(water_rows or []), tilemap.values())
+
+
+def terrain_of(solids, water: dict, tiles) -> Terrain:
+    """The terrain of `solids` and `water` with what the other `tiles` do to a player."""
+    rock = set(map(tuple, solids))
+    things = Things(tiles, lambda x, y: (x, y) in rock)
+    return Terrain(rock, water, lethal_from_tiles(tiles), things if things.springs or things.moves else None)
 
 
 def touches_lethal(x: float, y: float, lethal: dict) -> bool:
@@ -152,9 +227,11 @@ def terrain_from_map(map_data: dict) -> Terrain:
     return solids_from_map(map_data["tilemap"], map_data.get("water"))
 
 
-def spawn_state(px: float, py: float) -> tuple:
-    """State of a freshly spawned player (Player.__init__ defaults)."""
-    return (px, py, 0, 0, 0, 1, False, 0, False, 0, BREATH_FRAMES, 0, 0, 0)
+def spawn_state(px: float, py: float, solids=None) -> tuple:
+    """State of a freshly spawned player (Player.__init__ defaults), with the clock at 0 if
+    something moves in `solids`."""
+    s = (px, py, 0, 0, 0, 1, False, 0, False, 0, BREATH_FRAMES, 0, 0, 0)
+    return (*s, 0) if getattr(solids, "moves", False) else s
 
 
 def water_at(x: float, y: float, water: dict):
@@ -175,6 +252,9 @@ _NEIGHBOR_OFFSETS = tuple(NEIGHBOR_OFFSET)
 
 def press_jump(s: tuple, solids=_DRY) -> tuple:
     """Player.jump() (no grapple, no moon boots). Returns the new state."""
+    if len(s) > CLOCK:
+        t = press_jump(s[:CLOCK], solids)
+        return s if t == s[:CLOCK] else t + s[CLOCK:]
     x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y = s
     water = solids.water if type(solids) is Terrain else getattr(solids, "water", _DRY)
     if water:
@@ -250,8 +330,102 @@ def press_dash(s: tuple) -> tuple:
     return s[:DASH] + (d,) + s[FLIP:]
 
 
-def step(s: tuple, m: int, solids: set) -> tuple:
-    """One `Player.update(tilemap, (m, 0))`. Returns (state, down, dead)."""
+def _rects_around(x: float, y: float, solids) -> list:
+    """The boxes of the solid tiles round a place (Tilemap.physics_rects_around)."""
+    tx, ty = int(x // TS), int(y // TS)
+    return [((tx + ox) * TS, (ty + oy) * TS) for ox, oy in _NEIGHBOR_OFFSETS if (tx + ox, ty + oy) in solids]
+
+
+def _carried(s: tuple, dx: int, dy: int, solids) -> tuple:
+    """HazardSystem._carry_entity: moved along with a platform, as far as the rock lets."""
+    x, y = s[X], s[Y]
+    if dx:
+        x += dx
+        rx, ry = int(x), int(y)
+        for bx, by in _rects_around(x, y, solids):
+            if rx < bx + TS and bx < rx + PW and ry < by + TS and by < ry + PH:
+                rx = bx - PW if dx > 0 else bx + TS
+                x = float(rx)
+    if dy:
+        y += dy
+        rx, ry = int(x), int(y)
+        for bx, by in _rects_around(x, y, solids):
+            if rx < bx + TS and bx < rx + PW and ry < by + TS and by < ry + PH:
+                ry = by - PH if dy > 0 else by + TS
+                y = float(ry)
+    return (x, y) + s[VX:]
+
+
+NEAR = 24  # px from a platform's track beyond which a frame cannot touch it
+
+
+def _step_moving(s: tuple, m: int, solids) -> tuple:
+    """`step` in a level with a clock: first the platforms move and take along who stands on
+    them (HazardSystem.update), then the player, then a touch of a saw or a flame kills."""
+    t0 = s[CLOCK]
+    t = t0 + 1
+    s = s[:CLOCK]
+    things = solids.things
+    rx, foot = int(s[X]), int(s[Y]) + PH
+    decks = []
+    carried = s[VY] < 0
+    for deck in things.decks:
+        if rx > deck.x1 + NEAR or rx + PW < deck.x0 - NEAR or foot < deck.y0 - NEAR or foot > deck.y1 + NEAR:
+            continue
+        ax, ay = deck.path[t0 % deck.period]
+        bx, by = deck.path[t % deck.period]
+        if not carried and (ax != bx or ay != by) and ax < rx + PW and rx < ax + deck.w and ay - 1 <= foot <= ay + 2:
+            if s[AIR] == 0 or (ay <= foot <= ay + 1 and s[VY] <= 0.5):
+                s = _carried(s, bx - ax, by - ay, solids)
+                carried = True
+        decks.append((bx, bx + deck.w, by, max(ay, by) + 2))
+    s, down, dead = step(s, m, solids, decks)
+    if not dead and (things.saws or things.jets):
+        x0, y0 = int(s[X]), int(s[Y])
+        x1, y1 = x0 + PW, y0 + PH
+        dead = any(saw.hits_box(x0, y0, x1, y1, t) for saw in things.saws) or any(
+            x0 < bx + bw and bx < x1 and y0 < by + bh and by < y1 and jet.burning(t)
+            for jet, boxes in things.jets
+            for bx, by, bw, bh in boxes
+        )
+    return (*s, t), down, dead
+
+
+def _deck_under(x: float, y: float, foot0: int, solids, decks: list) -> int | None:
+    """Where the hitbox stands (its y) if it lands on one of `decks` or stands on it, with its
+    feet at `foot0` before it moved (HazardSystem.landing_platform_top)."""
+    rx, foot = int(x), int(y) + PH
+    tops = [
+        top for left, right, top, reach in decks if left < rx + PW and rx < right and foot0 <= reach and foot >= top
+    ]
+    if not tops:
+        return None
+    ry = min(tops) - PH
+    if ry < y and any(
+        rx < bx + TS and bx < rx + PW and ry < by + TS and by < ry + PH for bx, by in _rects_around(rx, ry, solids)
+    ):
+        return None  # no room between the platform and the rock above
+    return ry
+
+
+def _launched(x: float, y: float, vx: float, vy: float, dashing: int, springs: dict) -> tuple | None:
+    """The speed a spring gives who touches it, or None (HazardSystem.check_springs)."""
+    rx, ry = int(x), int(y)
+    for tx in range(rx // TS, (rx + PW - 1) // TS + 1):
+        for ty in range(ry // TS, (ry + PH - 1) // TS + 1):
+            for (bx, by, bw, bh), pad in springs.get((tx, ty), ()):
+                if rx < bx + bw and bx < rx + PW and ry < by + bh and by < ry + PH:
+                    v = pad.launch(vx, vy, dashing)
+                    if v is not None:
+                        return v
+    return None
+
+
+def step(s: tuple, m: int, solids: set, decks: list | None = None) -> tuple:
+    """One `Player.update(tilemap, (m, 0))`. Returns (state, down, dead). (`decks`: where the
+    platforms are, from `_step_moving`.)"""
+    if len(s) > CLOCK:
+        return _step_moving(s, m, solids)
     x, y, vx, vy, air, jumps, wall, dashing, flip, lastm, breath, swim, kick_side, kick_y = s
     down = up = right = left = False
 
@@ -260,11 +434,13 @@ def step(s: tuple, m: int, solids: set) -> tuple:
         kill_y = solids.kill_y
         lethal_hit = solids._lethal_hit
         around = solids._around
+        springs = solids.springs
     else:
         water = getattr(solids, "water", _DRY)
         kill_y = getattr(solids, "kill_y", None)
         lethal_hit = None
         around = None
+        springs = None
 
     if water:
         cx, ry0 = int(x) + 4, int(y)
@@ -335,6 +511,7 @@ def step(s: tuple, m: int, solids: set) -> tuple:
                         x = rx
 
     # Vertical
+    foot0 = int(y) + PH if decks else 0
     y += fmy
     if fmy != 0:
         rx, ry = int(x), int(y)
@@ -384,6 +561,11 @@ def step(s: tuple, m: int, solids: set) -> tuple:
                             ry15 = ry + 15
                             up = True
                         y = ry
+    if decks and fmy >= 0:
+        on_deck = _deck_under(x, y, foot0, solids, decks)
+        if on_deck is not None:
+            y = on_deck
+            down = True
 
     # Orientation
     if m > 0:
@@ -428,6 +610,13 @@ def step(s: tuple, m: int, solids: set) -> tuple:
             lethal = getattr(solids, "lethal", None)
             if lethal:
                 dead = touches_lethal(x, y, lethal)
+    if springs is not None and not dead:
+        thrown = _launched(x, y, vx, vy, dashing, springs)
+        if thrown is not None:
+            vx, vy = thrown
+            down = up = right = left = False
+            air = 5
+            jumps = kick_side = dashing = 0
     if down:
         air = 0
         jumps = 1

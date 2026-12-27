@@ -133,7 +133,7 @@ def route_from_plan(map_id: int, solids: set, every: int = 45):
     Also returns, per waypoint, the designed route's frames up to it and the
     state there: where re-planning gets stuck, the designed piece stands in."""
     data = load_plan(map_id)
-    s = ph.spawn_state(*data["spawn"])
+    s = ph.spawn_state(*data["spawn"], solids)
     route, fallback = [], []
     last = 0
     for i, (m, j, d) in enumerate(data["frame_list"]):
@@ -164,7 +164,7 @@ def load_route(map_id: int, solids: set, resample: bool = False):
         spawn, route = route_from_replay(map_id)
         source = "human best-time route"
     kill_y = (max(y for _, y in solids) + 4) * 16
-    s = ph.spawn_state(*spawn)
+    s = ph.spawn_state(*spawn, solids)
     frames = [(0, False, False)] * LEAD_IN
     for _ in range(LEAD_IN):
         s, _d, _dead = ph.step(s, 0, solids)
@@ -381,7 +381,7 @@ def _measure(
     map_id, solids, tiles, spawn, frames, source, teleports, sigma, chunk, samples, labels, sections, times, boxes=()
 ):
     kill_y = (max(y for _, y in solids) + 4) * 16
-    states = [ph.spawn_state(*spawn)]
+    states = [ph.spawn_state(*spawn, solids)]
     jumps = walljumps = dashes = 0
     for i, (m, j, d) in enumerate(frames):
         s = teleports.get(i, states[-1])

@@ -57,7 +57,7 @@ def check_route(tiles: dict, spawn_px: tuple, frames: list, solids, margin: int 
         return []
     problems: list[str] = []
     first_stand: dict = {}
-    s = ph.spawn_state(*spawn_px)
+    s = ph.spawn_state(*spawn_px, solids)
     for k, (m, j, d) in enumerate(frames, 1):
         s, down, _dead = ph.apply_frame(s, m, j, d, solids)
         rx, ry = int(s[ph.X]), int(s[ph.Y])

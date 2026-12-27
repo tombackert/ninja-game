@@ -108,6 +108,8 @@ For a small change you never need it: saving keeps what still holds and plans on
 - `P` plans it. If a stop cannot be reached, it turns red and the view goes there.
 - `R` or `Esc` goes back to the tiles.
 
+The planner jumps off springs, waits for moving platforms, rides them and keeps out of saws and flames. It finds the way sooner with a stop on the spring or the platform itself.
+
 ## Levels
 
 ![The campaign, with the picture of every level](media/editor/levels.jpg)

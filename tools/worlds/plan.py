@@ -69,7 +69,7 @@ def plan_map(ml: MapLevel, verbose: bool = True, cache=None, keep: dict | None =
         solids, spawn_px, ml.route, ml.kill_y(), verbose=verbose, cache=cache, tiles=ml.tilemap, keep=keep, told=told
     )
     trail = [spawn_px] + [
-        (s[ph.X], s[ph.Y]) for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn_px), res.frames, solids)
+        (s[ph.X], s[ph.Y]) for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn_px, solids), res.frames, solids)
     ]
     problems: list = []
     if res.ok:
