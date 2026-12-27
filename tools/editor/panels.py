@@ -34,6 +34,7 @@ SKIES = (
     ("background-mars.png", "Mars"),
     ("background-lagoon.png", "Lagoon"),
     ("background-deep.png", "Deep sea"),
+    ("background-jungle.png", "Jungle"),
 )
 MAP_COLORS = {
     "grass": (70, 150, 82),
@@ -42,6 +43,7 @@ MAP_COLORS = {
     "mars": (190, 92, 58),
     "reef": (110, 110, 160),
     "wreck": (130, 96, 70),
+    "jungle": (44, 120, 92),
     "coin": (255, 214, 70),
     "heart": (255, 90, 110),
     "flag": (255, 255, 255),

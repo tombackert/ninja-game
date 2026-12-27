@@ -1,4 +1,4 @@
-"""The land behind the levels: desert, Mars, lagoon, deep sea and caves, and the clouds.
+"""The land behind the levels: desert, Mars, lagoon, deep sea, caves and jungle, and the clouds.
 
 Every world has a background (640x480, its top 640x360 is shown; it does not
 move) and two or three strips, 640 px wide and tileable, that scroll at a share
@@ -10,6 +10,7 @@ Light, haze and clouds come from tools/art_air.py:
     lagoon   karst towers on the horizon; palm islands, huts on stilts, a boat
     deep     reefs, a whale, a drowned temple; a kelp forest and a wreck
     cave     far stalactites and stalagmites; nearer columns, crystals, mushrooms
+    jungle   table mountains with waterfalls, a temple before the sun; giant trees; leaves and orchids
 
 Large calm areas in a few tones that pale with the distance; the detail is in
 the outlines and where light falls. The fine pictures (data/images_hd) have two
@@ -23,8 +24,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import copy
 import math
-from typing import Callable
+from typing import Callable, Iterator
 
 from gen_figures import HIGH, LOW, rgb, write
 import numpy as np
@@ -863,6 +866,345 @@ def cave_near(s: Scene) -> None:
     s.put(s.y >= 236, [mix(tones[1], tones[0], 0.8)])
 
 
+# --- jungle -----------------------------------------------------------------------
+
+
+@contextmanager
+def window(s: Scene, x: float, y: float, rx: float, ry: float) -> Iterator[Scene]:
+    """The part of `s` around (x, y), to paint many small things fast."""
+    rows, columns = s.x.shape
+    y0, y1 = (int(np.clip(v * s.k, 0, rows)) for v in (y - ry, y + ry + 1))
+    cols = np.arange(math.floor((x - rx) * s.k), min(math.ceil((x + rx) * s.k), math.floor((x - rx) * s.k) + columns))
+    at = np.ix_(np.arange(y0, y1), cols % columns)
+    part = copy.copy(s)
+    part.x, part.y, part.rgb, part.on = s.x[at], s.y[at], s.rgb[at], s.on[at]
+    yield part
+    s.rgb[at], s.on[at] = part.rgb, part.on
+
+
+def leaves(s: Scene, x: float, y: float, rx: float, ry: float, tones, seed: int, grain: float = 7) -> None:
+    """A clump of leaves, lit from above on the side of the sun."""
+    with window(s, x, y, rx * 1.25, ry * 1.25) as w:
+        dx, dy = w.dx(x), w.y - y
+        rough = field(w.x, w.y, grain, seed) - 0.5
+        m = np.hypot(dx / rx, dy / ry) + 0.34 * rough < 1
+        w.put(m, tones, 0.42 - 0.44 * dy / ry + 0.16 * dx / rx + 0.62 * rough)
+
+
+def strand(s: Scene, points, r0: float, r1: float, tones, tone: float = 0.0) -> None:
+    """A stroke through `points` (Scene.line, fast)."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    r = max(r0, r1, 1) + 1
+    with window(s, (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs)) / 2 + r,
+                (max(ys) - min(ys)) / 2 + r) as w:  # fmt: skip
+        w.line(points, r0, r1, tones, tone)
+
+
+def trunk(s: Scene, x: float, base: float, top: float, thick: float, bark, seed: int, lean: float = 0.0) -> Callable:
+    """A stem on buttress roots, its bark in long flutes. Returns where its middle is at a height."""
+
+    def middle(y):
+        u = (base - y) / (base - top)
+        return x + lean * u + thick * 0.35 * np.sin(u * 3.1 + seed) - thick * 0.35 * math.sin(seed)
+
+    d = s.dx(0) - middle(s.y)
+    d = (d + W / 2) % W - W / 2
+    t = np.clip((base - s.y) / (base - top), 0, 1)
+    fins = 1 + 0.5 * np.abs(np.sin(d / thick * 2.4))
+    edge = thick * (0.7 + 0.3 * (1 - t)) + thick * 2.4 * np.clip(1 - t / 0.3, 0, 1) ** 2.6 * fins
+    m = (np.abs(d) < edge) & (s.y < base) & (s.y >= top)
+    flute = noise(s.x * 2 + 0.25 * s.y + 40 * t * np.sign(d), 11, seed + 1) - 0.5
+    s.put(m, bark, 0.44 + 0.36 * d / edge + 0.42 * flute)
+    return middle
+
+
+def crown(s: Scene, cx: float, cy: float, wide: float, green, seed: int, arch: float = 0.16) -> None:
+    """A roof of leaves, flat below."""
+    rng = np.random.default_rng(seed)
+    n = max(5, round(wide / 9))
+    order = sorted(range(n), key=lambda k: -abs(k - (n - 1) / 2))
+    for k in order:
+        f = (k - (n - 1) / 2) / ((n - 1) / 2)
+        r = wide * (0.36 - 0.13 * abs(f)) * rng.uniform(0.9, 1.15)
+        leaves(s, cx + f * wide * 0.8, cy + arch * wide * f * f - rng.uniform(0, 3), r, r * 0.55, green, seed + k, 6)
+
+
+def liana(s: Scene, x0: float, y0: float, x1: float, y1: float, sag: float, tones, seed: int) -> None:
+    """A liana hung from one place to another, with leaves on it."""
+    at = [(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 4 * sag * t * (1 - t)) for t in np.linspace(0, 1, 17)]
+    strand(s, at, 0.7, 0.7, tones, 0.1)
+    rng = np.random.default_rng(seed)
+    for x, y in at[1:-1]:
+        if rng.random() < 0.65:
+            strand(s, [(x, y), (x + rng.uniform(-1, 1), y + rng.uniform(2, 8))], 1.1, 0.5, tones, rng.random() * 0.7)
+
+
+def tassel(s: Scene, x: float, y: float, length: float, tones, seed: int) -> None:
+    """A liana that hangs straight down and ends in the air."""
+    rng = np.random.default_rng(seed)
+    pts = [(x + 1.6 * math.sin(t * 4 + seed) * t, y + length * t) for t in np.linspace(0, 1, 9)]
+    strand(s, pts, 0.6, 0.5, tones, 0.1)
+    for i, (px, py) in enumerate(pts[1:]):
+        side = 1 if i % 2 else -1
+        strand(s, [(px, py - 1.5), (px + side * rng.uniform(1.5, 3), py + 1.5)], 1.1, 0.6, tones, 0.3 + 0.1 * i)
+
+
+def canopy(s: Scene, base: float, sway: float, tones, seed: int, size: float = 9) -> None:
+    """The roof of the forest from above: round crowns side by side, down to the strip's foot."""
+
+    def edge(x):
+        return base - sway * noise(x, 160, seed) - sway * 0.4 * noise(x, 64, seed + 1)
+
+    rng = np.random.default_rng(seed)
+    s.put(s.y >= edge(s.x) + size * 0.6, tones[:1])
+    for row in range(2):
+        x = row * size * 0.6
+        while x < W:
+            r = size * rng.uniform(0.75, 1.35)
+            y = float(edge(np.array(x))) + r * 0.55 + rng.uniform(-1, 2) + row * size * 1.3
+            leaves(s, x, y, r * 1.2, r * 0.95, tones[: len(tones) - row], seed + int(x) + 7 * row, max(4.0, size * 0.6))
+            x += r * rng.uniform(0.95, 1.5)
+
+
+def fall(s: Scene, x: float, top: float, foot: float, wide: float, white, mist) -> None:
+    """Water that falls so far that it arrives as mist."""
+    t = np.clip((s.y - top) / (foot - top), 0, 1)
+    d = s.dx(x)
+    m = (np.abs(d) < wide * (0.5 + 0.4 * t) + 0.8 * (noise(s.y * 4, 30, round(x)) - 0.5)) & (s.y >= top) & (s.y < foot)
+    s.put(m, white, 0.62 + 0.9 * (noise(s.x * 6 + s.y * 0.04, 11, round(x) + 1) - 0.5) + 0.2 * t)
+    air.glow(s, x, foot, wide * 4 + 14, mist, 0.85, 1.3, 14)
+
+
+def step_temple(s: Scene, cx: float, top: float, base: float, half: float, tones, green, seed: int) -> None:
+    """Steps of stone up to a small house, before the sun, and the forest that takes them back."""
+    d = s.dx(cx)
+    n = 8
+    for i in range(n):
+        y0, y1 = top + (base - top) * i / n, top + (base - top) * (i + 1) / n
+        w = half * (0.22 + 0.78 * (i + 1) / n)
+        m = (np.abs(d) < w - 0.12 * (s.y - y0)) & (s.y >= y0) & (s.y < y1)
+        panel = np.mod(d + 200, 13) < 1.1
+        s.put(m, tones, np.where(d > w * 0.55, 0.62, np.where(d < -w * 0.55, 0.62, 0.36)))
+        s.put(m & panel & (s.y > y0 + 3) & (s.y < y1 - 2), tones[:1])
+        s.put(m & (s.y < y0 + 1.6), tones[-1:])
+        s.put(m & (s.y >= y1 - 1.4), tones[:1])
+    stair = np.abs(d) < half * 0.12
+    s.put(stair & (s.y >= top) & (s.y < base), tones, np.where(np.mod(s.y - top, 2.6) < 1.2, 0.95, 0.4))
+    for side in (-1, 1):  # the walls beside the stair
+        s.put((np.abs(d - side * half * 0.135) < 1.7) & (s.y >= top) & (s.y < base), tones, 0.7)
+    house = (np.abs(d) < half * 0.19) & (s.y >= top - 14) & (s.y < top)
+    s.put(house, tones, 0.36)
+    s.put((np.abs(d) < half * 0.235) & (s.y >= top - 17) & (s.y < top - 14), tones, 0.8)
+    comb = (np.abs(d) < half * 0.15 * (1 - (top - 17 - s.y) / 30)) & (s.y >= top - 30) & (s.y < top - 17)
+    s.put(comb & ~((np.mod(d + 100, 5) < 2) & (s.y > top - 27) & (s.y < top - 20)), tones, 0.5)  # its open crest
+    s.put((np.abs(d) < 3) & (s.y >= top - 9.5) & (s.y < top), [mix(tones[0], (40, 80, 70), 0.25)])
+    rng = np.random.default_rng(seed)
+    for _ in range(16):
+        i = int(rng.integers(1, n))
+        side = rng.choice((-1, 1))
+        x = cx + side * half * rng.uniform(0.25, (0.22 + 0.78 * (i + 1) / n) - 0.04)
+        y = top + (base - top) * (i + 0.05) / n
+        r = rng.uniform(3, 7)
+        leaves(s, x, y, r, r * 0.6, green, int(rng.integers(999)), 4.5)
+        if rng.random() < 0.7:
+            tassel(s, x + rng.uniform(-2, 2), y + 1, rng.uniform(5, 13), green, int(rng.integers(99)))
+
+
+def sunbeams(s: Scene, x: float, y: float, r: float) -> None:
+    """Light that falls in shafts through the morning mist, out from behind the sun's disc."""
+    dx, dy = s.x - x, s.y - y
+    far, turn = np.hypot(dx, dy), np.arctan2(dy, dx)
+    beam = np.zeros(s.x.shape)
+    rays = (
+        (0.42, 0.1, 0.8), (0.78, 0.07, 0.6), (1.2, 0.13, 0.9), (1.75, 0.09, 0.7), (2.2, 0.12, 0.9),
+        (2.66, 0.07, 0.6), (3.3, 0.1, 0.5), (3.9, 0.08, 0.5), (5.5, 0.09, 0.5), (6.05, 0.1, 0.6),
+    )  # fmt: skip
+    for at, wide, share in rays:
+        off = np.abs(np.angle(np.exp(1j * (turn - at))))
+        beam = np.maximum(beam, share * np.clip((wide - off) / 0.012, 0, 1))
+    fade = np.clip((far - r) / 30, 0, 1) * np.clip(1 - (far - r) / 330, 0, 1)
+    k = np.floor(beam * fade * 6) / 6 * 0.42  # in steps, as the halo is
+    air.blend(s, k > 0, (255, 252, 222), k)
+
+
+def jungle_sky(s: Scene) -> None:
+    air.gradient(
+        s,
+        (
+            (0, one("3a9e9c")),
+            (80, one("72c3ae")),
+            (170, one("bfe2b4")),
+            (260, one("f3f0bd")),
+            (360, one("fff3c8")),
+        ),
+    )
+    light(s, 318, 138, 74, (255, 254, 234), (255, 247, 206), 420, 0.75)
+    sunbeams(s, 318, 138, 74)
+    for x, y, length, thick, share in ((120, 48, 280, 9, 0.3), (540, 30, 240, 8, 0.24), (330, 168, 380, 8, 0.4),
+                                       (40, 150, 260, 9, 0.36), (580, 176, 280, 9, 0.4)):  # fmt: skip
+        air.wisp(s, x, y, length, thick, (255, 255, 236), share, x + y)
+    rng = np.random.default_rng(5)
+    for _ in range(11):  # a flight of birds, far away
+        x, y = 196 + rng.uniform(-40, 40), 84 + rng.uniform(-15, 15)
+        size = rng.uniform(2.4, 3.8)
+        strand(s, [(x - size, y - size * 0.5), (x, y), (x + size, y - size * 0.6)], 0.5, 0.5, [one("5fa595")])
+
+
+def table(s: Scene, cx: float, top: float, half: float, tones, green, seed: int) -> None:
+    """A mountain with a level top and sheer sides."""
+    d = s.dx(cx)
+    lip = top + 7 * noise(s.x, 46, seed, False) + 3 * noise(s.x, 13, seed + 1, False)
+    side = half + 5 * np.floor((s.y - top) / 13) * 0.6 + 9 * (noise(s.y * 4, 60, seed + 2) - 0.5)
+    m = (np.abs(d) < side) & (s.y >= lip)
+    flute = noise(s.x + 0.08 * s.y, 9, seed + 3, False) - 0.5
+    s.put(m, tones, 0.46 - 0.34 * d / side + 0.7 * flute)
+    s.put(m & (s.y < lip + 4 + 7 * noise(s.x, 11, seed + 4)), green, 0.3 + 0.6 * noise(s.x, 7, seed + 5))
+
+
+def jungle_far(s: Scene) -> None:
+    """Tables of rock with their waterfalls, and the temple where the sun stands."""
+    stone = rgb("8fc4ab", "a5d0b1", "bbdcb6", "d3e8bf")
+    green = rgb("7db99d", "92c7a5", "abd5ae", "c8e4b8")
+    mist = one("f0f3c9")
+    table(s, 560, 34, 88, stone, green, 3)
+    table(s, 468, 78, 34, stone, green, 13)
+    table(s, 74, 66, 66, stone, green, 23)
+    white = rgb("cfe9d6", "e4f4e0", "f5fbea", "fffff6")
+    for x, top, wide in ((538, 42, 9), (596, 42, 4), (612, 42, 2), (96, 72, 4), (466, 84, 3)):
+        fall(s, x, top, 172, wide, white, mist)
+    air.haze(s, 70, 184, mist, 0.72)
+    ruin = rgb("7fae93", "95bf9d", "aecfa9", "cde3b7")
+    step_temple(s, 318, 72, 196, 104, ruin, rgb("5f9f83", "78b290", "97c79f"), 9)
+    air.haze(s, 120, 200, mist, 0.55)
+    canopy(s, 178, 16, rgb("84bb9c", "97c8a4", "aed6ae", "cbe5ba"), 21, 7)
+    air.haze(s, 168, 214, mist, 0.55)
+    canopy(s, 202, 16, rgb("6fae90", "84bc9a", "9ccba5", "bddfb3"), 27, 9)
+    air.haze(s, 196, 240, mist, 0.7)
+    s.put(s.y >= 238, [mix(one("6fae90"), mist, 0.7)])
+
+
+def tree_fern(s: Scene, x: float, base: float, high: float, lean: float, bark, green, size: float) -> None:
+    """A slender stem with a wheel of fronds."""
+    pts = [(x + lean * t * t * high, base - high * t) for t in np.linspace(0, 1, 6)]
+    strand(s, pts, 2.0 * size, 1.2 * size, bark, 0.3)
+    tx, ty = pts[-1]
+    for i, a in enumerate((-1.9, 1.9, -1.45, 1.45, -1.0, 1.0, -0.5, 0.5, 0.0)):
+        r = 24 * size * (1 - 0.06 * abs(i - 4))
+        arc = [
+            (tx + math.sin(a) * r * t, ty - math.cos(a) * r * 0.75 * t + 15 * size * t * t)
+            for t in np.linspace(0, 1, 8)
+        ]
+        strand(s, arc, 0.8 * size, 0.5, green, 0.2)
+        for j, (px, py) in enumerate(arc[1:], start=1):  # its leaflets hang from it
+            drop = 5.5 * size * math.sin(math.pi * (0.15 + 0.8 * j / 8))
+            strand(s, [(px, py), (px + 0.5 * math.copysign(1, a) * size, py + drop)], 1.2 * size, 0.5, green,
+                   0.75 if a > 0 else 0.45)  # fmt: skip
+
+
+def jungle_mid(s: Scene) -> None:
+    """Trees so tall that their crowns reach out of the picture, with the light behind them."""
+    bark = rgb("3f7566", "548a74", "6fa184", "93bb98")
+    green = rgb("2c7460", "3d8a6a", "58a276", "80bd86", "b2d998")
+    mist = one("dcecbc")
+    foot = 354
+    # two giants at the sides hold up the roof, smaller trees between leave the light free
+    left = trunk(s, 58, foot, 0, 17, bark, 3, 14)
+    right = trunk(s, 566, foot, 0, 13, bark, 8, -18)
+    slim = trunk(s, 470, foot, 202, 4.5, bark, 5, 12)
+    small = trunk(s, 168, foot, 228, 4, bark, 11, -8)
+    for middle, y0, x1, y1, r in ((left, 202, 132, 160, 4.4), (left, 232, 2, 190, 3.6), (left, 130, 150, 84, 5),
+                                  (right, 194, 498, 154, 3.6), (right, 224, 626, 184, 3.2),
+                                  (right, 122, 474, 74, 4.4)):  # fmt: skip
+        x0 = float(middle(np.array(y0)))
+        strand(s, [(x0, y0), ((x0 + x1) / 2, (y0 + y1) / 2 + 6), (x1, y1)], r, 1.4, bark, 0.45)
+    for cx, cy, wide, seed in ((6, 186, 44, 30), (134, 154, 58, 31), (40, 112, 70, 38), (150, 78, 72, 39),
+                               (62, 40, 112, 32), (500, 150, 48, 33), (630, 180, 40, 34), (604, 112, 56, 40),
+                               (478, 68, 62, 41), (566, 30, 100, 35)):  # fmt: skip
+        crown(s, cx, cy, wide, green, seed)
+    crown(s, float(slim(np.array(202.0))), 202, 40, green, 36)
+    crown(s, float(small(np.array(228.0))), 228, 34, green, 37)
+    for x, y, length, seed in ((98, 170, 74, 1), (152, 168, 44, 2), (120, 166, 30, 3), (24, 204, 50, 4),
+                               (486, 166, 66, 5), (522, 164, 34, 6), (612, 194, 60, 7), (640, 192, 30, 8),
+                               (172, 166, 26, 9), (196, 92, 58, 10), (206, 90, 32, 11), (440, 80, 70, 12),
+                               (428, 78, 36, 13), (80, 128, 26, 14)):  # fmt: skip
+        tassel(s, x, y, length, green[:3], seed)
+    liana(s, 160, 168, 470, 208, 30, green[:3], 1)
+    liana(s, 60, 214, 160, 234, 18, green[:3], 2)
+    liana(s, 190, 88, 452, 78, 24, green[:3], 3)
+    tree_fern(s, 236, foot, 52, 0.18, bark, green, 1.0)
+    tree_fern(s, 404, foot, 40, -0.2, bark, green, 0.85)
+    air.haze(s, 240, 342, mist, 0.7)
+    canopy(s, 332, 22, rgb("2f7a62", "408e6c", "5ca578", "86c18a"), 41, 13)
+    air.haze(s, 324, 380, mist, 0.42)
+    s.put(s.y >= 376, [mix(one("2f7a62"), mist, 0.42)])
+
+
+def blade(s: Scene, x: float, y: float, angle: float, length: float, wide: float, tones, bend: float = 0.5,
+          split: bool = False) -> None:  # fmt: skip
+    """A long leaf with a rib, that hangs over toward its tip; `split`: torn by the wind like a banana's."""
+    way = math.copysign(1, angle)
+    pts = [(x, y)]
+    for i in range(1, 13):
+        a = angle + way * bend * (i / 12) ** 1.6
+        pts.append((pts[-1][0] + math.sin(a) * length / 12, pts[-1][1] - math.cos(a) * length / 12))
+    with window(s, x, y, length + wide, length + wide) as w:
+        best = np.full(w.x.shape, 1e9)
+        t, off = np.zeros(w.x.shape), np.zeros(w.x.shape)
+        for i, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
+            vx, vy = bx - ax, by - ay
+            px, py = w.dx(ax), w.y - ay
+            u = np.clip((px * vx + py * vy) / (vx * vx + vy * vy + 1e-9), 0, 1)
+            d = np.hypot(px - vx * u, py - vy * u)
+            near = d < best
+            best = np.where(near, d, best)
+            t = np.where(near, (i + u) / 12, t)
+            off = np.where(near, px * vy - py * vx, off)
+        edge = wide * np.sin(np.pi * np.clip(0.08 + 0.92 * t, 0, 1)) ** 0.75
+        m = (best <= edge) & (t > 0.02)
+        if split:
+            m &= ~((np.mod(t * 9 + 0.12 * best, 1) < 0.16) & (best > edge * 0.4) & (t > 0.2))
+        vein = np.mod(t * 14 - 0.22 * best, 1) < 0.2
+        sunny = off * way < 0
+        w.put(m, tones, np.where(sunny, 0.72, 0.4) - 0.12 * vein + 0.12 * t)
+        w.put(m & (best < 0.6), tones[-1:])
+
+
+def jungle_near(s: Scene) -> None:
+    """The edge of the forest in the shade: big leaves of many kinds, a few in flower."""
+    green = rgb("0f4a44", "155b4a", "1f7253", "33905e", "5cb56e")
+    canopy(s, 84, 34, green[:4], 61, 15)
+    foot = lambda x: 92 - 27 * float(noise(np.array(float(x)), 160, 61))  # noqa: E731
+    rng = np.random.default_rng(66)
+    for x, size in ((40, 58), (322, 50), (520, 62)):  # bananas
+        for a in (-1.15, 1.1, -0.62, 0.66, -0.16, 0.24):
+            blade(
+                s,
+                x,
+                foot(x) + 14,
+                a + rng.uniform(-0.1, 0.1),
+                size * rng.uniform(0.85, 1.08),
+                size * 0.12,
+                green,
+                0.8,
+                True,
+            )
+    for x, size in ((128, 1.05), (420, 0.95), (604, 0.9)):
+        tree_fern(s, x, foot(x) + 16, 34 * size, 0.15 if x < 300 else -0.15, green[:2], green, size)
+    for x, size in ((214, 40), (264, 30), (470, 34)):  # arums with leaves like hearts
+        for a in (-0.95, 0.9, -0.35, 0.4):
+            blade(s, x, foot(x) + 10, a, size * rng.uniform(0.7, 1.0), size * 0.22, green, 1.1)
+    canopy(s, 128, 20, green[:2], 71, 18)
+    for x, y, r in ((190, 66, 2.6), (197, 71, 2.0), (182, 73, 2.2), (372, 78, 2.4), (380, 74, 2.8), (560, 70, 2.4),
+                    (567, 76, 2.0)):  # fmt: skip
+        for turn in range(5):  # orchids catch the last light
+            a = turn * 2 * math.pi / 5
+            strand(s, [(x, y), (x + math.cos(a) * r * 1.5, y + math.sin(a) * r * 1.2)], r * 0.55, r * 0.3,
+                   rgb("c884b8", "f0b8d8"), 0.9 if turn > 2 else 0.2)  # fmt: skip
+        strand(s, [(x, y), (x + 0.1, y)], 0.8, 0.8, rgb("fff0b0"))
+    air.haze(s, 70, 176, one("6fb58a"), 0.26)
+    s.put(s.y >= 170, [mix(green[0], one("6fb58a"), 0.26)])
+
+
 # --- clouds ----------------------------------------------------------------------
 
 CLOUDS = {  # never quite white: the ninja is
@@ -870,6 +1212,7 @@ CLOUDS = {  # never quite white: the ninja is
     "clouds-desert": rgb("a8c0d8", "cad2da", "e4e0d6", "f4eee0"),
     "clouds-mars": rgb("cd8a66", "dc9f76", "e9b88c", "f4d0a6"),
     "clouds-lagoon": rgb("86cee6", "acdfec", "d0f0f4", "eafafa"),
+    "clouds-jungle": rgb("90c8ac", "b6dcb2", "dcedbe", "f4f6d4"),
 }
 SHAPES = (  # (w, h, the outline, what stands before it: x, y above the foot, radius of each ball)
     (66, 28,
@@ -907,9 +1250,11 @@ STRIPS: dict[str, list[tuple[int, Draw]]] = {
     "lagoon": [(44, lagoon_water), (96, lagoon_far), (96, lagoon_near)],
     "deep": [(240, deep_far), (220, deep_near)],
     "cave": [(140, cave_far_top), (200, cave_far_floor), (240, cave_near)],
+    "jungle": [(244, jungle_far), (382, jungle_mid), (176, jungle_near)],
 }
 SKIES: dict[str, Draw] = {
     "desert": desert_sky, "mars": mars_sky, "lagoon": lagoon_sky, "deep": deep_sky, "cave": cave_wall,
+    "jungle": jungle_sky,
 }  # fmt: skip
 
 

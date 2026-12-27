@@ -366,6 +366,7 @@ def schedule_menu_preload(
         "desert": ("sand", "stone", "decor"),
         "mars": ("mars", "stone", "decor"),
         "sea": ("reef", "wreck", "water/surface", "decor"),
+        "jungle": ("jungle", "stone", "decor"),
     }
     ordered_tiles: List[str] = []
     for t in (
@@ -383,6 +384,7 @@ def schedule_menu_preload(
         "mars",
         "reef",
         "wreck",
+        "jungle",
         "water/surface",
     ):
         if t not in ordered_tiles:

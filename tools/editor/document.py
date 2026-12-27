@@ -51,6 +51,7 @@ GROUND_OF_SKY = {
     "background-mars.png": "mars",
     "background-lagoon.png": "reef",
     "background-deep.png": "reef",
+    "background-jungle.png": "jungle",
 }
 
 Cell = tuple  # (x, y) in tiles

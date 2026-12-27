@@ -104,6 +104,16 @@ CATALOG: Dict[str, Tuple[Feature, ...]] = {
         Feature("pebbles", 2, 1, 2, 3, True),
         Feature("shell", 1, 1, 2, 2, True),
     ),
+    "jungle": (
+        Feature("idol", 3, 3, 2, 4),
+        Feature("roots", 3, 3, 2, 3),
+        Feature("roots", 4, 2, 2, 3),
+        Feature("crystals", 2, 3, 3, 2),
+        Feature("ammonite", 2, 2, 3, 1),
+        Feature("niche", 3, 2, 3, 2),
+        Feature("rootlet", 2, 1, 2, 3, True),
+        Feature("shard", 1, 1, 2, 1, True),
+    ),
 }
 CATALOG_H = 3  # height (tiles) of an atlas row: the tallest feature
 VARIANTS = 2  # drawings of each feature: one atlas row each

@@ -1,6 +1,6 @@
 """The ground of every world, drawn at two pixel densities for scripts/ground.py:
-earth (`grass`), `stone`, sandstone (`sand`), basalt (`mars`), limestone (`reef`)
-and the planks of sunken ships (`wreck`).
+earth (`grass`), `stone`, sandstone (`sand`), basalt (`mars`), limestone (`reef`),
+the planks of sunken ships (`wreck`) and temple walls under moss (`jungle`).
 
 For each tileset two images, in data/images_hd/ground/ (two pixels per game
 pixel) and, shrunk onto the same colors, in data/images/ground/:
@@ -61,6 +61,9 @@ LIMESTONE = rgb("152238", "203249", "2d435b", "3b546b", "4c677c", "638291", "86a
 CRUST = rgb("4c4a5c", "7f7674", "ab9c84", "cdbb93", "e4d4a8", "f3e8c6", "fffbe8")
 ALGAE = rgb("1c4148", "26614f", "3a8458", "63aa62", "9dce7c")
 CORAL = rgb("6b2348", "a83a60", "e05c7c", "ff93a0", "ffc9c4")
+TEMPLE = rgb("16201f", "212d2a", "2e3d35", "405041", "57664c", "75805a", "9a9c6c", "c0bd8a", "e4e0b6")
+CUSHION = rgb("0b2e30", "0f4640", "17634a", "288650", "4dab50", "85cf56", "c4ee72", "f2ffb0")
+BLOSSOM = rgb("6a2470", "b44ab0", "f08cdc", "ffd0f4", "fff6ff")
 WOOD = rgb("22151d", "372226", "4e302a", "664231", "7f573a", "9c7149", "bd925f", "dcb888", "f3dcb4")
 
 rng_t = np.random.Generator
@@ -315,6 +318,78 @@ def limestone_fill(rng: rng_t) -> np.ndarray:
     return img
 
 
+def carving(du: np.ndarray, dv: np.ndarray, size: float, motif: int) -> np.ndarray:
+    """What is cut into a block of the old temple: 1 in the groove, 0 on the face. `du`, `dv`:
+    pixels from the block's middle; `size`: half the room there is."""
+    r, a = np.hypot(du, dv), np.arctan2(dv, du)
+    if motif == 0:  # a spiral, the breath of a dragon
+        turns = r / (size * 0.3) - a / (2 * math.pi)
+        return ((turns - np.floor(turns)) < 0.42) & (r < size * 0.92) & (r > size * 0.1)
+    if motif == 1:  # an eye
+        lid = np.abs(dv) - size * 0.62 * (1 - (du / (size * 1.15)) ** 2)
+        ring = np.abs(r - size * 0.34)
+        return (np.abs(lid) < size * 0.1) & (np.abs(du) < size * 1.15) | (ring < size * 0.09) | (r < size * 0.12)
+    # A sun with eight rays
+    ray = (np.abs(np.sin(a * 4)) < 0.3) & (r > size * 0.56) & (r < size * 0.95)
+    return ray | (np.abs(r - size * 0.4) < size * 0.1)
+
+
+def temple_fill(rng: rng_t) -> np.ndarray:
+    """Quiet masonry of an old temple: courses of fitted blocks half a tone apart. Only here
+    and there a joint opens and moss creeps out of it, and a few blocks are carved."""
+    w, h = FILL_W * S, FILL_H * S
+    ys, xs = np.mgrid[0:h, 0:w].astype(float)
+    # The courses sag a little, and no edge is straight any more
+    ys = ys + (periodic(rng, w, h, 128) - 0.5) * 12 + (periodic(rng, w, h, 8) - 0.5) * 3.2
+    xs = xs + (periodic(rng, w, h, 8) - 0.5) * 3.2
+    edge = np.zeros((h, w))
+    dx, dy, own = np.zeros((h, w)), np.zeros((h, w)), np.zeros((h, w))
+    cut = np.zeros((h, w), bool)
+    show = patches(rng, w, h, 76, 0.34)
+    motif = 0
+    y = 0.0
+    courses = 10
+    tall = rng.random(courses) * 0.7 + 0.65
+    tall *= h / tall.sum()
+    for high in tall:
+        x = start = rng.random() * w
+        while x < start + w - 1:
+            wide = 34 + rng.random() * 46
+            wide = start + w - x if start + w - x - wide < 30 else wide
+            cu = (xs - x - wide / 2 + w / 2) % w - w / 2
+            cv = (ys - y - high / 2 + h / 2) % h - h / 2
+            qx, qy = wide / 2 - np.abs(cu), high / 2 - np.abs(cv)
+            corner = np.hypot(np.clip(6 - qx, 0, None), np.clip(6 - qy, 0, None))
+            near = np.where((qx < 6) & (qy < 6), 6 - corner, np.minimum(qx, qy))
+            block = (qx >= 0) & (qy >= 0)
+            edge = np.where(block, near, edge)
+            dx = np.where(block, np.where(qx < qy, np.sign(cu), 0), dx)
+            dy = np.where(block, np.where(qx < qy, 0, np.sign(cv)), dy)
+            own = np.where(block, rng.random(), own)
+            if high > 36 and 42 < wide < 78 and rng.random() < 0.55:
+                cut |= block & carving(cu, cv, min(wide, high) / 2 - 5, motif % 3)
+                motif += 1
+            x += wide
+        y += high
+    rough = periodic(rng, w, h, 6)
+    lit = -(0.45 * dx + 0.89 * dy)
+    tone = 2.35 + broad_tones(rng, w, h, 130) * 1.6 + (own - 0.5) * 0.75
+    tone += lit * np.clip(1 - edge / 6, 0, 1) * 0.4
+    tone += np.where((edge > 1) & (edge < 2.4 + rough), lit * 0.75 * show, 0)
+    tone -= np.where(edge <= 1, 0.35 + 0.75 * show, 0)
+    worn = periodic(rng, w, h, 26) > 0.3  # the carvings have weathered away in places
+    tone -= np.where(cut & worn, 0.75, 0)
+    tone += np.where(np.roll(cut & worn, 1, 0) & ~cut, 0.6, 0)  # light on the lower lip
+    tone -= np.where((rough > 0.88) & (edge > 5) & (show > 0.3), 0.5, 0)
+    tone = np.clip(soften(tone * 2), 1, 8.4)
+    img = paint(tone, between(TEMPLE))
+    damp = periodic(rng, w, h, 70)
+    lit_moss = 0.6 + rough * 2.0 + lit * 0.5
+    grow = (damp > 0.62) & (edge < 0.6 + 15 * (damp - 0.62) * rough * (1.4 - dy))
+    img[grow] = paint(lit_moss, CUSHION)[grow]
+    return img
+
+
 PLANK = 16  # HD pixels a plank is high
 
 
@@ -510,6 +585,60 @@ def overgrow(rng: rng_t, side: np.ndarray, ramp: np.ndarray) -> None:
         rim = r * (1 + 0.25 * np.sin(5 * np.arctan2(dv, xs - cx) + cy))
         d = np.hypot(dv, xs - cx) / rim
         put(side, (d < 1) & (side[..., 3] > 0), paint(2.6 - 1.5 * dv / r, ramp))
+
+
+def moss_top(rng: rng_t, n: int) -> np.ndarray:
+    """A carpet of moss as thick as a cushion, sunlit on top, its fringe hanging down over the
+    temple's stones, with small blossoms in it."""
+    img = layer(n, S)
+    ys, xs = np.mgrid[0:S, 0:n].astype(float)
+    foot = wave(rng, n, 26, 9, 17) + wave(rng, n, 7, -1.5, 1.5)
+    put(img, ys < foot + 5.5, TEMPLE[1])
+    put(img, ys < foot + 3, TEMPLE[0])
+
+    def strands(lo: float, hi: float, base: float, step: float) -> None:
+        x = 0.0
+        while x < n:
+            length = min(S - 2, foot[int(x) % n] * (lo + (hi - lo) * rng.random() ** 2.2))
+            half, bend = 0.8 + rng.random() * 1.0, (rng.random() - 0.5) * 2.4
+            du = (xs - (x + bend * np.sin(ys * 0.21 + x)) + n / 2) % n - n / 2
+            lock = (np.abs(du) <= half * (1.1 - 0.5 * ys / length)) & (ys < length)
+            put(img, lock, paint(base + 1.1 - 1.5 * ys / length - 0.7 * (du < -0.3), CUSHION))
+            x += step * (0.6 + 0.8 * rng.random())
+
+    strands(1.1, 2.3, 2.0, 2.6)
+    strands(1.0, 1.6, 2.7, 2.0)
+    # The cushions: domes that overlap, each lit from above and dark where the next one starts
+    for at, size, base in ((0.66, 6.5, 2.4), (0.34, 7.5, 3.3), (0.02, 8.0, 4.3)):
+        x = rng.random() * 6
+        while x < n + 4:
+            r = size * (0.75 + 0.6 * rng.random())
+            cx, cy = x, foot[int(x) % n] * at + r * 0.42
+            du = (xs - cx + n / 2) % n - n / 2
+            d = np.hypot(du / 1.25, ys - cy) / r
+            fuzz = 0.10 * np.sin(np.arctan2(ys - cy, du) * 11 + x)
+            dome = d < 1 + fuzz
+            grain = 0.55 * (np.sin(xs * 1.9 + ys * 0.8 + x) * np.sin(ys * 2.1 - xs * 0.7) > 0.35)
+            tone = base + 1.0 - 1.5 * (ys - cy) / r - 0.45 * (du < 0) * np.abs(du) / r - 0.7 * (d > 0.84) + grain
+            put(img, dome & (ys < foot + 3), paint(np.clip(tone, 0.4, 6.3), CUSHION))
+            x += r * 1.35
+    crest = wave(rng, n, 9, 1.0, 3.6)
+    put(img, (ys < crest) & (img[..., 3] > 0), CUSHION[6])
+    glint = periodic(rng, n, S, 5)[0] > 0.6
+    put(img, (ys < 1) & glint[None, :] & (img[..., 3] > 0), CUSHION[7])
+    for k in range(n // 42):  # blossoms, in twos and threes
+        cx, cy = (k + rng.random() * 0.8) * 42, 4 + rng.random() * 5
+        for _ in range(int(rng.integers(1, 4))):
+            fx, fy, r = cx + rng.random() * 13, cy + rng.random() * 5, 1.7 + rng.random() * 0.6
+            du = (xs - fx + n / 2) % n - n / 2
+            a = np.arctan2(ys - fy, du)
+            star = np.hypot(du, ys - fy) / (r * (1 + 0.35 * np.cos(5 * a)))
+            put(img, (np.hypot(du, ys - fy - 0.8) < r + 0.8), CUSHION[1])
+            put(img, star < 1, paint(3.0 - 0.9 * (ys - fy) / r, BLOSSOM))
+            put(img, np.hypot(du, ys - fy) < 0.62, rgb("ffd25a")[0])
+    dips = wave(rng, n, 9, 0, 2.1)
+    img[ys < np.floor(dips)] = 0
+    return img
 
 
 def mantle(rng: rng_t, n: int, ramp: np.ndarray, under: np.ndarray, lo: float, hi: float, ripple: float) -> np.ndarray:
@@ -708,12 +837,14 @@ def edges(kind: str, rng: rng_t) -> np.ndarray:
 # --- buried in the ground --------------------------------------------------
 
 ROOT = rgb("24131f", "3b2027", "56312c", "734733", "93643f", "b08552")
+LIANA = rgb("171c1a", "2e3127", "4c4a35", "6e6446", "918160", "b8a882")  # old roots, grey under the moss
 BONE = rgb("2a1a26", "5a4343", "806459", "a58a73", "c4ab8b", "ddcba6")
 CRYSTAL = rgb("16233f", "1d4a6b", "2580a0", "43b7c8", "8fe6e2", "e6fffa")
 SHELL = rgb("20223a", "464a63", "686a7c", "8d8b92", "b3aca6", "d6cdbd")
 EMBER = rgb("4a1220", "8c2a26", "cf5530", "f58a48", "ffc27c", "fff0cc")
 FOSSIL = {"sand": BONE, "mars": rgb("2b1220", "5a2730", "85403a", "ac5f48", "cc8460", "e8ae84")}
-GEMS = {"stone": CRYSTAL, "mars": EMBER}
+JADE = rgb("0c3038", "12584e", "1f8a66", "4cc284", "a4f0ac", "f0ffe0")
+GEMS = {"stone": CRYSTAL, "mars": EMBER, "jungle": JADE}
 
 
 class Find:
@@ -794,6 +925,8 @@ def boulder(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
 
 
 def roots(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    bark = LIANA if kind == "jungle" else ROOT
+
     def grow(x: float, y: float, dx: float, dy: float, r: float) -> None:
         bend = (rng.random() - 0.5) * 20
         x1 = min(max(x + dx, 8), f.w - 8)
@@ -805,7 +938,7 @@ def roots(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
             for i, way in ((3, -1), (5, 1)):
                 bx, by, _ = pts[i]
                 grow(bx, by, way * (9 + rng.random() * 12), (f.h - by) * (0.35 + 0.3 * rng.random()), r * 0.5)
-        f.tube(pts, ROOT, 2.9 if r > 2.2 else 2.4)
+        f.tube(pts, bark, 2.9 if r > 2.2 else 2.4)
 
     n = 2 if f.w < 4 * S else 3
     for i in range(n):
@@ -814,9 +947,10 @@ def roots(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
 
 
 def rootlet(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    bark = LIANA if kind == "jungle" else ROOT
     main = curve((7, 14), (f.w - 8, 17), 4, 2.6, 0.9)
-    f.tube(curve(main[4][:2], (main[6][0], 25), 2, 1.3, 0.8), ROOT, 2.3)
-    f.tube(main, ROOT, 2.9)
+    f.tube(curve(main[4][:2], (main[6][0], 25), 2, 1.3, 0.8), bark, 2.3)
+    f.tube(main, bark, 2.9)
 
 
 def skeleton(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
@@ -1009,6 +1143,38 @@ def shell(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
     f.lay((np.abs(dx) < 4.5) & (np.abs(dy) < 1.6), 3.8 - dy * 0.5, SHELL)
 
 
+def idol(f: Find, rng: rng_t, kind: str, flip: bool) -> None:
+    """The stone face of a guardian, a dragon's: horns, heavy brows, a broad nose, teeth."""
+    ramp = GROUND[kind].ramp
+    cx, cy = f.w / 2, f.h / 2 + 3
+    x, y = np.abs(f.xs - cx), f.ys - cy  # both halves alike
+    worn = periodic(rng, f.w, f.h, 7)
+    head = (x / 33) ** 3.4 + (np.abs(y) / 32) ** 3.4 < 1 - 0.12 * (y > 14) * (x / 33)
+    tone = 3.7 - 0.9 * (y / 32) - 0.8 * (x / 34) ** 2 - 0.7 * (worn > 0.72)
+    f.lay(head, tone, ramp)
+    for side in (-1, 1):  # horns that curl out over the head
+        horn = [(cx + side * 16, cy - 25, 6.0), (cx + side * 27, cy - 31, 4.8), (cx + side * 33, cy - 37, 3.4)]
+        f.tube(horn + [(cx + side * 34, cy - 44, 1.4)], ramp, 4.4)
+        f.tube(curve((cx + side * 5, cy - 9), (cx + side * 28, cy - 14), side * -5, 4.6, 2.8), ramp, 5.2)  # brow
+        f.lay(np.hypot(f.xs - cx - side * 15, (f.ys - cy + 3) * 1.15) < 7.5, np.full(f.xs.shape, 0.4), ramp)
+        lit = 5.4 - (f.ys - cy + 3) * 0.32
+        f.lay(np.hypot(f.xs - cx - side * 15, f.ys - cy + 2) < 4.4, lit, ramp, seam=False)
+        put(f.img, np.hypot(f.xs - cx - side * 14, f.ys - cy + 1) < 1.6, ramp[0])
+        f.tube(curve((cx + side * 9, cy + 9), (cx + side * 27, cy + 14), side * -4, 2.0, 1.2), ramp, 4.8)  # cheek
+    f.tube([(cx, cy - 8, 3.0), (cx, cy + 4, 5.0), (cx, cy + 9, 6.0)], ramp, 5.0)  # nose
+    for side in (-1, 1):
+        put(f.img, np.hypot(f.xs - cx - side * 3.4, f.ys - cy - 10) < 1.5, ramp[0])
+    mouth = (x < 21) & (np.abs(y - 20 + (x / 11) ** 2) < 4.8)
+    f.lay(mouth, np.full(f.xs.shape, 0.5), ramp)
+    tooth = mouth & (np.abs((x + 3.5) % 7 - 3.5) < 2.6) & (y - 20 + (x / 11) ** 2 < 2.8 - 4.4 * (np.abs(x - 14) > 3))
+    put(f.img, tooth, paint(5.6 - 0.35 * (y - 18), ramp))
+    # Moss on the brow and down one cheek
+    damp = periodic(rng, f.w, f.h, 13)
+    away = y + (12 - 26 * ((f.xs > cx) == flip)) * (x / 34)
+    grown = (f.img[..., 3] > 0) & (damp > 0.62 + (away + 26) / 44)
+    put(f.img, grown, paint(3.9 - (y + 30) * 0.05 + 1.4 * (worn - 0.5), CUSHION))
+
+
 def tiles(fill: np.ndarray, over: np.ndarray) -> list[np.ndarray]:
     """The nine autotile pictures, by variant number: which sides of each are open."""
     open_sides = ("TL", "T", "TR", "R", "BR", "B", "BL", "L", "")
@@ -1029,7 +1195,7 @@ def tiles(fill: np.ndarray, over: np.ndarray) -> list[np.ndarray]:
 FINDS = {
     fn.__name__: fn
     for fn in (boulder, roots, rootlet, skeleton, ammonite, crystals, shard, pebbles, niche)
-    + (bone, geode, coral, wall, shell)
+    + (bone, geode, coral, wall, shell, idol)
 }
 
 
@@ -1089,6 +1255,7 @@ GROUND = {
     "sand": Look(7, SANDSTONE, bedded_fill, sand_top, (3.0, 7.5), 4.7),
     "mars": Look(11, BASALT, basalt_fill, dust_top, (3.4, 8.0), 5.1),
     "reef": Look(13, LIMESTONE, limestone_fill, crust_top, (3.0, 7.0), 4.5, growth=ALGAE),
+    "jungle": Look(19, TEMPLE, temple_fill, moss_top, (4.0, 8.5), 4.6, growth=CUSHION),
     "wreck": Look(17, WOOD, plank_fill, deck_top, None, 4.0, growth=ALGAE),
 }
 
