@@ -93,7 +93,7 @@ def build() -> Level:
     lv.crumble(30, 22)
     lv.rect(LEFT + 1, 22, 16, 23)  # west rim
     lv.wp(13, 21, 16, 21, ground=True, label="west rim")
-    lv.enemy(7, 21)
+    lv.enemy(10, 21, "jumper")
     lv.coins(5, 19, 14, 3)
     lv.flag(3, 21)
     lv.wp(3, 21, label="flag")

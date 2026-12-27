@@ -254,6 +254,7 @@ def build() -> Level:
     lv.wp(x + 7, rim - 3, label="flag")
     shift(lv, 0, 16)  # keep every row on the positive side
     # Tide-pool rim, terrace & grotto guards
-    for ex, ey in ((69, 69), (183, 45), (227, 40), (274, 42), (288, 18), (336, 7)):
+    for ex, ey in ((69, 69), (183, 45), (227, 40), (288, 18), (336, 7)):
         lv.enemy(ex, ey)
+    lv.enemy(237, 39, "jumper")
     return lv

@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Safe at every flag:** Nothing attacks you at a checkpoint or at the flag of a level anymore, just as at the start: enemies stay away from it, and their shots end before they reach you. No enemy waits right beside one, so 23 of them in 21 levels have a new place or are gone.
+- **Enemies attack only when you can see them:** Each enemy now has an oval reach around it, ten tiles to either side at most, where some reached almost seventeen before. Nobody shoots or throws from outside the picture anymore, not even in the "Closer" view, and a throwing star that misses ends soon after instead of falling on across half the level.
 - **Always in landscape on phones and tablets:** Held upright, your phone now shows the game lying on its side in full size, instead of a small picture with empty space above and below. Turn the phone and play, even with its rotation lock on.
 - **The music stays off your iPhone's lock screen:** 3.7.4 was meant to do that, but where the phone had kept the page of an older version, the music still played the old way. Now it no longer depends on the page. The silent switch mutes the game, too.
 - **The browser version is all of one version again:** After an update a phone could start the new game in the old page it had kept, so half of the update was missing. The game now notices an old page and loads the new one by itself, once after an update. Your progress stays.

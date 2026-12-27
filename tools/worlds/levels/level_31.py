@@ -202,10 +202,10 @@ def build() -> Level:
         (93, 27),
         (125, 38),
         (138, 27),
-        (158, 27),
         (180, 38),
         (209, 27),
     )
     for ex, ey in guards:
         lv.enemy(ex, ey)
+    lv.enemy(163, 27, "turret")
     return lv

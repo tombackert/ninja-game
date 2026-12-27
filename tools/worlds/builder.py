@@ -34,6 +34,7 @@ from scripts.hazards import (
     UP,
 )
 from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
+from scripts.safe_start import beside
 from scripts.tilemap import AUTOTILE_SIDES, autotile_variant
 from scripts.water import water_leaks, water_to_rows
 from tools.worlds import roster
@@ -265,7 +266,8 @@ class Level:
     def _check_hazards(self):
         """Spikes need a solid tile behind their base, a flame jet air in front
         of its nozzle, and no enemy may spawn in a jet's flame (it would burn on
-        the first beat): a later carve or rect can break what was placed."""
+        the first beat) or beside the banner or the flag (scripts/safe_start.py):
+        a later carve or rect can break what was placed."""
         # (UP, DOWN, ... are the water flows here, FACINGS holds the hazard facings)
         offsets = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
         steps = {FACINGS[k]: v for k, v in offsets.items()}
@@ -287,10 +289,15 @@ class Level:
                     break
                 if self.objects.get(c, ("",))[0] == "spawners" and self.objects[c][1] != 0:
                     bad.append(f"enemy at {c} spawns in the flame of the jet at {(x, y)}")
+        goals = [(t["pos"][0] // 16, t["pos"][1] // 16 + 1) for t in self.offgrid if t["type"] == "checkpoint"]
+        goals += [tile for tile, (kind, _variant) in self.objects.items() if kind == "flag"]
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant != 0:
                 if not self.is_solid(x, y + 1):
                     bad.append(f"enemy at {(x, y)} has no solid floor beneath it")
+                for goal in goals:
+                    if beside((x, y), goal):
+                        bad.append(f"enemy at {(x, y)} spawns beside the banner or flag at {goal}")
         if bad:
             raise ValueError(f"level {self.map_id}: " + "; ".join(bad))
 
