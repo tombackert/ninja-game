@@ -349,8 +349,8 @@ def toggle_page_fullscreen() -> None:
 # still there after the game was closed, and plays it with the silent switch on. It shows Web
 # Audio only for a page that sets navigator.audioSession.type to "playback"
 # (https://bugs.webkit.org/show_bug.cgi?id=261554).
-# The game brings this along instead of leaving it to packaging/web.tmpl: a phone can start the
-# new game in the page of an old release (refresh_page), and v3.7.4 played an element there.
+# Not in packaging/web.tmpl, as in v3.7.4: a phone can start the new game in an old page, which
+# has no such player (refresh_page).
 _PAGE_MUSIC = r"""(function initMusic() {
     let ctx = null;
     let volume = null;

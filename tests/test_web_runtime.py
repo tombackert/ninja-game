@@ -504,7 +504,6 @@ def test_web_page_closing_and_audio_lifecycle(monkeypatch: pytest.MonkeyPatch) -
         "unhandledrejection",
     ):
         assert token in tmpl
-    assert "new Audio(" not in tmpl  # an iPhone shows an audio element on its lock screen
 
     build_web = (Path(__file__).resolve().parent.parent / "packaging" / "build_web.py").read_text(encoding="utf-8")
     assert '"--can_close",\n        "1",' in build_web

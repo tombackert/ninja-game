@@ -357,12 +357,7 @@ window.__ninjaVersion = "@VERSION@";
         }
     });
     window.addEventListener("beforeunload", shutdownAudio);
-    window.__ninjaAudio = {
-        suspend: suspendAudio,
-        resume: resumeAudio,
-        shutdown: shutdownAudio,
-        unlock: unlockAudioOnGesture,
-    };
+    window.__ninjaAudio = { unlock: unlockAudioOnGesture };
 })();
 
 // Normalize browser keyboard/focus quirks before pythons.js / SDL2 attach:
