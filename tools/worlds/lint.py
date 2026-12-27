@@ -23,14 +23,14 @@ A new rule is a function with `@rule(...)`; everything else follows.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Callable, Iterable, Iterator
+
+import pygame
 
 from scripts.enemy_kinds import BY_VARIANT
 from scripts.hazards import (
@@ -48,6 +48,7 @@ from scripts.hazards import (
 )
 from scripts.safe_start import beside
 from scripts.water import water_leaks
+from tools import campaign
 from tools.worlds import physics as ph
 from tools.worlds import roster
 from tools.worlds.mapfile import MapLevel
@@ -56,7 +57,6 @@ from tools.worlds.planner import simulate
 ERROR, WARNING = "error", "warning"
 SKIES = os.path.join("data", "images")
 SHRINE = os.path.join("data", "images", "shrine")
-STRINGS = os.path.join("data", "strings.json")
 
 # Where a mounted object holds on, and where a jet fires: (dx, dy) of its facing
 FACE = {UP: (0, -1), DOWN: (0, 1), LEFT: (-1, 0), RIGHT: (1, 0)}
@@ -406,10 +406,28 @@ def _water(ml):
 # --- what the level says and shows -----------------------------------------------
 
 
-@lru_cache(maxsize=1)
-def _texts() -> dict:
-    with open(STRINGS, encoding="utf-8") as f:
-        return json.load(f)["en-US"]
+CARD = {
+    "setting": "story for the level menu",
+    campaign.CARD_LINE: "line of the tale",
+    "gameplay": "word on what the player does there",
+    "targets": "medal times",
+}
+LINE_ROOM = 500  # px of the level card's dark band
+
+
+@rule("card", "its level card tells its story and has medal times")
+def _card(ml):
+    card = campaign.card(ml.map_id) if ml.card is None else ml.card
+    if card is None:
+        return  # a draft
+    for name, what in CARD.items():
+        if not card.get(name):
+            yield f"no {what} yet: write it on the Level tab", None
+    from scripts.ui import UI
+
+    pygame.font.init()
+    if UI.get_font(8).size(card.get(campaign.CARD_LINE, ""))[0] > LINE_ROOM:
+        yield "the line of the tale is too long for the level card", None
 
 
 @rule("hint", "every hint has its text")
@@ -417,8 +435,9 @@ def _hint(ml):
     from scripts import bindings
     from scripts.hints import _TOKEN
 
+    texts = {**campaign.load_strings()[campaign.LANGUAGE], **ml.words}
     for h in ml.data["map_data"].get("hints", ()):
-        text = _texts().get(h["text"])
+        text = texts.get(h["text"])
         if text is None:
             yield f"no text {h['text']!r} in data/strings.json", tuple(h["box"])
             continue

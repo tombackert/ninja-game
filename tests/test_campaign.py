@@ -108,3 +108,49 @@ def test_finishing_a_level_unlocks_the_next_in_campaign_order(small_campaign):
     tracker = ProgressTracker()
     assert tracker.unlock_next(0) == 7
     assert tracker.unlock_next(7) == 1
+
+
+def _story():
+    """Two chapters, one with a last word of its own, and the lines on their level cards."""
+    data = {
+        "chapters": [
+            {"name": "One", "levels": [{"id": n, "name": f"a{n}"} for n in (0, 1, 2)]},
+            {"name": "Two", "levels": [{"id": n, "name": f"b{n}"} for n in (3, 4)]},
+        ]
+    }
+    lines = {"1.1": "zero", "1.2": "one", "1.end": "two", "2.1": "three", "2.2": "four"}
+    return data, {"menu": "Menu", **{f"story.chapter_{k}": v for k, v in lines.items()}, "last": "Last"}
+
+
+def _told(data, texts):
+    return {lvl: texts.get(key) for lvl, key in campaign.line_keys(data, texts).items()}
+
+
+def test_the_levels_keep_their_lines_when_one_comes_in_or_leaves_the_chapter():
+    before, texts = _story()
+    assert _told(before, texts) == {0: "zero", 1: "one", 2: "two", 3: "three", 4: "four"}
+    after, _ = _story()
+    campaign.add(after, 9, "new", "New", after=0)
+    new = campaign.carry_lines(before, after, texts)
+    assert _told(after, new) == {0: "zero", 9: None, 1: "one", 2: "two", 3: "three", 4: "four"}
+    assert list(new)[0] == "menu" and list(new)[-1] == "last" and "story.chapter_1.2" not in new
+    # into another chapter: it takes its line along, and none is left over
+    after, _ = _story()
+    campaign.move(after, 1, before=4)
+    new = campaign.carry_lines(before, after, texts)
+    assert _told(after, new) == {0: "zero", 2: "two", 3: "three", 1: "one", 4: "four"}
+    assert sorted(new.values()) == sorted(texts.values())
+    # within a chapter the story stays in order: the lines belong to the places
+    after, _ = _story()
+    campaign.move(after, 0, after=1)
+    assert campaign.carry_lines(before, after, texts) == texts
+
+
+def test_a_level_comes_with_a_card_and_medal_times():
+    data, texts = _story()
+    assert campaign.card(1, data, texts) == {"id": 1, "name": "a1", "line": "one"}
+    assert campaign.card("a-draft", data, texts) is None
+    assert campaign.medal_times(60) == [60, 90, 125]
+    for seconds in (1, 5, 14, 16, 300):
+        gold, silver, bronze = campaign.medal_times(seconds)
+        assert 0 < gold < silver < bronze

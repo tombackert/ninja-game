@@ -108,7 +108,7 @@ BREAK = {
 }
 
 
-@pytest.mark.parametrize("rule", [r.name for r in L.RULES])
+@pytest.mark.parametrize("rule", [r.name for r in L.RULES if r.name != "card"])
 def test_a_broken_level_is_told_where(planned, rule):
     data, plan = copy.deepcopy(planned[0]), planned[1]
     do, text, at = BREAK[rule]
@@ -117,6 +117,18 @@ def test_a_broken_level_is_told_where(planned, rule):
     assert found and text in found[0].text
     if at is not None:
         assert found[0].at[:2] == at
+
+
+def test_a_level_of_the_campaign_has_all_that_its_card_shows(planned):
+    ml = MapLevel(9100, copy.deepcopy(planned[0]))
+    assert L.lint(ml, rules=("card",)) == []  # a draft has no card
+    ml.card = {"name": "New", "setting": "Clouds", "line": "One line.", "gameplay": "Jumps", "targets": [1, 2, 3]}
+    assert L.lint(ml, rules=("card",)) == []
+    ml.card = {"name": "New", "setting": "Clouds", "line": "One line, " * 30, "gameplay": "Jumps"}
+    assert [f.text.split(":")[0] for f in L.lint(ml, rules=("card",))] == [
+        "no medal times yet",
+        "the line of the tale is too long for the level card",
+    ]
 
 
 def test_a_level_can_waive_a_rule_and_says_why(planned):

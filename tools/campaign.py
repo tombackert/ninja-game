@@ -16,6 +16,9 @@ The rules that keep it robust:
   listed has a map (`check`; tests/test_campaign.py runs it).
 - docs/campaign.md shows the same campaign: its tables are written from the
   file (`docs`, and after every `move` and `add`), never by hand.
+- Every level card tells one line of the story, kept by its place in the chapter
+  (scripts/story.level_line). When a level comes into a chapter or leaves it, the
+  others take their lines along (`carry_lines`).
 
 The level editor changes the campaign through this module, too: a new level, its
 name, story and medal times, its place.
@@ -32,6 +35,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import sys
@@ -40,6 +44,8 @@ from typing import List, Optional
 LEVELS_FILE = os.path.join("data", "levels.json")
 MAPS_DIR = os.path.join("data", "maps")
 DOCS_FILE = os.path.join("docs", "campaign.md")
+STRINGS_FILE = os.path.join("data", "strings.json")
+LANGUAGE = "en-US"
 # What a level's entry holds, in the order it is written
 FIELDS = ("id", "name", "setting", "gameplay", "targets", "solo")
 
@@ -166,6 +172,85 @@ def next_id(data: dict, maps: List[int]) -> int:
     return max(order(data) + maps + [-1]) + 1
 
 
+# --- the level cards ------------------------------------------------------------
+
+CARD_LINE = "line"  # beside the fields of an entry: the line of the story on the card
+MEDALS = (0.96, 1.46, 2.09)  # gold, silver, bronze to the time of the planned run: the campaign's medians
+
+
+def card(map_id, data: dict | None = None, texts: dict | None = None) -> dict | None:
+    """What a level shows of itself: its entry and its line of the story. None: not in the campaign."""
+    data = load() if data is None else data
+    texts = load_strings()[LANGUAGE] if texts is None else texts
+    found = entry(data, map_id) if isinstance(map_id, int) else None
+    return None if found is None else {**found, CARD_LINE: texts.get(line_keys(data, texts)[map_id], "")}
+
+
+def medal_times(seconds: float) -> list:
+    """Medal times for a level whose planned run takes so long, to start from."""
+    step = 5 if seconds > 15 else 1
+    times = [max(1, round(seconds * share / step)) * step for share in MEDALS]
+    return [times[0], max(times[1], times[0] + step), max(times[2], times[1] + step, times[0] + 2 * step)]
+
+
+def load_strings(path: str = STRINGS_FILE) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_strings(strings: dict, path: str = STRINGS_FILE) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(strings, ensure_ascii=False, indent=1) + "\n")
+
+
+def line_keys(data: dict, texts: dict) -> dict:
+    """Which text tells the story on a level's card, by the level's id: the one of its place."""
+    keys = {}
+    for c, chapter in enumerate(data["chapters"], start=1):
+        levels = chapter["levels"]
+        for place, level in enumerate(levels, start=1):
+            key = f"story.chapter_{c}.{place}"
+            if place == len(levels) and (f"story.chapter_{c}.end" in texts or key not in texts):
+                key = f"story.chapter_{c}.end"
+            keys[int(level["id"])] = key
+    return keys
+
+
+def carry_lines(before: dict, after: dict, texts: dict) -> dict:
+    """The texts for the campaign `after` a level came into a chapter or left it: every level
+    keeps its line. A move within a chapter changes nothing: its story stays in order."""
+
+    def ids(data: dict, c: int) -> list:
+        return [int(level["id"]) for level in data["chapters"][c]["levels"]]
+
+    old, new = line_keys(before, texts), line_keys(after, texts)
+    out = dict(texts)
+    for c in range(len(after["chapters"])):
+        if set(ids(before, c)) == set(ids(after, c)):
+            continue
+        start = f"story.chapter_{c + 1}."
+        rows = {new[lvl]: texts[old[lvl]] for lvl in ids(after, c) if texts.get(old.get(lvl, ""))}
+        put, kept = False, {}
+        for key, text in out.items():
+            if not key.startswith(start):
+                kept[key] = text
+            elif not put:
+                kept.update(rows)
+                put = True
+        out = kept if put else {**kept, **rows}
+    return out
+
+
+def rearrange(before: dict, after: dict) -> None:
+    """Write a campaign with a level at a new place: levels, level cards, docs."""
+    strings = load_strings()
+    texts = carry_lines(before, after, strings[LANGUAGE])
+    if texts != strings[LANGUAGE]:
+        save_strings({**strings, LANGUAGE: texts})
+    save(after)
+    write_docs(after)
+
+
 # --- docs/campaign.md --------------------------------------------------------
 
 
@@ -258,14 +343,16 @@ def main(argv: List[str]) -> int:
         print(f"{DOCS_FILE}: " + ("written" if write_docs(data) else "is in step"))
         return 0
     if args.cmd in ("move", "add"):
+        before = copy.deepcopy(data)
         if args.cmd == "move":
             move(data, args.level, args.after, args.before)
         else:
             add(data, args.level, args.name, args.setting, args.after, args.before, args.gameplay)
-        save(data)
-        write_docs(data)
+        rearrange(before, data)
         print(f"data/levels.json: level {args.level} is now at place {order(data).index(args.level) + 1}")
-        print("A new level also needs its preview: python tools/thumbnails.py <id>")
+        if args.cmd == "add":
+            print("A new level also needs its line on the level card and its preview: write the one on the Level tab")
+            print(f"of the editor (python editor.py {args.level}), Cmd R there makes the rest")
     n = 0
     for c, chapter in enumerate(data["chapters"], start=1):
         print(f"Chapter {c}: {chapter['name']}")

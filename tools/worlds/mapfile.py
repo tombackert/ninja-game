@@ -86,6 +86,9 @@ class MapLevel:
             else:
                 self.objects[xy] = (t["type"], t.get("variant", 0))
         self._terrain = None
+        # What the level says of itself where it is not saved yet (the editor), for the lint
+        self.words: dict = {}  # texts beside data/strings.json
+        self.card: dict | None = None  # instead of tools/campaign.card
 
     @classmethod
     def load(cls, map_id, maps_dir: str = MAPS_DIR) -> "MapLevel":
