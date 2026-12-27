@@ -157,7 +157,8 @@ def test_the_level_select_shows_who_walks_ahead(size):
         for row in range(len(lvls.levels)):
             lvls.widget.select(row)
             lvls.render(screen)
+            if size[1] >= 720:  # the whole world at a glance
+                assert [i for i, _ in lvls.widget.hit_rects] == list(range(len(lvls.levels)))
     if size[1] >= 720:
-        assert lvls.widget.visible_rows == LevelsState.VISIBLE_ROWS
         assert {path for path, _ in lvls._figures} == {d.path for d in WON}
         assert lvls._figure(miner, True).get_size() == lvls._figure(miner, False).get_size()

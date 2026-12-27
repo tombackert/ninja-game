@@ -278,7 +278,7 @@ class Bot:
                 self.tap(pygame.K_UP)
             elif self.select_presses >= 3:
                 self.screenshot("01_level_locked")
-                self.finish(False, f"level shows as locked in the menu ({cur.message})")
+                self.finish(False, "level shows as locked in the menu")
                 return
             else:
                 self.select_presses += 1
