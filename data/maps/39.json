@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
+ "about": [
+  "The city in the desert was not the only one the earth swallowed. On the coast a whole town sank into a cave under the sea floor, and the sea came after it. Its houses still stand, roof against the cave's ceiling, and in each attic a little air is trapped. Off the quay into the harbour and in under the ceiling: house to house, a breath in every attic, through the doors and down the streets between them, where the tide runs up one alley and down the next. Through the arcade under the town hall against the ebb, up into the hall's attics, down the alley into the palace, whose great hall still holds its air (the banner stands on its floor). On through the market, where a wrong door leads only down, and into the bell tower, up its flooded shaft to the water's surface inside it, then wall to wall up the belfry and out on to its roof, high over the sea, with the flag."
+ ],
  "ground": {
   "at": [-48, 0],
   "key": {"s": "stone", "r": "reef"},
@@ -89,9 +92,9 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [-6, 30], "variant": 0},
-  {"type": "crumble", "pos": [-5, 30], "variant": 0},
-  {"type": "crumble", "pos": [124, 12], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [-6, 30]},
+  {"type": "crumble", "variant": 0, "pos": [-5, 30]},
+  {"type": "crumble", "variant": 0, "pos": [124, 12]},
   {"type": "spawners", "variant": 0, "pos": [-32, 29]},
   {"type": "coin", "variant": 0, "pos": [-26, 27]},
   {"type": "coin", "variant": 0, "pos": [-23, 27]},
@@ -636,5 +639,33 @@
   {"x0": 127, "y0": 6, "x1": 127, "y1": 6, "ground": true, "label": "belfry rest 2", "guide": false},
   {"x0": 128, "y0": 1, "x1": 130, "y1": 1, "ground": true, "label": "the tower roof", "guide": false},
   {"x0": 131, "y0": 1, "x1": 131, "y1": 1, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-36, 20, 9, 40], "name": "The quay and the harbour"},
+  {"at": [10, 36, 122, 65], "name": "The first houses and their alleys"},
+  {"at": [32, 36, 56, 65], "name": "The arcade under the town hall, against the ebb"},
+  {"at": [57, 36, 92, 65], "name": "Down the alley into the palace"},
+  {"at": [93, 36, 122, 65], "name": "The market: alleys and houses, a wrong door leads only down"},
+  {"at": [121, 0, 132, 65], "name": "The bell tower: up the flooded shaft, wall to wall up the belfry"}
+ ],
+ "notes": [
+  {"at": [-36, 20, 140, 80], "text": "rock: the sea floor over the cave, the cave's floor"},
+  {"at": [-6, 30, -5, 30], "text": "the old quay's edge is breaking away"},
+  {"at": [6, 36, 9, 40], "text": "the street in under the ceiling"},
+  {"at": [10, 36, 122, 65], "text": "the cave"},
+  {"at": [38, 50, 40, 65], "text": "the ebb runs through the arcade"},
+  {"at": [39, 50, 53, 51], "text": "the arches' keystones"},
+  {"at": [34, 36, 45, 53], "text": "two attics reached from below"},
+  {"at": [61, 51, 61, 54], "text": "its gate"},
+  {"at": [62, 36, 91, 49], "text": "the great hall's air"},
+  {"at": [70, 50, 83, 51], "text": "its floor"},
+  {"at": [80, 49, 81, 49], "text": "the hall's fallen iron chandelier"},
+  {"at": [83, 49, 83, 49], "text": "behind it"},
+  {"at": [92, 56, 92, 59], "text": "out into the market"},
+  {"at": [111, 38, 117, 44], "text": "still water under its attic"},
+  {"at": [123, 37, 123, 40], "text": "its door"},
+  {"at": [124, 7, 127, 17], "text": "old masonry, loose"},
+  {"at": [121, 2, 132, 3], "text": "the roof"},
+  {"at": [-22, 29, 101, 65], "text": "Quay, great-hall & sunken-street turret sentries"}
  ]
 }

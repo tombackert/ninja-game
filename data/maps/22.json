@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-lagoon.png"},
+ "about": [
+  "Currents: a kelp sea under rock islands, a long cave channel whose current carries the swimmer east with one air pocket halfway, a geyser that shoots up a shaft on to the plateau, pillars across a dry pit in it, a drain that pulls down into a flooded cave, a short swim against the current to the cave's air pocket, a last geyser and a holed chimney up to the flag."
+ ],
  "ground": {
   "at": [0, 0],
   "key": {"r": "reef"},
@@ -89,8 +92,8 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [134, 23], "variant": 0},
-  {"type": "crumble", "pos": [185, 8], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [134, 23]},
+  {"type": "crumble", "variant": 0, "pos": [185, 8]},
   {"type": "spawners", "variant": 0, "pos": [3, 24]},
   {"type": "spawners", "variant": 2, "pos": [11, 24]},
   {"type": "coin", "variant": 0, "pos": [4, 22]},
@@ -358,5 +361,37 @@
   {"x0": 182, "y0": -1, "x1": 186, "y1": -1, "ground": false, "label": "flag chimney top", "guide": false},
   {"x0": 189, "y0": -1, "x1": 191, "y1": -1, "ground": true, "label": "flag slab", "guide": false},
   {"x0": 195, "y0": -1, "x1": 195, "y1": -1, "ground": false, "label": "flag", "guide": false}
- ]
+ ],
+ "parts": [
+  {"at": [0, 24, 69, 80], "name": "Start cliff and the kelp sea"},
+  {"at": [70, 24, 124, 80], "name": "The channel: a current carries the swimmer east through the rock"},
+  {"at": [121, 22, 160, 80], "name": "Geyser up to the plateau"},
+  {"at": [140, 14, 176, 80], "name": "Drain into the flooded cave"},
+  {"at": [126, -1, 197, 80], "name": "Last geyser up to the flag"}
+ ],
+ "notes": [
+  {"at": [17, 44, 69, 80], "text": "sea floor, 14 rows down"},
+  {"at": [27, 29, 30, 43], "text": "rock island 1"},
+  {"at": [41, 29, 47, 43], "text": "rock island 2"},
+  {"at": [57, 29, 60, 43], "text": "rock island 3"},
+  {"at": [70, 24, 124, 80], "text": "the big island the channel runs through"},
+  {"at": [93, 33, 96, 35], "text": "air pocket in the channel roof"},
+  {"at": [121, 24, 124, 39], "text": "open to the sky: the water spouts out at the top"},
+  {"at": [128, 21, 144, 80], "text": "A dry pit in the plateau, no water to catch a miss"},
+  {"at": [134, 23, 134, 23], "text": "a loose rock on the middle pillar"},
+  {"at": [152, 14, 172, 80], "text": "cliff over the cave, too high to climb: the way is under it"},
+  {"at": [173, 57, 176, 80], "text": "under the last geyser"},
+  {"at": [148, 24, 151, 50], "text": "pool in the plateau, then the drain shaft"},
+  {"at": [140, 51, 172, 56], "text": "the flooded cave"},
+  {"at": [141, 55, 146, 55], "text": "a little side bay"},
+  {"at": [156, 47, 171, 56], "text": "Against the current to the cave's air pocket"},
+  {"at": [168, 47, 171, 50], "text": "air pocket over the cave's far end, walled off from the geyser"},
+  {"at": [173, 51, 176, 56], "text": "its foot: down from the air, under its wall"},
+  {"at": [177, 16, 197, 80], "text": "flag rock"},
+  {"at": [185, 8, 185, 8], "text": "the rest is a loose stone"},
+  {"at": [189, 0, 197, 1], "text": "flag slab, two tiles off the chimney"},
+  {"at": [58, 13, 192, 28], "text": "Dry island, plateau & flag-rock guards"},
+  {"at": [126, 23, 126, 23], "text": "halfway"}
+ ],
+ "preview": {"tick": 640, "why": "under the surface between the rock islands, not on the dry start rock"}
 }

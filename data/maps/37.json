@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
+ "about": [
+  "Off the outer reef two tides meet, and the sea turns in a whirlpool that never stops: eddy under eddy down into the reef, and everything it ever caught circles in it. Wall to wall up a crack from the waterline on to the reef, over the wreckage piled up on its edge and two rifts, into the outer eddy, whose top still runs at the surface (a breath every round). Out of it at the foot of its east side, dashing against the water that flows back in, into the second eddy, which turns the other way under the reef: ride it round and up its east side into the capsized hull stuck in the rock, its air trapped under the keel. Out through the hull's breach over the bay, mast to mast (a miss is a swim back to the bay's west end), and down the funnel into three eddies that mesh like gears: where two touch both run the same way, and only who keeps to the far side there is taken on into the next; air waits over the second junction. Out of the third into the bell, a pocket of air in the reef (the checkpoint banner stands on its ledge). Then the bell's own eddy, its top under the bell's air, the eddy below it and the great eddy round the eye: air only in the eye inside its core, reached through a gap on the way up its west side and left through another into its east side, and out of the eddy at the foot of that side against its outflow. It spits the swimmer into the graveyard of ships, a cave of air where the wrecks it swallowed came to rest: over a capsized boat and the masts, wall to wall between two hulls standing on end, up a crack in the cave's roof and over the reef's rifts to the flag."
+ ],
  "ground": {
   "at": [0, 4],
   "key": {"r": "reef", "w": "wreck"},
@@ -584,5 +587,52 @@
   {"x0": 334, "y0": 19, "x1": 336, "y1": 19, "ground": true, "label": "over rift 0", "guide": false},
   {"x0": 350, "y0": 19, "x1": 352, "y1": 19, "ground": true, "label": "over rift 1", "guide": false},
   {"x0": 356, "y0": 19, "x1": 356, "y1": 19, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-46, 17, 9, 35], "name": "Up the crack from the waterline on to the reef"},
+  {"at": [12, 20, 41, 43], "name": "The outer eddy and the second eddy"},
+  {"at": [30, 11, 47, 25], "name": "The capsized hull"},
+  {"at": [45, 15, 118, 84], "name": "The bay: mast to mast over its water"},
+  {"at": [118, 4, 330, 48], "name": "The triplet eddies: down the funnel, keep east where they mesh"},
+  {"at": [161, 35, 211, 69], "name": "Down the bell's eddy and the one under it into the great eddy round the eye"},
+  {"at": [209, 4, 330, 65], "name": "The graveyard of ships"}
+ ],
+ "notes": [
+  {"at": [-46, 22, 330, 84], "text": "the reef"},
+  {"at": [26, 4, 47, 21], "text": "the reef wall over the second eddy"},
+  {"at": [-44, 32, -41, 34], "text": "a hollow at its foot"},
+  {"at": [-26, 19, -24, 21], "text": "a crate stack"},
+  {"at": [-25, 17, -24, 17], "text": "the top crate has rotted"},
+  {"at": [-21, 22, -16, 28], "text": "a rift in the reef, the sea down in it"},
+  {"at": [-18, 20, -18, 28], "text": "a spar stuck in it"},
+  {"at": [-9, 20, -6, 21], "text": "an upturned boat"},
+  {"at": [-4, 22, 0, 27], "text": "a second rift"},
+  {"at": [4, 20, 5, 21], "text": "crates"},
+  {"at": [6, 21, 7, 21], "text": "broken iron sticking out of the wreckage"},
+  {"at": [9, 18, 9, 21], "text": "a broken mast"},
+  {"at": [12, 20, 23, 21], "text": "the bay over the outer eddy"},
+  {"at": [24, 33, 27, 34], "text": "it flows back in: dash out against it"},
+  {"at": [37, 19, 38, 25], "text": "the shaft up from the second eddy"},
+  {"at": [44, 16, 47, 20], "text": "The breach, out over the bay"},
+  {"at": [49, 22, 49, 28], "text": "the steps back out at its west end"},
+  {"at": [72, 15, 98, 17], "text": "rotten mast tops"},
+  {"at": [119, 19, 121, 26], "text": "the funnel down into the first"},
+  {"at": [122, 4, 330, 21], "text": "the reef wall from here on, too high to climb"},
+  {"at": [150, 33, 161, 39], "text": "Out of the third eddy's east side into the bell"},
+  {"at": [150, 38, 151, 39], "text": "it flows back into the eddy"},
+  {"at": [158, 37, 158, 37], "text": "halfway"},
+  {"at": [173, 48, 176, 49], "text": "out against its outflow"},
+  {"at": [195, 55, 197, 56], "text": "the gap from the west side"},
+  {"at": [204, 55, 206, 56], "text": "and on into the east side"},
+  {"at": [210, 62, 212, 63], "text": "out of the great eddy, against its outflow"},
+  {"at": [218, 52, 265, 65], "text": "A hull on its side to climb out on to, a capsized boat, masts sticking up out of the water"},
+  {"at": [222, 59, 223, 59], "text": "its broken ribs"},
+  {"at": [263, 55, 265, 55], "text": "a yard hanging off the last mast"},
+  {"at": [209, 4, 330, 65], "text": "Two hulls standing on end: wall to wall up between them, on up a crack in the cave's roof"},
+  {"at": [268, 58, 270, 65], "text": "the first hull, broken open"},
+  {"at": [275, 35, 278, 65], "text": "the second hull"},
+  {"at": [274, 49, 274, 49], "text": "a rotten plank to rest on"},
+  {"at": [271, 20, 274, 31], "text": "the crack"},
+  {"at": [282, 17, 310, 25], "text": "Over the reef to the flag: two rifts, a crab, a stranded mast"}
  ]
 }

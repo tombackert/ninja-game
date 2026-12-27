@@ -12,8 +12,8 @@ Which frame, without giving the level away:
 - In that window a frame is taken every STEP ticks and scored by how much
   there is to see (tile edges and decor, colour variety), with the ninja
   alive, well inside the frame and no fade on screen. The best one wins.
-- PICKS overrides the choice per level (a replay tick), for openings where
-  the score picks a dull or misleading frame.
+- A map can name the frame itself, `"preview": {"tick": 640, "why": "..."}`,
+  where the score picks a dull or misleading one.
 
 What drives the ninja, first that exists: the route plan
 (tools/worlds/plans/<id>.json, levels 11-40), the trailer's best run
@@ -34,6 +34,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from scripts import map_format  # noqa: E402
 from tools import trailer as tr  # noqa: E402
 
 VIEW = (320, 180)
@@ -42,13 +43,6 @@ MIN_WINDOW = 600  # ticks: short runs still get ten seconds to pick from
 STEP = 10  # ticks between candidates
 OUT_DIR = os.path.join(ROOT, "data", "thumbnails", "levels")
 SHEET_DIR = os.path.join(ROOT, "out", "thumbnails")
-
-# Hand-picked frames (run tick) where the score picks a dull one.
-PICKS: dict[int, int] = {
-    22: 640,  # Kelp Currents: under the surface between the rock islands, not on the dry start rock
-    26: 1500,  # the fortress with its windows and gate, not the bare rock at the start
-    30: 750,  # The Colossus: the dark steps of his foot; the score's pick looked like The Hourglass
-}
 
 
 def source(level: int) -> tuple[str, "tr.Run | None", int]:
@@ -95,7 +89,7 @@ def render_level(studio, level: int, sheet: bool = False) -> str:
     pg = studio.pg
     label, run, total = source(level)
     window = max(MIN_WINDOW, int(total * SPOILER_SHARE)) if run else 60
-    pick = PICKS.get(level)
+    pick = map_format.load(f"data/maps/{level}.json")["map_data"].get("preview", {}).get("tick")
     if pick is not None:
         window = pick + 1
 

@@ -13,7 +13,7 @@ import pytest  # noqa: E402
 
 from scripts import map_format  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
-from tools.worlds import build, draft, route  # noqa: E402
+from tools.worlds import draft, plan, route  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
 from tools.worlds.mapfile import MapLevel, route_from_json, route_to_json  # noqa: E402
 from tools.worlds.planner import Waypoint  # noqa: E402
@@ -115,7 +115,7 @@ def test_the_plan_from_the_map_file_is_the_plan_from_the_level(tmp_path):
 
 @pytest.fixture
 def editor_map(tmp_path, monkeypatch):
-    """A map with no level script, as the editor leaves it, in a scratch data/maps."""
+    """A map without a route, as the editor leaves it, in a scratch data/maps."""
     monkeypatch.chdir(tmp_path)
     maps = tmp_path / "data" / "maps"
     maps.mkdir(parents=True)
@@ -149,29 +149,28 @@ def test_the_draft_runs_over_the_checkpoints_to_the_flag(editor_map):
     assert [w.label for w in MapLevel.load(MAP_ID).route] == ["checkpoint", "flag"]
 
 
-def test_an_editor_map_is_planned_from_its_file_and_left_as_it_is(editor_map):
-    assert build.process_level(MAP_ID, _args()) == 1  # no route yet
+def test_a_map_is_planned_from_its_file_and_left_as_it_is(editor_map):
+    assert plan.plan_level(MAP_ID, _args()) == 1  # no route yet
     draft.main(["draft", str(MAP_ID)])
     before = editor_map.read_bytes()
-    assert MAP_ID in build.routed_maps()
-    assert build.process_level(MAP_ID, _args()) == 0
-    assert editor_map.read_bytes() == before  # planning never rewrites an editor map
-    plan = route.load_plan(MAP_ID)
-    assert plan["waypoints"] == MapLevel.load(MAP_ID).route
-    assert plan["frames"] > route.LEAD_IN
+    assert MAP_ID in plan.routed_maps()
+    assert plan.plan_level(MAP_ID, _args()) == 0
+    assert editor_map.read_bytes() == before  # planning never rewrites the map
+    saved = route.load_plan(MAP_ID)
+    assert saved["waypoints"] == MapLevel.load(MAP_ID).route
+    assert saved["frames"] > route.LEAD_IN
 
 
-def test_hearts_go_into_an_editor_map_only_when_asked(editor_map, monkeypatch):
+def test_hearts_go_into_a_map_only_when_asked(editor_map, monkeypatch):
     from tools.worlds import hearts
 
     draft.main(["draft", str(MAP_ID)])
-    monkeypatch.setattr(build, "HEART_LEVELS", (MAP_ID,))  # listed, but an editor map still needs --hearts
     place = hearts.place
     monkeypatch.setattr(hearts, "place", lambda lv, f, s: place(lv, f, s, budget=1e-9))  # wherever one fits
     before = editor_map.read_bytes()
-    assert build.process_level(MAP_ID, _args()) == 0
+    assert plan.plan_level(MAP_ID, _args()) == 0
     assert editor_map.read_bytes() == before
-    assert build.process_level(MAP_ID, _args(hearts=True)) == 0
+    assert plan.plan_level(MAP_ID, _args(hearts=True)) == 0
     assert MapLevel.load(MAP_ID).hearts()
     assert map_format.dumps(_read(editor_map)) == editor_map.read_text()  # written as the editor does
 

@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-lagoon.png"},
+ "about": [
+  "Low tide on the headland: the sea has drawn back and left its water in pools all over the rock, and the crabs have come out on the rims. Off the beach over the gully, ten wide, where the surf still runs in (a jump and a dash; a miss is a climb back out of the surf), over the flats and their pools, boulder to boulder through the rock garden (a miss is a swim back to its start), along the comb, a row of knife-edge ridges standing out of a deep channel (a miss is a swim back to the comb's start), and wall to wall up between a sea needle and the terrace's face, with one rest ledge. Up the terrace steps, pools whose rims the waves have undercut so that only a leap from the right spot clears the lip, and down the last, deep pool into the sea cave under the cliff, where the ebb runs back out against the swimmer. It comes up in the grotto at the foot of the cleft: the checkpoint banner stands on its ledge. Up the cleft, a crack in the cliff climbed wall to wall with two rest ledges, over the high pools, down a hole into the blowhole's cave and up the blowhole on to the upper terrace, across the sea stacks standing in the upper lagoon (a miss falls in and the way out is back at its start), and up the crown's pools to the cairn with the flag."
+ ],
  "ground": {
   "at": [-16, -6],
   "key": {"a": "sand", "r": "reef"},
@@ -536,5 +539,42 @@
   {"x0": 443, "y0": -3, "x1": 448, "y1": -3, "ground": true, "label": "crown pool 4 rim", "guide": false},
   {"x0": 449, "y0": -5, "x1": 451, "y1": -5, "ground": true, "label": "crown", "guide": false},
   {"x0": 456, "y0": -5, "x1": 456, "y1": -5, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-7, 44, 25, 72], "name": "The beach"},
+  {"at": [25, 53, 75, 72], "name": "The gully: ten wide, the surf still runs in"},
+  {"at": [36, 53, 71, 72], "name": "The flats: three pools, the first crabs"},
+  {"at": [72, 49, 97, 72], "name": "The rock garden: boulders standing in a shallow pool"},
+  {"at": [98, 46, 172, 72], "name": "The comb: knife-edge ridges out of a deep channel"},
+  {"at": [166, 30, 176, 72], "name": "The needle: wall to wall up between a sea needle and the terrace's face"},
+  {"at": [177, 23, 240, 72], "name": "The terrace steps: undercut pools"},
+  {"at": [241, 1, 305, 72], "name": "The deep pool and the sea cave: the ebb runs out against the swimmer"},
+  {"at": [272, 3, 280, 26], "name": "The cleft: a crack up the cliff, wall to wall"},
+  {"at": [282, -9, 358, 72], "name": "The high pools, then down the blowhole's cave and up the blowhole"},
+  {"at": [343, -14, 442, 72], "name": "The upper lagoon and its sea stacks"},
+  {"at": [407, -22, 457, 72], "name": "The crown: its pools up to the cairn"}
+ ],
+ "notes": [
+  {"at": [-7, 46, -4, 72], "text": "a sea stack off the beach"},
+  {"at": [-3, 58, 10, 65], "text": "the sea, out at low tide"},
+  {"at": [25, 53, 25, 53], "text": "raised rims"},
+  {"at": [27, 55, 35, 61], "text": "the surf"},
+  {"at": [26, 55, 26, 61], "text": "a step back out of it"},
+  {"at": [42, 55, 58, 58], "text": "into the last pool the planner finds its own way"},
+  {"at": [95, 53, 97, 57], "text": "the bank at its east end"},
+  {"at": [94, 51, 94, 51], "text": "a loose stone on the last boulder"},
+  {"at": [171, 39, 171, 39], "text": "the surf has worn the rest thin"},
+  {"at": [244, 4, 305, 72], "text": "the cliff"},
+  {"at": [242, 4, 243, 6], "text": "its brow, hanging over the deep pool"},
+  {"at": [242, 1, 266, 3], "text": "its crown, weathered"},
+  {"at": [249, 33, 259, 36], "text": "the ebb"},
+  {"at": [263, 24, 275, 32], "text": "Up into the grotto inside the cliff, at the foot of the cleft"},
+  {"at": [263, 30, 265, 32], "text": "the rise from the cave"},
+  {"at": [274, 26, 274, 26], "text": "halfway"},
+  {"at": [331, 8, 340, 11], "text": "the cave"},
+  {"at": [348, -6, 349, -1], "text": "the step back out"},
+  {"at": [372, -11, 391, -9], "text": "loose tops: a miss is a swim back"},
+  {"at": [449, -20, 457, 72], "text": "the crown"},
+  {"at": [453, -21, 454, -21], "text": "the cairn"}
  ]
 }

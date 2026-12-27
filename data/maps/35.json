@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "On the shore of a sea that dried up a billion years ago stands a tower built by someone who was here before us: a lighthouse for ships nobody has seen. Its lamp still holds a crystal as big as a house. Over the dry canal and in through its gate; up the hall, through the hatch by a crack-riddled wall; west through the machine room over the holes in its floor; east under the hanging cables and out of a window on to the balcony (the banner). The storey above is sealed, so the climb goes outside, wall to wall between the tower and its antenna mast, and back in through a window into the gallery of lenses. Up into the storey whose floor fell in, from floe to floe, under the great crystal of the lamp and out through the roof hatch on to the top of the tower, up the cupola to the flag."
+ ],
  "ground": {
   "at": [-48, 56],
   "key": {"s": "stone", "m": "mars", "r": "reef"},
@@ -135,11 +138,11 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [51, 155], "variant": 0, "period": 120, "on": 40, "phase": 8},
-  {"type": "crumble", "pos": [-20, 169], "variant": 0},
-  {"type": "crumble", "pos": [-19, 169], "variant": 0},
-  {"type": "crumble", "pos": [64, 164], "variant": 0},
-  {"type": "crumble", "pos": [57, 94], "variant": 0},
+  {"type": "flamejet", "variant": 0, "pos": [51, 155], "period": 120, "on": 40, "phase": 8},
+  {"type": "crumble", "variant": 0, "pos": [-20, 169]},
+  {"type": "crumble", "variant": 0, "pos": [-19, 169]},
+  {"type": "crumble", "variant": 0, "pos": [64, 164]},
+  {"type": "crumble", "variant": 0, "pos": [57, 94]},
   {"type": "spawners", "variant": 0, "pos": [-40, 169]},
   {"type": "coin", "variant": 0, "pos": [-34, 167]},
   {"type": "coin", "variant": 0, "pos": [-32, 167]},
@@ -249,5 +252,39 @@
   {"x0": 53, "y0": 60, "x1": 54, "y1": 60, "ground": true, "label": "cupola 1", "guide": false},
   {"x0": 55, "y0": 58, "x1": 56, "y1": 58, "ground": true, "label": "cupola 2", "guide": false},
   {"x0": 55, "y0": 58, "x1": 55, "y1": 58, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [39, 65, 67, 169], "name": "The tower"},
+  {"at": [-24, 165, 41, 182], "name": "The dry canal before the tower"},
+  {"at": [46, 154, 65, 169], "name": "Storey 1: the hall, the crack-riddled wall"},
+  {"at": [42, 139, 56, 156], "name": "Storey 2: the machine room, holes in its floor"},
+  {"at": [49, 127, 70, 141], "name": "Storey 3: under the hanging cables, out on to the balcony"},
+  {"at": [62, 94, 72, 169], "name": "Outside: between the tower and the antenna mast"},
+  {"at": [42, 94, 59, 109], "name": "Storey 5: the gallery of lenses"},
+  {"at": [50, 79, 64, 96], "name": "Storey 6: the floor fell in; from floe to floe"},
+  {"at": [42, 64, 57, 77], "name": "Storey 7: the lamp room"},
+  {"at": [51, 56, 61, 64], "name": "The roof and the cupola"}
+ ],
+ "notes": [
+  {"at": [42, 67, 64, 169], "text": "hollow storeys (storey 4 is sealed)"},
+  {"at": [39, 65, 67, 163], "text": "cornices"},
+  {"at": [40, 71, 40, 163], "text": "slit windows"},
+  {"at": [-24, 170, -14, 182], "text": "the canal"},
+  {"at": [-20, 169, -19, 182], "text": "a pier of the old bridge"},
+  {"at": [-20, 169, -19, 169], "text": "its top is loose"},
+  {"at": [-8, 167, 27, 169], "text": "fallen blocks"},
+  {"at": [40, 165, 41, 169], "text": "the gate"},
+  {"at": [64, 164, 64, 164], "text": "the crack runs through the lower rest"},
+  {"at": [50, 150, 51, 150], "text": "a cog wheel's axle"},
+  {"at": [51, 155, 51, 155], "text": "the machines still vent"},
+  {"at": [65, 136, 66, 139], "text": "the window"},
+  {"at": [67, 140, 70, 141], "text": "the balcony"},
+  {"at": [68, 139, 68, 139], "text": "halfway"},
+  {"at": [70, 94, 72, 95], "text": "its beacon"},
+  {"at": [65, 106, 66, 109], "text": "the window back in"},
+  {"at": [57, 94, 57, 94], "text": "it breaks off"},
+  {"at": [49, 67, 57, 72], "text": "the great crystal, hanging from the roof"},
+  {"at": [56, 56, 56, 58], "text": "the spire"},
+  {"at": [-31, 79, 86, 169], "text": "Approach, gate, outer court & tower-storey guards"}
  ]
 }

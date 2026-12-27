@@ -204,7 +204,7 @@ class RouteLayer:
         self.status = f"planning {len(ml.route)} waypoints ..."
 
         def job():
-            from tools.worlds.build import plan_map
+            from tools.worlds.plan import plan_map
 
             try:
                 self._outcome = (ml, plan_map(ml, verbose=False))

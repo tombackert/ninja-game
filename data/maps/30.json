@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "At the end of the caravan road a king sits on his throne, carved out of a mountain, and looks west over the sand he once ruled. The way to his crown leads over him. Across his forecourt and the cleft before his feet, over his toes on to the foot, and in under the scepter's foot into the gap between the scepter and his shin: wall to wall up to the knee, which hangs out over the gap, so the climb has to cross to the scepter's side to squeeze up past it. On the knee the banner. Along the thigh, over his fingers on to the fist, under the scepter where he holds it loosely, and up the long gap between the scepter and his upper arm to the shoulder. Then in under the lappet of his headdress, up between it and his cheek to where the crown's band has broken away, through the break and up the crown's spikes to the flag on the highest of them."
+ ],
  "ground": {
   "at": [-64, 23],
   "key": {"s": "stone", "a": "sand"},
@@ -146,11 +149,11 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [-22, 145], "variant": 0},
-  {"type": "crumble", "pos": [-21, 145], "variant": 0},
-  {"type": "crumble", "pos": [26, 126], "variant": 0},
-  {"type": "crumble", "pos": [54, 75], "variant": 0},
-  {"type": "crumble", "pos": [66, 48], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [-22, 145]},
+  {"type": "crumble", "variant": 0, "pos": [-21, 145]},
+  {"type": "crumble", "variant": 0, "pos": [26, 126]},
+  {"type": "crumble", "variant": 0, "pos": [54, 75]},
+  {"type": "crumble", "variant": 0, "pos": [66, 48]},
   {"type": "spawners", "variant": 0, "pos": [-60, 149]},
   {"type": "coin", "variant": 0, "pos": [-47, 145]},
   {"type": "coin", "variant": 0, "pos": [-39, 143]},
@@ -238,5 +241,44 @@
   {"x0": 78, "y0": 24, "x1": 79, "y1": 24, "ground": true, "label": "spike 1", "guide": false},
   {"x0": 82, "y0": 22, "x1": 83, "y1": 22, "ground": true, "label": "spike 2", "guide": false},
   {"x0": 82, "y0": 22, "x1": 82, "y1": 22, "ground": false, "label": "flag", "guide": false}
- ]
+ ],
+ "parts": [
+  {"at": [-64, 144, 120, 160], "name": "The forecourt"},
+  {"at": [13, 144, 36, 160], "name": "The cleft, the toes, the foot"},
+  {"at": [20, 90, 35, 143], "name": "The shin, the scepter's foot and the knee"},
+  {"at": [34, 25, 92, 150], "name": "The thigh, the fingers, the fist"},
+  {"at": [51, 61, 92, 97], "name": "The arm: up between the scepter and the upper arm"},
+  {"at": [62, 22, 94, 149], "name": "The head: up between the lappet and the cheek, through the broken crown"}
+ ],
+ "notes": [
+  {"at": [-48, 145, -10, 149], "text": "toppled statues and broken walls"},
+  {"at": [-22, 145, -21, 145], "text": "the top of the broken wall is loose"},
+  {"at": [-36, 150, -33, 160], "text": "a crack in the court"},
+  {"at": [27, 106, 33, 143], "text": "the shin"},
+  {"at": [21, 92, 21, 140], "text": "the scepter, its foot on the king's foot (a gap under it)"},
+  {"at": [20, 90, 22, 91], "text": "its head"},
+  {"at": [26, 126, 26, 126], "text": "weathered: some rests break off"},
+  {"at": [25, 98, 35, 105], "text": "the knee, out over the gap"},
+  {"at": [27, 97, 27, 97], "text": "halfway"},
+  {"at": [34, 98, 92, 150], "text": "thigh, seat and throne"},
+  {"at": [34, 109, 45, 143], "text": "the shadow under the thigh, behind the calf"},
+  {"at": [34, 120, 35, 143], "text": "the calf"},
+  {"at": [40, 96, 41, 97], "text": "fingers"},
+  {"at": [44, 92, 50, 97], "text": "the fist"},
+  {"at": [49, 30, 50, 88], "text": "the scepter he holds (loosely: a gap over the fist)"},
+  {"at": [47, 26, 52, 29], "text": "its crest"},
+  {"at": [51, 93, 62, 97], "text": "the forearm on the thigh"},
+  {"at": [55, 63, 59, 92], "text": "the upper arm"},
+  {"at": [55, 62, 92, 97], "text": "shoulder and chest"},
+  {"at": [70, 34, 86, 61], "text": "the head"},
+  {"at": [72, 42, 73, 43], "text": "an eye"},
+  {"at": [69, 45, 69, 48], "text": "the nose"},
+  {"at": [64, 34, 65, 58], "text": "the lappet of the headdress"},
+  {"at": [62, 30, 88, 33], "text": "the crown's band"},
+  {"at": [66, 30, 69, 33], "text": "broken away"},
+  {"at": [62, 27, 63, 29], "text": "the front spike"},
+  {"at": [86, 34, 94, 149], "text": "the throne's back"},
+  {"at": [-51, 29, 71, 149], "text": "Forecourt, foot, fist, forearm, shoulder & crown guards"}
+ ],
+ "preview": {"tick": 750, "why": "the dark steps of his foot; the score's pick looked like The Hourglass"}
 }

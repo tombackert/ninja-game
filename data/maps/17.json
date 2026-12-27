@@ -1,5 +1,8 @@
 {
  "format": 3,
+ "about": [
+  "A crate bridge over the moat into the gate, a low gatehouse gallery over bottomless murder holes (dash them), a holed chimney up the outer wall, the battlement walk with pits and merlons, a zigzag shaft inside the west tower and a long sky bridge of single crates to the floating keep with the flag."
+ ],
  "ground": {
   "at": [0, 2],
   "key": {"g": "grass", "s": "stone"},
@@ -82,12 +85,12 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [27, 69], "variant": 0},
-  {"type": "flamejet", "pos": [55, 63], "variant": 1, "period": 120, "on": 40, "phase": 0},
-  {"type": "flamejet", "pos": [85, 63], "variant": 1, "period": 120, "on": 40, "phase": 79},
-  {"type": "flamejet", "pos": [40, 17], "variant": 3, "period": 150, "on": 30, "phase": 0},
-  {"type": "crumble", "pos": [70, 5], "variant": 0},
-  {"type": "crumble", "pos": [95, 7], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [27, 69]},
+  {"type": "flamejet", "variant": 1, "pos": [55, 63], "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 1, "pos": [85, 63], "period": 120, "on": 40, "phase": 79},
+  {"type": "flamejet", "variant": 3, "pos": [40, 17], "period": 150, "on": 30, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [70, 5]},
+  {"type": "crumble", "variant": 0, "pos": [95, 7]},
   {"type": "spawners", "variant": 0, "pos": [3, 69]},
   {"type": "spawners", "variant": 2, "pos": [9, 69]},
   {"type": "coin", "variant": 0, "pos": [4, 67]},
@@ -219,5 +222,30 @@
   {"x0": 104, "y0": 6, "x1": 104, "y1": 6, "ground": true, "label": "sky crate 104", "guide": false},
   {"x0": 113, "y0": 9, "x1": 115, "y1": 9, "ground": true, "label": "keep", "guide": false},
   {"x0": 125, "y0": 9, "x1": 125, "y1": 9, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 66, 37, 75], "name": "Start island and the crate bridge to the gate"},
+  {"at": [40, 30, 115, 76], "name": "Castle body: floor slab, outer wall with gate, inner block"},
+  {"at": [48, 63, 103, 76], "name": "Gatehouse gallery (3 tall) over bottomless murder holes"},
+  {"at": [107, 30, 111, 66], "name": "East balcony and a holed chimney up the outer wall"},
+  {"at": [53, 28, 103, 35], "name": "Battlement walk (row 30) heading west: pits and merlons"},
+  {"at": [34, 1, 47, 29], "name": "West tower: zigzag shaft to the top"},
+  {"at": [46, 2, 126, 29], "name": "Sky bridge of single crates to the floating keep"}
+ ],
+ "notes": [
+  {"at": [27, 69, 27, 69], "text": "a rotten crate in the moat"},
+  {"at": [40, 31, 43, 66], "text": "west wall"},
+  {"at": [40, 64, 43, 66], "text": "gate"},
+  {"at": [44, 30, 103, 63], "text": "inner block; its top is the battlement walk"},
+  {"at": [55, 63, 103, 66], "text": "murder holes in the gallery's ceiling pour fire down to the floor"},
+  {"at": [56, 30, 94, 35], "text": "6 deep pits, climb out if you fall in"},
+  {"at": [61, 28, 98, 29], "text": "merlon right after each pit"},
+  {"at": [56, 35, 82, 35], "text": "spiked pits"},
+  {"at": [44, 27, 47, 29], "text": "door from the battlements"},
+  {"at": [41, 2, 43, 4], "text": "out on to the roof"},
+  {"at": [40, 17, 40, 17], "text": "a trap vent across the third piece"},
+  {"at": [70, 5, 95, 7], "text": "two crates have rotted through"},
+  {"at": [120, 9, 120, 9], "text": "not where the sky bridge lands"},
+  {"at": [46, 29, 46, 29], "text": "halfway"}
  ]
 }

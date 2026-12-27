@@ -2,12 +2,11 @@
 
 The intended route is part of the map: `map_data.route`, a list of waypoints
 with the fields of tools.worlds.planner.Waypoint (x0, y0, x1, y1 in tiles,
-inclusive; ground, label, guide). A built level (tools/worlds/levels) writes it
-from its `lv.wp(...)` calls (builder.Level.to_json), an editor map gets a first
-draft from tools/worlds/draft.py. Either way the planner reads the map, not the
-code that made it:
+inclusive; ground, label, guide). It is drawn in the editor's route mode (a
+first draft comes from tools/worlds/draft.py). The planner reads the map file,
+the one source of a level:
 
-    level script or editor -> data/maps/<id>.json (tiles + route) -> planner -> plans/<id>.json
+    editor (or builder.Level) -> data/maps/<id>.json (tiles + route) -> planner -> plans/<id>.json
 
 `MapLevel` holds a loaded map with what the planner and the hearts
 (tools/worlds/hearts.py) read of it: terrain, spawn, route, and the objects
@@ -61,7 +60,7 @@ def kill_y(solids) -> float:
 class MapLevel:
     """A loaded map: its JSON (`data`) and the planner's view of it.
 
-    For the hearts it offers what they read of a builder.Level: `solid`
+    For the hearts, the lint and the checks it offers what they read of a builder.Level: `solid`
     ((x, y) -> type of the physics tiles), `objects` ((x, y) -> (type,
     variant) of the other grid tiles), `fixed` ((x, y) -> the tile's own
     fields of crumbling blocks and flame jets), `route`, `spawn_tile`,
@@ -136,6 +135,23 @@ class MapLevel:
 
     def kill_y(self) -> float:
         return kill_y(self.solids())
+
+    @property
+    def obstacles(self) -> list[dict]:
+        """The obstacles declared for the shortcut checker (tools/worlds/shortcuts.py):
+        {"label", "box", "before", "after"} and, if not the default, "margin" and "area"."""
+        return self.data["map_data"].get("obstacles", [])
+
+    def stats(self) -> dict:
+        xs, ys = [x for x, _ in self.solid], [y for _, y in self.solid]
+        kinds = [kind for kind, _v in self.objects.values()]
+        return {
+            "size": (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1) if xs else (0, 0),
+            "tiles": len(self.solid),
+            "enemies": sum(1 for kind, v in self.objects.values() if kind == "spawners" and v != 0),
+            "coins": kinds.count("coin"),
+            "waypoints": len(self.route),
+        }
 
     # --- what changes the map ---------------------------------------------
     def set_route(self, route) -> None:

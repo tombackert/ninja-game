@@ -19,15 +19,14 @@ levels mix in the harder ones more often. That is this file:
     above its spawn and surrounding arc (never under low ceilings).
 
 The pick per spawner is a hash of the level and the spot, so it is the same
-on every build. A level script names a kind where the design needs one
-(`Level.enemy(x, y, "turret")`); the cast here fills in the rest.
+every time. In the editor and in code (`Level.enemy(x, y)`) an enemy placed
+without a kind gets the one cast for its spot; where the design needs another
+one, it is named (`Level.enemy(x, y, "turret")`).
 
-Levels 0-10 and 41 are hand-drawn maps: their spawners can be cast with
+    python -m tools.worlds.roster 41,1-10            # prints each level's cast
+    python -m tools.worlds.roster 43 --apply         # casts every enemy of a level anew
 
-    python -m tools.worlds.roster 41,1-10 --apply
-
-which rewrites the enemy spawners' variants in data/maps/<id>.json. Without
-`--apply` it prints each level's cast.
+`--apply` rewrites all enemy kinds in data/maps/<id>.json, also those chosen by hand.
 """
 
 from __future__ import annotations
@@ -39,9 +38,11 @@ import zlib
 
 from scripts import map_format
 from scripts.enemy_kinds import ENEMY_VARIANTS, KINDS
+from scripts.level_info import campaign_order
 from scripts.tilemap import PHYSICS_TILES
 from scripts.water import water_from_rows
 
+FIRST_LEVELS = range(41)  # the campaign the stages were made for, in the order of the ids
 INTRO = {"patrol": 0, "gunner": 1, "turret": 3, "jumper": 6, "chaser": 9, "thrower": 13}
 
 # (first campaign stage of the band, {kind: share}); kinds not yet introduced drop out
@@ -66,13 +67,17 @@ THROWER_SIDE_HEADROOM = 3  # minimum headroom across x-2..x+2
 RUN_LIMIT = 12  # tiles counted to either side
 
 
-def _stage(level: int) -> int:
-    """Campaign progression stage for a level id (level 41 is 'First Steps', played right after 0)."""
-    return 0 if level == 41 else level
+def stage_of(level) -> int:
+    """How far into the campaign `level` is played, as the stage of INTRO and MIX: levels
+    0-40 are their own stage, a level added since has that of the one it comes after
+    (41 follows 0, 42 follows 8)."""
+    if level in FIRST_LEVELS or level not in (order := campaign_order()):
+        return level if isinstance(level, int) else FIRST_LEVELS[-1]
+    return next((lvl for lvl in reversed(order[: order.index(level)]) if lvl in FIRST_LEVELS), 0)
 
 
 def mix_for(level: int) -> dict:
-    stage = _stage(level)
+    stage = stage_of(level)
     mix = MIX[0][1]
     for first, shares in MIX:
         if stage >= first:
@@ -128,7 +133,7 @@ def fits(kind: str, run: int, room: int, *, side_room: int | None = None, near_r
 
 def cast(level: int, is_solid, x: int, y: int, in_water=None) -> str:
     """The kind of the enemy standing on air tile (x, y) of `level`."""
-    stage = _stage(level)
+    stage = stage_of(level)
     if in_water is not None and in_water(x, y):
         return _first_in(stage, "turret", "gunner", "patrol")
     run = ground_run(is_solid, x, y)

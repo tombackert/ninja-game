@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "A city the desert swallowed: only roofs, towers and the palace still stand out of the sand. Over the roofs of half-buried houses and in through the west gate of the covered bazaar: its floor sank into the sand, so the way through the long hall is from stall to stall under the vaults, ducking the beams the vaults spring from. Out of its east gate, a row of tower houses whose rooms are only reached by dashing through a window high in the west wall (the streets between them are quicksand). Up the alley between two houses, wall to wall, across the high roofs, inside the bell tower from beam to beam, down on to the palace dome. The great hall bars the way over the roofs, so down the courtyard well into the cistern under the palace: from column to column over the dark, under its vaults, and up the narrow well at its far end into the court between the two minarets, up between them to the flag. The checkpoint banner stands halfway, on the roof at the top of the alley."
+ ],
  "ground": {
   "at": [0, 1],
   "key": {"s": "stone", "a": "sand"},
@@ -88,13 +91,13 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [91, 50], "variant": 0},
-  {"type": "crumble", "pos": [92, 50], "variant": 0},
-  {"type": "crumble", "pos": [104, 50], "variant": 0},
-  {"type": "crumble", "pos": [105, 50], "variant": 0},
-  {"type": "crumble", "pos": [244, 48], "variant": 0},
-  {"type": "crumble", "pos": [290, 23], "variant": 0},
-  {"type": "crumble", "pos": [397, 27], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [91, 50]},
+  {"type": "crumble", "variant": 0, "pos": [92, 50]},
+  {"type": "crumble", "variant": 0, "pos": [104, 50]},
+  {"type": "crumble", "variant": 0, "pos": [105, 50]},
+  {"type": "crumble", "variant": 0, "pos": [244, 48]},
+  {"type": "crumble", "variant": 0, "pos": [290, 23]},
+  {"type": "crumble", "variant": 0, "pos": [397, 27]},
   {"type": "spawners", "variant": 0, "pos": [3, 56]},
   {"type": "spawners", "variant": 6, "pos": [10, 56]},
   {"type": "spawners", "variant": 3, "pos": [16, 57]},
@@ -256,5 +259,54 @@
   {"x0": 397, "y0": 26, "x1": 397, "y1": 26, "ground": true, "label": "minaret balcony", "guide": false},
   {"x0": 391, "y0": 14, "x1": 400, "y1": 14, "ground": false, "label": "minaret tops", "guide": false},
   {"x0": 400, "y0": 14, "x1": 400, "y1": 14, "ground": false, "label": "flag", "guide": false}
- ]
+ ],
+ "parts": [
+  {"at": [0, 57, 22, 80], "name": "The outskirts"},
+  {"at": [26, 51, 67, 80], "name": "Half-buried houses over the quicksand streets"},
+  {"at": [69, 47, 113, 80], "name": "The aqueduct: across the broken spans to the tower quarter"},
+  {"at": [120, 33, 241, 80], "name": "Tower houses: dash in through the window"},
+  {"at": [241, 36, 258, 80], "name": "The alley: wall to wall up between two houses"},
+  {"at": [246, 34, 283, 80], "name": "High roofs"},
+  {"at": [284, 1, 292, 80], "name": "Inside the bell tower, from beam to beam"},
+  {"at": [300, 30, 402, 80], "name": "The palace: its dome and roof"},
+  {"at": [330, 25, 391, 40], "name": "The great hall bars the roofs: down the courtyard well"},
+  {"at": [328, 40, 399, 80], "name": "The cistern under the palace: column to column over the dark"},
+  {"at": [391, 13, 400, 39], "name": "Up between the minarets to the flag"}
+ ],
+ "notes": [
+  {"at": [26, 52, 67, 56], "text": "the dunes drifted over the roofs"},
+  {"at": [69, 48, 113, 80], "text": "The city's aqueduct still crosses the quicksand on its arches, but its deck broke in places; one stretch of its channel is still covered."},
+  {"at": [69, 52, 70, 80], "text": "rubble of the west abutment"},
+  {"at": [74, 52, 111, 53], "text": "the arch between this pier and the next springs from both"},
+  {"at": [83, 47, 93, 56], "text": "first break: eight columns of deck gone"},
+  {"at": [88, 54, 89, 56], "text": "its pier broke lower"},
+  {"at": [91, 50, 92, 50], "text": "the far edge of the break is still cracking off"},
+  {"at": [79, 47, 103, 53], "text": "the covered channel: its cover slabs still lie on the deck, a hole under them"},
+  {"at": [104, 48, 113, 57], "text": "the last span fell, its pier broke lower: a long dash to the broken pier"},
+  {"at": [104, 50, 105, 50], "text": "and so is the edge before the fallen span"},
+  {"at": [112, 55, 112, 57], "text": "only a sliver of it stands"},
+  {"at": [117, 33, 241, 80], "text": "(gap from the last edge, floor change, window bottom over the floor, tower height)"},
+  {"at": [117, 49, 230, 52], "text": "over the street, on the way to the window"},
+  {"at": [245, 37, 258, 80], "text": "house Q"},
+  {"at": [244, 48, 244, 48], "text": "an old clay balcony to rest on, briefly"},
+  {"at": [246, 36, 246, 36], "text": "halfway: up the alley, before the high roofs"},
+  {"at": [284, 35, 285, 37], "text": "door from the roofs"},
+  {"at": [286, 14, 290, 35], "text": "a rotten beam"},
+  {"at": [284, 14, 292, 34], "text": "slits in the outer walls"},
+  {"at": [291, 10, 292, 12], "text": "the belfry's arch, out to the east"},
+  {"at": [286, 5, 290, 7], "text": "the spire"},
+  {"at": [312, 30, 312, 32], "text": "the finial"},
+  {"at": [330, 39, 330, 39], "text": "the well's curb"},
+  {"at": [331, 40, 333, 45], "text": "the courtyard well"},
+  {"at": [330, 46, 382, 80], "text": "two or three rows under the springers, the vaults' crowns over the gaps"},
+  {"at": [334, 40, 399, 80], "text": "the far well head: a ledge under the narrow well up into the court"},
+  {"at": [334, 44, 388, 45], "text": "a vault from column to column"},
+  {"at": [393, 20, 393, 32], "text": "notches on the inner faces"},
+  {"at": [397, 27, 397, 27], "text": "a balcony, crumbling"},
+  {"at": [397, 15, 400, 15], "text": "the east minaret's gallery"},
+  {"at": [391, 15, 394, 15], "text": "and the west one's"},
+  {"at": [398, 13, 399, 14], "text": "its cupola"},
+  {"at": [97, 32, 394, 55], "text": "Aqueduct, tower-room, roof & cistern guards"}
+ ],
+ "preview": {"tick": 1500, "why": "the fortress with its windows and gate, not the bare rock at the start"}
 }

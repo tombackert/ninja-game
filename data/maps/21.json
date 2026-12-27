@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-lagoon.png"},
+ "about": [
+  "The first water level teaches swimming: wading off the beach into a shallow lagoon between islets, a dive under a rock arch and a leap out on the far side, a pillar hop where a miss only means a swim, a reef tunnel under a rock shelf with one breathing hole halfway, and a climb from the water up the lighthouse rock to the flag."
+ ],
  "ground": {
   "at": [0, 25],
   "key": {"r": "reef"},
@@ -56,8 +59,8 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [116, 39], "variant": 0},
-  {"type": "crumble", "pos": [124, 38], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [116, 39]},
+  {"type": "crumble", "variant": 0, "pos": [124, 38]},
   {"type": "spawners", "variant": 0, "pos": [3, 35]},
   {"type": "spawners", "variant": 3, "pos": [17, 35]},
   {"type": "coin", "variant": 0, "pos": [5, 33]},
@@ -182,5 +185,35 @@
   {"x0": 176, "y0": 38, "x1": 179, "y1": 38, "ground": true, "label": "step", "guide": false},
   {"x0": 186, "y0": 24, "x1": 188, "y1": 24, "ground": true, "label": "lighthouse rock", "guide": false},
   {"x0": 194, "y0": 24, "x1": 194, "y1": 24, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 35, 22, 72], "name": "Beach"},
+  {"at": [23, 37, 64, 72], "name": "Shallow lagoon with two islets"},
+  {"at": [60, 30, 104, 72], "name": "The arch: a rock wall to dive under"},
+  {"at": [91, 36, 150, 72], "name": "Pillar hop over open water"},
+  {"at": [134, 30, 172, 72], "name": "Reef tunnel under a rock shelf, one breathing hole halfway"},
+  {"at": [103, 24, 200, 72], "name": "Out of the water and up the lighthouse rock"}
+ ],
+ "notes": [
+  {"at": [23, 45, 64, 72], "text": "sea floor, 5 rows of water over it"},
+  {"at": [33, 39, 35, 44], "text": "islet 1"},
+  {"at": [46, 38, 48, 44], "text": "islet 2, a stroke higher"},
+  {"at": [65, 30, 69, 47], "text": "wall, its foot 4 rows over the deep floor"},
+  {"at": [64, 52, 90, 72], "text": "deep pool floor"},
+  {"at": [64, 45, 64, 51], "text": "the lagoon floor drops into the pool"},
+  {"at": [76, 36, 104, 51], "text": "Far side: a low ledge to leap out on"},
+  {"at": [91, 56, 150, 72], "text": "floor of the bay, on under the ledge"},
+  {"at": [116, 38, 124, 39], "text": "loose rocks on two of the pillars: a miss only means a swim"},
+  {"at": [128, 38, 133, 55], "text": "reef table"},
+  {"at": [110, 50, 122, 50], "text": "under the pillars, for whoever falls in"},
+  {"at": [137, 30, 172, 41], "text": "the shelf, its underside 2 rows under the surface"},
+  {"at": [134, 50, 172, 55], "text": "tunnel floor, the shaft down to it at 134-136"},
+  {"at": [152, 30, 154, 41], "text": "breathing hole"},
+  {"at": [176, 39, 179, 49], "text": "step out of the water"},
+  {"at": [184, 32, 184, 32], "text": "a rest halfway up: this is the intro level"},
+  {"at": [186, 25, 196, 39], "text": "the rock"},
+  {"at": [47, 37, 178, 38], "text": "Dry island & lighthouse guards along the lagoon route"},
+  {"at": [178, 38, 178, 38], "text": "on the step out of the water"},
+  {"at": [103, 38, 103, 38], "text": "halfway"}
  ]
 }

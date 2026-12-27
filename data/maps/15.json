@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "A crater field crossed by dash jumps, a 5-wide chimney up a mesa, single floating rocks over a chasm, lava tubes (a crawlway over pits under lava vents that flame on a beat, and a tube labyrinth) and a zigzag shaft up to the launch pad with the flag."
+ ],
  "ground": {
   "at": [0, 16],
   "key": {"m": "mars"},
@@ -55,17 +58,17 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [55, 50], "variant": 0, "period": 120, "on": 40, "phase": 0},
-  {"type": "flamejet", "pos": [61, 49], "variant": 0, "period": 120, "on": 40, "phase": 57},
-  {"type": "flamejet", "pos": [90, 35], "variant": 2, "period": 120, "on": 40, "phase": 0},
-  {"type": "crumble", "pos": [123, 20], "variant": 0},
-  {"type": "crumble", "pos": [143, 21], "variant": 0},
-  {"type": "flamejet", "pos": [192, 32], "variant": 1, "period": 120, "on": 48, "phase": 23},
-  {"type": "flamejet", "pos": [201, 32], "variant": 1, "period": 120, "on": 48, "phase": 65},
-  {"type": "flamejet", "pos": [210, 32], "variant": 1, "period": 120, "on": 48, "phase": 80},
-  {"type": "flamejet", "pos": [228, 37], "variant": 1, "period": 120, "on": 48, "phase": 0},
-  {"type": "flamejet", "pos": [238, 37], "variant": 1, "period": 120, "on": 48, "phase": 40},
-  {"type": "flamejet", "pos": [273, 43], "variant": 2, "period": 120, "on": 36, "phase": 11},
+  {"type": "flamejet", "variant": 0, "pos": [55, 50], "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [61, 49], "period": 120, "on": 40, "phase": 57},
+  {"type": "flamejet", "variant": 2, "pos": [90, 35], "period": 120, "on": 40, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [123, 20]},
+  {"type": "crumble", "variant": 0, "pos": [143, 21]},
+  {"type": "flamejet", "variant": 1, "pos": [192, 32], "period": 120, "on": 48, "phase": 23},
+  {"type": "flamejet", "variant": 1, "pos": [201, 32], "period": 120, "on": 48, "phase": 65},
+  {"type": "flamejet", "variant": 1, "pos": [210, 32], "period": 120, "on": 48, "phase": 80},
+  {"type": "flamejet", "variant": 1, "pos": [228, 37], "period": 120, "on": 48, "phase": 0},
+  {"type": "flamejet", "variant": 1, "pos": [238, 37], "period": 120, "on": 48, "phase": 40},
+  {"type": "flamejet", "variant": 2, "pos": [273, 43], "period": 120, "on": 36, "phase": 11},
   {"type": "spawners", "variant": 0, "pos": [3, 49]},
   {"type": "spawners", "variant": 3, "pos": [12, 49]},
   {"type": "spawners", "variant": 3, "pos": [23, 49]},
@@ -220,5 +223,36 @@
   {"x0": 268, "y0": 30, "x1": 269, "y1": 30, "ground": true, "label": "zigzag ledge 4", "guide": false},
   {"x0": 265, "y0": 25, "x1": 267, "y1": 25, "ground": true, "label": "launch pad", "guide": false},
   {"x0": 276, "y0": 24, "x1": 276, "y1": 24, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 49, 81, 62], "name": "Landing site and crater field (dash across each crater)"},
+  {"at": [82, 16, 110, 62], "name": "Mesa: 5-wide chimney between a rock needle and the mesa face"},
+  {"at": [114, 17, 147, 23], "name": "Floating rocks over the chasm"},
+  {"at": [94, 17, 282, 62], "name": "Plateau over the lava tubes"}
+ ],
+ "notes": [
+  {"at": [29, 49, 61, 49], "text": "raised rims"},
+  {"at": [55, 50, 55, 50], "text": "a fumarole right behind the far rim of the second crater"},
+  {"at": [61, 49, 61, 49], "text": "a vent in the third crater's rim"},
+  {"at": [59, 49, 76, 49], "text": "away from the landing spots"},
+  {"at": [82, 16, 84, 46], "text": "needle (crawl under it)"},
+  {"at": [82, 17, 83, 38], "text": "its upper part: 1 thick and holed"},
+  {"at": [90, 18, 110, 62], "text": "mesa"},
+  {"at": [89, 40, 89, 40], "text": "rest ledges"},
+  {"at": [102, 17, 107, 17], "text": "not right at the chimney exit"},
+  {"at": [138, 22, 139, 22], "text": "dash"},
+  {"at": [176, 26, 214, 44], "text": "Crawlway (2 tall, rows 33..34) over pits into a lower tube"},
+  {"at": [178, 26, 180, 34], "text": "way down"},
+  {"at": [176, 42, 214, 44], "text": "lower tube (floor row 45)"},
+  {"at": [176, 33, 177, 41], "text": "back up to the crawlway start (2-wide chimney)"},
+  {"at": [180, 32, 213, 43], "text": "Lava vents in the tube's ceiling between the pits (the campaign's first flame jets): each burns down to the floor for 0.8 s of every 2 s, one after the other, so the crawl waits for its gap at each"},
+  {"at": [214, 33, 264, 50], "text": "Tube labyrinth"},
+  {"at": [265, 26, 272, 50], "text": "Zigzag shaft from the last cell up to the launch pad"},
+  {"at": [265, 25, 273, 47], "text": "two steps in the top piece: out of the shaft with plain jumps"},
+  {"at": [273, 43, 273, 43], "text": "burns across the second piece"},
+  {"at": [94, 17, 277, 25], "text": "Launch pad"},
+  {"at": [258, 25, 258, 25], "text": "away from the shaft exit"},
+  {"at": [275, 25, 277, 25], "text": "flag pedestal"},
+  {"at": [94, 17, 94, 17], "text": "halfway"}
  ]
 }

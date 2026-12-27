@@ -9,6 +9,7 @@ shows an edit as what it is, two blocks less in a row or one enemy moved.
     {
      "format": 3,
      "meta": {"background": "background-lagoon.png"},
+     "about": ["The idea of the level, a paragraph a line."],
      "ground": {
       "at": [0, 8],                      the tile of the first character
       "key": {"g": "grass", "s": "stone"},
@@ -25,7 +26,9 @@ shows an edit as what it is, two blocks less in a row or one enemy moved.
      "water": [[12, 0, 4, 0]],           runs [row, from, to, flow] (scripts/water.py)
      "route": [...],                     the planner's waypoints (tools/worlds/mapfile.py)
      "hints": [...], "boss": {...}, "scenery": [...],
-     "notes": [{"at": [x, y], "text": "..."}]   for whoever edits the level next
+     "obstacles": [...],                 for the shortcut checker (tools/worlds/shortcuts.py)
+     "parts": [{"at": [0, 8, 22, 30], "name": "Beach"}],        for whoever edits the level
+     "notes": [{"at": [6, 9, 9, 12], "text": "a rest before the climb"}]        next
     }
 
 Only "format" and "ground" are always there. How a ground tile looks (its
@@ -55,7 +58,7 @@ LETTERS = {"grass": "g", "stone": "s", "sand": "a", "mars": "m", "reef": "r", "w
 # The rows start at a multiple of this, so that ground added on the left rarely moves them all
 SNAP = 16
 # Lists of map_data written one entry per line, in this order; further keys follow as they come
-LISTS = ("offgrid", "water", "route", "hints", "scenery", "obstacles", "notes")
+LISTS = ("offgrid", "water", "route", "hints", "scenery", "obstacles", "parts", "notes")
 # Left over in old files: the run's clock, the map's own id and the one song of the first versions
 _JUNK_META = ("timer", "map", "version")
 _OLD_MUSIC = "data/music/music_0.wav"
@@ -185,6 +188,7 @@ def dumps(data: dict) -> str:
         out.append(f' "meta": {_line(meta)}')
     if md.get("tile_size", TILE_SIZE) != TILE_SIZE:
         out.append(f' "tile_size": {md["tile_size"]}')
+    out += _list_text("about", md.get("about"))
     kinds = {}
     objects = []
     for tile in md["tilemap"].values():
@@ -192,7 +196,7 @@ def dumps(data: dict) -> str:
         if is_ground(tile):
             kinds[(int(x), int(y))] = tile["type"]
         else:
-            objects.append(tile)
+            objects.append({"type": tile["type"], "variant": tile.get("variant", 0), "pos": tile["pos"], **tile})
     out.append(_ground_text(kinds))
     looks = []
     for tile in md["tilemap"].values():
@@ -204,7 +208,7 @@ def dumps(data: dict) -> str:
     out += _list_text("objects", objects)
     out += [line for key in LISTS for line in _list_text(key, md.get(key))]
     for key, value in sorted(md.items()):
-        if key not in ("tilemap", "tile_size", *LISTS) and value not in (None, [], {}):
+        if key not in ("tilemap", "tile_size", "about", *LISTS) and value not in (None, [], {}):
             out += _list_text(key, value) if isinstance(value, list) else [f" {_line(key)}: {_line(value)}"]
     return "{\n" + ",\n".join(out) + "\n}\n"
 
@@ -257,7 +261,7 @@ def play_hash(path: str) -> str:
     if "format" not in raw:
         raw = json.loads(dumps(raw))
     plays = [raw.get(key) for key in ("ground", "objects", "offgrid", "water", "boss")]
-    return hashlib.sha1(json.dumps(plays).encode()).hexdigest()[:12]
+    return hashlib.sha1(json.dumps(plays, sort_keys=True).encode()).hexdigest()[:12]
 
 
 __all__ = [

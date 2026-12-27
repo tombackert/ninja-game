@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-dusk.png", "clouds": false},
+ "about": [
+  "The last island holds the way down into the caves, and an oni keeps it. A few hops over broken stones, then a path of torii past an item block, lead up to his shrine; the banner stands at its gate. Inside, the gate falls shut and he wakes (scripts/boss.py). Behind the far gate stands the flag. The sun goes down behind it all (background-dusk.png)."
+ ],
  "ground": {
   "at": [0, 40],
   "key": {"g": "grass", "s": "stone"},
@@ -19,7 +22,7 @@
   ]
  },
  "objects": [
-  {"type": "item_block", "pos": [30, 36], "variant": 0},
+  {"type": "item_block", "variant": 0, "pos": [30, 36]},
   {"type": "spawners", "variant": 0, "pos": [4, 43]},
   {"type": "coin", "variant": 0, "pos": [8, 42]},
   {"type": "coin", "variant": 0, "pos": [9, 42]},
@@ -57,6 +60,15 @@
   ["torii/big", 33, 40],
   ["torii/big", 38, 40],
   ["torii/big", 75, 40]
+ ],
+ "parts": [
+  {"at": [2, 41, 21, 50], "name": "The island before: grass, a few stones over the void"},
+  {"at": [25, 31, 80, 49], "name": "The forecourt: an item block, a guard, the banner at the gate"},
+  {"at": [54, 39, 54, 39], "name": "The hall: its roof and walls come with the boss (scripts/shrine_hall.py)"},
+  {"at": [75, 39, 75, 40], "name": "The terrace behind it: nobody gets here over the roof, its eaves are in the way"}
+ ],
+ "notes": [
+  {"at": [41, 40, 71, 49], "text": "the hall's foundation"}
  ],
  "boss": {"kind": "gatekeeper", "arena": [45, 30, 64, 39], "gates": [[44, 37, 39], [65, 37, 39]]}
 }

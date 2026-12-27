@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "Dunes with quicksand pits, a canyon crossed on sandstone pillars and up a crack, a great stepped pyramid whose 4-tile steps can only be climbed via single stone blocks (or a chimney behind a free-standing post), a tomb labyrinth inside it and an oasis with the flag."
+ ],
  "ground": {
   "at": [0, 8],
   "key": {"a": "sand"},
@@ -75,10 +78,10 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [62, 60], "variant": 0},
-  {"type": "flamejet", "pos": [157, 24], "variant": 1, "period": 120, "on": 48, "phase": 0},
-  {"type": "crumble", "pos": [236, 48], "variant": 0},
-  {"type": "crumble", "pos": [248, 39], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [62, 60]},
+  {"type": "flamejet", "variant": 1, "pos": [157, 24], "period": 120, "on": 48, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [236, 48]},
+  {"type": "crumble", "variant": 0, "pos": [248, 39]},
   {"type": "spawners", "variant": 0, "pos": [3, 57]},
   {"type": "coin", "variant": 0, "pos": [17, 57]},
   {"type": "coin", "variant": 0, "pos": [18, 57]},
@@ -245,5 +248,39 @@
   {"x0": 251, "y0": 28, "x1": 251, "y1": 28, "ground": true, "label": "obelisk rest 2", "guide": false},
   {"x0": 255, "y0": 17, "x1": 257, "y1": 17, "ground": true, "label": "flag mesa", "guide": false},
   {"x0": 264, "y0": 17, "x1": 264, "y1": 17, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 56, 50, 74], "name": "Dunes with quicksand pits"},
+  {"at": [53, 35, 81, 74], "name": "Canyon: pillars, a crack chimney, a dash to the plateau"},
+  {"at": [89, 7, 204, 74], "name": "Plateau, a 7-tile dash away, and the great pyramid"},
+  {"at": [121, 7, 183, 37], "name": "Tomb labyrinth inside the pyramid"},
+  {"at": [205, 45, 244, 74], "name": "Oasis: sandstone pillars across wide quicksand"},
+  {"at": [138, 7, 266, 74], "name": "Obelisk chimney up to the flag mesa"}
+ ],
+ "notes": [
+  {"at": [62, 60, 62, 60], "text": "a weathered sandstone cap: it gives way under a stop"},
+  {"at": [69, 36, 81, 74], "text": "crack: two sandstone towers with a 3-wide gap and two rest ledges"},
+  {"at": [69, 62, 72, 74], "text": "ledge block at the foot"},
+  {"at": [73, 40, 74, 74], "text": "left tower"},
+  {"at": [78, 36, 81, 74], "text": "right tower"},
+  {"at": [73, 58, 74, 61], "text": "opening into the crack"},
+  {"at": [75, 62, 77, 74], "text": "crack floor"},
+  {"at": [75, 52, 75, 52], "text": "rest ledges"},
+  {"at": [70, 35, 81, 61], "text": "upper crack: thin, holed walls"},
+  {"at": [202, 39, 202, 39], "text": "east of the pyramid"},
+  {"at": [102, 13, 117, 29], "text": "post: crawl under, climb behind it"},
+  {"at": [124, 15, 125, 15], "text": "the pyramid's guards: spikes under the jump to step 6"},
+  {"at": [97, 5, 134, 33], "text": "coins over the steps, once every block stands"},
+  {"at": [141, 8, 143, 24], "text": "drop from the apex to the lowest gallery"},
+  {"at": [121, 25, 183, 37], "text": "climb back up through the galleries to the east door at the top"},
+  {"at": [169, 25, 181, 27], "text": "east door, out on to step 2"},
+  {"at": [157, 24, 157, 24], "text": "tomb traps"},
+  {"at": [216, 46, 240, 74], "text": "a stone floating on the quicksand, it sinks"},
+  {"at": [247, 18, 247, 46], "text": "left obelisk (crawl under it)"},
+  {"at": [252, 18, 252, 49], "text": "right obelisk"},
+  {"at": [248, 39, 248, 39], "text": "rest ledges"},
+  {"at": [248, 39, 248, 39], "text": "the lower rest ledge is weathered sandstone"},
+  {"at": [255, 18, 266, 74], "text": "flag mesa, two tiles off the right obelisk"},
+  {"at": [138, 7, 138, 7], "text": "halfway"}
  ]
 }

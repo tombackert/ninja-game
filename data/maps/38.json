@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-lagoon.png"},
+ "about": [
+  "Under the cliffs the kelp grows on narrow rock pillars, a forest of trunks from the sea floor to the overhang above, and the tide runs between them in lanes, up one, down the next. Off the beach into the forest under the overhang: down the first lane, under a trunk, up the next and through a gap in the trunk beside it at the right height, lane after lane east, past stalks fallen across the lanes, with air only in three hollows in the overhang (miss a gap on the way up and the lane pins you under the rock until you swim back over the trunk you came by). In the clearing the last lane carries up to the light, and two trunks stand on up out of the water: wall to wall between them, with two rest ledges, up to the cliff top and the checkpoint banner. Then down the sinkhole into the deep wood, where an undertow runs back west along the floor and pushes anyone who sinks to it back: through the lanes again, past its three hollows of air, and up the last lane into the old sea cave, then wall to wall up its chimney and out on to the headland with the flag."
+ ],
  "ground": {
   "at": [-16, 4],
   "key": {"a": "sand", "r": "reef"},
@@ -69,8 +72,8 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [80, 23], "variant": 0},
-  {"type": "crumble", "pos": [166, 23], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [80, 23]},
+  {"type": "crumble", "variant": 0, "pos": [166, 23]},
   {"type": "spawners", "variant": 0, "pos": [2, 30]},
   {"type": "coin", "variant": 0, "pos": [4, 28]},
   {"type": "coin", "variant": 0, "pos": [6, 28]},
@@ -662,5 +665,26 @@
   {"x0": 167, "y0": 22, "x1": 167, "y1": 22, "ground": true, "label": "cave chimney rest 23", "guide": false},
   {"x0": 172, "y0": 5, "x1": 174, "y1": 5, "ground": true, "label": "headland", "guide": false},
   {"x0": 186, "y0": 5, "x1": 186, "y1": 5, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-4, 4, 100, 64], "name": "The beach under the cliffs"},
+  {"at": [17, 28, 76, 45], "name": "The kelp lanes under the overhang"},
+  {"at": [76, 11, 217, 64], "name": "The clearing: the last lane up to the light, wall to wall up two trunks"},
+  {"at": [95, 12, 157, 53], "name": "Down the sinkhole into the deep wood"},
+  {"at": [155, 6, 196, 53], "name": "Up the last lane into the old sea cave, up its chimney to the headland"}
+ ],
+ "notes": [
+  {"at": [15, 46, 100, 64], "text": "the sea floor under the forest"},
+  {"at": [17, 4, 76, 30], "text": "the cliff's overhang over the forest"},
+  {"at": [15, 31, 16, 45], "text": "the bay at the forest's edge"},
+  {"at": [29, 28, 67, 30], "text": "the planner finds its own way into a hollow; the stop is over the trunk after it"},
+  {"at": [20, 33, 76, 45], "text": "a stop in each gap where a swimmer can rest (the planner passes trunk 4 on its own)"},
+  {"at": [82, 12, 217, 64], "text": "the cliff east of the clearing"},
+  {"at": [80, 23, 80, 23], "text": "a loose stone wedged between the trunks"},
+  {"at": [84, 11, 84, 11], "text": "halfway"},
+  {"at": [111, 51, 154, 53], "text": "the undertow along the floor"},
+  {"at": [107, 38, 145, 40], "text": "as in the lanes above: no stop in the hollow, one over the trunk after it"},
+  {"at": [166, 23, 166, 23], "text": "the sea has worn the upper rest thin"},
+  {"at": [11, 30, 68, 45], "text": "Beach, cliff-top & submerged kelp-forest turret sentries"}
  ]
 }

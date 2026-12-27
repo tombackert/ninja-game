@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-cave.png", "clouds": false},
+ "about": [
+  "A drop shaft with a side exit (miss it and climb back up), a crawlway only two tiles high over pits that have to be dashed (spikes on the lip of one: the campaign's first spikes), a zigzag chimney, a large labyrinth with low corridors, an enemy gauntlet (spikes under its ceiling in two stretches) and a box-climbing hall up to the flag. Spikes wait where a miss lands, a vent burns across the zigzag chimney and in the labyrinth's ceilings, one crate crumbles."
+ ],
  "ground": {
   "at": [0, -5],
   "key": {"g": "grass", "s": "stone"},
@@ -86,11 +89,11 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [102, 12], "variant": 2, "period": 120, "on": 36, "phase": 44},
-  {"type": "flamejet", "pos": [117, -2], "variant": 1, "period": 120, "on": 48, "phase": 0},
-  {"type": "flamejet", "pos": [135, 10], "variant": 1, "period": 120, "on": 48, "phase": 67},
-  {"type": "flamejet", "pos": [141, 16], "variant": 1, "period": 120, "on": 48, "phase": 60},
-  {"type": "crumble", "pos": [17, 47], "variant": 0},
+  {"type": "flamejet", "variant": 2, "pos": [102, 12], "period": 120, "on": 36, "phase": 44},
+  {"type": "flamejet", "variant": 1, "pos": [117, -2], "period": 120, "on": 48, "phase": 0},
+  {"type": "flamejet", "variant": 1, "pos": [135, 10], "period": 120, "on": 48, "phase": 67},
+  {"type": "flamejet", "variant": 1, "pos": [141, 16], "period": 120, "on": 48, "phase": 60},
+  {"type": "crumble", "variant": 0, "pos": [17, 47]},
   {"type": "spawners", "variant": 0, "pos": [4, 9]},
   {"type": "coin", "variant": 0, "pos": [6, 7]},
   {"type": "coin", "variant": 0, "pos": [8, 7]},
@@ -279,5 +282,35 @@
   {"x0": 12, "y0": 28, "x1": 12, "y1": 28, "ground": true, "label": "crate 12", "guide": false},
   {"x0": 16, "y0": 27, "x1": 16, "y1": 27, "ground": true, "label": "crate 16", "guide": false},
   {"x0": 27, "y0": 26, "x1": 27, "y1": 26, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [4, 7, 30, 9], "name": "Surface start"},
+  {"at": [30, 9, 40, 42], "name": "Drop shaft with a side exit"},
+  {"at": [38, 20, 96, 37], "name": "Crawlway (2 tall) over pits that need a dash"},
+  {"at": [97, -2, 102, 21], "name": "Zigzag chimney up to the labyrinth"},
+  {"at": [102, -2, 148, 31], "name": "Labyrinth: 7x5 cells, low corridors, climbing shafts"},
+  {"at": [29, 32, 148, 72], "name": "Drop out of the last cell into the gauntlet (3 tall, heading west)"},
+  {"at": [4, 24, 146, 51], "name": "Box-climbing hall (x 4..28) up to the flag"}
+ ],
+ "notes": [
+  {"at": [0, 10, 44, 72], "text": "western rock under the surface"},
+  {"at": [45, -5, 172, 72], "text": "mountain massif"},
+  {"at": [34, 10, 36, 42], "text": "shaft; misses fall on to the chamber below"},
+  {"at": [30, 38, 40, 42], "text": "bottom chamber (floor row 43)"},
+  {"at": [37, 19, 40, 21], "text": "side exit in the right wall (floor row 22)"},
+  {"at": [30, 42, 33, 42], "text": "a miss of the side exit lands next to spikes"},
+  {"at": [46, 22, 85, 37], "text": "pit into the lower tunnel"},
+  {"at": [38, 33, 96, 37], "text": "lower tunnel (floor row 38) back to the chamber"},
+  {"at": [42, 20, 93, 37], "text": "Spikes on the lip of the fourth pit: the 4-wide pit dashes like a 5-wide one (the campaign's first spikes)"},
+  {"at": [55, 37, 56, 37], "text": "the lower tunnel back is not free either"},
+  {"at": [102, 12, 102, 12], "text": "a vent in the second section's right wall burns across the whole shaft"},
+  {"at": [102, -1, 103, 1], "text": "gallery from the zigzag top into cell (0,0)"},
+  {"at": [50, 49, 127, 72], "text": "bottomless pits in the 3-tall tunnel: too low to jump them, dash"},
+  {"at": [30, 49, 138, 51], "text": "Spikes under the ceiling between two pairs of pits: no jumping over the enemies there, dash through them or shoot"},
+  {"at": [10, 41, 25, 51], "text": "single floating crates: 3-tile gaps, up to 2 rows per jump"},
+  {"at": [20, 51, 23, 51], "text": "under the crates"},
+  {"at": [4, 24, 146, 51], "text": "box tower against the west wall: crawl under it, climb the gap behind it"},
+  {"at": [21, 27, 28, 28], "text": "flag ledge"},
+  {"at": [146, 51, 146, 51], "text": "halfway"}
  ]
 }

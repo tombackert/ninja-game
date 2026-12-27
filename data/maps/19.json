@@ -1,5 +1,8 @@
 {
  "format": 3,
+ "about": [
+  "Vine pillars over a swamp, a stepped temple climbed via single blocks, a labyrinth inside it, a crate chain over the gorge and a wall-bounce ladder up the far cliff: six wall jumps off a free-standing wall, each landing on a ledge three rows higher than a jump can reach."
+ ],
  "ground": {
   "at": [0, 15],
   "key": {"g": "grass", "s": "stone"},
@@ -77,9 +80,9 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [97, 38], "variant": 0},
-  {"type": "flamejet", "pos": [149, 39], "variant": 1, "period": 120, "on": 48, "phase": 6},
-  {"type": "crumble", "pos": [190, 52], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [97, 38]},
+  {"type": "flamejet", "variant": 1, "pos": [149, 39], "period": 120, "on": 48, "phase": 6},
+  {"type": "crumble", "variant": 0, "pos": [190, 52]},
   {"type": "spawners", "variant": 0, "pos": [3, 59]},
   {"type": "spawners", "variant": 2, "pos": [13, 59]},
   {"type": "spawners", "variant": 3, "pos": [25, 59]},
@@ -233,5 +236,26 @@
   {"x0": 243, "y0": 22, "x1": 243, "y1": 22, "ground": true, "label": "altar chimney rest 23", "guide": false},
   {"x0": 247, "y0": 14, "x1": 249, "y1": 14, "ground": true, "label": "altar", "guide": false},
   {"x0": 253, "y0": 14, "x1": 253, "y1": 14, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 31, 106, 84], "name": "Jungle floor and vine pillars over the swamp"},
+  {"at": [98, 25, 176, 84], "name": "Stepped temple, climbed via single blocks"},
+  {"at": [118, 27, 176, 52], "name": "Labyrinth inside the temple"},
+  {"at": [180, 48, 212, 53], "name": "Crate chain over the gorge"},
+  {"at": [217, 26, 255, 84], "name": "Wall-bounce ladder up the far cliff"},
+  {"at": [132, 14, 254, 30], "name": "Holed chimney up to the high altar"}
+ ],
+ "notes": [
+  {"at": [60, 52, 72, 59], "text": "rest island in the swamp, then a second vine run with 4-tile gaps"},
+  {"at": [73, 31, 106, 58], "text": "Giant tree: a holed chimney between two trunks, then crates through the canopy"},
+  {"at": [97, 38, 97, 38], "text": "a rotten one"},
+  {"at": [116, 39, 117, 39], "text": "the temple's traps: spikes under the jump to step 4"},
+  {"at": [104, 25, 130, 45], "text": "coins over the steps, once every block stands"},
+  {"at": [149, 39, 149, 39], "text": "fire traps in the temple's ceilings"},
+  {"at": [156, 50, 176, 52], "text": "east door"},
+  {"at": [217, 26, 217, 46], "text": "free-standing bounce wall (pass under it)"},
+  {"at": [239, 30, 239, 30], "text": "not where the bounce ladder ends"},
+  {"at": [247, 15, 254, 16], "text": "altar slab, two tiles off the chimney"},
+  {"at": [132, 27, 132, 27], "text": "halfway"}
  ]
 }

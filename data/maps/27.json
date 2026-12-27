@@ -1,6 +1,10 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "Wind and rain carved this valley into hoodoos: thin stems of soft sandstone wearing wide caps of harder rock, balanced boulders on needles, all standing in quicksand. The caps are easy to hop; what takes skill is getting from one level of caps to the next: up the slot between two stems, wall to wall on their worn, notched faces, and out past the cap that overhangs the slot.",
+  "Down from the valley rim over the low caps to the Twin Stems: through the tunnel in the rock they stand on, up the slot between them and out round the east one's cap. Across the balanced rocks, over the natural arch and the tall caps to the Anvil, where the banner stands. Then through the Needle's Eye (a hole worn through a stone needle) into the slot behind it, with nothing under it but quicksand, up to the top of the Chimney Rock. Down over the toadstools, along the Fallen Giant (a hoodoo that toppled and broke), through the rock under the Organ Pipes and up between them, across the pins (pebbles balanced on the thinnest needles) to the foot of the Sentinel, the tallest hoodoo of the valley, up between it and the Watchman spire and round its great cap to the flag."
+ ],
  "ground": {
   "at": [0, 0],
   "key": {"a": "sand"},
@@ -99,12 +103,12 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [110, 40], "variant": 0},
-  {"type": "crumble", "pos": [110, 41], "variant": 0},
-  {"type": "crumble", "pos": [111, 40], "variant": 0},
-  {"type": "crumble", "pos": [111, 41], "variant": 0},
-  {"type": "crumble", "pos": [302, 32], "variant": 0},
-  {"type": "crumble", "pos": [317, 29], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [110, 40]},
+  {"type": "crumble", "variant": 0, "pos": [110, 41]},
+  {"type": "crumble", "variant": 0, "pos": [111, 40]},
+  {"type": "crumble", "variant": 0, "pos": [111, 41]},
+  {"type": "crumble", "variant": 0, "pos": [302, 32]},
+  {"type": "crumble", "variant": 0, "pos": [317, 29]},
   {"type": "spawners", "variant": 0, "pos": [3, 49]},
   {"type": "spawners", "variant": 3, "pos": [11, 49]},
   {"type": "coin", "variant": 0, "pos": [4, 47]},
@@ -231,5 +235,37 @@
   {"x0": 331, "y0": 28, "x1": 332, "y1": 30, "ground": true, "label": "the Watchman's eye", "guide": false},
   {"x0": 336, "y0": 3, "x1": 339, "y1": 3, "ground": true, "label": "the Sentinel", "guide": false},
   {"x0": 348, "y0": 3, "x1": 348, "y1": 3, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 49, 14, 90], "name": "The valley rim"},
+  {"at": [17, 51, 67, 90], "name": "Down over the low caps"},
+  {"at": [68, 30, 88, 90], "name": "The Twin Stems: through the rock they stand on, up the slot, out round the cap"},
+  {"at": [89, 38, 125, 90], "name": "The balanced rocks"},
+  {"at": [129, 36, 152, 90], "name": "The arch: a bridge of rock between two hoodoos"},
+  {"at": [160, 37, 185, 90], "name": "The tall caps: too far apart to hop, a dash between each"},
+  {"at": [189, 40, 200, 90], "name": "The Anvil: a broad flat hoodoo, halfway"},
+  {"at": [202, 12, 213, 90], "name": "The Needle's Eye: through the needle into the slot behind it, up the Chimney Rock"},
+  {"at": [217, 21, 250, 90], "name": "Down over the toadstools"},
+  {"at": [254, 30, 273, 90], "name": "The Fallen Giant: a hoodoo that toppled across the quicksand and broke"},
+  {"at": [275, 16, 288, 90], "name": "The Organ Pipes: two worn pipes on a shelf of rock, a tunnel under them into the slot"},
+  {"at": [292, 28, 327, 90], "name": "The pins: pebbles balanced on the thinnest needles"},
+  {"at": [331, 0, 350, 90], "name": "The Sentinel and the Watchman: up between them, round the great cap to the flag"}
+ ],
+ "notes": [
+  {"at": [70, 59, 77, 61], "text": "a tunnel in from the west, under the slot"},
+  {"at": [68, 30, 77, 57], "text": "the west twin, tall"},
+  {"at": [76, 41, 84, 57], "text": "the east twin, its cap over the slot"},
+  {"at": [110, 40, 111, 40], "text": "soft sandstone: this boulder topples in two pieces"},
+  {"at": [202, 38, 203, 40], "text": "the eye"},
+  {"at": [205, 18, 213, 90], "text": "the Chimney Rock, its cap over the slot"},
+  {"at": [255, 36, 257, 90], "text": "it fell on to two boulders"},
+  {"at": [254, 34, 259, 35], "text": "the stem, broken in two"},
+  {"at": [270, 32, 273, 35], "text": "and its cap, lying on its side"},
+  {"at": [276, 37, 282, 39], "text": "the tunnel, in from the west"},
+  {"at": [280, 36, 282, 36], "text": "and up into the slot"},
+  {"at": [275, 16, 281, 35], "text": "the west pipe, tall"},
+  {"at": [281, 23, 288, 35], "text": "the east pipe, its cap over the slot"},
+  {"at": [302, 29, 317, 32], "text": "loose pebbles"},
+  {"at": [38, 17, 248, 57], "text": "Mushroom-cap, twin-stem, arch & Chimney Rock guards"}
  ]
 }

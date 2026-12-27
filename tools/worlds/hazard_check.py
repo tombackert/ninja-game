@@ -14,7 +14,7 @@ player moves, then a touch kills.
 
 The route planner (tools/worlds/route.py) puts off a segment's start until its
 flames and saws let it pass. `build` runs the check after each plan
-(tools/worlds/build.py); a problem that is left fails the level, so the
+(tools/worlds/plan.py); a problem that is left fails the level, so the
 designer moves a jet's `phase` or shortens the stand.
 """
 

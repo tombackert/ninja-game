@@ -2,7 +2,7 @@
 
 The levels are the maps whose file holds a route (map_data.route,
 tools/worlds/mapfile.py) and that have a plan (tools/worlds/plans/<id>.json):
-built levels and editor maps alike.
+drawn by hand or by code alike.
 
 Renders each level with the game's own tiles, water and sprites, and writes
 what the page needs to draw the route on top: the path of the player's
@@ -26,8 +26,8 @@ import pygame  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds.assess import piece_fail_rate  # noqa: E402
 from scripts.level_info import level_name  # noqa: E402
-from tools.worlds.build import routed_maps  # noqa: E402
 from tools.worlds.mapfile import MapLevel  # noqa: E402
+from tools.worlds.plan import routed_maps  # noqa: E402
 from tools.worlds.route import LEAD_IN, PLANS_DIR, load_plan  # noqa: E402
 
 TS = 16

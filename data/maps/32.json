@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "Under the red plain a lava bubble cooled millions of years ago into a hollow as round as a ball, and water that seeped in for ages lined it with crystal. A lava tube leads into it at the bottom; the only way out is the hole at its top, where the crystal chandelier hangs. The climb winds round the inside of the ball: east along its floor among the crystals that grew up out of it, wall to wall up the east side between the rock and a column of crystal, back west across the middle from shard to shard (the long gaps need a dash), up the west side between the wall and a second column, and east again under the dome to the chandelier. Between its two longest crystals up to the hole and out on to the plain, where the flag stands."
+ ],
  "ground": {
   "at": [-32, 8],
   "key": {"m": "mars", "r": "reef"},
@@ -113,9 +116,9 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [2, 88], "variant": 0, "period": 120, "on": 40, "phase": 8},
-  {"type": "flamejet", "pos": [20, 88], "variant": 0, "period": 120, "on": 40, "phase": 60},
-  {"type": "flamejet", "pos": [44, 88], "variant": 0, "period": 120, "on": 40, "phase": 10},
+  {"type": "flamejet", "variant": 0, "pos": [2, 88], "period": 120, "on": 40, "phase": 8},
+  {"type": "flamejet", "variant": 0, "pos": [20, 88], "period": 120, "on": 40, "phase": 60},
+  {"type": "flamejet", "variant": 0, "pos": [44, 88], "period": 120, "on": 40, "phase": 10},
   {"type": "spawners", "variant": 0, "pos": [-16, 87]},
   {"type": "coin", "variant": 0, "pos": [-10, 85]},
   {"type": "coin", "variant": 0, "pos": [-7, 85]},
@@ -221,5 +224,31 @@
   {"x0": 65, "y0": 17, "x1": 65, "y1": 17, "ground": true, "label": "chandelier rest 18", "guide": false},
   {"x0": 66, "y0": 9, "x1": 69, "y1": 9, "ground": true, "label": "the plain", "guide": false},
   {"x0": 88, "y0": 9, "x1": 88, "y1": 9, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [16, 14, 111, 106], "name": "The geode: rock lined with crystal"},
+  {"at": [-20, 84, 81, 88], "name": "The lava tube and the floor: east among the crystals"},
+  {"at": [94, 46, 109, 87], "name": "The east side: between the rock and a crystal column"},
+  {"at": [45, 51, 89, 56], "name": "Across the middle, west from shard to shard"},
+  {"at": [19, 31, 39, 53], "name": "The west side: between the wall and a second column"},
+  {"at": [40, 10, 72, 32], "name": "Under the dome, east to the chandelier"},
+  {"at": [66, 8, 88, 9], "name": "The plain"}
+ ],
+ "notes": [
+  {"at": [18, 88, 110, 106], "text": "the floor: crystal rubble on rock"},
+  {"at": [2, 88, 2, 88], "text": "the lava tube still breathes"},
+  {"at": [44, 88, 44, 88], "text": "a vent through the floor of the bubble"},
+  {"at": [100, 46, 109, 86], "text": "a slab of crystal on the wall"},
+  {"at": [95, 56, 95, 84], "text": "the column, a gap under it"},
+  {"at": [19, 32, 28, 53], "text": "a slab of crystal on the wall"},
+  {"at": [29, 52, 39, 53], "text": "a shelf grown out of the wall"},
+  {"at": [34, 32, 34, 47], "text": "the column, a gap under it"},
+  {"at": [29, 51, 29, 51], "text": "by the banner"},
+  {"at": [29, 51, 29, 51], "text": "halfway"},
+  {"at": [60, 29, 67, 29], "text": "under the chandelier"},
+  {"at": [61, 12, 61, 25], "text": "its two longest crystals"},
+  {"at": [56, 12, 72, 22], "text": "and the shorter ones"},
+  {"at": [62, 10, 65, 15], "text": "the hole at the top"},
+  {"at": [30, 9, 95, 87], "text": "Crystal cavern floor, shard & dome guards"}
  ]
 }

@@ -9,8 +9,8 @@ search ran out of states: within its moves there is none) or **not proven**
    arrival at waypoint i straight to waypoint i+2 and i+3, with the skipped
    waypoints' boxes (a tile wider) walled off and SKIP_NODES nodes: a way that
    is shorter than the designed one by SHORTER and MIN_GAIN frames is proven.
-2. **Obstacle probes**, for the obstacles a level file declares
-   (`Level.obstacle`): the designed route's trail between the waypoints
+2. **Obstacle probes**, for the obstacles a map declares
+   (map_data.obstacles): the designed route's trail between the waypoints
    before and after the obstacle is made deadly (a tile wider, not near
    either end), and so is everything outside the obstacle's box widened by
    its margin, so the search has to find another way within the box. The box
@@ -82,13 +82,13 @@ _ROUTES: dict = {}
 
 
 def load(level: int) -> Route:
-    """A level built from its file, with its saved plan played in the replica (cached per process)."""
+    """A level from its map file, with its saved plan played in the replica (cached per process)."""
     if level in _ROUTES:
         return _ROUTES[level]
-    from tools.worlds.build import build_level
+    from tools.worlds.mapfile import MapLevel
     from tools.worlds.route import load_plan
 
-    lv = build_level(level)
+    lv = MapLevel.load(level)
     solids = lv.solids()
     plan = load_plan(level)
     s = ph.spawn_state(*plan["spawn"])

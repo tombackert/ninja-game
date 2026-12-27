@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "Out in the dunes stands the hourglass of the old kings, a monument as tall as a tower, cut into the shape of the glass it is named after: a wide chamber at the bottom, a narrow waist, and a wide chamber on top. Its sand ran out long ago; what was left of it hardened into floating steps of sandstone. Up the steps at the plinth and in through the door, then up through the lower chamber from step to step: east along the floor of it, back west under its vault, on to the stone under the waist and wall to wall up the waist itself. The banner stands where the waist opens into the upper chamber. There the steps hang over the empty bowl: up its east side, from step to step back west, a turn at the west wall and east again on to the stone under the upper neck, up the neck and out on to the crown of the hourglass with the flag."
+ ],
  "ground": {
   "at": [-80, 37],
   "key": {"s": "stone", "a": "sand"},
@@ -108,10 +111,10 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [36, 110], "variant": 0},
-  {"type": "crumble", "pos": [49, 62], "variant": 0},
-  {"type": "crumble", "pos": [50, 62], "variant": 0},
-  {"type": "crumble", "pos": [37, 58], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [36, 110]},
+  {"type": "crumble", "variant": 0, "pos": [49, 62]},
+  {"type": "crumble", "variant": 0, "pos": [50, 62]},
+  {"type": "crumble", "variant": 0, "pos": [37, 58]},
   {"type": "spawners", "variant": 0, "pos": [-76, 119]},
   {"type": "coin", "variant": 0, "pos": [-61, 115]},
   {"type": "coin", "variant": 0, "pos": [-54, 114]},
@@ -205,5 +208,26 @@
   {"x0": 41, "y0": 40, "x1": 41, "y1": 40, "ground": true, "label": "neck rest 41", "guide": false},
   {"x0": 43, "y0": 37, "x1": 46, "y1": 37, "ground": true, "label": "the crown", "guide": false},
   {"x0": 60, "y0": 37, "x1": 60, "y1": 37, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-80, 115, 96, 136], "name": "The dunes before the monument"},
+  {"at": [4, 37, 72, 119], "name": "The monument: plinth, body and crown"},
+  {"at": [22, 94, 58, 115], "name": "The lower chamber: east along the floor, back west under the vault"},
+  {"at": [39, 75, 41, 93], "name": "The waist: wall to wall"},
+  {"at": [20, 48, 60, 74], "name": "The upper chamber: over the empty bowl"},
+  {"at": [39, 37, 60, 47], "name": "The upper neck and the crown"}
+ ],
+ "notes": [
+  {"at": [-66, 113, 4, 136], "text": "quicksand between the broken columns of older hourglasses"},
+  {"at": [-5, 119, -3, 119], "text": "a dune"},
+  {"at": [8, 116, 72, 119], "text": "the plinth"},
+  {"at": [4, 118, 7, 119], "text": "a step up to it"},
+  {"at": [14, 37, 66, 37], "text": "battlements on the crown"},
+  {"at": [14, 111, 21, 115], "text": "the door"},
+  {"at": [36, 110, 36, 110], "text": "not every step hardened well: some crumble back into sand"},
+  {"at": [37, 94, 43, 100], "text": "the stone under the waist, the waist hanging into the chamber over it"},
+  {"at": [44, 74, 44, 74], "text": "halfway"},
+  {"at": [33, 51, 42, 51], "text": "the stone under the upper neck"},
+  {"at": [-7, 37, 53, 119], "text": "Approach, lower chamber, waist, upper step & crown guards"}
  ]
 }

@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
+ "about": [
+  "The finale puts it all together: sea stacks over the open sea, a drain that drags the swimmer to the bottom of a trench, a long run along its floor where a current first carries and then pushes back (rocks to shelter behind, air domes in the roof), a geyser up the whole depth, a dry climb up a holed sea stack and pillars across the summit to the flag."
+ ],
  "ground": {
   "at": [0, -11],
   "key": {"r": "reef"},
@@ -90,11 +93,11 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [28, 13], "variant": 0},
-  {"type": "flamejet", "pos": [76, 56], "variant": 0, "period": 120, "on": 40, "phase": 0},
-  {"type": "flamejet", "pos": [100, 56], "variant": 0, "period": 120, "on": 40, "phase": 60},
-  {"type": "crumble", "pos": [139, 2], "variant": 0},
-  {"type": "crumble", "pos": [154, -7], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [28, 13]},
+  {"type": "flamejet", "variant": 0, "pos": [76, 56], "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [100, 56], "period": 120, "on": 40, "phase": 60},
+  {"type": "crumble", "variant": 0, "pos": [139, 2]},
+  {"type": "crumble", "variant": 0, "pos": [154, -7]},
   {"type": "spawners", "variant": 0, "pos": [3, 9]},
   {"type": "spawners", "variant": 2, "pos": [10, 9]},
   {"type": "coin", "variant": 0, "pos": [4, 7]},
@@ -453,5 +456,27 @@
   {"x0": 154, "y0": -8, "x1": 154, "y1": -8, "ground": true, "label": "summit pillar 154", "guide": false},
   {"x0": 158, "y0": -12, "x1": 158, "y1": -12, "ground": true, "label": "summit pillar 158", "guide": false},
   {"x0": 165, "y0": -9, "x1": 165, "y1": -9, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 9, 44, 70], "name": "Start cliff and the sea stacks"},
+  {"at": [45, -6, 116, 70], "name": "Down the drain to the bottom of the trench"},
+  {"at": [56, 43, 116, 56], "name": "The floor run: carried by the current, then against it"},
+  {"at": [117, 13, 124, 55], "name": "The geyser up the whole depth"},
+  {"at": [102, -12, 167, 70], "name": "Up the sea stack to the flag"}
+ ],
+ "notes": [
+  {"at": [28, 13, 28, 13], "text": "a loose top on the lowest stack"},
+  {"at": [41, 12, 44, 26], "text": "last stack, the trench's rim"},
+  {"at": [45, 56, 116, 70], "text": "trench floor"},
+  {"at": [49, -6, 116, 47], "text": "sea cliff over the trench: no way over or round it"},
+  {"at": [51, 44, 55, 47], "text": "air dome under the wall"},
+  {"at": [76, 56, 76, 56], "text": "hydrothermal vents in the trench floor"},
+  {"at": [86, 43, 90, 47], "text": "second air dome"},
+  {"at": [94, 43, 116, 55], "text": "Rocks on the floor; in their lee, west of them, the water stands still"},
+  {"at": [102, 43, 106, 47], "text": "third air dome, over the second rock"},
+  {"at": [125, 13, 134, 70], "text": "ledge at the surface"},
+  {"at": [142, -8, 146, -7], "text": "the summit, then pillars over the drop"},
+  {"at": [42, 11, 154, 55], "text": "Sea-stack guards & trench sentry"},
+  {"at": [102, 55, 102, 55], "text": "halfway"}
  ]
 }

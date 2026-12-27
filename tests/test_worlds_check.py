@@ -1,8 +1,6 @@
 """The one-screen level check (tools/worlds/check.py) on a tiny level, twice: the second run is cached."""
 
 import os
-import sys
-import types
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -11,19 +9,18 @@ os.environ.setdefault("NINJA_GAME_TESTING", "1")
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
+from scripts import map_format  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import cache as C  # noqa: E402
 from tools.worlds import check as CK  # noqa: E402
-from tools.worlds import route  # noqa: E402
+from tools.worlds import mapfile, route  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
 
 MAP_ID = 9004
 
 
 def _build():
-    """Level 9004 - Test Steps (stone).
-
-    Three ledges over the void, a banner on the second."""
+    """Three ledges over the void, a banner on the second."""
     lv = Level(MAP_ID, "stone")
     lv.rect(0, 20, 10, 23)
     lv.rect(14, 20, 24, 23)
@@ -41,11 +38,8 @@ def _build():
 def sandbox(tmp_path, monkeypatch):
     maps = tmp_path / "maps"
     maps.mkdir()
-    mod = types.ModuleType(f"tools.worlds.levels.level_{MAP_ID}")
-    mod.__doc__ = _build.__doc__
-    mod.build = _build
-    monkeypatch.setitem(sys.modules, mod.__name__, mod)
-    monkeypatch.setattr(Level, "save", lambda self, maps_dir=None: str(_save(self, maps)))
+    path = _build().save(str(maps))
+    monkeypatch.setattr(mapfile.MapLevel, "load", classmethod(lambda cls, n: cls(n, map_format.load(path), path)))
     load = Tilemap.load
 
     def redirected(self, path, *a, **k):
@@ -61,17 +55,9 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(CK, "PHYSICS_FRAMES", 1500)
     import tools.worlds.assess as A
 
-    monkeypatch.setattr(A, "_map_data", lambda n: __import__("json").load(open(maps / f"{n}.json"))["map_data"])
+    monkeypatch.setattr(A, "_map_data", lambda n: map_format.load(path)["map_data"])
     pygame.init()
     return tmp_path
-
-
-def _save(lv, maps):
-    import json
-
-    path = maps / f"{lv.map_id}.json"
-    path.write_text(json.dumps(lv.to_json()))
-    return path
 
 
 def _stores(root):
@@ -87,7 +73,7 @@ def test_the_check_fits_on_a_screen_and_the_second_run_is_cached(sandbox, monkey
     lines, report = CK.run_check(MAP_ID, jobs=1, shortcuts=True)
     text = "\n".join(lines)
     assert len(lines) <= 16
-    assert lines[0].startswith("level 9004 Test Steps") and "check 1 of this level" in lines[0]
+    assert lines[0].startswith("level 9004 Level 9004") and "check 1 of this level" in lines[0]
     assert "route      OK" in text and "physics    OK" in text and "banner     OK" in text
     assert "shortcuts" in text and "rating" in text
     assert report["route"]["guides"] == 0

@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "At the Martian pole every winter lays down a sheet of ice and every summer a sheet of dust on top of it, and the cap has grown that way for a million years: plate on plate, with hollow storeys between them where the ice sank away. Where a plate cracked, a gap leads up into the storey above, but the cracks never sit over each other: each storey has to be crossed end to end to reach the next one. In at the cap's foot, east past the stalagmites, up through the first crack, back west over the crevasses, east again under the icicles, west over the thin ice (the banner stands where it starts), east past the frost-guards behind their ice walls, west across the storey whose floor fell in from one floating floe to the next, and up the last crack out on to the cap, where the flag stands at the edge of the summer ice."
+ ],
  "ground": {
   "at": [-32, 44],
   "key": {"m": "mars", "r": "reef"},
@@ -77,15 +80,15 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [18, 91], "variant": 0},
-  {"type": "crumble", "pos": [21, 73], "variant": 0},
-  {"type": "crumble", "pos": [21, 74], "variant": 0},
-  {"type": "crumble", "pos": [22, 73], "variant": 0},
-  {"type": "crumble", "pos": [22, 74], "variant": 0},
-  {"type": "crumble", "pos": [26, 73], "variant": 0},
-  {"type": "crumble", "pos": [26, 74], "variant": 0},
-  {"type": "crumble", "pos": [27, 73], "variant": 0},
-  {"type": "crumble", "pos": [27, 74], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [18, 91]},
+  {"type": "crumble", "variant": 0, "pos": [21, 73]},
+  {"type": "crumble", "variant": 0, "pos": [21, 74]},
+  {"type": "crumble", "variant": 0, "pos": [22, 73]},
+  {"type": "crumble", "variant": 0, "pos": [22, 74]},
+  {"type": "crumble", "variant": 0, "pos": [26, 73]},
+  {"type": "crumble", "variant": 0, "pos": [26, 74]},
+  {"type": "crumble", "variant": 0, "pos": [27, 73]},
+  {"type": "crumble", "variant": 0, "pos": [27, 74]},
   {"type": "spawners", "variant": 0, "pos": [-20, 99]},
   {"type": "coin", "variant": 0, "pos": [-14, 97]},
   {"type": "coin", "variant": 0, "pos": [-11, 97]},
@@ -183,5 +186,22 @@
   {"x0": 1, "y0": 52, "x1": 3, "y1": 54, "ground": false, "label": "crack 6", "guide": false},
   {"x0": 4, "y0": 45, "x1": 7, "y1": 45, "ground": true, "label": "storey 7", "guide": false},
   {"x0": 64, "y0": 45, "x1": 64, "y1": 45, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-6, 90, 37, 99], "name": "The foot of the cap; storey 1: stalagmites"},
+  {"at": [1, 81, 30, 92], "name": "Storey 2: crevasses (a fall is a storey back down)"},
+  {"at": [9, 72, 37, 81], "name": "Storey 3: icicles hanging to three rows over the floor, ice blocks between"},
+  {"at": [1, 63, 32, 74], "name": "Storey 4: thin ice (the banner where it starts)"},
+  {"at": [10, 54, 37, 65], "name": "Storey 5: frost-guards behind their ice walls, a crevasse"},
+  {"at": [1, 45, 33, 56], "name": "Storey 6: the floor fell in; from floe to floe"},
+  {"at": [-6, 44, 70, 99], "name": "On the cap"}
+ ],
+ "notes": [
+  {"at": [1, 46, 37, 99], "text": "hollow storeys between plates, ice and dust in turn"},
+  {"at": [-6, 96, 0, 99], "text": "the way in"},
+  {"at": [18, 91, 18, 91], "text": "the dust at a crevasse's lip is loose"},
+  {"at": [21, 73, 27, 74], "text": "the thinnest bits of the floor give way"},
+  {"at": [-6, 64, 70, 83], "text": "the layers show in the cap's flanks"},
+  {"at": [-8, 45, 31, 99], "text": "Polar storey guards"}
  ]
 }

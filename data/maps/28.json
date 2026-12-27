@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "One night the desert floor fell in. The caravan road now ends at the lip of a hole as deep as a mountain is high: a narrow throat that opens into a bell-shaped cavern, its walls hanging over the dark at the bottom. There is no climbing down an overhanging wall: the way down is from ledge to ledge, each tucked in under the rock above it. Drop off the lip, slide down the face of the overhang and tuck in under it; across the throat from side to side; then out into the bell, where only a dash at the right moment of the fall reaches the swallows' cave in its wall. Down the hanging stair of ledges under the cave, across the rubble pillars over the dark to the old river's tunnel, along the riverbed past the sinks in its floor and up the dry spring's shaft to the oasis on the far side, with the flag."
+ ],
  "ground": {
   "at": [-16, 12],
   "key": {"a": "sand"},
@@ -169,10 +172,10 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [53, 156], "variant": 0},
-  {"type": "crumble", "pos": [83, 150], "variant": 0},
-  {"type": "crumble", "pos": [103, 146], "variant": 0},
-  {"type": "crumble", "pos": [27, 158], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [53, 156]},
+  {"type": "crumble", "variant": 0, "pos": [83, 150]},
+  {"type": "crumble", "variant": 0, "pos": [103, 146]},
+  {"type": "crumble", "variant": 0, "pos": [27, 158]},
   {"type": "spawners", "variant": 0, "pos": [3, 19]},
   {"type": "spawners", "variant": 1, "pos": [10, 19]},
   {"type": "coin", "variant": 0, "pos": [4, 17]},
@@ -272,5 +275,31 @@
   {"x0": 140, "y0": 113, "x1": 141, "y1": 113, "ground": true, "label": "wadi rock 1", "guide": false},
   {"x0": 145, "y0": 114, "x1": 146, "y1": 114, "ground": true, "label": "wadi rock 2", "guide": false},
   {"x0": 151, "y0": 115, "x1": 151, "y1": 115, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-2, 12, 160, 172], "name": "The desert floor and the caravan road"},
+  {"at": [19, 20, 34, 111], "name": "The throat: from side to side, each ledge tucked under the rock above"},
+  {"at": [13, 112, 40, 172], "name": "The bell: its walls hang back over the dark"},
+  {"at": [41, 138, 128, 172], "name": "The old river's tunnel: up the riverbed past the sinks in its floor"},
+  {"at": [123, 14, 160, 172], "name": "Up the dry spring into the wadi, to the oasis"}
+ ],
+ "notes": [
+  {"at": [-2, 20, 160, 172], "text": "the ground the sinkhole is cut into"},
+  {"at": [32, 14, 74, 19], "text": "the far rim: a rocky ridge"},
+  {"at": [20, 20, 31, 23], "text": "the mouth"},
+  {"at": [23, 24, 30, 111], "text": "the throat, eight wide"},
+  {"at": [21, 108, 21, 108], "text": "halfway: the last ledge before the bell"},
+  {"at": [13, 112, 17, 124], "text": "the swallows' cave: its roof sticks out over the bell, the wall above it hangs far back"},
+  {"at": [13, 128, 16, 154], "text": "the hanging stair under the cave: each ledge one further in"},
+  {"at": [20, 153, 34, 172], "text": "rubble pillars over the dark"},
+  {"at": [27, 158, 27, 158], "text": "loose rubble on top"},
+  {"at": [41, 138, 128, 172], "text": "stretches ten columns long, each two rows higher"},
+  {"at": [53, 146, 103, 156], "text": "the floor is still falling in at the sink's edge"},
+  {"at": [48, 140, 118, 155], "text": "a stalactite"},
+  {"at": [123, 20, 156, 115], "text": "the wadi, open to the sky"},
+  {"at": [128, 129, 128, 129], "text": "a knob halfway up"},
+  {"at": [130, 113, 151, 172], "text": "the wadi's floor: quicksand pools between rocks"},
+  {"at": [133, 116, 144, 172], "text": "a pool of quicksand before each rock"},
+  {"at": [15, 19, 32, 121], "text": "Sinkhole lip, staggered throat ledges & swallows' cave guards"}
  ]
 }

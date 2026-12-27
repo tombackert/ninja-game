@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-desert.png"},
+ "about": [
+  "A pillar run down into a canyon, a holed chimney back out, a wall-bounce staircase (wall jump off a free-standing wall back on to a ledge too high to reach otherwise, twice), a cave labyrinth inside the plateau, a pillar run across the next canyon, a dash to the last mesa and a holed chimney up to the flag."
+ ],
  "ground": {
   "at": [0, 5],
   "key": {"a": "sand"},
@@ -84,12 +87,12 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [35, 47], "variant": 0},
-  {"type": "crumble", "pos": [44, 50], "variant": 0},
-  {"type": "crumble", "pos": [70, 44], "variant": 0},
-  {"type": "crumble", "pos": [163, 37], "variant": 0},
-  {"type": "crumble", "pos": [180, 39], "variant": 0},
-  {"type": "crumble", "pos": [211, 13], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [35, 47]},
+  {"type": "crumble", "variant": 0, "pos": [44, 50]},
+  {"type": "crumble", "variant": 0, "pos": [70, 44]},
+  {"type": "crumble", "variant": 0, "pos": [163, 37]},
+  {"type": "crumble", "variant": 0, "pos": [180, 39]},
+  {"type": "crumble", "variant": 0, "pos": [211, 13]},
   {"type": "spawners", "variant": 0, "pos": [3, 39]},
   {"type": "spawners", "variant": 5, "pos": [10, 39]},
   {"type": "spawners", "variant": 5, "pos": [15, 39]},
@@ -247,5 +250,29 @@
   {"x0": 211, "y0": 12, "x1": 211, "y1": 12, "ground": true, "label": "flag chimney rest 13", "guide": false},
   {"x0": 215, "y0": 4, "x1": 217, "y1": 4, "ground": true, "label": "flag slab", "guide": false},
   {"x0": 221, "y0": 4, "x1": 221, "y1": 4, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [0, 39, 48, 80], "name": "Start mesa and a pillar run down into the canyon"},
+  {"at": [52, 24, 72, 80], "name": "Canyon ledge and a holed chimney back up"},
+  {"at": [74, 6, 150, 80], "name": "Plateau B and the wall-bounce staircase"},
+  {"at": [154, 34, 180, 80], "name": "Canyon D: pillars, then a dash to the last mesa"},
+  {"at": [185, 17, 230, 80], "name": "Wall-bounce ladder up cliff F (dash under the wall on to the first ledge)"},
+  {"at": [105, 4, 222, 20], "name": "Holed chimney up to the flag"}
+ ],
+ "notes": [
+  {"at": [35, 47, 35, 47], "text": "weathered sandstone caps give way under a stop"},
+  {"at": [70, 44, 70, 44], "text": "the lower rest ledge is crumbling"},
+  {"at": [74, 24, 100, 80], "text": "two tiles off the chimney's right wall"},
+  {"at": [96, 6, 150, 80], "text": "Plateau C's west face is the bounce wall; neither ledge can be reached by a plain jump (4 rows up), only by a wall jump off the opposite wall"},
+  {"at": [104, 15, 150, 80], "text": "plateau C"},
+  {"at": [99, 20, 101, 20], "text": "ledge L1 over the plateau B edge"},
+  {"at": [96, 6, 96, 17], "text": "free-standing wall W2"},
+  {"at": [100, 17, 103, 17], "text": "ledge L2 on plateau C's face (48 px over L1: > a jump)"},
+  {"at": [112, 15, 114, 16], "text": "shaft down into cell (0,0)"},
+  {"at": [145, 32, 150, 34], "text": "door in the cliff"},
+  {"at": [180, 39, 180, 39], "text": "a loose rock: dash on at once"},
+  {"at": [199, 20, 207, 20], "text": "not where the bounce ladder ends"},
+  {"at": [215, 5, 222, 6], "text": "flag slab, two tiles off the chimney"},
+  {"at": [105, 14, 105, 14], "text": "halfway"}
  ]
 }

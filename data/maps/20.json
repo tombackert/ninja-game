@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "A vertical climb inside the volcano, switching back and forth: a holed chimney, a chain of floating rocks, a wall-bounce ladder against the crater wall, a zigzag shaft through an outcrop, a rock ladder, a holed chimney entered from the right and a chain of dashes over the caldera to the flag. A fall is not deadly, but it lands far below."
+ ],
  "ground": {
   "at": [0, 16],
   "key": {"m": "mars"},
@@ -137,14 +140,14 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [29, 141], "variant": 0, "period": 120, "on": 40, "phase": 0},
-  {"type": "crumble", "pos": [62, 131], "variant": 0},
-  {"type": "crumble", "pos": [42, 110], "variant": 0},
-  {"type": "crumble", "pos": [28, 106], "variant": 0},
-  {"type": "flamejet", "pos": [22, 74], "variant": 2, "period": 120, "on": 36, "phase": 0},
-  {"type": "crumble", "pos": [60, 52], "variant": 0},
-  {"type": "flamejet", "pos": [50, 39], "variant": 2, "period": 120, "on": 40, "phase": 111},
-  {"type": "crumble", "pos": [30, 22], "variant": 0},
+  {"type": "flamejet", "variant": 0, "pos": [29, 141], "period": 120, "on": 40, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [62, 131]},
+  {"type": "crumble", "variant": 0, "pos": [42, 110]},
+  {"type": "crumble", "variant": 0, "pos": [28, 106]},
+  {"type": "flamejet", "variant": 2, "pos": [22, 74], "period": 120, "on": 36, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [60, 52]},
+  {"type": "flamejet", "variant": 2, "pos": [50, 39], "period": 120, "on": 40, "phase": 111},
+  {"type": "crumble", "variant": 0, "pos": [30, 22]},
   {"type": "spawners", "variant": 0, "pos": [4, 140]},
   {"type": "spawners", "variant": 4, "pos": [14, 140]},
   {"type": "spawners", "variant": 1, "pos": [26, 140]},
@@ -271,5 +274,34 @@
   {"x0": 22, "y0": 22, "x1": 22, "y1": 22, "ground": true, "label": "caldera rock 22", "guide": false},
   {"x0": 13, "y0": 21, "x1": 16, "y1": 21, "ground": true, "label": "west rim", "guide": false},
   {"x0": 3, "y0": 21, "x1": 3, "y1": 21, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [29, 117, 68, 141], "name": "Floor of the crater and a holed chimney on the right"},
+  {"at": [2, 103, 55, 115], "name": "Floating rocks leading west to L2"},
+  {"at": [2, 83, 11, 101], "name": "Wall-bounce ladder against the crater wall"},
+  {"at": [14, 59, 52, 90], "name": "Zigzag shaft through the outcrop"},
+  {"at": [56, 49, 64, 58], "name": "Rock ladder up the east side"},
+  {"at": [42, 26, 52, 48], "name": "Holed chimney on L5, entered from the right"},
+  {"at": [2, 21, 68, 85], "name": "Caldera rim and a chain of dashes to the flag"}
+ ],
+ "notes": [
+  {"at": [0, 16, 1, 144], "text": "crater walls"},
+  {"at": [29, 141, 29, 141], "text": "a fumarole in the crater floor"},
+  {"at": [66, 118, 68, 118], "text": "ledge L1, two tiles off the chimney"},
+  {"at": [62, 131, 62, 131], "text": "the lower rest is brittle tuff"},
+  {"at": [28, 106, 42, 110], "text": "pumice: it gives way"},
+  {"at": [2, 104, 19, 104], "text": "L2"},
+  {"at": [11, 84, 11, 98], "text": "free-standing bounce wall (pass under it on L2)"},
+  {"at": [14, 81, 16, 83], "text": "door in the outcrop's west face"},
+  {"at": [22, 74, 22, 74], "text": "a vent across the second piece"},
+  {"at": [42, 48, 52, 48], "text": "L5"},
+  {"at": [50, 26, 50, 44], "text": "right wall: crawl under it, westwards"},
+  {"at": [45, 26, 45, 47], "text": "left wall"},
+  {"at": [46, 37, 46, 37], "text": "rest ledge"},
+  {"at": [50, 39, 50, 39], "text": "under the rest: the left wall stays clear"},
+  {"at": [53, 24, 68, 25], "text": "east rim, two tiles off the chimney"},
+  {"at": [60, 23, 67, 23], "text": "not where the summit chimney ends"},
+  {"at": [2, 22, 16, 23], "text": "west rim"},
+  {"at": [6, 85, 6, 85], "text": "halfway"}
  ]
 }

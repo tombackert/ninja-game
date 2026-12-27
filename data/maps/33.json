@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "Nobody knows who set them up. On a plain cut by chasms stand hundreds of black slabs, smooth as glass, some on the ground, some hovering a body's height above it, as if they had forgotten to come down. The way across leads between them and over them: in under the first hovering slab and wall to wall up between it and its neighbour, over the tops of a row of slabs above a chasm, in through the window in a great slab and out of its far side, down into the valley of the sleepers (the banner stands there), under the tallest hovering slab and the long climb between it and its twin, across the fragments of a broken slab that drift over the deepest chasm, and up inside the gate, two slabs and a lintel, to the flag on top of it."
+ ],
  "ground": {
   "at": [-32, 2],
   "key": {"s": "stone", "m": "mars"},
@@ -91,8 +94,8 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [-11, 60], "variant": 0, "period": 120, "on": 40, "phase": 110},
-  {"type": "flamejet", "pos": [47, 60], "variant": 0, "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [-11, 60], "period": 120, "on": 40, "phase": 110},
+  {"type": "flamejet", "variant": 0, "pos": [47, 60], "period": 120, "on": 40, "phase": 0},
   {"type": "spawners", "variant": 0, "pos": [-24, 59]},
   {"type": "coin", "variant": 0, "pos": [-18, 57]},
   {"type": "coin", "variant": 0, "pos": [-15, 57]},
@@ -183,5 +186,29 @@
   {"x0": 124, "y0": 9, "x1": 124, "y1": 9, "ground": true, "label": "gate rest 10", "guide": false},
   {"x0": 128, "y0": 1, "x1": 130, "y1": 1, "ground": true, "label": "the lintel", "guide": false},
   {"x0": 131, "y0": 1, "x1": 131, "y1": 1, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-11, 59, 3, 60], "name": "The edge of the field"},
+  {"at": [5, 30, 14, 59], "name": "Under the first hovering slab, up between it and its neighbour"},
+  {"at": [15, 36, 43, 84], "name": "Over the row of slabs above the chasm"},
+  {"at": [34, 24, 46, 84], "name": "In through the window of the great slab"},
+  {"at": [47, 59, 56, 60], "name": "The valley of the sleepers"},
+  {"at": [61, 12, 70, 59], "name": "Up between the tallest hovering slab and its twin"},
+  {"at": [71, 17, 118, 84], "name": "The fragments over the deepest chasm"},
+  {"at": [115, 1, 150, 84], "name": "The gate: up inside it on to the lintel"}
+ ],
+ "notes": [
+  {"at": [-11, 60, -11, 60], "text": "fumaroles in the plain"},
+  {"at": [5, 30, 7, 56], "text": "hovering"},
+  {"at": [34, 36, 40, 37], "text": "the window"},
+  {"at": [49, 59, 56, 59], "text": "slabs lying on their sides"},
+  {"at": [61, 12, 63, 56], "text": "hovering"},
+  {"at": [115, 18, 117, 84], "text": "a landing slab"},
+  {"at": [121, 4, 123, 59], "text": "the west pillar"},
+  {"at": [128, 4, 130, 59], "text": "the east pillar"},
+  {"at": [121, 18, 123, 20], "text": "a door through the west pillar"},
+  {"at": [120, 2, 131, 3], "text": "the lintel"},
+  {"at": [124, 2, 127, 3], "text": "cracked through"},
+  {"at": [1, 1, 121, 59], "text": "Monolith valley, slab, fragment & lintel guards"}
  ]
 }

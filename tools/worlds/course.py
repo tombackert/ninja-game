@@ -352,7 +352,7 @@ def main() -> int:
         from tools.worlds.route import plan_route, save_plan
 
         lv = build(args.map_id, picks)
-        path = lv.save()
+        path = lv.save(overwrite=True)
         solids = lv.solids()
         spawn = (lv.spawn_tile[0] * 16, lv.spawn_tile[1] * 16)
         res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=True)

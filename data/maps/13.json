@@ -1,5 +1,8 @@
 {
  "format": 3,
+ "about": [
+  "Six storeys inside a tower, each a different box climb that ends in a wall-jump chimney through a hole in the floor above: box stairs, a dash over a broken floor, single floating crates over a hole, a labyrinth storey, dash pits under fire, a zigzag chimney and floating crates up to the roof hole. A fall lands on the storey below. Old crates crumble under a player's feet (a rest ledge, crates over the hole, the far side of the break), spikes guard the floors and the roof."
+ ],
  "ground": {
   "at": [-16, 8],
   "key": {"g": "grass", "s": "stone"},
@@ -143,14 +146,14 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [9, 118], "variant": 0},
-  {"type": "crumble", "pos": [10, 118], "variant": 0},
-  {"type": "crumble", "pos": [11, 118], "variant": 0},
-  {"type": "crumble", "pos": [5, 105], "variant": 0},
-  {"type": "crumble", "pos": [25, 92], "variant": 0},
-  {"type": "crumble", "pos": [37, 92], "variant": 0},
-  {"type": "crumble", "pos": [35, 23], "variant": 0},
-  {"type": "crumble", "pos": [36, 23], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [9, 118]},
+  {"type": "crumble", "variant": 0, "pos": [10, 118]},
+  {"type": "crumble", "variant": 0, "pos": [11, 118]},
+  {"type": "crumble", "variant": 0, "pos": [5, 105]},
+  {"type": "crumble", "variant": 0, "pos": [25, 92]},
+  {"type": "crumble", "variant": 0, "pos": [37, 92]},
+  {"type": "crumble", "variant": 0, "pos": [35, 23]},
+  {"type": "crumble", "variant": 0, "pos": [36, 23]},
   {"type": "spawners", "variant": 0, "pos": [3, 140]},
   {"type": "coin", "variant": 0, "pos": [7, 137]},
   {"type": "coin", "variant": 0, "pos": [12, 135]},
@@ -358,5 +361,40 @@
   {"x0": 14, "y0": 20, "x1": 15, "y1": 20, "ground": true, "label": "s6 under the roof", "guide": false},
   {"x0": 13, "y0": 5, "x1": 16, "y1": 7, "ground": false, "label": "roof", "guide": false},
   {"x0": 58, "y0": 7, "x1": 58, "y1": 7, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [7, 115, 37, 140], "name": "Storey 1: box stairs to a 4-wide chimney"},
+  {"at": [1, 93, 24, 119], "name": "Storey 2: broken floor (dash), chimney at the west wall"},
+  {"at": [9, 71, 60, 97], "name": "Storey 3: single crates over a hole, 5-wide chimney"},
+  {"at": [6, 49, 55, 75], "name": "Storey 4: labyrinth, out through its top into floor 4"},
+  {"at": [14, 27, 60, 58], "name": "Storey 5: dash pits under fire (a fall drops into the labyrinth)"},
+  {"at": [12, 5, 51, 29], "name": "Storey 6: floating crates to the roof chimney"},
+  {"at": [48, 7, 58, 67], "name": "Roof"}
+ ],
+ "notes": [
+  {"at": [-1, 8, 62, 9], "text": "roof"},
+  {"at": [32, 132, 37, 133], "text": "chimney base"},
+  {"at": [32, 120, 32, 128], "text": "left wall (crawl under it)"},
+  {"at": [37, 120, 37, 131], "text": "right wall"},
+  {"at": [33, 118, 36, 119], "text": "hole in floor 1"},
+  {"at": [12, 118, 20, 119], "text": "9-wide break in floor 1"},
+  {"at": [9, 118, 11, 118], "text": "the far side of the break gives way"},
+  {"at": [5, 98, 5, 112], "text": "chimney pillar, inner x 1..4"},
+  {"at": [1, 96, 4, 97], "text": "hole in floor 2"},
+  {"at": [5, 105, 5, 105], "text": "the rest ledge is a loose crate"},
+  {"at": [8, 117, 54, 117], "text": "clear of the hole at x 33..36"},
+  {"at": [9, 96, 45, 97], "text": "hole in floor 2 under the crates"},
+  {"at": [55, 76, 55, 90], "text": "chimney pillar, inner x 56..60"},
+  {"at": [56, 74, 60, 75], "text": "hole in floor 3"},
+  {"at": [7, 95, 7, 95], "text": "on the solid ledge clear of the hole at x 1..4 and x 9..45"},
+  {"at": [6, 54, 54, 56], "text": "rock up to floor 4"},
+  {"at": [8, 52, 10, 58], "text": "shaft from cell (0,0) up through floor 4"},
+  {"at": [14, 52, 43, 58], "text": "each pit opens above a labyrinth cell"},
+  {"at": [23, 51, 47, 51], "text": "clear of the exit at x 8..10"},
+  {"at": [20, 51, 20, 51], "text": "on the far lip of the first pit"},
+  {"at": [53, 27, 60, 51], "text": "zigzag chimney: x 56..60 (pillar x 55), then x 54..58 (walls 53/59), floor 5 hole"},
+  {"at": [12, 10, 12, 17], "text": "roof chimney, inner x 13..16"},
+  {"at": [13, 8, 16, 9], "text": "roof hole"},
+  {"at": [48, 67, 48, 67], "text": "halfway"}
  ]
 }

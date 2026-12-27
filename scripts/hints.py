@@ -7,8 +7,7 @@ of its text in data/strings.json:
 
 While the center of the player's hitbox is inside a box (tiles x0..x1,
 y0..y1, inclusive), the hint is shown; the first box that holds the player
-wins. Levels without hints show nothing. Built levels place them with
-`Level.hint` (tools/worlds/builder.py), hand-drawn maps by hand.
+wins. Levels without hints show nothing. The editor places them.
 
 A hint's text has one line per "\\n": the first, the move and its keys, is
 drawn large; the others, a tip, small under it. An action in square brackets

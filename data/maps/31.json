@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "A rift splits the Martian crust, too wide to see across and too deep to see the bottom. A natural bridge of rock spans it, but crags too tall to climb stand on its back, so the crossing goes underneath: down through a hole in the bridge on to the foot of a stalactite, then from hook to hook along the claws that hang from its underside (step off a foot, drop past it, dash beneath the claw and jump up on to the next foot, each one lower over the abyss), and up again wall to wall in a hanging basket, out through the next hole and across the bridge's back to the next crag. Six times; twice (right after the spawn and right after the banner) the last swing ends in a shaft open to the abyss instead of a basket, caught only with a wall jump. The checkpoint banner stands on the crown of the bridge, halfway. On the far side the last basket leads up a long chimney between a needle of rock and the east cliff to the rim with the flag."
+ ],
  "ground": {
   "at": [0, 12],
   "key": {"m": "mars"},
@@ -71,11 +74,11 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [74, 28], "variant": 0, "period": 120, "on": 40, "phase": 105},
-  {"type": "flamejet", "pos": [120, 28], "variant": 0, "period": 120, "on": 40, "phase": 0},
-  {"type": "flamejet", "pos": [216, 28], "variant": 0, "period": 120, "on": 40, "phase": 112},
-  {"type": "crumble", "pos": [148, 38], "variant": 0},
-  {"type": "crumble", "pos": [313, 23], "variant": 0},
+  {"type": "flamejet", "variant": 0, "pos": [74, 28], "period": 120, "on": 40, "phase": 105},
+  {"type": "flamejet", "variant": 0, "pos": [120, 28], "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [216, 28], "period": 120, "on": 40, "phase": 112},
+  {"type": "crumble", "variant": 0, "pos": [148, 38]},
+  {"type": "crumble", "variant": 0, "pos": [313, 23]},
   {"type": "spawners", "variant": 0, "pos": [4, 27]},
   {"type": "coin", "variant": 0, "pos": [6, 25]},
   {"type": "coin", "variant": 0, "pos": [9, 25]},
@@ -265,5 +268,35 @@
   {"x0": 311, "y0": 17, "x1": 311, "y1": 17, "ground": true, "label": "u6 rest 18", "guide": false},
   {"x0": 314, "y0": 11, "x1": 317, "y1": 11, "ground": true, "label": "east rim", "guide": false},
   {"x0": 325, "y0": 11, "x1": 325, "y1": 11, "ground": false, "label": "flag", "guide": false}
+ ],
+ "obstacles": [
+  {"label": "u1 crag", "box": [30, 26, 32, 28], "before": "bridge", "after": "u1 out", "margin": 6, "area": [24, 12, 60, 27]},
+  {"label": "u2 crag", "box": [82, 26, 84, 28], "before": "span 1 c", "after": "u2 out", "margin": 6, "area": [76, 12, 105, 27]},
+  {"label": "u3 crag", "box": [124, 26, 126, 28], "before": "span 2 b", "after": "u3 out", "margin": 6, "area": [118, 12, 154, 27]},
+  {"label": "u4 crag", "box": [179, 26, 181, 28], "before": "crown east", "after": "u4 out", "margin": 6, "area": [173, 12, 210, 27]},
+  {"label": "u5 crag", "box": [232, 26, 234, 28], "before": "span 4 c", "after": "u5 out", "margin": 6, "area": [226, 12, 256, 27]},
+  {"label": "u6 crag", "box": [287, 26, 289, 28], "before": "span 5 b", "after": "east rim", "margin": 6, "area": [281, 6, 319, 27]}
+ ],
+ "parts": [
+  {"at": [19, 22, 35, 27], "name": "The west end of the bridge"},
+  {"at": [28, 27, 58, 53], "name": "U1: two swings and a third into an open hanging chimney (the first highlight)"},
+  {"at": [63, 21, 88, 28], "name": "T1"},
+  {"at": [79, 27, 103, 45], "name": "U2: one swing into a basket"},
+  {"at": [109, 21, 129, 28], "name": "T2"},
+  {"at": [121, 27, 152, 48], "name": "U3: two swings into a basket"},
+  {"at": [155, 20, 185, 27], "name": "The crown of the bridge (banner)"},
+  {"at": [176, 27, 208, 53], "name": "U4: right after the banner, swings into an open chimney (the second highlight)"},
+  {"at": [213, 21, 238, 28], "name": "T4"},
+  {"at": [229, 27, 254, 45], "name": "U5: one long swing into a basket"},
+  {"at": [260, 21, 292, 27], "name": "T5: the last span, up to the needle"},
+  {"at": [284, 11, 325, 51], "name": "U6: two swings, then the long climb between the needle and the east cliff"}
+ ],
+ "notes": [
+  {"at": [0, 28, 21, 74], "text": "the west cliff"},
+  {"at": [314, 12, 332, 74], "text": "the east cliff, higher"},
+  {"at": [74, 28, 74, 28], "text": "a vent in the bridge's back, between two crags"},
+  {"at": [148, 38, 148, 38], "text": "a brittle rest in the basket"},
+  {"at": [313, 23, 313, 23], "text": "high up the long climb, a rest breaks off"},
+  {"at": [13, 27, 209, 38], "text": "Bridge span & under-bridge pier guards"}
  ]
 }

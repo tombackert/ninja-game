@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-mars.png"},
+ "about": [
+  "Down a crater shaft into a lava cavern crossed on stalagmites, a holed chimney standing free in the cavern up to a gallery, a large tube labyrinth, a crawlway over lava pits and a zigzag shaft up to the base station with the flag."
+ ],
  "ground": {
   "at": [0, 10],
   "key": {"m": "mars"},
@@ -83,19 +86,19 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [29, 18], "variant": 2, "period": 120, "on": 40, "phase": 104},
-  {"type": "flamejet", "pos": [100, 24], "variant": 0, "period": 120, "on": 40, "phase": 0},
-  {"type": "flamejet", "pos": [116, 24], "variant": 0, "period": 120, "on": 40, "phase": 60},
-  {"type": "flamejet", "pos": [138, 19], "variant": 1, "period": 120, "on": 48, "phase": 0},
-  {"type": "flamejet", "pos": [153, 19], "variant": 1, "period": 120, "on": 48, "phase": 38},
-  {"type": "flamejet", "pos": [163, 24], "variant": 1, "period": 120, "on": 48, "phase": 71},
-  {"type": "flamejet", "pos": [182, 47], "variant": 1, "period": 120, "on": 40, "phase": 23},
-  {"type": "flamejet", "pos": [190, 47], "variant": 1, "period": 120, "on": 40, "phase": 67},
-  {"type": "flamejet", "pos": [198, 47], "variant": 1, "period": 120, "on": 40, "phase": 54},
-  {"type": "flamejet", "pos": [206, 42], "variant": 2, "period": 120, "on": 36, "phase": 0},
-  {"type": "crumble", "pos": [45, 43], "variant": 0},
-  {"type": "flamejet", "pos": [54, 44], "variant": 0, "period": 120, "on": 40, "phase": 107},
-  {"type": "crumble", "pos": [76, 34], "variant": 0},
+  {"type": "flamejet", "variant": 2, "pos": [29, 18], "period": 120, "on": 40, "phase": 104},
+  {"type": "flamejet", "variant": 0, "pos": [100, 24], "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [116, 24], "period": 120, "on": 40, "phase": 60},
+  {"type": "flamejet", "variant": 1, "pos": [138, 19], "period": 120, "on": 48, "phase": 0},
+  {"type": "flamejet", "variant": 1, "pos": [153, 19], "period": 120, "on": 48, "phase": 38},
+  {"type": "flamejet", "variant": 1, "pos": [163, 24], "period": 120, "on": 48, "phase": 71},
+  {"type": "flamejet", "variant": 1, "pos": [182, 47], "period": 120, "on": 40, "phase": 23},
+  {"type": "flamejet", "variant": 1, "pos": [190, 47], "period": 120, "on": 40, "phase": 67},
+  {"type": "flamejet", "variant": 1, "pos": [198, 47], "period": 120, "on": 40, "phase": 54},
+  {"type": "flamejet", "variant": 2, "pos": [206, 42], "period": 120, "on": 36, "phase": 0},
+  {"type": "crumble", "variant": 0, "pos": [45, 43]},
+  {"type": "flamejet", "variant": 0, "pos": [54, 44], "period": 120, "on": 40, "phase": 107},
+  {"type": "crumble", "variant": 0, "pos": [76, 34]},
   {"type": "spawners", "variant": 0, "pos": [3, 11]},
   {"type": "spawners", "variant": 6, "pos": [15, 11]},
   {"type": "spawners", "variant": 1, "pos": [21, 11]},
@@ -240,5 +243,34 @@
   {"x0": 201, "y0": 19, "x1": 202, "y1": 19, "ground": true, "label": "exit zigzag ledge 6", "guide": false},
   {"x0": 196, "y0": 11, "x1": 200, "y1": 11, "ground": true, "label": "base station", "guide": false},
   {"x0": 206, "y0": 9, "x1": 206, "y1": 9, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [21, 11, 29, 23], "name": "Surface and the crater shaft"},
+  {"at": [20, 24, 96, 84], "name": "Lava cavern: stalagmites over a bottomless lake"},
+  {"at": [71, 18, 130, 42], "name": "Free-standing holed chimney up to the north gallery"},
+  {"at": [131, 19, 174, 42], "name": "Tube labyrinth"},
+  {"at": [172, 43, 203, 84], "name": "Crawlway east over lava pits"},
+  {"at": [134, 9, 207, 47], "name": "Zigzag shaft up to the base station"}
+ ],
+ "notes": [
+  {"at": [0, 12, 210, 84], "text": "the massif"},
+  {"at": [24, 11, 24, 11], "text": "crater rim"},
+  {"at": [25, 12, 28, 23], "text": "shaft (4 wide) into the cavern"},
+  {"at": [29, 18, 29, 18], "text": "a lava vent in the shaft wall (the far side stays clear)"},
+  {"at": [30, 47, 92, 84], "text": "the lake: no floor"},
+  {"at": [20, 47, 29, 50], "text": "landing shelf under the shaft"},
+  {"at": [45, 43, 45, 43], "text": "a brittle tip"},
+  {"at": [54, 44, 54, 44], "text": "a hollow stalagmite spouting lava gas"},
+  {"at": [40, 24, 88, 30], "text": "stalactites"},
+  {"at": [62, 41, 70, 42], "text": "rock island in the lake"},
+  {"at": [71, 42, 80, 42], "text": "chimney foot"},
+  {"at": [72, 18, 130, 23], "text": "north gallery above the cavern"},
+  {"at": [79, 24, 96, 24], "text": "its floor over the cavern"},
+  {"at": [100, 24, 116, 24], "text": "vents in the gallery floor"},
+  {"at": [182, 47, 198, 47], "text": "vents in the crawlway's ceiling"},
+  {"at": [206, 42, 206, 42], "text": "across the second piece of the zigzag"},
+  {"at": [201, 12, 203, 14], "text": "out through the surface"},
+  {"at": [205, 10, 207, 11], "text": "landing pad"},
+  {"at": [134, 27, 134, 27], "text": "halfway"}
  ]
 }

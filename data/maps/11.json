@@ -1,5 +1,8 @@
 {
  "format": 3,
+ "about": [
+  "Pillar run over the void, a 7-tile dash chasm, a 4-wide wall-jump chimney up a ruined tower, floating box stairs (two of them crumbling clay, the campaign's first crumbling blocks), a ruin labyrinth whose low corridors cap every jump and whose old traps vent flames from the ceilings, a 5-wide chimney between two sky spires and a fortress gauntlet under ceiling spikes before more crumbling crates and the flag island."
+ ],
  "ground": {
   "at": [0, 9],
   "key": {"g": "grass", "s": "stone"},
@@ -96,13 +99,13 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [123, 49], "variant": 0},
-  {"type": "crumble", "pos": [127, 49], "variant": 0},
-  {"type": "flamejet", "pos": [143, 26], "variant": 1, "period": 120, "on": 48, "phase": 66},
-  {"type": "flamejet", "pos": [148, 36], "variant": 1, "period": 120, "on": 48, "phase": 40},
-  {"type": "flamejet", "pos": [158, 26], "variant": 1, "period": 120, "on": 48, "phase": 96},
-  {"type": "crumble", "pos": [256, 15], "variant": 0},
-  {"type": "crumble", "pos": [271, 15], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [123, 49]},
+  {"type": "crumble", "variant": 0, "pos": [127, 49]},
+  {"type": "flamejet", "variant": 1, "pos": [143, 26], "period": 120, "on": 48, "phase": 66},
+  {"type": "flamejet", "variant": 1, "pos": [148, 36], "period": 120, "on": 48, "phase": 40},
+  {"type": "flamejet", "variant": 1, "pos": [158, 26], "period": 120, "on": 48, "phase": 96},
+  {"type": "crumble", "variant": 0, "pos": [256, 15]},
+  {"type": "crumble", "variant": 0, "pos": [271, 15]},
   {"type": "spawners", "variant": 0, "pos": [5, 89]},
   {"type": "coin", "variant": 0, "pos": [8, 88]},
   {"type": "coin", "variant": 0, "pos": [9, 88]},
@@ -288,5 +291,36 @@
   {"x0": 271, "y0": 14, "x1": 271, "y1": 14, "ground": true, "label": "sky crate 271", "guide": false},
   {"x0": 276, "y0": 16, "x1": 278, "y1": 16, "ground": true, "label": "flag island", "guide": false},
   {"x0": 288, "y0": 16, "x1": 288, "y1": 16, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [2, 84, 46, 97], "name": "Start island and pillar run"},
+  {"at": [50, 83, 100, 91], "name": "Island A, 7-tile dash chasm, island B"},
+  {"at": [86, 50, 97, 83], "name": "Ruined tower: 4-wide chimney (x 91..94) from y=83 up to y=56"},
+  {"at": [98, 44, 136, 56], "name": "Bridge and floating box stairs (rise 2 / gap 3 over the void)"},
+  {"at": [139, 20, 186, 46], "name": "Ruin labyrinth: 9x5 cells, 3-tall corridors, climbing shafts"},
+  {"at": [187, 9, 220, 43], "name": "Spire section: drop to island C, 5-wide chimney between spires"},
+  {"at": [144, 9, 290, 39], "name": "Fortress gauntlet: low corridor with enemies, then the flag"}
+ ],
+ "notes": [
+  {"at": [20, 81, 48, 97], "text": "gaps of 3 and 4 tiles (a 4-gap needs a late jump off the edge), steps up to 2"},
+  {"at": [86, 50, 97, 83], "text": "Both walls are 1 thick and full of holes above the rest ledge"},
+  {"at": [86, 50, 90, 80], "text": "left block, door below it (rows 81..83)"},
+  {"at": [95, 56, 97, 83], "text": "right block"},
+  {"at": [94, 70, 94, 70], "text": "rest ledge"},
+  {"at": [110, 43, 136, 55], "text": "mostly single crates: 3-tile gaps, rising up to 2 per jump. The two level ones are loose clay: they fall half a second after a landing, so the hop across them has to keep going (the first crumbling blocks)"},
+  {"at": [139, 22, 186, 46], "text": "Stairs land on a stone porch in front of the entry"},
+  {"at": [143, 26, 158, 36], "text": "the old city's traps: vents in the ceilings of a few cells burn down to the floor on a beat"},
+  {"at": [212, 9, 220, 36], "text": "Spires stand on island C: inner shaft 5 wide, 24 tall, door on the left"},
+  {"at": [212, 9, 213, 33], "text": "left spire"},
+  {"at": [219, 13, 220, 36], "text": "right spire"},
+  {"at": [214, 23, 214, 23], "text": "rest ledge"},
+  {"at": [220, 14, 220, 22], "text": "right spire 1 thick above the ledge"},
+  {"at": [221, 13, 247, 15], "text": "floor"},
+  {"at": [224, 9, 247, 10], "text": "ceiling (corridor 2 tall)"},
+  {"at": [229, 11, 234, 11], "text": "the fortress's ceiling spikes: no jumping here"},
+  {"at": [247, 11, 247, 12], "text": "exit"},
+  {"at": [144, 12, 290, 39], "text": "Single crates with 4-tile gaps (late jumps or dashes), then the flag island"},
+  {"at": [283, 16, 283, 16], "text": "the flag's safe zone begins right behind it"},
+  {"at": [144, 39, 144, 39], "text": "halfway"}
  ]
 }

@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
+ "about": [
+  "Sailors tell of a sea monster longer than a fleet. It died long ago, and its bones lie in the trench under the reef, the spine against the reef's underside, the ribs reaching down to the sea floor like the bars of a cage. The tide runs through the cage, up between some ribs, down between others, and the only air is what is caught under the spine between two ribs, and in the skull. Off the cliff and down into the trench, in under the reef past the tail into the cup of the pelvis, then through the ribcage, rib after rib, each broken through high or low: breathe under the spine, ride the tide down, through the break, up the next bay. At the heart a great bubble lies under the breastbone (the banner). On through the second half of the cage, where a rib fell across the bays, into the skull through the hole at its back and up into its air, down the throat into the mouth, out between the teeth, and up the geyser in front of the jaws to the sea stack with the flag."
+ ],
  "ground": {
   "at": [-48, 20],
   "key": {"a": "sand", "r": "reef"},
@@ -69,8 +72,8 @@
   ]
  },
  "objects": [
-  {"type": "flamejet", "pos": [74, 70], "variant": 0, "period": 120, "on": 40, "phase": 60},
-  {"type": "flamejet", "pos": [114, 70], "variant": 0, "period": 120, "on": 40, "phase": 0},
+  {"type": "flamejet", "variant": 0, "pos": [74, 70], "period": 120, "on": 40, "phase": 60},
+  {"type": "flamejet", "variant": 0, "pos": [114, 70], "period": 120, "on": 40, "phase": 0},
   {"type": "spawners", "variant": 0, "pos": [-30, 23]},
   {"type": "coin", "variant": 0, "pos": [-24, 21]},
   {"type": "coin", "variant": 0, "pos": [-21, 21]},
@@ -849,5 +852,37 @@
   {"x0": 198, "y0": 21, "x1": 199, "y1": 21, "ground": true, "label": "a foothold", "guide": false},
   {"x0": 200, "y0": 19, "x1": 203, "y1": 19, "ground": true, "label": "the sea stack", "guide": false},
   {"x0": 207, "y0": 19, "x1": 207, "y1": 19, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [-34, 20, 190, 69], "name": "The cliff and the open water over the trench"},
+  {"at": [21, 52, 42, 69], "name": "The tail and the pelvis"},
+  {"at": [42, 40, 144, 70], "name": "The ribcage: the spine under the reef, ribs broken high or low"},
+  {"at": [142, 40, 174, 69], "name": "The skull: through the last rib into the hole at its back, up into its air"},
+  {"at": [166, 40, 190, 69], "name": "The throat, the mouth, the teeth"},
+  {"at": [191, 19, 232, 69], "name": "The geyser and the sea stack"}
+ ],
+ "notes": [
+  {"at": [18, 28, 26, 66], "text": "a downwelling into the trench"},
+  {"at": [31, 40, 190, 69], "text": "the trench under the reef"},
+  {"at": [21, 65, 31, 69], "text": "the tail's last vertebrae"},
+  {"at": [33, 52, 42, 53], "text": "the pelvis, a cup upside down"},
+  {"at": [42, 40, 144, 42], "text": "the spine"},
+  {"at": [46, 43, 141, 69], "text": "(gap of the rib, flow of the bay east of it, air under the spine there)"},
+  {"at": [47, 43, 125, 50], "text": "still water under the spine: the tide turns there"},
+  {"at": [88, 43, 93, 50], "text": "a great bubble under the breastbone"},
+  {"at": [89, 50, 92, 50], "text": "the breastbone"},
+  {"at": [74, 70, 114, 70], "text": "hydrothermal vents in the trench floor of two bays where the tide runs down"},
+  {"at": [102, 54, 141, 69], "text": "a rib fallen across two bays (a gap left at its west end), the undertow along the floor"},
+  {"at": [147, 43, 168, 58], "text": "the brain case"},
+  {"at": [153, 51, 161, 51], "text": "a shelf of bone inside"},
+  {"at": [144, 54, 146, 57], "text": "the hole at its back"},
+  {"at": [166, 59, 168, 59], "text": "the throat"},
+  {"at": [175, 40, 190, 59], "text": "the upper jaw"},
+  {"at": [175, 68, 190, 69], "text": "the lower jaw"},
+  {"at": [178, 57, 182, 58], "text": "a bubble caught in the palate"},
+  {"at": [175, 60, 187, 63], "text": "an upper tooth"},
+  {"at": [178, 64, 184, 67], "text": "a lower tooth"},
+  {"at": [-12, 19, 184, 69], "text": "Cliff approach, sea stack & submerged ribcage bone-floor sentries (clear of vents in bays 3 & 8)"},
+  {"at": [184, 19, 184, 19], "text": "on the reef over the geyser"}
  ]
 }

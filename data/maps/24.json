@@ -1,6 +1,9 @@
 {
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
+ "about": [
+  "Breath is what counts here: a dry cave with a pillar pit, down into a flooded labyrinth where only a few cells hold air in a dome over them, a half-flooded tunnel whose floor drains pull swimmers down into dead-end pits (hop or dash over them), a geyser up a long shaft to the exit cave and its last pit, and a notched shaft to climb up to the flag."
+ ],
  "ground": {
   "at": [0, -14],
   "key": {"r": "reef"},
@@ -75,8 +78,8 @@
   ]
  },
  "objects": [
-  {"type": "crumble", "pos": [22, 16], "variant": 0},
-  {"type": "crumble", "pos": [153, 16], "variant": 0},
+  {"type": "crumble", "variant": 0, "pos": [22, 16]},
+  {"type": "crumble", "variant": 0, "pos": [153, 16]},
   {"type": "spawners", "variant": 0, "pos": [3, 14]},
   {"type": "spawners", "variant": 1, "pos": [12, 14]},
   {"type": "coin", "variant": 0, "pos": [19, 12]},
@@ -291,5 +294,28 @@
   {"x0": 160, "y0": 15, "x1": 161, "y1": 15, "ground": true, "label": "past the last pit", "guide": false},
   {"x0": 166, "y0": -7, "x1": 168, "y1": -7, "ground": true, "label": "flag cave", "guide": false},
   {"x0": 173, "y0": -7, "x1": 173, "y1": -7, "ground": false, "label": "flag", "guide": false}
+ ],
+ "parts": [
+  {"at": [1, 9, 40, 44], "name": "Dry cave"},
+  {"at": [41, 9, 85, 39], "name": "Down into the flooded labyrinth"},
+  {"at": [85, 34, 140, 49], "name": "Half-flooded tunnel with drains in its floor"},
+  {"at": [80, -14, 175, 39], "name": "Geyser up to the exit cave"}
+ ],
+ "notes": [
+  {"at": [0, 4, 176, 52], "text": "everything is inside the rock"},
+  {"at": [16, 15, 29, 44], "text": "dry pit in the cave floor"},
+  {"at": [22, 16, 22, 16], "text": "a loose rock on the middle pillar"},
+  {"at": [45, 19, 46, 21], "text": "from the pool into the first cell"},
+  {"at": [54, 17, 73, 36], "text": "Air over every third cell on the way (or the next one it can stay over), and over the dead ends"},
+  {"at": [54, 18, 73, 36], "text": "into the air after the cell: the route has to breathe there"},
+  {"at": [55, 17, 85, 39], "text": "after the cell's waypoint, or the last cell before it that has one"},
+  {"at": [85, 34, 140, 36], "text": "its air ends at rock, not at the water of the maze shaft and the geyser"},
+  {"at": [93, 40, 126, 49], "text": "pit under the drain"},
+  {"at": [145, 11, 165, 15], "text": "exit cave"},
+  {"at": [150, 16, 159, 28], "text": "last pit"},
+  {"at": [139, -14, 175, 10], "text": "A notched shaft up to the flag cave"},
+  {"at": [162, -11, 174, -7], "text": "flag cave"},
+  {"at": [51, 15, 162, 39], "text": "Flooded cave turret sentries & dry exit guards"},
+  {"at": [80, 33, 80, 33], "text": "halfway"}
  ]
 }
