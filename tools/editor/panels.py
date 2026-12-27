@@ -11,10 +11,12 @@ import time
 
 import pygame
 
+from scripts import hints
 from scripts.enemy_kinds import BY_VARIANT
 from scripts.ground import KINDS
 from tools.editor import catalog, commands, overlays, ui
 from tools.editor import selection as sel_
+from tools.editor.words import KEYS
 from tools.worlds import lint, roster
 
 PAD = 14
@@ -176,13 +178,22 @@ def left(ed, rect: pygame.Rect) -> None:
         "rect": "Box",
         "fill": "Fill a room",
         "pick": "Pick a tile",
+        "mark": "Write a hint",
     }
     for i, tool in enumerate(ed.tools.values()):
         r = pygame.Rect(x + i * (side + GAP), y, side, 38)
         key = commands.key_of(ed.commands, names[tool.name])
         on = ed.tool is tool and ed.floating is None
         text = f"{tool.label}  ({key}): {tool.tip}"
-        u.button(r, "", lambda t=tool: ed.use_tool(t.name), active=on, icon=tool.icon, key=key, tip=text)
+        u.button(
+            r,
+            "",
+            lambda t=tool: ed.use_tool(t.name),
+            active=on,
+            icon=tool.icon,
+            key=key if len(key) == 1 else "",
+            tip=text,
+        )
     y += 48
     tabs = [
         ("tiles", "Tiles", "Every tile and object"),
@@ -568,16 +579,38 @@ def add_marks(ed, x: int, y: int, w: int) -> int:
     u = ed.ui
     y = u.heading(x, y, w, "Add to the level")
     half = (w - 8) // 2
+    write = lambda kind: lambda: ed.write_mark(kind)  # noqa: E731
     rows = (
-        ("Hint", "hints", "Words the player reads while he is in a box"),
-        ("Note", "notes", "A note for you: the game does not show it"),
-        ("Part", "parts", "Names a stretch of the level"),
-        ("Scenery", "scenery", "Gates, lanterns, fences: only to look at"),
+        ("Hint", write("hints"), tip(ed, "Write a hint", "words the player reads while he is in a frame")),
+        ("Note", write("notes"), "A note for you: the game does not show it"),
+        ("Part", write("parts"), "Names a stretch of the level"),
+        ("Scenery", ed.add_scenery, "Gates, lanterns, fences: only to look at"),
     )
-    for i, (label, kind, text) in enumerate(rows):
-        r = pygame.Rect(x + (i % 2) * (half + 8), y + (i // 2) * 36, half, 30)
-        u.button(r, label, lambda kind=kind: ed.add_mark(kind), tip=text)
-    return y + 76
+    for i, (label, act, text) in enumerate(rows):
+        u.button(pygame.Rect(x + (i % 2) * (half + 8), y + (i // 2) * 36, half, 30), label, act, tip=text)
+    return hint_list(ed, x, y + 84, w)
+
+
+def hint_list(ed, x: int, y: int, w: int) -> int:
+    """Every hint of the level by its title: a click goes there to change it."""
+    u, f = ed.ui, ed.fonts
+    rows = ed.doc.get("hints", ())
+    if not rows:
+        return y
+    y = u.heading(x, y, w, "Hints in this level", str(len(rows)))
+
+    def go(i: int) -> None:
+        ed.go_to(tuple(rows[i]["box"]))
+        ed.write_on("hints", i)
+
+    for i, row in enumerate(rows):
+        r = pygame.Rect(x - 6, y + i * 26, w + 12, 26)
+        if u.over(r):
+            u.panel(r, ui.PANEL_2, 6)
+        words = ed.hint_words(row["text"]).split("\n")[0]
+        u.text(words or "No words yet", (x, r.centery), f.small, ui.TEXT if words else ui.ERR, "midleft", w)
+        u.hit(r, lambda i=i: go(i), "Go there and change the words")
+    return y + 26 * len(rows) + 12
 
 
 def mark_fields(ed, kind: str, i: int, x: int, y: int, w: int) -> int:
@@ -587,24 +620,24 @@ def mark_fields(ed, kind: str, i: int, x: int, y: int, w: int) -> int:
         return y
     row = rows[i]
 
-    def text_field(name: str, label: str, value: str, h: int = 30, lines: bool = False, done=None) -> int:
+    def field(name: str, label: str, value: str, done, h: int = 30, lines: bool = False) -> int:
         u.text(label, (x, y), f.small, ui.DIM)
-        r = pygame.Rect(x, y + 20, w, h)
-        u.field(r, f"{kind} {i} {name}", value, done or (lambda t: ed.edit_mark(kind, i, **{name: t})), lines=lines)
+        u.field(pygame.Rect(x, y + 20, w, h), f"{kind} {i} {name}", value, done, lines=lines)
         return y + 20 + h + 10
 
+    def words(label: str, h: int = 30) -> int:
+        return field("words", label, ed.words_of(kind, i), lambda t: ed.set_words(kind, i, t), h, h > 30)
+
     if kind == "hints":
-        y = text_field("words", "What the player reads", ed.hint_words(row["text"]), 96, True, ed.set_hint_words)
-        y = u.paragraph("The first line is the title. [jump] shows the key of an action.", x, y - 4, w) + 8
-        y = text_field("text", "Kept in data/strings.json as", row["text"])
+        y = hint_fields(ed, i, row["text"], x, words("What the player reads", 96), w)
     elif kind == "notes":
-        y = text_field("text", "Note", row["text"], 110, True)
+        y = words("Note", 110)
     elif kind == "parts":
-        y = text_field("name", "Name of the part", row["name"])
+        y = words("Name of the part")
     elif kind == "obstacles":
-        y = text_field("label", "Name", row["label"])
-        y = text_field("before", "Comes after the stop", row["before"])
-        y = text_field("after", "Comes before the stop", row["after"])
+        y = words("Name")
+        y = field("before", "Comes after the stop", row["before"], lambda t: ed.edit_mark(kind, i, before=t))
+        y = field("after", "Comes before the stop", row["after"], lambda t: ed.edit_mark(kind, i, after=t))
     elif kind == "scenery":
         y = u.choice(x, y, w, "Picture", ed.scenery_choices(), row[0], lambda v: ed.edit_mark(kind, i, sprite=v))
     elif kind == "route":
@@ -616,6 +649,51 @@ def mark_fields(ed, kind: str, i: int, x: int, y: int, w: int) -> int:
     size = f"{x1 - x0 + 1} × {y1 - y0 + 1} tiles at {x0}, {y0}"
     u.text(size, (x, y), f.small, ui.FAINT)
     return y + 26
+
+
+def hint_fields(ed, i: int, name: str, x: int, y: int, w: int) -> int:
+    """Below the words of a hint: the keys it can show, what is wrong with it, and who else shows it."""
+    u, f = ed.ui, ed.fonts
+    u.text("Show a key", (x, y), f.small, ui.DIM)
+    third = (w - 2 * GAP) // 3
+    for k, (label, token) in enumerate(KEYS):
+        r = pygame.Rect(x + (k % 3) * (third + GAP), y + 20 + (k // 3) * 32, third, 26)
+        text = f"{token} in the text: the player sees the key he has for it, or the button of his controller"
+        u.button(r, label, lambda token=token: ed.add_key(i, token), tip=text, keeps=True)
+    y += 20 + 2 * 32 + 6
+    y = u.paragraph("The first line is large, the others are small below it.", x, y, w) + 8
+    words = ed.hint_words(name)
+    unknown = hints.unknown_actions(words)
+    wrong = f"There is no action [{unknown[0]}]" if unknown else hints.too_large(words)
+    if wrong:
+        y = u.paragraph(wrong[:1].upper() + wrong[1:], x, y, w, color=ui.ERR) + 4
+    here = sum(1 for row in ed.doc.get("hints", ()) if row["text"] == name) - 1
+    also = [ed.place_of(n) or n for n in ed.also_in(name)] + (["another hint here"] if here else [])
+    if also:
+        more = f" and {len(also) - 4} more" if len(also) > 4 else ""
+        text = f"Also shown in {', '.join(also[:4])}{more}. A change here changes it there."
+        y = u.paragraph(text, x, y + 2, w, color=ui.WARN) + 6
+        u.button(
+            pygame.Rect(x, y, w, 30), "Own words for this hint", lambda: ed.own_words(i), tip="Only this one changes"
+        )
+        y += 36
+    text = "Show the same words as another hint"
+    u.button(pygame.Rect(x, y, w, 30), "Take a text that is there …", lambda: ed.open_hint_texts(i), tip=text)
+    return y + 42
+
+
+def hint_preview(ed, view: pygame.Rect, words: str) -> None:
+    """The panel of a hint as the game shows it, at the bottom of the view."""
+    if not words:
+        return
+    panel = hints.render_hint(words)
+    k = 2 if panel.get_width() * 2 <= view.w - 40 else 1
+    panel = pygame.transform.scale(panel, (panel.get_width() * k, panel.get_height() * k))
+    r = panel.get_rect(midbottom=(view.centerx, view.bottom - 24))
+    ed.screen.blit(panel, r)
+    ui.draw_text(
+        ed.screen, ed.fonts, "As the player reads it", (r.centerx, r.y - 10), ed.fonts.small, ui.TEXT, "center"
+    )
 
 
 def level_tab(ed, x: int, y: int, w: int) -> int:

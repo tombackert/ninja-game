@@ -26,6 +26,7 @@ import warnings
 
 import pygame
 
+from scripts.localization import LocalizationService
 from scripts.settings import settings
 from tools import campaign
 from tools.editor import catalog, commands, jobs, mouse, overlays, pages, panels, ui
@@ -33,6 +34,7 @@ from tools.editor.actions import Actions
 from tools.editor.levels import Banner, Levels, OpenLevel
 from tools.editor.play import Playtest
 from tools.editor.selection import Clip
+from tools.editor.words import Words, names_in
 from tools.worlds import reach
 
 TS = ui.TS
@@ -68,7 +70,7 @@ DEFAULTS = {
 }
 
 
-class Editor(Actions, Levels):
+class Editor(Actions, Levels, Words):
     def __init__(self, name: str | None = None):
         """`name`: the level to open, a campaign id or the name of another map; without one the
         last one, with the browser over it."""
@@ -136,6 +138,8 @@ class Editor(Actions, Levels):
         self._places: dict | None = None  # level -> "1-8"
         self._texts: dict | None = None  # data/strings.json
         self._lines: dict | None = None  # which of them is on the card of a level
+        self._shown: dict | None = None  # name of a hint's text -> the levels that show it
+        self._gone: dict = {}  # the texts that were taken out of the file, for undo
         self._stamps: dict | None = None
         self._clips: dict = {}  # elements for their cards
         self._skies: dict = {}
@@ -287,6 +291,7 @@ class Editor(Actions, Levels):
             if frames is None:
                 self.flash("The route has no plan yet: R, then P", ui.WARN)
                 return
+        LocalizationService.get().learn({name: self.hint_words(name) for name in names_in(self.doc)})
         try:
             self.play = Playtest(self.doc, at, frames, sound=bool(self.prefs["sound"]))
         except Exception as e:  # whatever a half drawn level does to the game
@@ -312,6 +317,10 @@ class Editor(Actions, Levels):
     def open_browser(self) -> None:
         self.settle()
         self.page = pages.Browser(self)
+
+    def open_hint_texts(self, i: int) -> None:
+        self.settle()
+        self.page = pages.HintTexts(self, i)
 
     def open_place(self) -> None:
         """Ask where in the campaign the draft goes."""
@@ -682,6 +691,8 @@ class Editor(Actions, Levels):
                 if near is not None and (self.tool.name == "select" or near[0] in overlays.QUIET):
                     hot = near[:2]
             overlays.marks(c, doc, overlays.MARK_COLORS, hot, self.hint_words)
+            if hot is not None and hot[0] == "hints" and hot in self.sel.marks:
+                panels.hint_preview(self, rect, self.hint_words(doc.get("hints")[hot[1]]["text"]))
         if level.trail is not None:
             overlays.trail(c, level.trail)
         if self.panel_tab == "checks" and self.prefs["panel"]:

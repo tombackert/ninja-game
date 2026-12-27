@@ -21,6 +21,7 @@ from scripts.tilemap import PHYSICS_TILES
 from tools.editor import catalog, overlays, ui
 from tools.editor import selection as sel_
 from tools.editor.selection import Clip, Selection
+from tools.editor.words import FIELDS
 
 TS = ui.TS
 FILL_LIMIT = 6000  # tiles a fill may touch
@@ -175,6 +176,12 @@ class Eraser(Tool):
     def press(self, cell, world):
         self.ed.doc.begin("Erase")
         self.last = cell
+        if self.ed.tool.name == "mark":
+            near = self.ed.mark_at(cell, world)
+            if near is not None and near[0] in FIELDS:
+                sel_.remove(self.ed.doc, Selection(marks={near[:2]}))
+                self.ed.sel = Selection()
+            return
         if self.ed.tool.name == "rect":
             self.box = cell
             return
@@ -182,7 +189,7 @@ class Eraser(Tool):
             erase(self.ed, c, world)
 
     def drag(self, cell, world):
-        if self.last is None or self.box is not None:
+        if self.last is None or self.box is not None or self.ed.tool.name == "mark":
             return
         for at in line_tiles(self.last, cell):
             for c in self.ed.brush_cells(at):
@@ -409,7 +416,10 @@ class Pick(Tool):
 class Select(Tool):
     name = "select"
     label = "Select"
-    tip = "Click or drag a frame to select; drag to move, Option drag to copy, double click for the whole piece"
+    tip = (
+        "Click or drag a frame to select; drag to move, Option drag to copy, double click for the "
+        "whole piece, or to change the words of a hint"
+    )
     icon = staticmethod(ui.icon_select)
 
     def __init__(self, ed):
@@ -433,6 +443,9 @@ class Select(Tool):
         now = pygame.time.get_ticks()
         twice = self._clicked[0] == cell and now - self._clicked[1] < 350
         self._clicked = (cell, now)
+        if twice and self.write(ed.one_selected()):
+            self.mode = ""
+            return
         self.grip = self.handle_at(ed.mouse)
         if self.grip is not None:
             self.mode = "handle"
@@ -453,6 +466,13 @@ class Select(Tool):
             self.mode = "copy" if mods & pygame.KMOD_ALT else "move"
         else:
             self.mode = "frame"
+
+    def write(self, one: tuple | None) -> bool:
+        """A double click on a mark: type its words."""
+        if one is None or one[0] != "mark" or one[1][0] not in FIELDS:
+            return False
+        self.ed.write_on(*one[1])
+        return True
 
     def drag(self, cell, world):
         ed = self.ed
@@ -611,6 +631,68 @@ class Select(Tool):
             overlays.handle(c, place, place.inflate(8, 8).collidepoint(mouse))
 
 
+class Mark(Tool):
+    """Writes on the level: a frame for a new hint, or a click on one that is there. Then the
+    words are typed. `kind` is also "notes" or "parts" (the buttons of the panel)."""
+
+    name = "mark"
+    label = "Hint"
+    tip = "Drag a frame where the player reads it and type the words, or click a hint to change it"
+    icon = staticmethod(ui.icon_hint)
+    SIZE = {"hints": (9, 6), "notes": (2, 2), "parts": (24, 12)}  # of a click without a drag
+
+    def __init__(self, ed):
+        super().__init__(ed)
+        self.kind = "hints"
+        self.start: tuple | None = None
+
+    def there(self, cell, world) -> tuple | None:
+        """The mark of this kind under the mouse."""
+        near = self.ed.mark_at(cell, world, self.kind)
+        return near[:2] if near is not None else None
+
+    def box(self, cell) -> tuple:
+        """The frame from the press to `cell`; without a drag one that stands on the ground."""
+        if self.start is not None and self.start != cell:
+            return span(self.start, cell)
+        w, h = self.SIZE[self.kind]
+        x, y = cell
+        if self.kind == "hints":
+            y = self.ed.floor_under(x, y) - h
+        return x - w // 2, y, x - w // 2 + w - 1, y + h - 1
+
+    def press(self, cell, world):
+        self.start = cell
+
+    def release(self, cell, world):
+        if self.start is None:
+            return
+        there = self.there(cell, world) if cell == self.start else None
+        box, self.start = self.box(cell), None
+        if there is not None:
+            self.ed.write_on(*there)
+        else:
+            self.ed.new_mark(self.kind, box)
+
+    def cancel(self):
+        start, self.start = self.start, None
+        return start is not None
+
+    def draw(self, c, cell, world):
+        color = overlays.MARK_COLORS[self.kind]
+        there = self.there(cell, world) if self.start is None else None
+        if there is not None:
+            r = c.box(*sel_.box_of(self.kind, sel_.rows_of(self.ed.doc, self.kind)[there[1]]))
+            c.frame(r, color, 2)
+            c.label("Click: change the words", (r.x, r.y - 22), color)
+            return
+        x0, y0, x1, y1 = self.box(cell)
+        r = c.box(x0, y0, x1, y1)
+        c.tint(r, color, 40)
+        c.frame(r, color, 1 if self.start is None else 2)
+        c.label(f"New {self.kind.rstrip('s')}  {x1 - x0 + 1} × {y1 - y0 + 1}", (r.x, r.y - 22), color)
+
+
 class Float(Tool):
     """A piece at the mouse: a click puts it down. An element or a stamp stays for the next
     place; something pasted is put down once (Shift: stays, too)."""
@@ -632,6 +714,7 @@ class Float(Tool):
         ed = self.ed
         with ed.doc.step(self.what):
             new = sel_.drop(ed.doc, self.clip, self.place(cell))
+            ed.bring_words()
         ed.sel = new
         if not self.stays and not pygame.key.get_mods() & pygame.KMOD_SHIFT:
             ed.floating = None
@@ -652,4 +735,4 @@ class Float(Tool):
         c.label(f"{self.clip.name or 'Piece'}  {w} × {h}", (r.x, r.y - 24), ui.ACCENT)
 
 
-TOOLS = (Select, Brush, Rect, Fill, Pick)
+TOOLS = (Select, Brush, Rect, Fill, Pick, Mark)

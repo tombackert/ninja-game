@@ -89,37 +89,49 @@ class Dialog(Page):
             x = b.left - 10
 
 
-class Palette(Page):
-    """Every command by its name (Cmd K)."""
+class Finder(Page):
+    """A list to choose from by typing a part of a name."""
 
     size = (560, 440)
+    ask = ""  # what the empty field says
+    row_h = 32
 
     def __init__(self, ed):
         super().__init__(ed)
         self.query = ""
         self.at = 0
-        self._search(self.query)
-        ed.ui.focus(ui.TextField("command", "", self._search, live=True))
+        ed.ui.focus(ui.TextField("find", "", self._search, live=True))
+
+    def rows(self) -> list:
+        """What there is: (text to search in, what `run` gets)."""
+        return []
+
+    def run(self, row) -> None:
+        pass
+
+    def draw_row(self, u, r: pygame.Rect, row) -> None:
+        pass
 
     def _search(self, text: str) -> None:
         self.query, self.at = text, 0
 
     def found(self) -> list:
         words = self.query.lower().split()
-        rows = [c for c in self.ed.commands if c.when(self.ed) and c.name != "Find a command"]
-        hits = [c for c in rows if all(w in f"{c.name} {c.more} {c.group}".lower() for w in words)]
-        return sorted(hits, key=lambda c: not c.name.lower().startswith(self.query.lower())) if words else hits
+        hits = [(text.lower(), row) for text, row in self.rows() if all(w in text.lower() for w in words)]
+        if words:
+            hits.sort(key=lambda hit: not hit[0].startswith(self.query.lower()))
+        return [row for _text, row in hits]
 
-    def run(self, command) -> None:
+    def choose(self, row) -> None:
         self.close()
-        command.run()
+        self.run(row)
 
     def typed(self, event) -> None:
         rows = self.found()
         if event.key == pygame.K_ESCAPE:
             self.close()
         elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and rows:
-            self.run(rows[min(self.at, len(rows) - 1)])
+            self.choose(rows[min(self.at, len(rows) - 1)])
         elif event.key in (pygame.K_DOWN, pygame.K_UP):
             self.at = max(0, min(len(rows) - 1, self.at + (1 if event.key == pygame.K_DOWN else -1)))
 
@@ -127,23 +139,62 @@ class Palette(Page):
         super().draw(u)
         r = self.rect()
         field = pygame.Rect(r.x + 16, r.y + 16, r.w - 32, 36)
-        u.field(field, "command", self.query, self._search, hint="What do you want to do?", live=True, font=u.fonts.ui)
+        u.field(field, "find", self.query, self._search, hint=self.ask, live=True, font=u.fonts.ui)
         rows = self.found()
-        visible = (r.h - 76) // 32
+        visible = (r.h - 76) // self.row_h
         first = max(0, min(self.at - visible + 1, len(rows) - visible)) if self.at >= visible else 0
-        for i, c in enumerate(rows[first : first + visible]):
-            row = pygame.Rect(r.x + 12, r.y + 64 + i * 32, r.w - 24, 30)
+        for i, item in enumerate(rows[first : first + visible]):
+            row = pygame.Rect(r.x + 12, r.y + 64 + i * self.row_h, r.w - 24, self.row_h - 2)
             if first + i == self.at or u.over(row):
                 u.panel(row, ui.ACCENT_DIM if first + i == self.at else ui.PANEL_2, 6)
-            t = u.text(c.name, (row.x + 10, row.centery), u.fonts.ui, ui.TEXT, "midleft")
-            u.text(c.more, (t.right + 12, row.centery), u.fonts.small, ui.FAINT, "midleft", row.right - t.right - 110)
-            if c.keys:
-                key = commands.shown_key(c.keys[0])
-                w = ui.key_chip_width(u.fonts, key)
-                ui.key_chip(u.surf, u.fonts, key, (row.right - w - 8, row.y + 6))
-            u.hit(row, lambda c=c: self.run(c))
+            self.draw_row(u, row, item)
+            u.hit(row, lambda item=item: self.choose(item))
         if not rows:
             u.text("Nothing like that", (r.x + 26, r.y + 72), u.fonts.small, ui.DIM)
+
+
+class Palette(Finder):
+    """Every command by its name (Cmd K)."""
+
+    ask = "What do you want to do?"
+
+    def rows(self) -> list:
+        shown = [c for c in self.ed.commands if c.when(self.ed) and c.name != "Find a command"]
+        return [(f"{c.name} {c.more} {c.group}", c) for c in shown]
+
+    def run(self, row) -> None:
+        row.run()
+
+    def draw_row(self, u, r, row) -> None:
+        t = u.text(row.name, (r.x + 10, r.centery), u.fonts.ui, ui.TEXT, "midleft")
+        u.text(row.more, (t.right + 12, r.centery), u.fonts.small, ui.FAINT, "midleft", r.right - t.right - 110)
+        if row.keys:
+            key = commands.shown_key(row.keys[0])
+            w = ui.key_chip_width(u.fonts, key)
+            ui.key_chip(u.surf, u.fonts, key, (r.right - w - 8, r.y + 6))
+
+
+class HintTexts(Finder):
+    """The words of every hint in the game, for hint `i` to show, too."""
+
+    size = (680, 520)
+    ask = "Which words?"
+    row_h = 44
+
+    def __init__(self, ed, i: int):
+        super().__init__(ed)
+        self.i = i
+
+    def rows(self) -> list:
+        return [(words, (name, words)) for name, words in self.ed.hint_texts()]
+
+    def run(self, row) -> None:
+        self.ed.take_text(self.i, row[0])
+
+    def draw_row(self, u, r, row) -> None:
+        title, _, rest = row[1].partition("\n")
+        u.text(title, (r.x + 10, r.y + 12), u.fonts.small, ui.TEXT, "midleft", r.w - 20)
+        u.text(rest.replace("\n", " "), (r.x + 10, r.y + 30), u.fonts.small, ui.FAINT, "midleft", r.w - 20)
 
 
 class NewLevel(Page):

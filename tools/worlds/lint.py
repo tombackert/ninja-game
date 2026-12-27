@@ -432,19 +432,20 @@ def _card(ml):
 
 @rule("hint", "every hint has its text")
 def _hint(ml):
-    from scripts import bindings
-    from scripts.hints import _TOKEN
+    from scripts import hints
 
+    pygame.font.init()
     texts = {**campaign.load_strings()[campaign.LANGUAGE], **ml.words}
     for h in ml.data["map_data"].get("hints", ()):
         text = texts.get(h["text"])
         if text is None:
             yield f"no text {h['text']!r} in data/strings.json", tuple(h["box"])
-            continue
-        for token in _TOKEN.findall(text):
-            for action in token.split("+"):
-                if not (action.isupper() or action in bindings.ACTIONS):
-                    yield f"the text {h['text']!r} names an unknown action [{action}]", tuple(h["box"])
+        elif not text:
+            yield "this hint has no words yet", tuple(h["box"])
+        elif names := hints.unknown_actions(text):
+            yield f"this hint names an unknown action [{names[0]}]", tuple(h["box"])
+        elif wrong := hints.too_large(text):
+            yield f"this hint is {wrong}", tuple(h["box"])
 
 
 @rule("look", "the sky and the music exist")

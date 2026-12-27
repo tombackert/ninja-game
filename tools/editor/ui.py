@@ -149,6 +149,7 @@ class Hit:
     wheel: Callable[[int], Any] | None = None  # steps up (+) or down (-)
     drag: Callable[[tuple], Any] | None = None  # called with the mouse while the button is held
     cursor: str = ""  # "text": a field to type in
+    keeps: bool = False  # what is being typed goes on
 
 
 class TextField:
@@ -294,7 +295,7 @@ class Ui:
     def press(self, pos: tuple) -> bool:
         """The left button on the controls; True if one was there."""
         hit = self.at(pos)
-        if self.typing is not None and (hit is None or hit.cursor != "text"):
+        if self.typing is not None and (hit is None or not (hit.keeps or hit.cursor == "text")):
             self.blur()
         if hit is None:
             return False
@@ -392,8 +393,10 @@ class Ui:
         key: str = "",
         strong: bool = False,
         anchor: str = "center",
+        keeps: bool = False,
     ) -> None:
-        """A button; `icon` draws its picture into a rect, `key` shows its shortcut small."""
+        """A button; `icon` draws its picture into a rect, `key` shows its shortcut small, with
+        `keeps` the typing goes on when it is pressed."""
         hover = self.over(rect) and enabled
         fill = ACCENT if strong else ACCENT_DIM if active else PANEL_3 if hover else PANEL_2
         pygame.draw.rect(self.surf, fill, rect, border_radius=6)
@@ -415,7 +418,7 @@ class Ui:
         if key:
             self.text(key, (rect.right - 5, rect.bottom - 2), self.fonts.tiny, FAINT, "bottomright")
         if enabled:
-            self.hit(rect, action, tip)
+            self.hit(rect, action, tip, keeps=keeps)
 
     def tabs(self, rect: pygame.Rect, names: Sequence[tuple], current: str, pick: Callable[[str], Any]) -> None:
         """A row of tabs: (id, label, tip) each."""
@@ -673,6 +676,16 @@ def icon_pick(surf, at, color, w):
     pygame.draw.line(surf, color, at(3, 13), at(9, 7), w * 2)
     pygame.draw.line(surf, color, at(7, 4), at(12, 9), w * 2)
     pygame.draw.circle(surf, color, at(12, 4), max(2, w * 2))
+
+
+@_icon
+def icon_hint(surf, at, color, w):
+    x0, y0 = at(1, 2)
+    x1, y1 = at(15, 11)
+    pygame.draw.rect(surf, color, (x0, y0, x1 - x0, y1 - y0), w, border_radius=2 * w)
+    pygame.draw.polygon(surf, color, [at(4, 10), at(9, 10), at(4, 15)])
+    for y, x in ((5, 12), (8, 9)):
+        pygame.draw.line(surf, color, at(4, y), at(x, y), w)
 
 
 @_icon

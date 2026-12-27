@@ -16,8 +16,10 @@ from scripts.ground import KINDS
 from tools.editor import catalog, diff, jobs, mouse, overlays, ui
 from tools.editor import selection as sel_
 from tools.editor.selection import Clip, Selection
+from tools.editor.words import FIELDS
 
 TS = ui.TS
+MARK_TIP = "Drag a frame, then type the words"
 SHRINE = os.path.join("data", "images", "shrine")
 
 
@@ -81,11 +83,11 @@ class Actions:
             return Selection(marks={(mark[0], mark[1])})
         return Selection(water={cell}) if cell in doc.water else Selection()
 
-    def mark_at(self, cell: tuple, world: tuple) -> tuple | None:
-        """(kind, place, on its frame) of the smallest mark there."""
+    def mark_at(self, cell: tuple, world: tuple, only: str = "") -> tuple | None:
+        """(kind, place, on its frame) of the smallest mark there, or of the `only` kind."""
         found = []
         near, sign = 5 / self.zoom, overlays.SIGN / self.zoom
-        for kind in overlays.MARK_COLORS:
+        for kind in (only,) if only else overlays.MARK_COLORS:
             for i, row in enumerate(sel_.rows_of(self.doc, kind)):
                 x0, y0, x1, y1 = sel_.box_of(kind, row)
                 if kind in overlays.QUIET and (kind, i) not in self.sel.marks:  # it is taken by its sign
@@ -348,27 +350,41 @@ class Actions:
         with self.doc.step(f"Change {self.one_name()}", merge=f"mark {kind} {i} {sorted(fields)}"):
             sel_.set_rows(self.doc, kind, rows)
 
-    def add_mark(self, kind: str) -> None:
-        """A new hint, note, part or piece of scenery: over the selection, else in the view's middle."""
+    def write_mark(self, kind: str) -> None:
+        """A new hint, note or part: over the selection, else the tool that draws its frame."""
+        box = self.sel.bounds(self.doc) if self.sel and self.one_selected() is None else None
+        self.prefs["marks"] = True
+        if box is not None:
+            self.new_mark(kind, box)
+            return
+        self.use_tool("mark")
+        self.tools["mark"].kind = kind
+        self.flash({"hints": MARK_TIP + "; or click a hint that is there"}.get(kind, MARK_TIP))
+
+    def new_mark(self, kind: str, box: tuple) -> None:
+        """Put a hint, note or part there, and type its words."""
+        name = self.new_hint_name()
+        row = {sel_.BOX_KEY[kind]: list(box), FIELDS[kind]: name if kind == "hints" else ""}
+        rows = sel_.rows_of(self.doc, kind)
+        with self.doc.step(f"Add a {kind.rstrip('s')}"):
+            sel_.set_rows(self.doc, kind, [*rows, row])
+            if kind == "hints":
+                self._keep(name, "")
+        self.write_on(kind, len(rows))
+
+    def add_scenery(self) -> None:
+        """A gate, over the selection or in the middle of the view; the panel changes it."""
         doc = self.doc
         box = self.sel.bounds(doc) if self.sel else None
-        if box is None:
-            x, y = self.tile_at(self.layout()["view"].center)
-            box = (x - 3, y - 2, x + 3, y + 2)
-        new = {
-            "hints": lambda: {"box": list(box), "text": "hint.jump"},
-            "notes": lambda: {"at": list(box), "text": "A note"},
-            "parts": lambda: {"at": list(box), "name": "A part"},
-            "scenery": lambda: ["torii/48x46", box[0], self._floor(box[0], box[1])],
-        }[kind]()
-        rows = sel_.rows_of(doc, kind)
-        with doc.step(f"Add {'scenery' if kind == 'scenery' else 'a ' + kind.rstrip('s')}"):
-            sel_.set_rows(doc, kind, [*rows, new])
+        x, y = box[:2] if box is not None else self.tile_at(self.layout()["view"].center)
+        rows = sel_.rows_of(doc, "scenery")
+        with doc.step("Add scenery"):
+            sel_.set_rows(doc, "scenery", [*rows, ["torii/48x46", x, self.floor_under(x, y)]])
         self.use_tool("select")
         self.prefs["marks"] = True
-        self.choose(Selection(marks={(kind, len(rows))}))
+        self.choose(Selection(marks={("scenery", len(rows))}))
 
-    def _floor(self, x: int, y: int) -> int:
+    def floor_under(self, x: int, y: int) -> int:
         """The row of the first ground at or under a tile."""
         for down in range(40):
             tile = self.doc.at((x, y + down))

@@ -914,7 +914,7 @@ class Renderer:
         position) in window pixels, or None; it fades in and out (HintFader).
         Drawn apart from the HUD layer, whose dirty area it would stretch over
         the whole screen, and rendered and scaled once per text."""
-        from scripts.hints import HintFader, active_hint, render_hint
+        from scripts.hints import BUBBLE, HintFader, active_hint, render_hint
         from scripts.input_devices import DEVICES
         from scripts.settings import settings
 
@@ -936,7 +936,7 @@ class Renderer:
                 panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
             bottom = HINT_BOTTOM_MP if getattr(game, "predicting", False) is True else HINT_BOTTOM
             y = size[1] - panel.get_height() - round(bottom * sy)
-            if key == "hint.bubble":
+            if key == BUBBLE:
                 y = round(HINT_TOP_BUBBLE * sy)
             elif DEVICES.touch:
                 y = round(HINT_TOP_TOUCH * sy)

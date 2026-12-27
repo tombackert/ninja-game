@@ -2,9 +2,9 @@
 
 `Levels` is the part of the editor that opens, saves and places levels: the map
 files, the entry of a level in data/levels.json (its name, story and medal
-times, its place in the campaign), and in data/strings.json the words of its
-hints and the line on its card. Every level that was opened stays open until the editor
-closes, with its undo, its view and what is not saved.
+times, its place in the campaign), and what the player reads in it (words.py).
+Every level that was opened stays open until the editor closes, with its undo, its
+view and what is not saved.
 """
 
 from __future__ import annotations
@@ -21,12 +21,13 @@ from scripts.settings import settings
 from tools import campaign
 from tools.editor import catalog, ui
 from tools.editor.checks import Changes, Checks
-from tools.editor.document import CARD_LINE, Document, new_map
+from tools.editor.document import Document, new_map
 from tools.editor.look import GameLook
 from tools.editor.play import Trail
 from tools.editor.route import RouteLayer
 from tools.editor.selection import Selection
 from tools.editor.tiles import WorldView
+from tools.editor.words import names_in
 
 DISK_SECONDS = 1.0  # between two looks at the map file
 
@@ -67,11 +68,13 @@ class OpenLevel:
             self.tiles.invalidate_tiles(cells)
 
     def fill_side(self) -> None:
-        """The level's entry in the campaign, the words of its hints and the line on its card."""
+        """The level's entry in the campaign, and which texts its hints show."""
         doc = self.doc
         entry = campaign.entry(campaign.load(), doc.map_id) if isinstance(doc.map_id, int) else None
         doc.side = {"entry": dict(entry)} if entry else {}
         self.saved_side = json.loads(json.dumps(doc.side))
+        self.hint_names = names_in(doc)  # of the texts its hints show, as it was saved last
+        self.words_before: dict = {}  # the texts this level changed in the file, as they were
 
     @property
     def title(self) -> str:
@@ -203,15 +206,7 @@ class Levels:
                 del old[name]
             campaign.save(data)
             campaign.write_docs(data)
-        if side.get("words"):
-            strings = campaign.load_strings()
-            texts = strings[campaign.LANGUAGE]
-            for name, words in side["words"].items():
-                if name == CARD_LINE:
-                    name = campaign.line_keys(campaign.load(), texts)[level.doc.map_id]
-                texts[name] = words
-            campaign.save_strings(strings)
-            self._texts = None
+        self.save_words(level)
         level.saved_side = json.loads(json.dumps(side))
 
     def save_all(self) -> bool:
@@ -234,6 +229,7 @@ class Levels:
         fresh.map.meta_data["map"] = new
         fresh.save()
         campaign.rearrange(before, data)
+        self.save_words(self.level)
         old = self.levels.pop(doc.name)
         old.doc.forget_recovery()
         if os.path.exists(doc.path):
@@ -253,7 +249,7 @@ class Levels:
         """The lists of levels are read again, the game's own, too."""
         from scripts import level_cache, level_info
 
-        self._places = self._texts = self._lines = None
+        self._places = self._texts = self._lines = self._shown = None
         level_info.reload()
         level_cache.invalidate_level_cache()
 
@@ -333,35 +329,3 @@ class Levels:
     def set_field(self, name: str, value, label: str) -> None:
         with self.doc.step(label):
             self.doc.set(name, value)
-
-    def hint_words(self, name: str) -> str:
-        """What the player reads for the hint text `name`."""
-        words = self.doc.get("words", {})
-        return words[name] if name in words else self._strings().get(name, "")
-
-    def set_hint_words(self, text: str) -> None:
-        one = self.one_selected()
-        if one is None or one[0] != "mark" or one[1][0] != "hints":
-            return
-        name = self.doc.get("hints")[one[1][1]]["text"]
-        with self.doc.step("Change the words of a hint"):
-            self.doc.set("words", {**self.doc.get("words", {}), name: text.strip()})
-
-    def card_line(self) -> str:
-        """The line of the story on the level's card (scripts/story.level_line)."""
-        words = self.doc.get("words", {})
-        if CARD_LINE in words:
-            return words[CARD_LINE]
-        texts = self._strings()
-        if self._lines is None:
-            self._lines = campaign.line_keys(campaign.load(), texts)
-        return texts.get(self._lines.get(self.doc.map_id, ""), "")
-
-    def set_card_line(self, text: str) -> None:
-        with self.doc.step("Change the line on the level card"):
-            self.doc.set("words", {**self.doc.get("words", {}), CARD_LINE: " ".join(text.split())})
-
-    def _strings(self) -> dict:
-        if self._texts is None:
-            self._texts = campaign.load_strings()[campaign.LANGUAGE]
-        return self._texts

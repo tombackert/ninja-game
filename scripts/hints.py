@@ -28,12 +28,14 @@ from typing import List, Optional, Tuple
 
 import pygame
 
-from scripts import input_glyphs
-from scripts.input_devices import DEVICES, action_inputs
+from scripts import bindings, input_glyphs
+from scripts.input_devices import KEYBOARD, action_inputs, device_in_use
 from scripts.input_glyphs import Glyph
 
 BIG, SMALL = 16, 8  # font sizes of the first line and of the others (the pixel font is 8 px a step)
 PAD_X, PAD_Y, GAP = 10, 6, 4  # panel padding and the space between lines
+ROOM = (640 - 32, 60)  # the largest panel at the base resolution
+BUBBLE = "hint.bubble"  # the text the game shows by itself, in co-op
 PANEL = (14, 20, 36, 205)
 PANEL_EDGE = (255, 255, 255, 46)
 TEXT = (246, 244, 236)
@@ -42,28 +44,30 @@ TIP = (176, 198, 216)
 _TOKEN = re.compile(r"\[([A-Za-z0-9_+]+)\]")
 
 
-def bound_glyphs(action: str) -> List[Glyph]:
-    """The keys, or the first button, bound to `action` ("?" if there is none)."""
-    if DEVICES.active is not None and action in ("left", "right"):
+def bound_glyphs(action: str, device: Optional[str] = None) -> List[Glyph]:
+    """The keys, or the first button, bound to `action` ("?" if there is none), on `device`
+    (KEYBOARD or a controller family; None: the one in use)."""
+    pad = (device or device_in_use()) != KEYBOARD
+    if pad and action in ("left", "right"):
         return ["pad:stick"] if action == "left" else []  # one stick for "[left+right]"
-    inputs, family = action_inputs(action)
+    inputs, family = action_inputs(action, device=device)
     glyphs = [input_glyphs.glyph_of(i, family) for i in inputs] or ["?"]
-    return glyphs[:1] if DEVICES.active is not None else glyphs
+    return glyphs[:1] if pad else glyphs
 
 
-def key_groups(token: str) -> List[List[Glyph]]:
+def key_groups(token: str, device: Optional[str] = None) -> List[List[Glyph]]:
     """The key caps of a bracketed token, in groups to show side by side:
     one group per key of an action, or per pair of keys of "a+b"."""
     if token.isupper() or token.isdigit():
         return [[token]]
-    columns = [bound_glyphs(action) for action in token.split("+")]
+    columns = [bound_glyphs(action, device) for action in token.split("+")]
     return [list(group) for group in zip(*[c for c in columns if c])]
 
 
 def active_hint(tilemap, player) -> Optional[str]:
     """The text key of the hint whose box holds the player, or None."""
     if getattr(player, "bubble", False) is True:  # co-op (scripts/bubble.py)
-        return "hint.bubble"
+        return BUBBLE
     hints = getattr(tilemap, "hints", None)
     if not hints or player is None:
         return None
@@ -83,7 +87,7 @@ def _font(size: int) -> pygame.font.Font:
     return UI.get_font(size)
 
 
-def _line(text: str, size: int, color) -> pygame.Surface:
+def _line(text: str, size: int, color, device: Optional[str] = None) -> pygame.Surface:
     """One line of a hint: its words with the [KEY]s drawn as key caps."""
     font = _font(size)
     cap_h = size + 4 if size >= BIG else size + 6
@@ -91,7 +95,7 @@ def _line(text: str, size: int, color) -> pygame.Surface:
     parts: List[pygame.Surface] = []
     for i, piece in enumerate(_TOKEN.split(text)):
         if i % 2:  # keys
-            groups = key_groups(piece)
+            groups = key_groups(piece, device)
             for g, group in enumerate(groups if size >= BIG else groups[:1]):  # a tip names one key
                 if g:
                     parts.append(small.render("/", False, TIP))
@@ -99,7 +103,8 @@ def _line(text: str, size: int, color) -> pygame.Surface:
         elif piece:
             parts.append(font.render(piece, False, color))
     h = max([p.get_height() for p in parts] or [size])
-    line = pygame.Surface((sum(p.get_width() for p in parts) + 2 * (len(parts) - 1), h), pygame.SRCALPHA)
+    w = sum(p.get_width() + 2 for p in parts) - 2 if parts else 0
+    line = pygame.Surface((w, h), pygame.SRCALPHA)
     x = 0
     for p in parts:
         line.blit(p, (x, (h - p.get_height()) // 2))
@@ -107,9 +112,10 @@ def _line(text: str, size: int, color) -> pygame.Surface:
     return line
 
 
-def render_hint(text: str) -> pygame.Surface:
+def render_hint(text: str, device: Optional[str] = None) -> pygame.Surface:
     """The panel of a hint's text at base resolution (see the module doc)."""
-    lines = [_line(row, BIG if i == 0 else SMALL, TEXT if i == 0 else TIP) for i, row in enumerate(text.split("\n"))]
+    rows = text.split("\n")
+    lines = [_line(row, BIG if i == 0 else SMALL, TEXT if i == 0 else TIP, device) for i, row in enumerate(rows)]
     w = max(line.get_width() for line in lines) + 2 * PAD_X
     h = sum(line.get_height() for line in lines) + GAP * (len(lines) - 1) + 2 * PAD_Y
     panel = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -120,6 +126,21 @@ def render_hint(text: str) -> pygame.Surface:
         panel.blit(line, ((w - line.get_width()) // 2, y))
         y += line.get_height() + GAP
     return panel
+
+
+def unknown_actions(text: str) -> List[str]:
+    """The names in square brackets that are neither an action nor a key cap."""
+    names = [name for token in _TOKEN.findall(text) for name in token.split("+")]
+    return [name for name in names if not (name.isupper() or name.isdigit() or name in bindings.ACTIONS)]
+
+
+def too_large(text: str) -> str:
+    """What is wrong with the size of a hint, whatever the player holds in his hands ("": nothing)."""
+    panels = [render_hint(text, device) for device in (KEYBOARD, *bindings.DEFAULT_PADS)]
+    wide, high = (max(size) for size in zip(*(panel.get_size() for panel in panels)))
+    if wide > ROOM[0]:
+        return f"{wide - ROOM[0]} px too wide for the screen"
+    return "" if high <= ROOM[1] else "too many lines"
 
 
 class HintFader:

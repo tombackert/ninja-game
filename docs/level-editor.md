@@ -32,6 +32,7 @@ The way through a small change, from start to end:
 | `U` | Box | Drag a box, with `Shift` only its frame |
 | `F` | Fill | Fills a room, or turns a piece of ground into another kind |
 | `I` | Pick | Takes the tile under the mouse, as `Option` click does with any tool |
+| `Shift` `Q` | Hint | Drag a frame and type what the player reads there, or click a hint to change it |
 | `E` | Elements | Ready parts, made to measure |
 
 The right mouse button always takes away, with every tool. The wheel zooms at the mouse, `Space` and drag moves the view, and so do `W` `A` `S` `D`. Edges and corners of the ground fit by themselves; a tile whose look was picked by hand keeps it.
@@ -50,12 +51,25 @@ Select an object and the right side shows all it can do: the kind of an enemy, t
 
 ![A moving platform with its handles and its properties](media/editor/object.jpg)
 
-Marks belong to a level as well. `Q` shows and hides them, the Level tab adds them:
+Marks belong to a level as well. `Q` shows and hides them, the buttons under "Add to the level" make new ones, and a double click on one changes its words:
 
-- **Hints** are what the player reads at the bottom of the screen. Their words are edited here and kept in `data/strings.json`.
+- **Hints** are what the player reads at the bottom of the screen, see below.
 - **Notes** are for whoever edits the level, such as "a rest before the climb". They are a small yellow sign that opens under the mouse.
 - **Parts** name a stretch of the level.
 - **Scenery** are the large pieces that stand on the ground, and a **boss hall** has its gates.
+
+## Hints
+
+`Shift` `Q` or the speech bubble in the tool row writes a hint: drag a frame over the place where it should show, let go and type. The first line is large, the others are small below it. The view shows it as the player will read it, while you type.
+
+![A hint, its frame and its words, and at the bottom how the player sees it](media/editor/hint.jpg)
+
+- **Keys:** the buttons under the words put a key into the text. `[jump]` becomes the key the player has for it, or the button of his controller. A key cap of your own is written in capitals: `[X]`.
+- **Change:** double click a hint, click it with the hint tool, or pick it from the list "Hints in this level". The frame has handles, and moves, copies and goes with `Del` like any object. Where two frames overlap, the older hint shows.
+- **The same words twice:** "Take a text that is there" lists the words of every hint in the game. If several levels show a text, the editor says so, because a change goes to all of them; "Own words for this hint" ends that.
+- **Checks:** a hint without words, with a key that does not exist or too long for the screen is found before a player finds it.
+
+A test with `Return` shows hints that are not saved yet, too. The words are kept in `data/strings.json`; the editor looks after their names there. The line on the level's card, its name and its story are on the Level tab.
 
 ## Play
 

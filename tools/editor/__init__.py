@@ -1,7 +1,8 @@
 """The level editor (python editor.py [map], ninja-editor): the one place where levels are made and polished.
 
     app.py         the window: the view, the mouse and the keys, playing, drawing it all
-    levels.py      the open levels: files, places in the campaign, names, medal times, hints
+    levels.py      the open levels: files, places in the campaign, names, medal times
+    words.py       what the player reads: the texts of the hints, the line on the level's card
     actions.py     what can be done with a level: brush, selection, objects, marks, checks
     commands.py    every command with its key, for the keys, the key list and the command palette
     mouse.py       the tools: what the mouse does in the level

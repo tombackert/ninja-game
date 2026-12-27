@@ -45,6 +45,10 @@ class LocalizationService:
         else:
             log.warn(f"Locale {locale} not found, keeping {self._current_locale}")
 
+    def learn(self, texts: Dict[str, str]) -> None:
+        """Take these texts over the ones that were read (the editor plays what is not saved yet)."""
+        self._strings.setdefault(self.DEFAULT_LOCALE, {}).update(texts)
+
     def translate(self, key: str, *args) -> str:
         """Retrieve and format a string for the current locale.
 

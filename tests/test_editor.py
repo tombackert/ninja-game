@@ -504,6 +504,16 @@ def test_enemies_change_their_kind_together(ed):
     assert not ed.doc.unsaved
 
 
+def _texts(home):
+    with open(home / "data" / "strings.json", encoding="utf-8") as f:
+        return json.load(f)["en-US"]
+
+
+def _tipped(e, start):
+    """The button whose tip starts like this."""
+    return next(h.rect.center for h in e.ui.hits if h.tip.startswith(start))
+
+
 def test_a_hint_gets_its_words_in_the_panel(home):
     ed = open_editor("0")
     ed.choose(sel_.Selection(marks={("hints", 0)}))
@@ -513,14 +523,143 @@ def test_a_hint_gets_its_words_in_the_panel(home):
     _click(ed, field.rect.center)
     _key(ed, pygame.K_a, CMD)
     _type(ed, "Walk")
+    assert ed.hint_words(name) == "Walk"  # as it is typed
     _key(ed, pygame.K_RETURN, CMD)
     assert ed.hint_words(name) == "Walk" and ed.doc.unsaved
     assert ed.save()
-    with open(home / "data" / "strings.json", encoding="utf-8") as f:
-        assert json.load(f)["en-US"][name] == "Walk"
+    assert _texts(home)[name] == "Walk"
 
 
-# --- elements and stamps -------------------------------------------------------------------------
+def test_a_hint_is_a_frame_and_then_its_words(ed, home):
+    x, y = ed.doc.start
+    _key(ed, pygame.K_q, SHIFT)
+    assert ed.tool.name == "mark"
+    _drag(ed, _over(ed, (x + 2, y - 4)), _over(ed, (x + 8, y)))
+    assert ed.doc.get("hints") == [{"box": [x + 2, y - 4, x + 8, y], "text": "hint.3.1"}]
+    _type(ed, "Mind the gap")
+    _key(ed, pygame.K_RETURN)
+    ed.draw()
+    _click(ed, _tipped(ed, "[dash]"))  # a key, while the typing goes on
+    _type(ed, " over it")
+    assert ed.save()
+    assert _texts(home)["hint.3.1"] == "Mind the gap\n[dash] over it"
+    assert "hint.3.1" in map_format.load("data/maps/3.json")["map_data"]["hints"][0]["text"]
+
+    # the text goes with its hint, and undo has both back
+    ed.delete()
+    assert ed.save() and "hint.3.1" not in _texts(home)
+    ed.undo()
+    assert ed.save() and _texts(home)["hint.3.1"] == "Mind the gap\n[dash] over it"
+
+
+def test_a_click_with_the_hint_tool_makes_one_on_the_ground_or_changes_what_is_there(ed):
+    x, y = ed.doc.start
+    ed.use_tool("mark")
+    _click(ed, _over(ed, (x, y)))
+    x0, y0, x1, y1 = ed.doc.get("hints")[0]["box"]
+    assert x0 < x < x1 and y1 == y  # the start stands there
+    _type(ed, "Hello")
+    ed.use_tool("mark")
+    _click(ed, _over(ed, (x + 1, y)))
+    assert len(ed.doc.get("hints")) == 1 and ed.ui.typing.text == "Hello"
+    ed.use_tool("mark")
+    _press(ed, _over(ed, (x + 1, y)), 3)
+    _release(ed, _over(ed, (x + 1, y)), 3)
+    assert not ed.doc.get("hints") and ed.doc.at((x, y + 1)) is not None  # the right button: no tiles
+
+
+def test_a_double_click_on_a_note_types_its_words(ed):
+    x, y = ed.doc.start
+    ed.write_mark("notes")
+    _drag(ed, _over(ed, (x + 2, y - 5)), _over(ed, (x + 6, y - 3)))
+    _type(ed, "A rest")
+    ed.sel = sel_.Selection()
+    ed.use_tool("select")
+    place = tuple(v - 8 for v in _over(ed, (x + 2, y - 5)))  # its sign
+    _click(ed, place)
+    _click(ed, place)
+    assert ed.ui.typing.text == "A rest" and ed.doc.get("notes")[-1]["text"] == "A rest"
+
+
+def test_a_text_two_levels_show_says_so_and_can_be_given_up(home):
+    ed = open_editor("3")
+    ed.new_mark("hints", (0, 0, 4, 4))
+    ed.open_hint_texts(0)
+    ed.draw()
+    _type(ed, "running jump")
+    _key(ed, pygame.K_RETURN)
+    assert ed.page is None and ed.doc.get("hints")[0]["text"] == "hint.jump_gap"
+    assert ed.also_in("hint.jump_gap") == ["0"]
+    ed.draw()
+    old = _texts(home)["hint.jump_gap"]
+    ed.own_words(0)
+    assert ed.ui.typing.text == old
+    ed.set_words("hints", 0, "Jump!")
+    assert ed.save()
+    assert _texts(home)["hint.jump_gap"] == old
+    assert _texts(home)[ed.doc.get("hints")[0]["text"]] == "Jump!"
+
+
+def test_words_that_were_saved_can_be_undone(home):
+    ed = open_editor("0")
+    name, old = ed.doc.get("hints")[1]["text"], ed.words_of("hints", 1)
+    ed.set_words("hints", 1, "Hop")
+    assert ed.save() and _texts(home)[name] == "Hop"
+    ed.undo()
+    assert ed.hint_words(name) == old
+    assert ed.save() and _texts(home)[name] == old
+    ed.open("3")
+    ed.new_mark("hints", (0, 0, 4, 4))
+    ed.take_text(0, name)
+    ed.set_words("hints", 0, "Leap")  # in another level: the last one to write it counts
+    assert ed.save()
+    ed.open("0")
+    ed.set_field("clouds", False, "Clouds")
+    assert ed.save() and _texts(home)[name] == "Leap"
+
+
+def test_a_pasted_hint_brings_words_that_are_not_saved(home):
+    ed = open_editor("3")
+    ed.new_mark("hints", (0, 0, 4, 4))
+    ed.set_words("hints", 0, "Psst")
+    ed.copy()
+    ed.open("5")
+    n = len(ed.doc.get("hints", ()))
+    ed.draw()
+    ed.paste()
+    _click(ed, _over(ed, ed.doc.start))
+    assert len(ed.doc.get("hints")) == n + 1
+    assert ed.save() and _texts(home)["hint.3.1"] == "Psst"
+
+
+def test_playing_shows_the_words_that_are_not_saved(ed):
+    from scripts.localization import LocalizationService
+
+    x, y = ed.doc.start
+    ed.new_mark("hints", (x - 2, y - 2, x + 2, y + 1))
+    _type(ed, "Boo")
+    ed.start_play(here=False)
+    assert ed.play is not None
+    assert LocalizationService.get().translate("hint.3.1") == "Boo"
+    ed.draw()
+    ed.stop_play()
+
+
+@pytest.mark.parametrize(
+    "words, wrong",
+    (
+        ("", "no words"),
+        ("[fly] away", "unknown action [fly]"),
+        ("a line that is far too long for the top of a panel", "too wide"),
+        ("a\nb\nc\nd\ne\nf", "too many lines"),
+    ),
+)
+def test_the_checks_read_the_hints(ed, words, wrong):
+    ed.new_mark("hints", (0, 0, 4, 4))
+    ed.set_words("hints", 0, words)
+    ed.draw()
+    ed.level.checks.run(wait=True)
+    assert any(f.rule == "hint" and wrong in f.text for f in ed.level.checks.found)
 
 
 def test_an_element_is_made_to_measure_and_placed(ed):
