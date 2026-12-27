@@ -82,6 +82,9 @@ class MenuState(State):
         self._offer_crash_report()
         self._offer_update()
 
+    def on_enter(self, previous: "State | None") -> None:
+        self.cm.load_collectables()  # the level just left has saved its coins only now
+
     def _offer_crash_report(self) -> None:
         """Show the card for a crash that was not offered yet; an update waits until it is closed."""
         from scripts import crash_report

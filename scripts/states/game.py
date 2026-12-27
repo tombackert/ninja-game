@@ -144,13 +144,7 @@ class GameState(State):
         except Exception:  # pragma: no cover - logging never blocks leaving
             pass
         try:
-            # What the run found is the player's only at the flag (update banks
-            # it); "Continue" goes on with it, so it stays in memory
-            cm = self._game.cm
-            coins = cm.coins
-            cm.drop_run_coins()
-            cm.save_collectables()
-            cm.coins = coins
+            self._game.cm.save_collectables()
             # Commit any pending replay if we finished a level?
             # Actually, replay commit happens on level completion, which is inside update() usually.
             # But if we quit, we might want to abort.
@@ -361,7 +355,6 @@ class GameState(State):
                 from scripts import companions
 
                 joined = companions.join(g.cm, companions.golds(g.timer.best_times))
-                g.cm.bank()
                 g.cm.save_collectables()
 
                 # Identify next level
@@ -437,21 +430,19 @@ class GameState(State):
                 death_log.record_death(g, restart=True)
                 if self.manager:
                     self.game_over = True
-                    goes_on = bool(getattr(g.player, "checkpoints_reached", None))  # "Continue" is offered
                     self.manager.set(
                         GameOverState(
                             level=g.level,
                             time_ms=g.timer.elapsed_time,
-                            coins=g.cm.coins - self._coins_at_start if goes_on else 0,
+                            coins=g.cm.coins - self._coins_at_start,
                             best_time_str=g.timer.best_time_text,
                             backdrop=self.level_complete_capture,
                             progress=self._run_progress(g),
-                            run=self if goes_on else None,
+                            run=self if getattr(g.player, "checkpoints_reached", None) else None,
                         )
                     )
                     return
                 # Without a state manager (tests, headless drivers) the level starts over
-                g.cm.drop_run_coins()
                 g.load_level(g.level)
 
         # --- Input (legacy direct keyboard polling) ---

@@ -291,7 +291,7 @@ class CollectableManager:
     # Derived price mapping kept for backward compatibility (tests & menu store)
     ITEMS = {name: idef.price for name, idef in _ITEM_DEFS.items()}
 
-    safe_coins = 0  # `coins` without what the current run found: that is the player's only at the flag
+    start_coins = 0  # `coins` when the current run of a level began
 
     def __init__(self, game):
         self.coin_list: list = []
@@ -333,14 +333,13 @@ class CollectableManager:
 
         # Coins are tracked solely via `self.coins`
 
-    def bank(self):
-        """The coins so far are the player's: when a run starts, and at its flag."""
-        self.safe_coins = self.coins
+    def start_run(self):
+        self.start_coins = self.coins
 
-    def drop_run_coins(self):
-        """A run that starts over or ends before the flag: the level has its coins
-        and enemies back, so what they gave goes back too (else it could be farmed)."""
-        self.coins = self.safe_coins
+    def start_run_over(self):
+        """A respawn at the start: the level has its coins and enemies back, so
+        what they gave goes back too (else falling over and over would pay)."""
+        self.coins = self.start_coins
 
     def load_collectables_from_tilemap(self, tilemap, run_goes_on=False):
         """The level's coins, ammo and hearts; if `run_goes_on` (a respawn at

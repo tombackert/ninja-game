@@ -427,9 +427,9 @@ class Game:
             self.level_card = None
 
         if not respawn:
-            self.cm.bank()
+            self.cm.start_run()
         elif not midway:
-            self.cm.drop_run_coins()
+            self.cm.start_run_over()
         self.cm.load_collectables_from_tilemap(self.tilemap, run_goes_on=midway)
         # Initialise replay state now that level and player exist
         player_ref = getattr(self, "player", None)
