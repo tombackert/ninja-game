@@ -36,6 +36,34 @@ def test_the_picture_follows_a_change(level):
     assert look.pending == set()
 
 
+@pytest.mark.parametrize("level", [3, 31])
+def test_the_sky_stays_the_same_where_the_picture_is_put_together_from_pieces(level):
+    """Farther out than 75 % the mountains and islands behind the level were gone, and the sun an egg."""
+    look = GameLook(Document(level))
+    x, y = look.doc.start
+    small = []
+    for zoom in (0.75, 0.74):
+        surf = pygame.Surface((700, 700))
+        for _ in range(40):
+            look.draw(surf, (x * 16 - 350 / zoom, y * 16 - 350 / zoom), zoom)
+        small.append(pygame.image.tobytes(pygame.transform.smoothscale(surf, (35, 35)), "RGB"))
+    assert sum(abs(a - b) for a, b in zip(*small, strict=True)) / len(small[0]) < 12
+
+
+def test_the_background_is_never_stretched():
+    look = GameLook(Document(41))
+    look.sync()
+    game = look.game
+    round_sun = pygame.Surface((640, 480))
+    pygame.draw.circle(round_sun, (255, 255, 0), (320, 100), 50)
+    game.assets["background"] = round_sun
+    for size in ((640, 360), (1280, 720), (640, 400), (400, 400), (900, 800)):
+        game.BASE_W, game.BASE_H = size if size[0] < 1000 else (640, 360)
+        shown = look.renderer._background(game, size)
+        sun = pygame.mask.from_threshold(shown, (255, 255, 0), (60, 60, 60)).get_bounding_rects()[0]
+        assert abs(sun.w - sun.h) <= 3 and abs(sun.centerx - size[0] / 2) <= 2, size
+
+
 def test_a_playtest_leaves_the_level_and_the_player_as_they_are(monkeypatch):
     from scripts.collectableManager import CollectableManager
     from scripts.settings import settings

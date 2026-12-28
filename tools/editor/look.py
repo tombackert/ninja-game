@@ -227,18 +227,22 @@ class GameLook:
 
     # --- still pieces ------------------------------------------------------------------
     def _draw_sky(self, surf) -> None:
-        """The world's sky behind the pieces, as large as the view."""
+        """The world's sky behind the pieces: as much of the picture as fills the view."""
         assert self.game is not None
         image = self.game.assets["background"]
         key = (id(image), surf.get_size())
         if not self._sky or self._sky[0] != key:
-            opaque = pygame.Surface(image.get_size())
-            opaque.blit(image, (0, 0))
+            (w, h), (iw, ih) = surf.get_size(), image.get_size()
+            k = min(iw / w, ih / h)
+            opaque = pygame.Surface((max(1, round(w * k)), max(1, round(h * k))))
+            opaque.blit(image, ((opaque.get_width() - iw) // 2, 0))
             self._sky = (key, pygame.transform.smoothscale(opaque, surf.get_size()))
         surf.blit(self._sky[1], (0, 0))
 
     def _draw_still(self, surf, cam, zoom: float) -> None:
         self._draw_sky(surf)
+        assert self.game is not None
+        self.game.atmosphere.render_layers(surf, (math.floor(cam[0]), math.floor(cam[1])))
         side = round(PIECE * zoom)
         ox, oy = round(cam[0] * zoom), round(cam[1] * zoom)
         sw, sh = surf.get_size()
