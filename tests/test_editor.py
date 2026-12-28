@@ -1304,6 +1304,16 @@ def test_a_save_leaves_what_a_pull_changed_in_the_campaign(ed):
     assert (entry["name"], entry["setting"]) == ("Another name", "Written by somebody else")
 
 
+@pytest.mark.parametrize("key", [pygame.K_o, pygame.K_n, pygame.K_k])
+def test_one_esc_closes_a_page_also_while_something_is_typed_there(ed, key):
+    _key(ed, key, CMD)
+    ed.draw()
+    _type(ed, "ab")
+    assert ed.page is not None and ed.ui.typing is not None
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.page is None and ed.ui.typing is None
+
+
 def test_esc_closes_one_thing_after_the_other_then_saves_and_quits(ed, home):
     ed.select_all()
     ed.show_reach = True

@@ -412,8 +412,8 @@ class Editor(Actions, Levels, Words):
         middle = self.world_at(self.layout()["view"].center)
         self.wide, self.peek = not self.wide, ""
         self.center_on(*middle)
-        if self.wide:
-            self.flash("Only the level. The bars are at the window's upper and lower edge, Esc brings all of them back")
+        at_edge = "Only the level. The bars are at the window's upper and lower edge, Esc brings all of them back"
+        self.flash(at_edge if self.wide else "")
 
     def show_panel(self) -> None:
         """The right panel, wherever it was."""
