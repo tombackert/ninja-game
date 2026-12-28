@@ -75,7 +75,7 @@ A test with `Return` shows hints that are not saved yet, too. The words are kept
 
 | Key | |
 | --- | --- |
-| `Return` | Play from the mouse |
+| `Return` | Play from the mouse, or from the nearest ground if nothing is under it |
 | `Shift Return` | Play from the start |
 | `F8` | Watch the planned run |
 | `F5` | Again from the same place |

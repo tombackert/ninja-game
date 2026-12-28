@@ -13,9 +13,12 @@ instead of the keyboard: the planned route, played by the real game.
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from scripts.constants import TRANSITION_MAX
+from scripts.ground import KINDS
 from scripts.rng_service import RNGService
 from scripts.states.game import GameState
 from tools.editor.document import Document
@@ -74,7 +77,7 @@ class Playtest:
         self._plan_tick = 0
         if plan:
             RNGService.get().seed(0)
-        self.game = StudioGame(doc.copy(), doc.map_id, self.audio)
+        self.game = StudioGame(doc.copy, doc.map_id, self.audio)
         if not self.game.players:
             raise ValueError("the level has no start: put a player spawner on it")
         self.game.allow_camera_zoom = plan is None  # by hand as near as the player has the camera
@@ -215,15 +218,20 @@ def volumes() -> tuple:
 
 
 def free_place(doc: Document, tile: tuple) -> tuple:
-    """The nearest tile at or above `tile` with room for the ninja (else `tile` itself)."""
+    """The nearest tile at or above `tile` with room for the ninja (else `tile` itself). With
+    nothing under it he would only fall out of the level, again and again: then the nearest
+    ground he can stand on."""
     from scripts.tilemap import PHYSICS_TILES
 
-    for up in range(FREE_ABOVE):
-        spot = (tile[0], tile[1] - up)
-        here = doc.at(spot)
-        if here is None or here["type"] not in PHYSICS_TILES:
-            return spot
-    return tile
+    solid = {cell for cell, _tile in doc.objects(*PHYSICS_TILES)}
+    x, top = tile
+    y = next((top - up for up in range(FREE_ABOVE) if (x, top - up) not in solid), top)
+    if any(cx == x and cy >= y for cells in (solid, doc.water) for cx, cy in cells):
+        return x, y
+    ground = [(cx, cy - 1) for (cx, cy), _tile in doc.objects(*KINDS)]
+    return min(
+        (spot for spot in ground if doc.at(spot) is None), key=lambda spot: math.dist(spot, tile), default=(x, y)
+    )
 
 
 __all__ = ["GAME", "Playtest", "Trail", "free_place", "volumes"]

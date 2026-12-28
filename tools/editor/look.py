@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import time
 from collections import OrderedDict
+from typing import Callable
 
 import pygame
 
@@ -39,11 +40,12 @@ REST = 1.2  # a slow picture is drawn again after this times what it cost
 
 
 class StudioGame(Game):
-    """A Game on a level that is being edited: no window, saves or replays of its own."""
+    """A Game on a level that is being edited: no window, saves or replays of its own. `data`
+    gives the level as it is now, new each time: the game takes coins and enemies out of it."""
 
     allow_camera_zoom: bool = False
 
-    def __init__(self, data: dict, level, audio=None) -> None:
+    def __init__(self, data: Callable[[], dict], level, audio=None) -> None:
         self._data = data
         self.silent = audio is None
         super().__init__(fullscreen=False, audio=audio or Silent(), replay=NoReplay(), level=level)
@@ -52,9 +54,8 @@ class StudioGame(Game):
         window = pygame.display.get_surface()
         return window if window is not None else pygame.display.set_mode((self.WIN_W, self.WIN_H))
 
-    def take(self, data: dict) -> None:
-        """Go on with the level as `data` has it now."""
-        self._data = data
+    def take(self) -> None:
+        """Go on with the level as it is now."""
         clock = self.hazards.clock
         sky, looks = self.tilemap.meta_data.get("background"), self.atmosphere
         self.load_level(self.level)
@@ -63,7 +64,7 @@ class StudioGame(Game):
         self.hazards.clock = clock
 
     def load_level(self, map_id, lives=3, respawn=False):
-        self.tilemap.source = lambda: self._data
+        self.tilemap.source = self._data
         self.cm.save_collectables = _nothing  # coins picked up here are not the player's
         super().load_level(map_id, lives, respawn)
 
@@ -151,11 +152,10 @@ class GameLook:
         if self.doc.in_step and self.game is not None:
             return True  # (in the middle of a brush stroke the tiles are drawn on top)
         try:
-            data = self.doc.copy()
             if self.game is None:
-                self.game = StudioGame(data, self.doc.map_id)
+                self.game = StudioGame(self.doc.copy, self.doc.map_id)
             else:
-                self.game.take(data)
+                self.game.take()
             self.game.work_light()
             if not self.game.players:
                 raise ValueError("the level has no start: put a player spawner on it")

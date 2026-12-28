@@ -7,7 +7,7 @@ import pytest
 from tools.editor import jobs
 from tools.editor.document import Document, new_map
 from tools.editor.look import GameLook
-from tools.editor.play import Playtest
+from tools.editor.play import Playtest, free_place
 from tools.worlds import route
 
 
@@ -56,9 +56,10 @@ def test_a_playtest_leaves_the_level_and_the_player_as_they_are(monkeypatch):
 
 def test_playing_starts_at_the_chosen_tile_again_after_a_fall():
     doc = Document("gap", new_map("gap"))
-    test = Playtest(doc, at=(13, 5))  # over the gap: he falls
+    test = Playtest(doc, at=(11, 5))
     x0 = test.game.player.pos[0]
     for _ in range(600):
+        test.game.movement = [False, True]  # into the gap
         test.update()
         if len(test.trail.ways) > 1:
             break
@@ -66,6 +67,38 @@ def test_playing_starts_at_the_chosen_tile_again_after_a_fall():
     test.restart(at=(5, 5))
     assert int(test.game.player.pos[0] // 16) == 5
     assert "1 life lost" in test.stop().text()
+
+
+def test_again_brings_back_the_start_the_coins_and_the_enemies():
+    """The first run had taken them out of the level the second one got: no enemy was left, and the
+    ninja went on from where he was, also from the middle of a fall."""
+    test = Playtest(Document(3))
+    g = test.game
+
+    def there():
+        coins = [t for t in g.tilemap.tilemap.values() if t["type"] == "coin"]
+        return list(g.player.pos), len(g.enemies), len(coins) + len(g.cm.coin_list), len(g.item_blocks.blocks)
+
+    before = there()
+    assert before[1] and before[2]
+    for _ in range(120):
+        g.movement = [False, True]
+        test.update()
+    test.restart()
+    assert there() == before and g.player is g.players[0]
+
+
+def test_nobody_is_dropped_where_there_is_nothing_under_him():
+    doc = Document("gap", new_map("gap"))
+    ground = {cell for cell, _tile in doc.objects("grass", "stone")}
+    assert free_place(doc, (5, 5)) == (5, 5)  # he falls on to the ground
+    x = max(cx for cx, _cy in ground) + 6
+    spot = free_place(doc, (x, 5))  # beyond the last island: on its nearest ground
+    assert (spot[0], spot[1] + 1) in ground and spot not in ground
+    test = Playtest(doc, at=(x, 5))
+    for _ in range(240):
+        test.update()
+    assert not test.trail.deaths and test.game.player.collisions["down"]
 
 
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):
