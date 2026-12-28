@@ -29,7 +29,7 @@ NEIGHBOR_OFFSET = [
     (1, 1),
 ]
 # Solid tiles (crumble/flamejet: hazards.py, item_block: item_blocks.py)
-PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "crumble", "flamejet", "item_block"}
+PHYSICS_TILES = {"grass", "stone", "sand", "mars", "reef", "wreck", "jungle", "crumble", "flamejet", "item_block"}
 AUTOTILE_TILES = ground.KINDS
 # The flag and the checkpoint: drawn alive by scripts/banners.py, on the grid or offgrid
 BANNER_TILES = {"flag", "checkpoint"}

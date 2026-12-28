@@ -206,6 +206,25 @@ WORLDS: Dict[str, dict] = {
         # a closer camera, so the pool fills the same share of the screen
         "light": {"color": (6, 4, 12), "strength": 190, "inner": 70, "outer": 270, "edge_dim": 0.0},
     },
+    "jungle": {
+        "grade": {"tint": (252, 255, 240), "haze": (226, 238, 190), "haze_a": 0.06, "vignette": 0.16},
+        "glow_scale": 0.8,
+        "background": "background-jungle.png",
+        "clouds_behind": True,
+        "layers": [
+            {"depth": 0.04, "y": 88, "anchor": "bottom"},
+            {"depth": 0.12, "y": -70, "anchor": "bottom"},
+            {"depth": 0.30, "y": 234, "anchor": "bottom"},
+        ],
+        # Pollen in the light
+        "particles": {
+            "kind": "mote",
+            "count": 26,
+            "colors": [(255, 250, 196), (236, 240, 160)],
+            "vx": (0.03, 0.22),
+            "vy": (-0.12, 0.06),
+        },
+    },
 }
 
 # Background image -> world. Maps without a background show the sky.

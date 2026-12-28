@@ -10,6 +10,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 - **A new flag at the end of a level:** It is a good deal smaller, the pole is as tall as before, and it carries a gate instead of the star on a white disc.
 - **Traps and helpers that belong to a ninja:** The sawblade is now a giant shuriken, the spikes are spearheads, and the flames leap out of a fire lantern. You bounce off a war drum instead of a steel spring, and it sounds like one. Moving platforms are wooden planks that travel along a rope. They all have few details and clear shapes, so you see them at once in every world. How they work and where they hurt you is the same as before.
 - **Old stone on Mars:** The steel towers, plated walls and striped gates on Mars are gone. In their place stand ruins of great worn blocks: piers, broken walls with a flying dragon cut into them, and round stone gates half sunk in the sand. Nobody knows who built them.
+- **A jungle to build in:** The editor has a world that is not on the road yet: giant trees in blossom, temples held together by roots, pools with water lilies, and butterflies and parrots that take off when you come near.
 
 ## [v3.7.6](docs/release-notes/v3.7.6.md) — 2026-12-27
 

@@ -39,7 +39,9 @@ ROCKS = {
     "sand": rgb("704428", "a06c3c", "d09c58", "f0c884", "ffe8b4"),
     "mars": rgb("4c1c1e", "7e3024", "b04c30", "dc7844", "ffb074"),
     "reef": rgb("46506a", "7c8894", "b8b49c", "e4dab4", "fff6d8"),
+    "jungle": rgb("212d2a", "405041", "66724f", "9a9c6c", "d0cc9a"),
 }
+MOSS = rgb("0f4640", "1c6e4c", "3a9a52", "7ccc58", "c4ee72")
 CORAL = rgb("8a2450", "c83c68", "f0688a", "ffa0b0", "ffd8d8")
 ANEMONE = rgb("4c2c74", "7848a4", "a874cc", "d8a8ec")
 ORANGE = rgb("a04028", "dc6c34", "ff9c4c", "ffd084")
@@ -331,6 +333,10 @@ DRESSING: dict[str, tuple[list[Draw], list[Draw]]] = {
     "reef": (
         [weed(150 + i) for i in range(5)] + [pebbles(160 + i, ROCKS["reef"]) for i in range(3)],
         [vine(170 + i, KELP) for i in range(4)] + [stalactite(180 + i, ROCKS["reef"]) for i in range(2)],
+    ),
+    "jungle": (
+        [pebbles(190 + i, ROCKS["jungle"], True, 1.2) for i in range(4)] + [tuft(200 + i, MOSS) for i in range(4)],
+        [vine(210 + i, MOSS) for i in range(4)] + [root(220 + i, rgb("26241f", "4c4a35", "82734f")) for i in range(3)],
     ),
 }
 

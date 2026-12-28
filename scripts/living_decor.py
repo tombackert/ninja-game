@@ -14,6 +14,7 @@ manner of the reactive foliage (scripts/foliage.py):
 - **Crystals** pulse in the lighting (scripts/lighting.py) and flash when
   someone dashes past or a shot hits them.
 - **Torches and lanterns** flicker and flare up as a figure passes.
+- **Butterflies and parrots** in the jungle take off from it (scripts/wildlife.py).
 
 Strictly a picture: every choice comes from a hash of positions and the
 frame counter, never from RNGService or `random`, so it changes nothing a
@@ -29,7 +30,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import decor, plants
+from scripts import decor, plants, wildlife
 from scripts.dressing import dress_hash
 
 VIEW_W, VIEW_H = 640, 360
@@ -39,7 +40,7 @@ BEND_HALF_STEPS = 4
 BEND_STEPS = BEND_HALF_STEPS * 2 + 1
 
 # Wind per world (as the foliage's: scripts/foliage.py)
-WIND = {"sky": 0.24, "desert": 0.34, "mars": 0.26, "lagoon": 0.22, "deep": 0.14, "cave": 0.10}
+WIND = {"sky": 0.24, "desert": 0.34, "mars": 0.26, "lagoon": 0.22, "deep": 0.14, "cave": 0.10, "jungle": 0.20}
 
 # A figure this fast counts as dashing past (px per frame)
 FAST = 2.6
@@ -62,10 +63,12 @@ CROWNS: Dict[str, Tuple[_RGB, ...]] = {
     "sky": ((15, 39, 56), (26, 69, 59), (46, 106, 66), (80, 155, 75), (126, 192, 90)),
     "desert": ((34, 38, 30), (54, 70, 38), (86, 106, 46), (126, 144, 62), (172, 182, 94)),
     "mars": ((38, 16, 42), (72, 28, 62), (112, 46, 82), (160, 76, 102), (210, 126, 130)),
+    "jungle": ((10, 42, 48), (24, 100, 72), (50, 146, 80), (116, 192, 88), (198, 234, 120)),
 }
 # The Japanese cherry tree in full bloom: its petals
 SAKURA_CROWN: Tuple[_RGB, ...] = ((86, 36, 66), (150, 70, 108), (210, 120, 156), (240, 172, 198), (255, 224, 236))
 BLOSSOM = ((226, 128, 164), (250, 196, 214))
+LAPACHO = ((164, 92, 200), (220, 140, 228), (220, 140, 228), (248, 188, 240))  # the petals of the jungle's
 
 # What glows in each world: the crystal palette and its light color
 CRYSTAL_OF_WORLD = {"mars": "cyan", "deep": "teal"}  # the caves mix cyan and amethyst
@@ -140,11 +143,16 @@ def tree_shape(variant: int) -> _TreeShape:
 def tree_sprite(world: str, variant: int, step: int, flip: bool) -> pygame.Surface:
     """A tree of `world` in sway state `step` (-BEND_HALF_STEPS..+BEND_HALF_STEPS), anchor TREE_AX, TREE_AY."""
     step = max(-BEND_HALF_STEPS, min(BEND_HALF_STEPS, step))
-    key = (world if world in CROWNS else "sky", variant % TREE_VARIANTS, step, flip)
+    count = len(plants.GIANTS) if world == "jungle" else TREE_VARIANTS
+    key = (world if world in CROWNS else "sky", variant % count, step, flip)
     hit = _TREES.get(key)
     if hit is None:
         if flip:
             hit = plants.mirrored(tree_sprite(world, variant, -step, False))
+        elif world == "jungle":
+            reach, tall = step / BEND_HALF_STEPS * 4.0, float(plants.GIANTS[key[1]].tall)
+            img = plants.art("tree-jungle", "giant", key[1])
+            hit = plants.swayed(img, plants.CELLS["giant"].ay, lambda up: reach * (up / tall) ** 1.6)
         else:
             reach, tall = step / BEND_HALF_STEPS * 3.4, float(-tree_shape(key[1]).crown_top)
             img = plants.art(f"tree-{key[0]}", "tree", key[1])
@@ -153,7 +161,15 @@ def tree_sprite(world: str, variant: int, step: int, flip: bool) -> pygame.Surfa
     return hit
 
 
+def _sheds(world: str, variant: int) -> bool:
+    """It is in blossom: petals drift down all the time."""
+    return plants.GIANTS[variant].name == "lapacho" if world == "jungle" else variant == SAKURA
+
+
 def leaf_colors(world: str, variant: int) -> Tuple[_RGB, ...]:
+    if world == "jungle":
+        dark, lit = CROWNS[world][2:4]
+        return LAPACHO if _sheds(world, variant) else (dark, lit, lit, CROWNS[world][4])
     if tree_shape(variant).sakura:
         return (SAKURA_CROWN[2], SAKURA_CROWN[3], SAKURA_CROWN[3], SAKURA_CROWN[4])  # petals
     crown = CROWNS.get(world, CROWNS["sky"])
@@ -195,7 +211,7 @@ CHOCHIN_LIGHT_DX = plants.CHOCHIN_LIGHT_DX
 
 
 def lantern_sprite(world: str, flicker: int, flare: int, style: int = 0) -> pygame.Surface:
-    sheet = f"lantern-{'desert' if world == 'desert' else 'sky'}"
+    sheet = f"lantern-{world if world in ('desert', 'jungle') else 'sky'}"
     index = style % LANTERN_STYLES * 4 + (flicker & 1) * 2 + max(0, min(1, flare))
     return plants.art(sheet, "lantern", index)
 
@@ -281,6 +297,7 @@ class LivingDecor:
         self.frame = 0
         self.live: Dict[Tuple[int, int], _Live] = {}
         self.leaves: List[_Leaf] = []
+        self.wildlife = wildlife.wildlife_for(self.plan, world)
         self._visible: List[decor.Prop] = []
         self._vis_box: Optional[Tuple[float, float, float, float]] = None
 
@@ -320,7 +337,7 @@ class LivingDecor:
         props = [p for p in self.plan.props_in(x0, y0, x1, y1) if p.kind in LIVING]
         self._visible = props
         self._vis_box = (x0, y0, x1, y1)
-        movers = _movers(game, x0, y0, x1, y1) if props else []
+        movers = _movers(game, x0, y0, x1, y1) if props or self.wildlife else []
         for prop in props:
             st = self.state(prop)
             kind = prop.kind
@@ -331,6 +348,8 @@ class LivingDecor:
             else:
                 self._update_light(prop, st, movers)
         self._update_leaves(x0, y0, x1, y1)
+        if self.wildlife is not None:
+            self.wildlife.update((x0, y0, x1, y1), movers, self._wind)
 
     @staticmethod
     def _touching(prop: decor.Prop, movers, pad: float = 0.0):
@@ -342,7 +361,8 @@ class LivingDecor:
     def _update_tree(self, prop: decor.Prop, st: _Live, movers) -> None:
         target = self._wind(prop.x + prop.w / 2)
         vel = st.vel
-        trunk = (prop.x + prop.w * 0.25, prop.y, prop.x + prop.w * 0.75, prop.y + prop.h)
+        middle, half = prop.x + prop.w / 2, min(prop.w * 0.25, 20.0)
+        trunk = (middle - half, prop.y, middle + half, prop.y + prop.h)
         for m in movers:
             if m[2] >= trunk[0] and m[0] <= trunk[2] and m[3] >= trunk[1] and m[1] <= trunk[3]:
                 vx = m[4]
@@ -366,7 +386,7 @@ class LivingDecor:
         if prop.leaves is not None:
             lx, ly, lw, lh = prop.leaves
             h = dress_hash(prop.tx * 31 + self.frame, prop.ty, 101)
-            rate = LEAF_RATE * (2.5 if prop.art[1] == SAKURA else 1.0)  # petals drift down all the time
+            rate = LEAF_RATE * (2.5 if _sheds(self.world, prop.art[1]) else 1.0)
             if h < 65536 * lw * lh * rate * (1.0 + 2.0 * abs(st.vel)):
                 self._drop(prop, lx + (h & 0xFF) / 255.0 * lw, ly + ((h >> 8) & 0xFF) / 255.0 * lh, 0.0, h)
 
@@ -458,7 +478,7 @@ class LivingDecor:
             step = round((st.bend if st else 0.0) * BEND_HALF_STEPS)
             _tree, variant, flip = prop.art
             img = tree_sprite(self.world, variant, step, flip)
-            draw.append((img, (prop.tx * 16 + 8 - TREE_AX - ox, (prop.ty * 16 + 1) - TREE_AY - 1 - oy)))
+            draw.append((img, (prop.x - ox, prop.y - oy)))
         if draw:
             surf.fblits(draw)
 
@@ -492,6 +512,8 @@ class LivingDecor:
             surf.fblits(draw)
 
     def render_leaves(self, surf: pygame.Surface, offset: Tuple[int, int]) -> None:
+        if self.wildlife is not None:
+            self.wildlife.render(surf, offset)
         ox, oy = int(offset[0]), int(offset[1])
         sw, sh = surf.get_size()
         for lf in self.leaves:
@@ -519,7 +541,7 @@ def preload_tasks(world: str) -> List[Tuple[str, Callable[[], object]]]:
     (extreme dash-shake steps ±2..±4 bake lazily in ~1.3 ms each)."""
     tasks: List[Tuple[str, Callable[[], object]]] = []
     if world in decor.TREE_WORLDS:
-        n_variants = TREE_VARIANTS if world == "sky" else SAKURA
+        n_variants = {"sky": TREE_VARIANTS, "jungle": len(plants.GIANTS)}.get(world, SAKURA)
         wind_steps = (-1, 0, 1)
         for variant in range(n_variants):
             # Bake unflipped steps first so each flip reuses an already-cached surface

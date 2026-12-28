@@ -58,6 +58,7 @@ DECOR_TOP = {
     "sand": (4, 4, 5),
     "mars": (6,),  # its crystals (decor 7) are props of their own (scripts/decor.py)
     "reef": (8, 9, 10, 11),
+    "jungle": (),
 }
 TILESETS = tuple(DECOR_TOP)
 

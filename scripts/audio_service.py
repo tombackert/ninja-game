@@ -202,6 +202,7 @@ WORLD_MUSIC = {
     "background-mars.png": "data/music/music_mars.ogg",
     "background-lagoon.png": "data/music/music_sea.ogg",
     "background-deep.png": "data/music/music_deep.ogg",
+    "background-jungle.png": "data/music/music_jungle.ogg",
 }
 
 WORLD_AMBIENCE = {
@@ -213,6 +214,7 @@ WORLD_AMBIENCE = {
     "background-mars.png": "ambience_mars",
     "background-lagoon.png": "ambience_lagoon",
     "background-deep.png": "ambience_deep",
+    "background-jungle.png": "ambience_jungle",
 }
 DEFAULT_AMBIENCE = "ambience_sky"
 UNDERWATER_AMBIENCE = "ambience_underwater"
@@ -275,6 +277,7 @@ def underwater_track_for(track: str) -> Optional[str]:
 # What the ground sounds like under the ninja's feet, by tile type (else stone)
 STEP_SFX: Dict[str, str] = {
     "grass": "step_grass",
+    "jungle": "step_grass",
     "sand": "step_sand",
     "reef": "step_sand",
     "mars": "step_sand",

@@ -55,7 +55,7 @@ SCHEMA = 2  # of a map in memory, and of the saved games
 TILE_SIZE = 16
 AIR = "."
 # The letter of each ground (scripts/ground.py KINDS)
-LETTERS = {"grass": "g", "stone": "s", "sand": "a", "mars": "m", "reef": "r", "wreck": "w"}
+LETTERS = {"grass": "g", "stone": "s", "sand": "a", "mars": "m", "reef": "r", "wreck": "w", "jungle": "j"}
 # The rows start at a multiple of this, so that ground added on the left rarely moves them all
 SNAP = 16
 # Lists of map_data written one entry per line, in this order; further keys follow as they come

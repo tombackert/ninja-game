@@ -18,6 +18,10 @@ scripts/foliage.py places the small plants (by tile hash) and keeps them moving:
   large; anchored at its foot.
 - **sea**: coral fans, anemones, tube sponges and sea lettuce.
 
+The jungle grows its own (tools/art_jungle.py), larger than any other world's: bushes
+with leaves over the ninja's head, lianas as long as a room is high, sprigs in the moss
+between them, and giants (GIANTS) instead of trees (scripts/living_decor.py).
+
 Sprites are (surface, anchor_x, anchor_y).
 """
 
@@ -57,6 +61,13 @@ CELLS: Dict[str, Cell] = {
     "sea": Cell(44, 30, 22, 29),
     "crystal": Cell(40, 26, 20, 25),
     "lantern": Cell(13, 19, 6, 18),
+    # The jungle's
+    "giant": Cell(132, 116, 66, 115),
+    "frond": Cell(80, 56, 40, 55),
+    "liana": Cell(52, 100, 26, 2),
+    "sprig": Cell(34, 20, 17, 19),
+    "lily": Cell(46, 22, 23, 15),  # (anchored at the water's surface)
+    "wings": Cell(26, 20, 13, 13),  # butterflies and parrots (scripts/wildlife.py)
 }
 CHOCHIN_LIGHT_DX = 3  # where a paper lantern hangs, right of its post
 
@@ -131,17 +142,42 @@ VINE_SPECS: Tuple[Tuple[int, int, int], ...] = (
 )
 
 
-def vine_variants(max_len: int) -> List[int]:
-    """The vines that fit a drop of `max_len` pixels below their ceiling."""
-    return [i for i, spec in enumerate(VINE_SPECS) if spec[0] <= max_len]
+# The jungle's lianas: what each is (tools/art_jungle.py) and how far it hangs
+LIANAS: Tuple[Tuple[str, int], ...] = (
+    ("leafy", 14),
+    ("beard", 13),
+    ("pink", 18),
+    ("lamps", 22),
+    ("violet", 28),
+    ("beard", 30),
+    ("leafy", 36),
+    ("rope", 34),
+    ("pink", 44),
+    ("lamps", 48),
+    ("rope", 58),
+    ("violet", 64),
+    ("leafy", 74),
+    ("pink", 90),
+)
+
+
+def vine_lengths(world: str) -> Tuple[int, ...]:
+    return tuple(length for _kind, length in LIANAS) if world == "jungle" else tuple(spec[0] for spec in VINE_SPECS)
+
+
+def vine_variants(max_len: int, world: str = "sky") -> List[int]:
+    """The vines of `world` that fit a drop of `max_len` pixels below their ceiling."""
+    return [i for i, length in enumerate(vine_lengths(world)) if length <= max_len]
 
 
 def bake_vine(world: str, variant: int, bend_step: int) -> Sprite:
-    variant %= len(VINE_SPECS)
-    length = VINE_SPECS[variant][0]
-    cell = CELLS["vine"]
-    reach = bend_step / BEND_HALF_STEPS * length * 0.5
-    img = art(f"vine-{_plant_world(world)}", "vine", variant)
+    lengths = vine_lengths(world)
+    variant %= len(lengths)
+    length = lengths[variant]
+    kind = "liana" if world == "jungle" else "vine"
+    cell = CELLS[kind]
+    reach = bend_step / BEND_HALF_STEPS * min(21.0, length * 0.5)
+    img = art(f"{kind}-{_plant_world(world)}", kind, variant)
     return (swayed(img, cell.ay, lambda down: reach * min(1.0, down / length) ** 1.5), cell.ax, cell.ay)
 
 
@@ -182,8 +218,10 @@ BUSHES: Dict[str, Tuple[str, ...]] = {
     "cave": ("fern", "moss", "leafy"),
     "desert": ("dry", "leafy", "dry"),
     "mars": ("bulb", "fern", "bulb"),
+    "jungle": ("monstera", "orchid", "fern", "taro", "paradise", "log", "banana", "bromeliad"),
 }
 BUSH_SIZES = 3
+_FROND_TALL = (12, 23, 36)  # px a jungle bush of each size grows to
 
 
 def bush_species(world: str) -> Tuple[str, ...]:
@@ -196,17 +234,61 @@ def bush_variant(world: str, pick: int, size: int) -> int:
 
 def bush_reach(world: str, variant: int) -> int:
     """Half its width: how near a passer-by brushes it."""
-    return 4 + 3 * (variant // len(bush_species(world)))
+    size = variant // len(bush_species(world))
+    return 6 + 6 * size if world == "jungle" else 4 + 3 * size
+
+
+def bush_height(world: str, variant: int) -> int:
+    """How far up a passer-by brushes it."""
+    return _FROND_TALL[variant // len(bush_species(world))] + 4 if world == "jungle" else 26
 
 
 def bake_bush(world: str, variant: int, bend_step: int) -> Sprite:
     count = len(bush_species(world))
     variant %= count * BUSH_SIZES
     size = variant // count
-    cell = CELLS["bush"]
+    kind = "frond" if world == "jungle" else "bush"
+    cell = CELLS[kind]
     reach, tall = bend_step / BEND_HALF_STEPS * (0.9 + 0.5 * size), 8.4 + 3.6 * size
-    img = art(f"bush-{_plant_world(world)}", "bush", variant)
+    if world == "jungle":
+        reach, tall = bend_step / BEND_HALF_STEPS * (1.4 + 1.5 * size), float(_FROND_TALL[size])
+    img = art(f"bush-{_plant_world(world)}", kind, variant)
     return (swayed(img, cell.ay, lambda up: reach * (up / tall) ** 1.3), cell.ax, cell.ay)
+
+
+# ---------------------------------------------------------------------------
+# The jungle's giants and its sprigs
+# ---------------------------------------------------------------------------
+
+
+class Giant(NamedTuple):
+    """One of the jungle's trees (tools/art_jungle.py draws them on plants/tree-jungle.png)."""
+
+    name: str
+    tall: int  # px from the ground to the top of its crown
+    rows: int  # free tiles it needs above the ground
+    leaves: Tuple[int, int, int, int]  # where its leaves come loose: x, y (up is negative), w, h
+    share: int  # how often it stands where several have room
+
+
+GIANTS: Tuple[Giant, ...] = (
+    Giant("kapok", 113, 7, (-50, -88, 104, 22), 3),
+    Giant("fig", 105, 7, (-50, -84, 100, 24), 3),
+    Giant("lapacho", 97, 6, (-44, -76, 92, 26), 5),
+    Giant("treefern", 60, 4, (-20, -44, 42, 16), 2),
+    Giant("travellers", 78, 5, (-46, -46, 92, 22), 2),
+)
+# Where parrots sit in each (px from its foot: across, up)
+PERCHES: Tuple[Tuple[Tuple[int, int], ...], ...] = (
+    ((-28, 80), (34, 83), (-40, 79)),
+    ((-34, 67), (34, 70), (-20, 80)),
+    ((-28, 60), (29, 62), (17, 78)),
+    (),
+    (),
+)
+# How tall the jungle's sprigs are (px), by variant
+SPRIG_TALL = (11, 11, 9, 11, 7, 11, 11, 13, 5, 7)
+LILIES = 5  # water lilies, small to large, some in flower
 
 
 # ---------------------------------------------------------------------------
@@ -233,13 +315,19 @@ def bake_sea(world: str, variant: int, bend_step: int) -> Sprite:
 __all__ = [
     "BUSHES",
     "CELLS",
+    "GIANTS",
     "IVY_SPECS",
+    "LIANAS",
+    "LILIES",
+    "PERCHES",
+    "SPRIG_TALL",
     "VINE_SPECS",
     "art",
     "bake_bush",
     "bake_ivy",
     "bake_sea",
     "bake_vine",
+    "bush_height",
     "bush_reach",
     "bush_species",
     "bush_variant",
@@ -247,5 +335,6 @@ __all__ = [
     "mirrored",
     "sea_variant",
     "swayed",
+    "vine_lengths",
     "vine_variants",
 ]

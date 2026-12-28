@@ -55,7 +55,10 @@ def write_ogg(path: str, x: np.ndarray, rate: int) -> None:
     arr = np.clip(np.asarray(x, dtype=np.float32), -1.0, 1.0)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if sf is not None:
-        sf.write(path, arr, rate, format="OGG", subtype="VORBIS")
+        channels = 1 if arr.ndim == 1 else arr.shape[1]
+        with sf.SoundFile(path, "w", rate, channels, format="OGG", subtype="VORBIS") as out:
+            for at in range(0, len(arr), rate):  # in one piece a track of 50 s crashes the encoder
+                out.write(arr[at : at + rate])
         return
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
@@ -582,6 +585,41 @@ class StudioInstruments:
         snap = bq_filter(self.noise(d), self.R, (2200.0, 8500.0), btype="band", order=2) * decay(d, self.R, 0.014)
         ring = osc("sine", 860, d, self.R) * decay(d, self.R, 0.013)
         return snap * 0.62 + ring * 0.42
+
+    # --- Wood (jungle) ---
+    def marimba(self, note: float, dur: float) -> np.ndarray:
+        """A rosewood bar over its tube: round, warm, gone soon; the mallet knocks a little."""
+        d = max(dur, 0.7)
+        f = midi_hz(note)
+        ring = 0.34 * 2.0 ** ((62 - note) / 24.0)  # low bars ring longer
+        x = (
+            osc("sine", f, d, self.R) * decay(d, self.R, ring, attack=0.002)
+            + osc("sine", f * 3.93, d, self.R) * 0.36 * decay(d, self.R, ring * 0.22)
+            + osc("sine", f * 9.5, d, self.R) * 0.07 * decay(d, self.R, 0.018)
+        )
+        knock = bq_filter(self.noise(0.02), self.R, (300.0, 1800.0), btype="band", order=1) * decay(0.02, self.R, 0.005)
+        return mix(x * gate(d, self.R, 0.001, 0.05), knock * 0.3)
+
+    def kalimba(self, note: float, dur: float) -> np.ndarray:
+        """A plucked tongue of metal on a wooden box: a clear tone with a buzz at the start."""
+        d = max(dur, 0.9)
+        f = midi_hz(note)
+        x = (
+            osc("sine", f, d, self.R) * decay(d, self.R, 0.42, attack=0.001)
+            + osc("sine", f * 2.0, d, self.R) * 0.16 * decay(d, self.R, 0.2)
+            + osc("sine", f * 5.42, d, self.R) * 0.15 * decay(d, self.R, 0.035)
+        )
+        return x * gate(d, self.R, 0.001, 0.06)
+
+    def log_drum(self, f0: float = 190.0) -> np.ndarray:
+        """A hollow trunk with a slit, struck with a stick."""
+        d = 0.26
+        body = osc("sine", sweep(f0 * 1.12, f0, d, self.R, 0.3), d, self.R) * decay(d, self.R, 0.075, attack=0.001)
+        wood = osc("triangle", f0 * 2.66, 0.07, self.R) * decay(0.07, self.R, 0.014)
+        stick = bq_filter(self.noise(0.012), self.R, (900.0, 4200.0), btype="band", order=1) * decay(
+            0.012, self.R, 0.003
+        )
+        return mix(body * 0.9, wood * 0.3, stick * 0.3)
 
 
 def master_stereo(
@@ -1217,6 +1255,89 @@ def music_boss(rng: np.random.Generator) -> np.ndarray:
     )
 
 
+def music_jungle(rng: np.random.Generator) -> np.ndarray:
+    """The Jungle, D Mixolydian, 104 bpm: two marimbas that fill each other's gaps, a hollow log, a flute that climbs.
+
+    24 bars: the way in (A), the view over the trees (B), under the leaves with log and kalimba (C)."""
+    s = StereoSong(bpm=104, bars=24)
+    inst = StudioInstruments(s.rate, rng)
+    root = 62  # D4
+    tonic, seventh, fourth = (0, [0, 4, 7, 12]), (-2, [0, 4, 7, 12]), (-7, [0, 4, 7, 12])
+    second, fifth = (2, [0, 3, 7, 12]), (-5, [0, 5, 7, 12])
+    chords = [tonic, seventh, fourth, fifth, fourth, tonic, second, fifth, tonic, seventh, tonic, fifth]
+    melody = [
+        [[(0, 12, 3), (3, 14, 3), (6, 16, 6), (12, 14, 2), (14, 12, 2)], [(0, 9, 4), (4, 12, 4), (8, 7, 8)]],
+        [[(0, 10, 3), (3, 12, 3), (6, 14, 6), (12, 17, 4)], [(0, 14, 6), (6, 12, 2), (8, 10, 8)]],
+        [[(0, 9, 3), (3, 12, 3), (6, 17, 4), (10, 16, 2), (12, 14, 4)], [(0, 12, 6), (6, 9, 2), (8, 5, 8)]],
+        [[(0, 7, 3), (3, 9, 3), (6, 12, 4), (10, 14, 6)], [(0, 12, 10)]],
+        [[(0, 17, 3), (3, 19, 3), (6, 21, 6), (12, 19, 4)], [(0, 17, 4), (4, 14, 4), (8, 12, 8)]],
+        [[(0, 16, 3), (3, 14, 3), (6, 12, 4), (10, 9, 2), (12, 12, 4)], [(0, 14, 12)]],
+        [[(0, 14, 3), (3, 17, 3), (6, 21, 4), (10, 19, 2), (12, 17, 4)], [(0, 19, 6), (6, 17, 2), (8, 14, 8)]],
+        [[(0, 16, 3), (3, 14, 3), (6, 12, 4), (10, 9, 6)], [(0, 7, 4), (4, 9, 4), (8, 12, 8)]],
+    ]
+    # Under the leaves the kalimba asks and the flute, far off, answers once
+    asks = [
+        [(0, 12, 3), (3, 16, 3), (6, 19, 6)],
+        [(0, 10, 3), (3, 14, 3), (6, 17, 6)],
+        [(0, 12, 3), (3, 16, 3), (6, 21, 4), (10, 19, 4)],
+        [(0, 19, 3), (3, 17, 3), (6, 14, 3), (9, 12, 6)],
+    ]
+    answer = [(4, 19, 4), (8, 16, 3), (11, 14, 5)]
+    left = [(0, 0), (3, 2), (6, 1), (8, 3), (11, 2), (14, 1)]  # 3 3 2, twice
+    right = [(1, 1), (4, 0), (5, 1), (9, 2), (10, 1), (12, 0), (15, 2)]  # ... and what it leaves out
+    for i, (r, shape) in enumerate(chords):
+        bar, part = i * 2, i // 4
+        tones = [root + r + t for t in shape]
+        low = [t if t >= 60 else t + 12 for t in tones]
+        air = 1500.0 if part == 1 else 1050.0
+        s.put("pad", bar, 0, inst.stereo_pad([tones[0], tones[1], tones[2]], s.dur(32), cutoff=air, attack=0.5))
+        for b in range(2):
+            for step, k in left:
+                s.put("wood", bar + b, step, inst.marimba(low[k], s.dur(3)), 0.85 if step in (0, 8) else 0.66, -0.5)
+            if part < 2 or b == 1:
+                for step, k in right:
+                    s.put("wood", bar + b, step, inst.marimba(low[k] + 12, s.dur(2)), 0.42, 0.55)
+            for step, up, length in ((0, 0, 5), (6, 0, 2), (8, 7, 3), (11, 12, 3), (14, 7, 2)):
+                if part == 2 and step not in (0, 6):
+                    continue
+                note = root - 24 + r + up
+                s.put("bass", bar + b, step, inst.bass(note if note >= 33 else note + 12, s.dur(length), punch=0.4))
+        if part < 2:
+            place_melody(s, inst.shakuhachi, bar, melody[i], root, bus="flute", gain=0.9, pan_pos=0.06)
+        if part == 1:
+            place_melody(s, inst.kalimba, bar, melody[i], root + 12, bus="tines", gain=0.3, pan_pos=-0.3)
+        if part == 2:
+            place_melody(s, inst.kalimba, bar, [asks[i - 8]], root, bus="tines", gain=0.95, pan_pos=-0.2)
+            if i in (9, 11):
+                place_melody(s, inst.shakuhachi, bar + 1, [answer], root, bus="flute", gain=0.55, pan_pos=0.45)
+    trunk = ((0, 150, 0.0), (3, 225, 0.35), (6, 190, -0.35), (10, 225, 0.35), (11, 190, -0.35), (14, 285, 0.5))
+    for bar in range(s.bars):
+        under = bar >= 16
+        s.put("drums", bar, 0, inst.taiko(84), 0.95 if bar % 2 == 0 else 0.7)
+        if bar % 2:
+            s.put("drums", bar, 10, inst.taiko(102), 0.55, -0.15)
+        for step, f0, side in trunk:
+            s.put("drums", bar, step, inst.log_drum(f0), 0.6 if under else 0.42, side)
+        if 8 <= bar < 16:
+            for step in (4, 12):
+                s.put("drums", bar, step, inst.tek(), 0.42, 0.2 if step == 4 else -0.2)
+        for step in range(0, 16, 1 if 8 <= bar < 16 else 2):
+            loud = 0.42 if step % 4 == 2 else 0.2
+            s.put("seeds", bar, step, inst.shaker(0.026), loud, 0.45 if step % 4 == 2 else -0.45)
+        if bar in (7, 15, 23):  # over into the next part
+            for k, step in enumerate((12, 13, 14, 15)):
+                s.put("drums", bar, step, inst.log_drum((285, 225, 190, 150)[k]), 0.75 + 0.08 * k, 0.4 - 0.25 * k)
+    return master_stereo(
+        s,
+        {"pad": 0.30, "wood": 0.46, "bass": 0.46, "flute": 0.52, "tines": 0.44, "drums": 0.38, "seeds": 0.34},
+        {
+            "flute": lambda x: ping_pong_echo(x, s.rate, s.dur(6), 0.26, 3, 3000.0),
+            "tines": lambda x: ping_pong_echo(x, s.rate, s.dur(3), 0.36, 4, 4200.0),
+        },
+        reverb={"decay_s": 1.9, "predelay_s": 0.02, "damp_hz": 4300.0, "wet": 0.26, "seed": 20},
+    )
+
+
 # Tracks: (generator_fn, generate_underwater_version)
 MUSIC = {
     "menu": (music_menu, False),
@@ -1228,6 +1349,7 @@ MUSIC = {
     "deep": (music_deep, True),
     "finale": (music_finale, True),
     "boss": (music_boss, False),
+    "jungle": (music_jungle, True),
 }
 
 

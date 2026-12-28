@@ -59,6 +59,12 @@ The road starts in the light and leads down, out and back in time: the farther i
 | Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
 | The Deep Sea | Where the road began, and where they say it ends | Kitsune | *Idea:* no seal. One of the Red Clan who stands there of their own will, and falls back through the gate |
 
+Built, but without a place on the road yet, so no level of the campaign plays there and no line speaks of it. It can be chosen in the [level editor](level-editor.md) for drafts:
+
+| World | What it means on the road | Who joins here | Its guardian |
+| --- | --- | --- | --- |
+| The Jungle | The road is overgrown. Somebody carved faces into every wall here, and by now they all look out of the leaves | Open | *Idea:* the tree that holds the temple together, and would not let go of it |
+
 The ideas are suggestions. A guardian's name, shape and moves are free, only the role is fixed.
 
 ## The Companions

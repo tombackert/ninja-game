@@ -65,6 +65,7 @@ _WIND_STRENGTH: Dict[str, float] = {
     "lagoon": 0.22,
     "deep": 0.14,
     "cave": 0.10,
+    "jungle": 0.20,
 }
 
 # ---------------------------------------------------------------------------
@@ -191,6 +192,22 @@ def _tuft_sprite(world: str, kind: str, variant: int, bend_step: int, wave_step:
     return (img, cell.ax, cell.ay)
 
 
+def _sprig(variant: int, bend_step: int) -> _SpriteEntry:
+    """What fills the jungle's moss between its big plants."""
+    cell, tall = plants.CELLS["sprig"], plants.SPRIG_TALL[variant]
+    reach = bend_step / BEND_HALF_STEPS * tall * 0.5
+    img = plants.swayed(plants.art("sprig", "sprig", variant), cell.ay, lambda up: reach * (up / tall) ** 1.5)
+    return (img, cell.ax, cell.ay)
+
+
+def _lily(variant: int, bend_step: int) -> _SpriteEntry:
+    """A water lily: it drifts to and fro on the pool and its flower nods."""
+    cell = plants.CELLS["lily"]
+    drift = bend_step / BEND_HALF_STEPS * 2.0
+    img = plants.swayed(plants.art("lily", "lily", variant), cell.ay, lambda off: drift * (1 + 0.12 * off))
+    return (img, cell.ax, cell.ay)
+
+
 def foliage_sprite(
     world: str,
     kind: str,
@@ -206,7 +223,11 @@ def foliage_sprite(
     if hit is not None:
         return hit
 
-    if kind == "vine":
+    if kind == "sprig":
+        entry = _sprig(variant % len(plants.SPRIG_TALL), step)
+    elif kind == "lily":
+        entry = _lily(variant % plants.LILIES, step)
+    elif kind == "vine":
         entry = plants.bake_vine(world, variant, step)
     elif kind == "ivy":
         entry = plants.bake_ivy(world, variant, step)
@@ -328,10 +349,12 @@ def _entity_box(entity) -> Optional[Tuple[float, float, float, float, float, flo
 
 
 # Plants (scripts/plants.py): the ground they grow from, and how often (of 256)
-_PLANT_GROUND = ("grass", "stone", "sand", "mars")
-_VINE_SHARE = {"cave": 70, "sky": 46, "lagoon": 52, "deep": 52, "desert": 16, "mars": 34}  # under a ledge
+_PLANT_GROUND = ("grass", "stone", "sand", "mars", "jungle")
+# (under a ledge)
+_VINE_SHARE = {"cave": 70, "sky": 46, "lagoon": 52, "deep": 52, "desert": 16, "mars": 34, "jungle": 120}
 _VINE_CORNER = 70  # more where the ceiling meets a wall
-_IVY_SHARE = {"cave": 90, "sky": 80, "lagoon": 76, "deep": 60, "desert": 30, "mars": 50}  # out of a corner down a wall
+# (out of a corner down a wall)
+_IVY_SHARE = {"cave": 90, "sky": 80, "lagoon": 76, "deep": 60, "desert": 30, "mars": 50, "jungle": 150}
 _SEA_WORLDS = ("lagoon", "deep")
 _BUSH_SHARE = {"grass": 26, "stone": 40, "sand": 16, "mars": 22, "reef": 52}  # on open ground (corners: 150)
 
@@ -343,12 +366,14 @@ def _hanging_plants(items: List["_FoliageItem"], world: str, tx: int, ty: int, t
         corner = solid(tx - 1, ty + 1) or solid(tx + 1, ty + 1)
         hv = _tile_hash(tx, ty, 137)
         if hv & 0xFF < _VINE_SHARE[world] + (_VINE_CORNER if corner else 0):
-            free = 1 + (air(tx, ty + 2) and 1) + (air(tx, ty + 2) and air(tx, ty + 3) and 1)
-            choices = plants.vine_variants(free * ts - 6)
+            free, deepest = 1, 7 if world == "jungle" else 3
+            while free < deepest and air(tx, ty + 1 + free):
+                free += 1
+            choices = plants.vine_variants(free * ts - (10 if world == "jungle" else 6), world)
             if choices:
                 v = choices[(hv >> 8) % len(choices)]
                 wx = float(tx * ts + ts // 2 + ((hv >> 4) % 9) - 4)
-                length = plants.VINE_SPECS[v][0]
+                length = plants.vine_lengths(world)[v]
                 items.append(
                     _FoliageItem(
                         tx, ty, "vine", v, wx, float((ty + 1) * ts), length + 3, False, FLOW_STILL, phase, True, 4.0
@@ -376,6 +401,37 @@ def _hanging_plants(items: List["_FoliageItem"], world: str, tx: int, ty: int, t
                 tx, ty, "ivy", v * 2 + (side < 0), wx, float(ty * ts), length + 3, False, FLOW_STILL, phase, True, 5.0
             )
         )
+
+
+# The jungle: big plants stand apart, one in every GROVE tiles at most, small ones and sprigs
+# between them; neighbours are of the same two kinds, so that groves form
+GROVE = 6
+
+
+def _jungle_plant(tx: int, ty: int, ts: int, wx: float, phase: float, free, corner: bool) -> Optional["_FoliageItem"]:
+    """What grows on the jungle's ground tile (tx, ty), if anything. `free(dx, rows)`: `rows`
+    tiles of air over the ground `dx` tiles aside."""
+    wy = float(ty * ts)
+    column, seat = divmod(tx, GROVE)
+    grove = _tile_hash(column, ty, 151)
+    here = _tile_hash(tx, ty, 131)
+    count = len(plants.BUSHES["jungle"])
+    pick = (grove >> 4 if here & 256 else grove >> 9) % count
+    size = -1
+    if seat == grove % GROVE and here & 0xFF < 200 and all(free(dx, 3) for dx in (-1, 0, 1)):
+        size = 2
+    elif here & 0xFF < (150 if corner else 84):
+        size = 1 if here & 0x600 and all(free(dx, 2) for dx in (-1, 0, 1)) else 0
+    if size >= 0:
+        variant = plants.bush_variant("jungle", pick, size)
+        return _FoliageItem(
+            tx, ty, "bush", variant, wx, wy, plants.bush_height("jungle", variant), False, FLOW_STILL, phase,
+            reach=float(plants.bush_reach("jungle", variant)),
+        )  # fmt: skip
+    if here & 0xFF >= 236:
+        return None
+    variant = (here >> 8) % len(plants.SPRIG_TALL)
+    return _FoliageItem(tx, ty, "sprig", variant, wx, wy, plants.SPRIG_TALL[variant], False, FLOW_STILL, phase)
 
 
 def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageItem]:
@@ -442,7 +498,7 @@ def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageI
 
             if above_water:
                 # Underwater kelp & sea-grass on submerged solid ground
-                if ttype not in ("reef", "stone", "sand", "wreck", "grass"):
+                if ttype not in ("reef", "stone", "sand", "wreck", "grass", "jungle"):
                     continue
                 threshold = 210 if ttype == "reef" else 150  # ~82% reef, ~59% others
                 if roll >= threshold:
@@ -452,7 +508,7 @@ def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageI
                 # Tall kelp only when at least 2 open water cells sit above the anchor
                 can_tall = ((tx, ty - 2) in water or world == "deep") and not occupied(tx, ty - 2)
                 pick = (sub >> 2) % 16
-                if pick >= 8:  # coral fans, anemones, tube sponges, sea lettuce
+                if pick >= 8 and world != "jungle":  # coral fans, anemones, tube sponges, sea lettuce
                     size = (sub >> 6) % plants.SEA_SIZES if can_tall else (sub >> 6) % 2
                     variant = plants.sea_variant(pick + (sub >> 8), size)
                     reach = 4.0 + 2.0 * size
@@ -466,6 +522,17 @@ def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageI
                     height = max(b[1] for b in _SEAGRASS_VARIANTS[variant])
                     items.append(_FoliageItem(tx, ty, "seagrass", variant, wx, wy, height, True, flow, phase))
             else:
+                if world == "jungle" and ttype in _PLANT_GROUND:
+
+                    def free(dx: int, rows: int, x: int = tx, y: int = ty) -> bool:
+                        # (no leaf hangs over spikes: whatever stands in the way takes the room)
+                        return all(not occupied(x + dx, y - k) or solid(x + dx, y - k) for k in range(1, rows + 1))
+
+                    corner = solid(tx - 1, ty - 1) or solid(tx + 1, ty - 1)
+                    plant = _jungle_plant(tx, ty, ts, wx, phase, free, corner)
+                    if plant is not None:
+                        items.append(plant)
+                    continue
                 # Dry open-air surface foliage: a bush (mostly where a wall rises beside), else grass
                 if plants_here and (ttype in _PLANT_GROUND or ttype == "reef"):
                     corner = solid(tx - 1, ty - 1) or solid(tx + 1, ty - 1)
@@ -506,7 +573,32 @@ def build_foliage_chunk(tilemap, world: str, cx: int, cy: int) -> List[_FoliageI
                     height = max(b[1] for b in _MARS_VARIANTS[variant])
                     items.append(_FoliageItem(tx, ty, "mars", variant, wx, wy, height, False, FLOW_STILL, phase))
 
+    if world == "jungle" and water:
+        items.extend(_lilies(water, x0, y0, ts, air))
     return items
+
+
+def _lilies(water: dict, x0: int, y0: int, ts: int, air) -> List["_FoliageItem"]:
+    """Water lilies on the open surface of the jungle's pools, off its shores."""
+    out = []
+    for ty in range(y0, y0 + CHUNK_TILES):
+        for tx in range(x0, x0 + CHUNK_TILES):
+            if (tx, ty) not in water or not air(tx, ty - 1):
+                continue
+            if any((tx + dx, ty) not in water or not air(tx + dx, ty - 1) for dx in (-1, 1)):
+                continue
+            h = _tile_hash(tx, ty, 163)
+            if h & 0xFF >= 104 or _tile_hash(tx - 1, ty, 163) & 0xFF < 104:
+                continue
+            phase = ((_tile_hash(tx, ty, 89) & 0xFF) / 256.0) * math.tau
+            wx = float(tx * ts + ts // 2 + (h >> 8) % 7 - 3)
+            out.append(
+                _FoliageItem(
+                    tx, ty, "lily", (h >> 9) % plants.LILIES, wx, float(ty * ts), 14, False, FLOW_STILL, phase,
+                    reach=11.0,
+                )
+            )  # fmt: skip
+    return out
 
 
 class FoliageSystem:
@@ -678,6 +770,8 @@ class FoliageSystem:
                         elif kind == "ivy":  # held by the wall
                             target *= 0.6
                             stiffness, damping, fluid_scale = 0.16, 0.24, 0.6
+                        elif kind == "lily":  # it gives way and comes to rest slowly
+                            stiffness, damping, fluid_scale = 0.03, 0.09, 1.0
                         elif kind == "bush":  # stiff, rustles
                             target *= 0.5
                             stiffness, damping, fluid_scale = 0.18, 0.2, 0.8

@@ -50,6 +50,7 @@ GROUP_NAMES = {
     "mars": "Mars",
     "reef": "Reef",
     "wreck": "Wreck",
+    "jungle": "Jungle",
     "spawners": "Spawner",
     "spikes": "Spikes",
     "crumble": "Crumbling block",
@@ -64,7 +65,7 @@ GROUP_NAMES = {
     "flag": "Flag",
     "water": "Water",
 }
-GROUND_KINDS = ("grass", "stone", "sand", "mars", "reef", "wreck")
+GROUND_KINDS = ("grass", "stone", "sand", "mars", "reef", "wreck", "jungle")
 # The fields of a level's entry in data/levels.json, as the editor calls them
 ENTRY_NAMES = {"setting": "story", "gameplay": "description", "targets": "medal times", "solo": "players"}
 FACING = ["up", "down", "left", "right"]

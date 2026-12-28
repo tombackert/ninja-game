@@ -58,6 +58,7 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
         "stone": partial(am.get_image_frames, "tiles/stone"),
         "sand": partial(am.get_image_frames, "tiles/sand"),
         "mars": partial(am.get_image_frames, "tiles/mars"),
+        "jungle": partial(am.get_image_frames, "tiles/jungle"),
         "reef": partial(am.get_image_frames, "tiles/reef"),
         "wreck": partial(am.get_image_frames, "tiles/wreck"),
         "spikes": partial(am.get_image_frames, "tiles/spikes"),
