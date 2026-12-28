@@ -129,6 +129,7 @@ def table(ed) -> list[Command]:
         c("Play from the mouse", ("Return", "F5"), lambda: ed.start_play(), "Play", "F5: again, Esc: back"),
         c("Play from the start", ("Shift Return",), lambda: ed.start_play(here=False), "Play"),
         c("Watch the planned run", ("F8",), lambda: ed.start_play(plan=True), "Play", "F6: slow, F7: unhurt"),
+        c("Sound while playing", ("F9",), lambda: ed.toggle_sound(), "Play", "on / off"),
         # the level
         c("Save", ("Cmd S", "O"), lambda: ed.save() and None, "Level"),
         c("Levels", ("Cmd O",), lambda: ed.open_browser(), "Level", "open, new, order"),
@@ -147,7 +148,6 @@ def table(ed) -> list[Command]:
         c("Add scenery", (), lambda: ed.add_scenery(), "Marks", "gates, lanterns, fences"),
         c("Stamps", (), palette("stamps"), "Tools", "pieces of your own"),
         c("Tiles", (), palette("tiles"), "Tools"),
-        c("Sound while playing", (), lambda: ed.toggle("sound", "Sound while playing"), "Play"),
         c("Save every open level", (), lambda: ed.save_all() and None, "Level"),
         c("All keys", (), tab("keys"), "View"),
     ]

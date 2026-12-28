@@ -134,6 +134,7 @@ def play_bar(ed, rect: pygame.Rect) -> None:
         ("Again  F5", play.restart, False, "From the same place again (F5)"),
         ("Unhurt  F7", lambda: setattr(play, "unhurt", not play.unhurt), play.unhurt, "Hits pass through (F7)"),
         ("Slow  F6", lambda: setattr(play, "slow", not play.slow), play.slow, "Half as fast (F6)"),
+        ("Sound  F9", ed.toggle_sound, bool(ed.prefs["sound"]), "Music and sounds on or off (F9)"),
     ):
         w = f.small.size(label)[0] + 26
         r = pygame.Rect(bx - w, rect.y + 11, w, rect.h - 22)

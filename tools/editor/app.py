@@ -76,7 +76,8 @@ class Editor(Actions, Levels, Words):
         """`name`: the level to open, a campaign id or the name of another map; without one the
         last one, with the browser over it."""
         pygame.init()
-        self.screen = pygame.display.set_mode(self._start_size(), pygame.RESIZABLE)
+        pygame.display.set_mode(self._start_size(), pygame.RESIZABLE)
+        self.screen = self._canvas()
         try:
             with warnings.catch_warnings():  # from_display_module is deprecated, but the only handle on this window
                 warnings.simplefilter("ignore", DeprecationWarning)
@@ -164,6 +165,16 @@ class Editor(Actions, Levels, Words):
             self.page = pages.Browser(self)
 
     # --- setup ---------------------------------------------------------------------
+    @staticmethod
+    def _canvas() -> pygame.Surface:
+        """What everything is drawn on: the window, or a surface of its size if the window has an
+        alpha channel, as on a Mac. A copy of a scaled picture can bring an alpha of 0 into such
+        a window, and there it shows black."""
+        window = pygame.display.get_surface()
+        if not window.get_masks()[3]:
+            return window
+        return pygame.Surface(window.get_size(), 0, 32, (0xFF0000, 0xFF00, 0xFF, 0))
+
     @staticmethod
     def _start_size() -> tuple:
         """Most of the screen, leaving room for the menu bar, the dock and the title bar."""
@@ -323,6 +334,11 @@ class Editor(Actions, Levels, Words):
         self.center_on(x, y)
         self.flash(trail.text(), ui.OK if trail.finished else ui.TEXT)
 
+    def toggle_sound(self) -> None:
+        self.toggle("sound", "Sound while playing")
+        if self.play is not None:
+            self.play.set_sound(bool(self.prefs["sound"]))
+
     # --- pages, panels ---------------------------------------------------------------------------------------
     def open_browser(self) -> None:
         self.settle()
@@ -459,7 +475,7 @@ class Editor(Actions, Levels, Words):
         if event.type == pygame.QUIT:
             return not self.ask_to_close()
         if event.type in (pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED):
-            self.screen = pygame.display.get_surface()
+            self.screen = self._canvas()
             return True
         if event.type == pygame.MOUSEMOTION:
             self.mouse = event.pos
@@ -493,6 +509,7 @@ class Editor(Actions, Levels, Words):
                 pygame.K_F5: play.restart,
                 pygame.K_F6: lambda: setattr(play, "slow", not play.slow),
                 pygame.K_F7: lambda: setattr(play, "unhurt", not play.unhurt),
+                pygame.K_F9: self.toggle_sound,
             }
             if event.key in keys:
                 keys[event.key]()
@@ -816,8 +833,15 @@ class Editor(Actions, Levels, Words):
             return False
         self.update(dt)
         self.draw()
-        pygame.display.flip()
+        self.show()
         return True
+
+    def show(self) -> None:
+        """Bring what was drawn to the window."""
+        window = pygame.display.get_surface()
+        if self.screen is not window:
+            window.blit(self.screen, (0, 0))
+        pygame.display.flip()
 
     def close(self) -> None:
         for level in self.levels.values():

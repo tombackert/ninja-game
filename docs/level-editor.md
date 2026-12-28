@@ -80,9 +80,10 @@ A test with `Return` shows hints that are not saved yet, too. The words are kept
 | `F8` | Watch the planned run |
 | `F5` | Again from the same place |
 | `F6` / `F7` | Slow motion / nothing hurts |
+| `F9` | Sound on or off |
 | `Esc` | Back to drawing |
 
-It is the real game in the editor's window: the same physics, enemies, light and music. Nothing of it reaches your coins, best times or replays.
+It is the real game in the editor's window: the same physics, enemies, light and music. Nothing of it reaches your coins, best times or replays. It is as loud as you set the game in its options; where the game was never turned up, the editor picks a volume.
 
 ![The way of a playtest over the level](media/editor/trail.jpg)
 
