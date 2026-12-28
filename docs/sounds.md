@@ -136,9 +136,9 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 
 ## Decisions
 
-What was decided by ear, and why, newest first. As of 26 December 2026 all 45 effects, seven ambiences and nine pieces of music are accepted.
+What was decided by ear, and why, newest first. As of 28 December 2026 all 45 effects, eight ambiences and ten pieces of music are accepted.
 
-**Not heard yet:** `ambience_jungle` and `music_jungle`. They were measured (as loud as the other places and pieces, no seam in the loop), nobody has listened to them so far.
+**28 December 2026, the jungle.** `ambience_jungle` and `music_jungle` were accepted as part of the whole new world, after playing in it. Nothing was said about the sound of either, so listen to them once more when the jungle gets a place in the campaign.
 
 **28 December 2026.** The steel spring became a war drum in the picture, so its sound had to change too.
 
