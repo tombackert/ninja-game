@@ -93,3 +93,13 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 - No enemy beside the start, the banner or the flag, and none where the player lands without having seen it.
 - Water is held by rock on both sides and below. Spikes and springs are fixed to rock. What moves has a free track.
 - A saw or a flame in a narrow place leaves time to stand somewhere and watch it once.
+
+## Three Examples
+
+They are drafts and not part of the packed game. Open them with `ninja-editor <name>`.
+
+| | |
+| --- | --- |
+| ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. The way goes over a hand that rises from the water, up to the ear, past an eye that follows you, through a crack in the forehead, over a horn into a long fall, and back through the other eye and the nose. |
+| ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
+| ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
