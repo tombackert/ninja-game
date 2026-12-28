@@ -691,9 +691,11 @@ def hint_preview(ed, view: pygame.Rect, words: str) -> None:
     panel = pygame.transform.scale(panel, (panel.get_width() * k, panel.get_height() * k))
     r = panel.get_rect(midbottom=(view.centerx, view.bottom - 24))
     ed.screen.blit(panel, r)
-    ui.draw_text(
-        ed.screen, ed.fonts, "As the player reads it", (r.centerx, r.y - 10), ed.fonts.small, ui.TEXT, "center"
-    )
+    name = "As the player reads it"
+    plate = pygame.Rect(0, 0, ed.fonts.small.size(name)[0] + 12, ed.fonts.small.get_linesize() + 4)
+    plate.midbottom = (r.centerx, r.y - 4)
+    pygame.draw.rect(ed.screen, ui.BG, plate, border_radius=4)  # readable over any sky
+    ui.draw_text(ed.screen, ed.fonts, name, plate.center, ed.fonts.small, ui.TEXT, "center")
 
 
 def level_tab(ed, x: int, y: int, w: int) -> int:

@@ -169,6 +169,7 @@ class Playtest:
         g.movement = [False, False]
         self._plan_tick = 0
         self.over = False
+        self.trail.seconds = 0.0  # what is told at the end is the time of this run
         self._place()
         self.trail.ways.append([])
 

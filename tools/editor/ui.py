@@ -529,11 +529,11 @@ class Ui:
         inner = rect.inflate(-16, -8)
         old = self.surf.get_clip()
         self.surf.set_clip(inner.inflate(4, 4).clip(old))
-        if not text and not on:
+        if not text:
             self.text(
                 hint, (inner.x, inner.y if lines else inner.centery), font, FAINT, "topleft" if lines else "midleft"
             )
-        elif lines:
+        if lines:
             self._type_lines(inner, text, font, on)
         else:
             self._type_line(inner, text, font, on)
