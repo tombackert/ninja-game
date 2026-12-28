@@ -60,6 +60,16 @@ def test_the_flag_climbs_the_pole_and_turns_to_gold():
     assert lit[2] > dark[2] and (dark[3], lit[3]) == (0, 1)
 
 
+def test_the_gate_lies_whole_on_the_flag_at_both_densities():
+    pygame.init()
+    for k, rows in banners.GATE.items():
+        for gold, sign in ((False, (252, 240, 220)), (True, (176, 34, 46))):
+            cloth = banners._flag_cloth(gold, k)
+            assert cloth.get_size() == (banners.FLAG_W * k, banners.FLAG_H * k)
+            shown = sum(cloth.get_at((x, y))[:3] == sign for x in range(cloth.width) for y in range(cloth.height))
+            assert shown == "".join(rows).count("W")
+
+
 def test_a_flag_raised_by_a_team_mate_needs_no_level_end():
     game = _game()
     flag = banners.finish_flags(game)[0]

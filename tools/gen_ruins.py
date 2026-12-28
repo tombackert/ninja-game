@@ -12,7 +12,7 @@ data/images_hd/ruins), its cells listed in `ruins.CELLS`:
     arch<tiles>, gate<tiles>     an open archway two and three tiles high
     mark                         the world's landmark, three tiles by three (none on Mars)
 
-    desert  sandstone and gold                mars    the steel of an abandoned base
+    desert  sandstone and gold                mars    great worn blocks with round gates
     lagoon  marble, coral and weed            deep    black basalt with glowing signs
     cave    hewn rock, iron and candles
 
@@ -74,10 +74,11 @@ def look(world: str) -> Look:
     if world == "mars":
         haze = (206, 126, 92)
         return Look(
-            air(rgb("2c1c2c", "46303c", "664a50", "8a6a66", "b29082", "dabea6"), haze, 0.16),
-            air(rgb("5c2620", "8e3c28", "c25c30", "ea8a44", "ffc070"), haze, 0.08),
+            air(rgb("341c28", "56323a", "7e504e", "a67666", "cc9e84", "eccaa8"), haze, 0.13),
+            air(rgb("4c262c", "703c3c", "98584a", "c08462", "e8bc92"), haze, 0.1),
             air(rgb("7c3024", "a44a2c", "c86838", "e48c50", "f8b478"), haze, 0.06),
-            rgb("1c6c88", "3cc0d4", "a8fbff"),
+            rgb("8c4030", "d88450", "ffc890"),
+            16,
         )
     if world == "lagoon":
         haze = (110, 180, 206)
@@ -274,12 +275,12 @@ def wall(world: str, tiles: int, high: int, variant: int) -> Callable[[Canvas], 
         lk = look(world)
         w, base = tiles * 32, c_height(c)
         x0, x1 = 4, w - 4
-        if world == "mars":
-            return panel_wall(c, lk, w, base, high * 2, seed, variant)
         laid = courses(c, x0, x1, base, broken_top(w, high * 2 - 3, base, seed), lk, seed)
         if high > 20:
             if world == "desert":
                 frieze(c, lk, laid, base)
+            if world == "mars":
+                dragon(c, lk, laid, base, variant % 2 == 0)
             if world == "cave":  # iron clamps across two of the joints
                 for b in laid[1::4]:
                     if b[2] < x1 - 8:
@@ -303,33 +304,29 @@ def frieze(c: Canvas, lk: Look, laid, base: int) -> None:
         c.put(band & (c.y - b[1] - 4 > tooth * 1.6), np.full(c.x.shape, 0.6), lk.trim)
 
 
-def panel_wall(c: Canvas, lk: Look, w: int, base: int, high: int, seed: int, variant: int) -> None:
-    """What is left of a habitat's outer wall: bolted plates in a steel frame."""
-    rng = np.random.default_rng(seed)
-    n = max(2, w // 24)
-    pitch = (w - 8) // n
-    left_high = variant % 2 == 0
-    for i in range(n):
-        x = 4 + i * pitch
-        rank = i if left_high else n - 1 - i
-        top = base - high + 4 + even(rank * rng.uniform(0.12, 0.3) * high)
-        top = min(top, base - 14)
-        block(c, x, top, x + pitch, base, lk.stone, 0.46 + rng.uniform(-0.05, 0.05), False)
-        flat(c, box(c, x, top, x + 1, base), lk.stone, 0.02)
-        if base - top > 34:
-            block(c, x + 4, top + 5, x + pitch - 4, base - 18, lk.stone, 0.36, contact=0.3)
-            for y in range(top + 9, base - 22, 4):  # louvres
-                flat(c, box(c, x + 6, y, x + pitch - 6, y + 2), lk.stone, 0.08)
-        band = box(c, x + 1, base - 14, x + pitch, base - 8)
-        flat(c, band, lk.stone, 0.12)
-        c.put(band & (np.mod(c.x + c.y, 10) < 5), np.full(c.x.shape, 0.62), lk.trim)
-        for y in (top + 3, base - 5):
-            for u in (x + 3, x + pitch - 3):
-                c.limb([(u, y), (u + 0.1, y)], [1.0, 1.0], lk.stone[3:], contact=0.35)
-        if rank == n - 1:  # torn off: bent rods stand out of its top
-            for u in (x + pitch * 0.35, x + pitch * 0.7):
-                c.limb([(u, top + 1), (u + 1, top - 5), (u + 4, top - 8)], [1.0, 1.0, 1.0], lk.trim[:3], contact=0)
-    dress(c, "mars", lk, [], 4, w - 4, base, seed)
+# Its head, fine and coarse
+DRAGON = (
+    ["......X.X", "....XXXX.", "..XXXXXXX", "XXXX.XXXX", "XXXXXXXXX", "....XXXXX", ".XXXX.XXX"],
+    ["..X.", "XXXX", ".XXX", "XX.."],
+)
+
+
+def dragon(c: Canvas, lk: Look, laid, base: int, left: bool) -> None:
+    """A dragon in flight, cut into the second course: its head, and a long body in waves."""
+    row = [b for b in laid if b[3] == base - lk.course]
+    x0, x1 = min(b[0] for b in row) + 5, max(b[2] for b in row) - 5
+    if x1 - x0 < 50:
+        return  # too little of the wall is left
+    mid = base - lk.course * 1.5 + 0.5
+    neck = c.x - x0 - 8 if left else x1 - 8 - c.x
+    along = np.clip(neck / (x1 - x0 - 8), 0, 1)
+    wave = mid + 3.4 * np.sin(neck / 4.6) * np.minimum(1, 0.3 + along * 3)
+    thick = 1.9 * (1 - along) ** 0.6 + 0.3
+    body = (neck >= 0) & (along < 1)
+    flat(c, body & (np.abs(c.y - wave - 1) < thick), lk.stone[4:], 0.0)  # light on the groove's lower lip
+    flat(c, body & (np.abs(c.y - wave) < thick), lk.stone[1:], 0.0)
+    head = [r if left else r[::-1] for r in DRAGON[c.scale != 1]]
+    sign(c, head, x0 + 4.5 if left else x1 - 4.5, mid - 0.5, {"X": lk.stone[1]})
 
 
 # --- archways ------------------------------------------------------------------
@@ -342,42 +339,42 @@ def opening(c: Canvas, world: str, mid: float, half: float, spring: float, base:
     if world in ("desert", "deep"):  # pointed: where two circles overlap
         r, off = half * 1.45 + grow, half * 0.45
         crown = np.maximum(np.hypot(dx - off, dy), np.hypot(dx + off, dy)) <= r
-    elif world == "mars":  # a hatch with cut corners
-        crown = (np.abs(dx) <= h) & (-dy <= h * 0.8) & (np.abs(dx) * 0.75 - dy <= h * 1.05)
     else:
         crown = np.hypot(dx, dy) <= h
+    if world == "mars":  # a full circle, its foot in the sand
+        return crown & (c.y < base)
     return np.where(dy <= 0, crown, np.abs(dx) <= h) & (c.y < base)
 
 
 def arch(world: str, tiles: int, high: int) -> Callable[[Canvas], None]:
-    seed = tiles * 100 + high + 40 + (WORLDS.index(world) + 1) * 1000
+    seed = tiles * 100 + high + 40 + (WORLDS.index(world) + 1) * 1000 + 5 * (world == "mars")
 
     def draw(c: Canvas) -> None:
         """An open gate in the last piece of its wall: one sees through it."""
         lk = look(world)
         w, base = tiles * 32, c_height(c)
         mid, half = (w - 1) / 2, w * 0.23 if tiles == 3 else w * 0.21
-        rise = half * (1.4 if world in ("desert", "deep") else 0.8 if world == "mars" else 1.0)
+        rise = half * (1.4 if world in ("desert", "deep") else 1.0)
         crown = base - high * 2 + 17
+        if world == "mars":
+            half = rise = min((base - crown) * 0.56, w * 0.32)
+            crown = base - half * 1.78
         spring = crown + rise
         ring = 8.0
         x0, x1 = 5, w - 5
         roof = base - high * 2 + 8
         hole = opening(c, world, mid, half, spring, base)
 
-        if world == "mars":
-            block(c, x0, roof - 2, x1, base, lk.stone, 0.44, True)
-            for x in (x0 + 6, x1 - 7):
-                for y in range(int(roof) + 6, base - 4, 10):
-                    c.limb([(x, y), (x + 0.1, y)], [1.1, 1.1], lk.stone[3:], contact=0.4)
-            laid = [(x0, roof - 2, x1, base)]
-        else:
-            laid = courses(c, x0, x1, base, lambda x: roof + 5 * math.sin(x / 11 + seed) ** 2, lk, seed)
+        # (on Mars one side of the wall has come down beside its ring)
+        fall = 0.0 if world != "mars" else 1.0 if tiles == 3 else -1.0
+        laid = courses(
+            c, x0, x1, base, lambda x: roof + 5 * math.sin(x / 11 + seed) ** 2 + max(0.0, (x - mid) * fall), lk, seed
+        )
 
         # The stones around the opening, each lit by where it faces
         collar = opening(c, world, mid, half, spring, base, ring) & ~hole
         turn = np.arctan2(c.y - spring, c.x - mid)
-        above = c.y <= spring
+        above = (c.y <= spring) | (world == "mars")  # (its ring goes on below)
         n = 9
         wedge = np.where(above, np.mod((turn + math.pi) / math.pi * n, 1.0), np.mod((c.y - spring) / 12, 1.0))
         index = np.where(above, np.floor((turn + math.pi) / math.pi * n), 20 + np.floor((c.y - spring) / 12))
@@ -388,26 +385,19 @@ def arch(world: str, tiles: int, high: int) -> Callable[[Canvas], None]:
         rim = ~opening(c, world, mid, half, spring, base, ring - (1.4 if c.scale == 1 else 2.2)) & collar
         c.put(collar, tone, ramp, 0.5)
         c.put(rim, tone - 0.26, ramp)
-        if world == "mars":
-            hazard = collar & ~rim & (np.mod(c.x + c.y, 12) < 6)
-            flat(c, hazard, lk.stone, 0.12)
         # The keystone
-        if world != "mars":
-            top = crown - ring - 2
-            key = [(mid - 5, top), (mid + 5, top), (mid + 3.4, crown + 3), (mid - 3.4, crown + 3)]
-            c.shape(key, ramp, 0.72, (0, -0.02), 0.5)
-            if world in ("desert", "deep", "lagoon"):
-                c.limb([(mid, top + 6), (mid + 0.1, top + 6)], [1.8, 1.8], lk.glow, contact=0.4)
-        else:
-            block(c, mid - 7, crown - 9, mid + 8, crown - 3, lk.stone[:4], 0.3, contact=0.4)
-            flat(c, box(c, mid - 5, crown - 7, mid + 6, crown - 5), lk.glow, 0.7)
+        top = crown - ring - 2
+        key = [(mid - 5, top), (mid + 5, top), (mid + 3.4, crown + 3), (mid - 3.4, crown + 3)]
+        c.shape(key, ramp, 0.72, (0, -0.02), 0.5)
+        if world in ("desert", "mars", "lagoon", "deep"):
+            c.limb([(mid, top + 6), (mid + 0.1, top + 6)], [1.8, 1.8], lk.glow, contact=0.4)
         # Where the wall is cut through, its far side stays in shadow
         hole = opening(c, world, mid, half, spring, base)
         deep = hole & ~opening(c, world, mid - 5, half, spring + 2, base)
         c.put(deep, 0.34 - (c.x - mid) / half * 0.12, lk.stone)
         c.on &= ~(hole & ~deep)
         # Bands where the arch springs
-        for side in (-1, 1):
+        for side in (-1, 1) if world != "mars" else ():
             a = mid + side * (half + ring / 2)
             block(c, a - ring / 2 - 2, spring - 2, a + ring / 2 + 2, spring + 4, ramp, 0.62, contact=0.4)
         reach = half + ring + 2
@@ -582,24 +572,15 @@ def volutes(c: Canvas, lk: Look, mid: float, top: float) -> None:
     block(c, mid - 9, top - 4, mid + 10, top + 1, lk.trim, 0.66, contact=0.3)
 
 
-def truss(c: Canvas, lk: Look, top: float, bottom: float) -> None:
-    """Two steel posts, laced."""
-    span = 28
-    n = np.floor(c.y / span)
-    low = np.mod(c.y, span)
-    inside = (c.y >= top) & (c.y < bottom)
-    for flip in (0, 1):
-        t = low / span
-        x = np.where((n + flip) % 2 == 0, 8 + t * 12, 20 - t * 12)
-        c.put(inside & (np.abs(c.x - x) < 1.5) & (low > 2), np.full(c.x.shape, 0.3 + 0.2 * flip), lk.stone)
-    for x in (4, 19):
-        bar = inside & (c.x >= x) & (c.x < x + 5)
-        c.put(bar, 0.62 - np.abs(c.x - x - 2.5) * 0.11 + (c.x - x) * 0.01, lk.stone, 0.4)
-        c.put(bar & (c.x == x), np.full(c.x.shape, 0.1), lk.stone)
-    plate = inside & (low < 6) & (c.x >= 3) & (c.x < 25)
-    c.put(plate, 0.6 - low * 0.05, lk.trim, 0.4)
-    for x in (6, 21):
-        c.put(inside & (np.hypot(c.x - x, low - 2.5) < 1.3), np.full(c.x.shape, 0.9), lk.stone)
+def pier(c: Canvas, lk: Look, mid: float, top: float, bottom: float) -> None:
+    """Great square blocks, one on the other, no two quite as wide."""
+    rng = np.random.default_rng(6)
+    y = top
+    while y < bottom:
+        high, half, shade = even(rng.uniform(16, 27)), rng.uniform(8.6, 11.4), rng.uniform(-0.07, 0.07)
+        flat(c, box(c, mid - 8, y, mid + 9, min(y + high, bottom)), lk.stone, 0.05)  # the joint
+        block(c, mid - half, y, mid + half + 1, y + high, lk.stone, 0.45 + shade)
+        y += high
 
 
 def pillar(world: str, part: str) -> Callable[[Canvas], None]:
@@ -610,7 +591,7 @@ def pillar(world: str, part: str) -> Callable[[Canvas], None]:
         half = {"cave": 10.0, "deep": 11.0, "desert": 9.5}.get(world, 9.0)
         if part == "shaft":
             if world == "mars":
-                truss(c, lk, 0, h)
+                pier(c, lk, mid, 0, h)
             else:
                 column(c, lk, world, mid, half, 0, h)
             if world == "deep":
@@ -619,16 +600,14 @@ def pillar(world: str, part: str) -> Callable[[Canvas], None]:
                     sign(c, rows, mid, y, {"X": lk.glow[1], "x": lk.glow[0]})
         elif part == "broken":
             if world == "mars":
-                truss(c, lk, 0, h - 8)
-                for x, bend in ((6, -2), (21, 3)):
-                    rod = [(x, h - 9), (x + bend * 0.4, h - 5), (x + bend, h - 2)]
-                    c.limb(rod, [2.0, 1.7, 1.0], lk.stone[1:4], 0.2)
+                pier(c, lk, mid, 0, h)
+                edge = h - 8 - 0.35 * (c.x - mid) + 1.5 * np.sin(c.x * 0.9)
             else:
                 column(c, lk, world, mid, half, 0, h)
                 edge = h - 5 - 5 * np.sin(c.x * 0.45 + 1) - 3 * np.sin(c.x * 1.3)
-                edge = np.floor(edge / 2) * 2
-                c.put(c.on & (c.y >= edge - 3), np.full(c.x.shape, 0.12), lk.stone)
-                c.on &= c.y < edge
+            edge = np.floor(edge / 2) * 2
+            c.put(c.on & (c.y >= edge - 3), np.full(c.x.shape, 0.12), lk.stone)
+            c.on &= c.y < edge
         elif part == "cap":
             head(c, lk, world, mid, half, w)
         else:
@@ -639,13 +618,6 @@ def pillar(world: str, part: str) -> Callable[[Canvas], None]:
 
 def head(c: Canvas, lk: Look, world: str, mid: float, half: float, w: int) -> None:
     """The piece between a pillar and what it carries; the shaft goes on below it."""
-    if world == "mars":
-        c.shape([(2, 6), (w - 2, 6), (mid + 13, 20), (mid - 12, 20)], lk.stone, 0.4, (0, -0.012))
-        block(c, 0, 0, w, 7, lk.stone, 0.56)
-        for x in (6, mid, w - 7):
-            c.limb([(x, 3.4), (x + 0.1, 3.4)], [1.1, 1.1], lk.trim[2:], contact=0.4)
-        block(c, mid - 13, 17, mid + 14, 22, lk.trim, 0.55, contact=0.4)
-        return
     if world == "desert":  # an open flower of stone
         y = np.clip(c.y - 6, 0, 16) / 16
         wide = half + 1 + (1 - y) ** 1.7 * 10
@@ -679,17 +651,10 @@ def head(c: Canvas, lk: Look, world: str, mid: float, half: float, w: int) -> No
 
 
 def foot(c: Canvas, lk: Look, world: str, mid: float, half: float, w: int, h: int) -> None:
-    if world == "mars":
-        c.shape([(mid - 12, h - 18), (mid + 13, h - 18), (w - 5, h - 6), (5, h - 6)], lk.stone, 0.46, (0, -0.012))
-        block(c, 2, h - 8, w - 2, h, lk.stone, 0.5, contact=0.4)
-        for x in (7, w - 8):
-            c.limb([(x, h - 4), (x + 0.1, h - 4)], [1.3, 1.3], lk.trim[2:], contact=0.4)
-        drift(c, 0, w, w - 12, h, 6, lk.growth)
-        return
     block(c, mid - half - 2, h - 20, mid + half + 3, h - 14, lk.trim, 0.6, contact=0.4)
     block(c, mid - half - 5, h - 15, mid + half + 6, h - 8, lk.stone, 0.52, contact=0.4)
     block(c, 2, h - 9, w - 2, h, lk.stone, 0.46, contact=0.4)
-    if world == "desert":
+    if world in ("desert", "mars"):
         drift(c, 0, w, 12, h, 8, lk.growth)
     elif world == "lagoon":
         coral(c, w - 11, h - 8, lk.glow, 7, 3)
