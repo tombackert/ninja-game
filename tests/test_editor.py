@@ -15,6 +15,7 @@ import pytest
 from scripts import level_info, map_format
 from scripts.audio_service import AudioService
 from scripts.settings import settings
+from scripts.story import say
 from tools import campaign
 from tools.editor import app, commands, document, jobs, pages, ui
 from tools.editor import selection as sel_
@@ -985,6 +986,17 @@ def test_an_error_of_the_game_ends_the_test_and_not_the_editor(ed):
     assert ed.play is None and "half drawn" in ed.message[0]
 
 
+def test_a_click_goes_on_in_the_talk_of_a_boss(home):
+    ed = open_editor("42")
+    ed.start_play(False)
+    say(ed.play.game, "boss_before")
+    talk = ed.play.game.talk
+    _click(ed, (700, 600))
+    assert talk.shown >= len(talk.text)  # the whole line, then the next one
+    _click(ed, (700, 600))
+    assert talk.line == 1
+
+
 def test_a_playtest_is_heard_also_where_the_game_was_never_turned_up(ed, monkeypatch):
     monkeypatch.setattr(settings, "_music_volume", 0.0)  # a new copy of the project
     monkeypatch.setattr(settings, "_sound_volume", 0.0)
@@ -1256,6 +1268,14 @@ def test_closing_the_window_asks_about_unsaved_work(ed, home):
 
 
 # --- the checks, the commands ----------------------------------------------------------------------------
+
+
+def test_closing_the_window_while_playing_asks_as_well(ed):
+    with ed.doc.step("A tile"):
+        ed.doc.put((2, 2), {"type": "stone", "variant": 0})
+    ed.start_play()
+    assert ed.handle_event(_ev(pygame.QUIT))
+    assert ed.play is None and isinstance(ed.page, pages.Dialog)
 
 
 def test_the_checks_find_what_is_wrong_and_a_reason_allows_it(ed):

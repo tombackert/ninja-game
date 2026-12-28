@@ -473,6 +473,7 @@ class Editor(Actions, Levels, Words):
     def handle_event(self, event) -> bool:
         """Act on one event; False when the editor should close."""
         if event.type == pygame.QUIT:
+            self.stop_play()  # (the question stands over the level)
             return not self.ask_to_close()
         if event.type in (pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED):
             self.screen = self._canvas()
@@ -516,7 +517,7 @@ class Editor(Actions, Levels, Words):
                 return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.ui.press(event.pos):
             return True
-        if event.type in (pygame.KEYDOWN, pygame.KEYUP):
+        if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.MOUSEBUTTONDOWN):  # (a click goes on in a talk)
             play.handle(event)
         return True
 
