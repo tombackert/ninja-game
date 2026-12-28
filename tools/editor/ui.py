@@ -568,6 +568,11 @@ class Ui:
                 self.surf, TEXT, (inner.x + cx - shift, inner.centery - 8), (inner.x + cx - shift, inner.centery + 8)
             )
 
+    def lines_high(self, text: str, w: int) -> int:
+        """How high a field `w` px wide is that shows all of `text`, and one more line."""
+        font = self.fonts.small
+        return (len(wrap_spans(font, text, w - 16)) + 1) * font.get_linesize() + 8
+
     def _type_lines(self, inner: pygame.Rect, text: str, font, on: bool) -> None:
         rows = wrap_spans(font, text, inner.w)
         h = font.get_linesize()
@@ -575,14 +580,16 @@ class Ui:
         row_at = 0
         if field is not None:
             row_at = max((i for i, (a, _b) in enumerate(rows) if a <= field.at), default=0)
-        first = max(0, row_at - inner.h // h + 1)
-        for i, (a, b) in enumerate(rows[first : first + inner.h // h + 1]):
+        fit = max(1, inner.h // h)
+        first = max(0, row_at - fit + 1)
+        for i, (a, b) in enumerate(rows[first : first + fit]):
             y = inner.y + i * h
             if field is not None and (span := field._span()) and span[0] < b + 1 and span[1] > a:
                 x0 = font.size(text[a : max(a, span[0])])[0]
                 x1 = font.size(text[a : min(b, span[1])])[0]
                 pygame.draw.rect(self.surf, ACCENT_DIM, (inner.x + x0, y, x1 - x0, h))
-            self.text(text[a:b], (inner.x, y), font)
+            more = i == fit - 1 and first + fit < len(rows)
+            self.text(fit_text(self.fonts, text[a:b] + " …", font, inner.w) if more else text[a:b], (inner.x, y), font)
             if field is not None and first + i == row_at and pygame.time.get_ticks() // 500 % 2 == 0:
                 x = inner.x + font.size(text[a : field.at])[0]
                 pygame.draw.line(self.surf, TEXT, (x, y), (x, y + h - 2))
@@ -590,8 +597,14 @@ class Ui:
     def scroll(self, area: pygame.Rect, content: int, at: int, move: Callable[[int], Any]) -> int:
         """A scrolled area `content` px high at offset `at` (kept in range, returned); the
         wheel over it calls `move` with the new offset. Draw between this and `end_scroll`."""
-        at = max(0, min(at, content - area.h))
-        self.hits.append(Hit(pygame.Rect(area), None, "", roll=lambda px: move(at - px)))
+        at = rolled = max(0, min(at, content - area.h))
+
+        def roll(px: int) -> None:  # (more than once before it is drawn again)
+            nonlocal rolled
+            rolled -= px
+            move(rolled)
+
+        self.hits.append(Hit(pygame.Rect(area), None, "", roll=roll))
         if content > area.h:
             h = max(30, area.h * area.h // content)
             y = area.y + (area.h - h) * at // max(1, content - area.h)
@@ -614,9 +627,12 @@ class Ui:
         w = max(self.fonts.small.size(row)[0] for row in rows) + 16
         sw, sh = self.surf.get_size()
         r = pygame.Rect(self.mouse[0] + 14, self.mouse[1] + 18, w, h * len(rows) + 10)
+        above = self.mouse[1] - 8
+        if hit.rect.h < 60:  # beside the control, not over it
+            r.y, above = max(r.y, hit.rect.bottom + 6), min(above, hit.rect.top - 6)
         r.right = min(r.right, sw - 4)
         if r.bottom > sh - 4:
-            r.bottom = self.mouse[1] - 8
+            r.bottom = above
         self.panel(r, PANEL_3, 6, BORDER)
         for i, row in enumerate(rows):
             self.text(row, (r.x + 8, r.y + 5 + i * h), self.fonts.small)
