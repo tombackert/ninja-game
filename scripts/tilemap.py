@@ -130,6 +130,7 @@ class Tilemap:
         self._spatial_ts: int = -1
         # Chunked render cache (8x8-tile SRCALPHA surfaces, true LRU) & spatial offgrid index
         self._render_chunks: OrderedDict[tuple[int, ...], tuple] = OrderedDict()
+        self._chunks_kept: int = 0  # twice what the last picture showed
         self._chunk_dress = None
         self._chunk_ts: int = -1
         self._chunk_tilemap_id: int = -1
@@ -789,7 +790,7 @@ class Tilemap:
         key = (cx, cy) if density == 1 else (cx, cy, density)
         if key in chunks:
             chunks.move_to_end(key)
-        elif len(chunks) >= 48:
+        elif len(chunks) >= self._chunks_kept:
             chunks.popitem(last=False)
         chunks[key] = entry
         return entry
@@ -886,6 +887,8 @@ class Tilemap:
         cx1 = int((ox + sw - 1) // chunk_px)
         cy0 = int(oy // chunk_px)
         cy1 = int((oy + sh - 1) // chunk_px)
+        # (with fewer kept than are shown, each one would be built anew for every picture)
+        self._chunks_kept = max(48, 2 * (cx1 - cx0 + 1) * (cy1 - cy0 + 1))
         chunks = self._render_chunks
         move_to_end = chunks.move_to_end
         build = self._build_render_chunk

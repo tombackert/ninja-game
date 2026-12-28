@@ -50,6 +50,23 @@ def test_the_sky_stays_the_same_where_the_picture_is_put_together_from_pieces(le
     assert sum(abs(a - b) for a, b in zip(*small, strict=True)) / len(small[0]) < 12
 
 
+def test_what_a_picture_shows_of_the_ground_is_kept_for_the_next(monkeypatch):
+    """Zoomed out more pieces of it are in sight than were kept: all were built for every picture."""
+    look = GameLook(Document(41))
+    look.sync()
+    tilemap = look.game.tilemap
+    surf = pygame.Surface((1800, 1100))
+    x, y = look.doc.start
+    built = []
+    build = tilemap._build_render_chunk
+    monkeypatch.setattr(tilemap, "_build_render_chunk", lambda *a: built.append(a[:2]) or build(*a))
+    tilemap.render(surf, (x * 16 - 300, y * 16 - 600))
+    assert len(built) > 100
+    built.clear()
+    tilemap.render(surf, (x * 16 - 290, y * 16 - 600))
+    assert len(built) < 5
+
+
 def test_the_background_is_never_stretched():
     look = GameLook(Document(41))
     look.sync()
