@@ -13,6 +13,7 @@ import pygame
 import pytest
 
 from scripts import level_info, map_format
+from scripts.audio_service import AudioService
 from scripts.settings import settings
 from tools import campaign
 from tools.editor import app, commands, document, jobs, pages, ui
@@ -342,6 +343,33 @@ def test_the_window_can_be_resized_and_the_panels_hidden(ed):
     ed.draw()
     assert _key(ed, pygame.K_ESCAPE)
     assert ed.layout()["view"].x > 0
+
+
+def test_nothing_shows_black_in_a_window_with_an_alpha_channel(ed, monkeypatch):
+    """On a Mac the window has one, and whatever has an alpha of 0 in it is black: the level from
+    75 % zoom up, and a playtest."""
+    window = pygame.Surface((1200, 800), pygame.SRCALPHA)
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: window)
+    monkeypatch.setattr(pygame.display, "flip", lambda: None)
+    ed.handle_event(_ev(pygame.VIDEORESIZE, size=(1200, 800), w=1200, h=800))
+
+    def alphas():
+        window.fill((0, 0, 0, 0))
+        ed.draw()
+        ed.show()
+        return set(window.get_buffer().raw[3::4])
+
+    scaled = pygame.Surface(window.get_size(), pygame.SRCALPHA)  # a picture as a Mac scales it
+    scaled.fill((200, 90, 40, 0))
+    scaled.set_alpha(None)  # copied as it is
+    ed.screen.blit(scaled, (0, 0))
+    ed.show()
+    assert set(window.get_buffer().raw[3::4]) == {255} and window.get_at((5, 5)) == (200, 90, 40, 255)
+    for zoom in (0.5, 0.75, 1, 2):
+        ed.set_zoom(zoom)
+        assert alphas() == {255}
+    ed.start_play()
+    assert ed.play is not None and alphas() == {255}
 
 
 def test_tab_shows_the_level_as_plain_tiles_and_both_looks_draw_at_every_zoom(ed):
@@ -955,6 +983,33 @@ def test_an_error_of_the_game_ends_the_test_and_not_the_editor(ed):
         ed.update(1 / 60)
         ed.draw()
     assert ed.play is None and "half drawn" in ed.message[0]
+
+
+def test_a_playtest_is_heard_also_where_the_game_was_never_turned_up(ed, monkeypatch):
+    monkeypatch.setattr(settings, "_music_volume", 0.0)  # a new copy of the project
+    monkeypatch.setattr(settings, "_sound_volume", 0.0)
+    ed.start_play()
+    audio = AudioService.get()
+    assert min(audio.own_volumes) > 0
+    ed.draw()
+    _key(ed, pygame.K_F9)
+    assert ed.play is not None and audio.own_volumes == (0.0, 0.0)
+    _key(ed, pygame.K_F9)
+    assert min(audio.own_volumes) > 0
+    _key(ed, pygame.K_ESCAPE)
+    assert audio.own_volumes is None and (settings.music_volume, settings.sound_volume) == (0.0, 0.0)
+    monkeypatch.setattr(settings, "_sound_volume", 0.3)  # what the player chose counts, music off as well
+    ed.start_play()
+    assert audio.own_volumes == (0.0, 0.3)
+
+
+def test_the_music_and_the_ambience_end_with_the_playtest(ed, monkeypatch):
+    monkeypatch.setenv("NINJA_GAME_TESTING", "0")  # (otherwise there is none)
+    audio = AudioService.get()
+    ed.start_play()
+    _wait(ed, lambda: audio._ambience_snd is not None and audio._is_music_busy())
+    ed.stop_play()
+    assert not pygame.mixer.get_busy() and not audio._is_music_busy() and audio._ambience_name is None
 
 
 def test_a_single_change_goes_back_to_the_last_commit(ed, monkeypatch):

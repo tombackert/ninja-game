@@ -53,16 +53,17 @@ class Trail:
 
 
 class Playtest:
-    def __init__(self, doc: Document, at: tuple | None = None, plan: dict | None = None, sound: bool = False):
-        """Play the level from tile `at` (None: from its start), by hand or by `plan`."""
-        audio = None
-        if sound:
+    def __init__(self, doc: Document, at: tuple | None = None, plan: dict | None = None, sound: bool | None = None):
+        """Play the level from tile `at` (None: from its start), by hand or by `plan`. `sound`:
+        heard or, for now, not (`set_sound`); None: without any audio, for a program."""
+        self.audio = None
+        if sound is not None:
             from scripts.audio_service import AudioService
 
-            audio = AudioService.get()
+            self.audio = AudioService.get()
+            self.set_sound(sound)
         self.doc = doc
         self.plan = plan
-        self.sound = sound
         self.at = None if plan else at
         self.trail = Trail()
         self.slow = False
@@ -73,7 +74,7 @@ class Playtest:
         self._plan_tick = 0
         if plan:
             RNGService.get().seed(0)
-        self.game = StudioGame(doc.copy(), doc.map_id, audio)
+        self.game = StudioGame(doc.copy(), doc.map_id, self.audio)
         if not self.game.players:
             raise ValueError("the level has no start: put a player spawner on it")
         self.game.allow_camera_zoom = plan is None  # by hand as near as the player has the camera
@@ -85,7 +86,7 @@ class Playtest:
         self.state = GameState(game=self.game)
         self._loads = self.game.loads
         self._place()
-        if sound:
+        if self.audio is not None:
             self.state.on_enter(None)
 
     def _place(self) -> None:
@@ -99,6 +100,12 @@ class Playtest:
             p.respawn_pos = list(p.pos)
             p.velocity = [0, 0]
         g.snap_camera()
+
+    def set_sound(self, on: bool) -> None:
+        """Hear the level or not, from now on."""
+        if self.audio is not None:
+            self.audio.own_volumes = volumes() if on else (0.0, 0.0)
+            self.audio.apply_volumes()
 
     # --- each frame ---------------------------------------------------------------
     def handle(self, event: pygame.event.Event) -> None:
@@ -189,11 +196,22 @@ class Playtest:
         return g.scroll[0] + g.view_w / 2, g.scroll[1] + g.view_h / 2
 
     def stop(self) -> Trail:
-        if self.sound:
+        if self.audio is not None:
             self.state.on_exit(None)
-            self.game.audio.stop_music()
-            self.game.audio.stop_ambience()
+            self.audio.shutdown()  # at once: nothing fades it out while the editor draws
+            self.audio.own_volumes = None
+            self.audio.apply_volumes()
         return self.trail
+
+
+def volumes() -> tuple:
+    """(music, sound) of a playtest: as the player set them in the game. A game that was never
+    started, as in a new copy of the project, is silent: there it is as loud as in the browser."""
+    from scripts import web_runtime
+    from scripts.settings import settings
+
+    own = settings.music_volume, settings.sound_volume
+    return own if any(own) else (web_runtime.WEB_DEFAULT_MUSIC_VOLUME, web_runtime.WEB_DEFAULT_SOUND_VOLUME)
 
 
 def free_place(doc: Document, tile: tuple) -> tuple:
@@ -208,4 +226,4 @@ def free_place(doc: Document, tile: tuple) -> tuple:
     return tile
 
 
-__all__ = ["GAME", "Playtest", "Trail", "free_place"]
+__all__ = ["GAME", "Playtest", "Trail", "free_place", "volumes"]

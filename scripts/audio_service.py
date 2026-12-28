@@ -466,6 +466,9 @@ class AudioService:
         self._wall_slide_level: float = 0.0
         self._wall_slide_target: float = 0.0
 
+        # (music, sound) of whoever plays without the player's settings (the level editor)
+        self.own_volumes: Optional[Tuple[float, float]] = None
+
         # Track last applied sound_volume so music-only updates don't re-loop over all SFX
         self._last_sfx_vol: float = -1.0
 
@@ -768,10 +771,15 @@ class AudioService:
             self._apply_channel_volumes()
 
     # Volume management --------------------------------------------------
+    def _volumes(self) -> Tuple[float, float]:
+        """(music, sound), each 0 to 1: the player's, unless `own_volumes` are set."""
+        music, sound = self.own_volumes or (settings.music_volume, settings.sound_volume)
+        return max(0.0, min(1.0, music)), max(0.0, min(1.0, sound))
+
     def _apply_channel_volumes(self) -> None:
         """Fast path: update music, ambience, and wall-slide channel volumes without re-scanning all SFX."""
-        music_v = max(0.0, min(1.0, settings.music_volume * self._duck_factor * self._dim * self._music_fade))
-        sound_v = max(0.0, min(1.0, settings.sound_volume))
+        music_v, sound_v = self._volumes()
+        music_v = max(0.0, min(1.0, music_v * self._duck_factor * self._dim * self._music_fade))
         u = self._underwater_mix
 
         # Always update pygame.mixer.music volume (streaming dry/menu music + test compatibility)
@@ -826,7 +834,7 @@ class AudioService:
                     pass
 
     def apply_volumes(self) -> None:
-        sound_v = max(0.0, min(1.0, settings.sound_volume))
+        sound_v = self._volumes()[1]
         self._last_sfx_vol = sound_v
         for k, snd in self._sfx.items():
             try:
@@ -847,7 +855,7 @@ class AudioService:
             return None
         self._sfx[name] = snd
         try:
-            snd.set_volume(settings.sound_volume * _base_volume(name))
+            snd.set_volume(self._volumes()[1] * _base_volume(name))
         except Exception:
             pass
         return snd
