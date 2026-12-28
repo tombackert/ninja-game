@@ -6,6 +6,7 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 - **The right way in Island Hop:** The third level shows its flag right at the start, and its hint sent you straight at it, up the hardest climb of the first levels. Now it points to the way around, which is much easier. The climb is still there if you want it.
 - **Nothing in front of the menus on a phone:** In the browser of a phone held upright, the full screen button lay on top of the level select and the Armory, right where you tap World 1 or the weapons. It now only shows up where there is room beside the picture. Full screen is still in the options.
+- **A new flag at the end of a level:** It is a good deal smaller, the pole is as tall as before, and it carries a gate instead of the star on a white disc.
 
 ## [v3.7.6](docs/release-notes/v3.7.6.md) — 2026-12-27
 
