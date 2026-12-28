@@ -22,16 +22,18 @@ import argparse
 import math
 import os
 import sys
+import time
 from collections import Counter
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 from tools.worlds import lint, physics as ph  # noqa: E402
-from tools.worlds.mapfile import MapLevel  # noqa: E402
+from tools.worlds.mapfile import MapLevel, level_id  # noqa: E402
 from tools.worlds.planner import SegmentSearch, simulate  # noqa: E402
 
 TS = ph.TS
+SLOW = 5.0  # seconds of search for one stop that `try` tells of
 OUT_DIR = os.path.join("out", "craft")
 VIEW = (40, 22)  # tiles the player sees
 HAND_MADE = tuple(range(3, 11))  # the full-sized levels the author drew by hand: the measure of every other
@@ -39,10 +41,6 @@ HAND_MADE = tuple(range(3, 11))  # the full-sized levels the author drew by hand
 ROUTE, STOP, TRAIL, TRACK = (255, 70, 170), (255, 214, 90), (90, 240, 255), (120, 255, 150)
 LETTERS = {"spikes": "^v<>", "spring": "nuCD", "moving_platform": "===", "sawblade": "****"}
 SIGNS = {"coin": "o", "heart": "h", "flag": "F", "checkpoint": "B", "crumble": "%", "flamejet": "!", "item_block": "?"}
-
-
-def level_id(name: str):
-    return int(name) if str(name).lstrip("-").isdigit() else name
 
 
 # --- what a level is like ----------------------------------------------------------
@@ -274,11 +272,10 @@ def film(level, frames: list, n: int = 12, cols: int = 3) -> str:
 
     from tools.editor.play import GAME, Playtest
     from tools.editor.document import Document
-    from tools.worlds.mapfile import MapLevel as _Map
 
     _open(level)
     doc = Document(level)
-    spawn = _Map(doc.map_id, doc.copy()).spawn_px
+    spawn = MapLevel(doc.map_id, doc.copy()).spawn_px
     test = Playtest(doc, plan={"frame_list": frames, "spawn": spawn})
     at = [round(len(frames) * (k + 0.5) / n) for k in range(n)]
     shot = pygame.Surface(GAME)
@@ -337,7 +334,16 @@ def attempt(level, thorough: bool = False) -> int:
     if ml.spawn_tile is None or not ml.route:
         print("no route yet: Level.wp(...) in the order of the way, the last one on the flag")
         return 1
-    result = plan(level, ml.path, thorough=thorough)
+    began = [time.time()]
+
+    def told(done: int, _all: int) -> None:
+        """Say which stops are hard to get to: they cost the planner time, and often the player, too."""
+        now = time.time()
+        if done and now - began[0] > SLOW:
+            print(f"  stop {done} {ml.route[done - 1].label!r} took {now - began[0]:.0f} s to find", flush=True)
+        began[0] = now
+
+    result = plan(level, ml.path, told=told, thorough=thorough)
     trail = [tuple(f) for f in result["frames"]]
     for line in result["problems"]:
         print(f"  {line}")

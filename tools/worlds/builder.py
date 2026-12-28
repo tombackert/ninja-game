@@ -356,6 +356,10 @@ class Level:
         """Name a stretch of the level: the editor shows it and jumps to it."""
         self.parts.append({"at": [x0, y0, x1, y1], "name": name})
 
+    def about(self, *lines: str):
+        """The idea of the level, for whoever works on it next (the editor's Level tab)."""
+        self.extras["about"] = list(lines)
+
     def note(self, x0: int, y0: int, x1: int, y1: int, text: str):
         """A note on the map for whoever edits the level next."""
         self.notes.append({"at": [x0, y0, x1, y1], "text": text})

@@ -144,4 +144,6 @@ python -m tools.editor.jobs ready 26    # what Cmd R does
 python -m tools.worlds.lint 26          # only the checks
 ```
 
+`python -m tools.worlds.craft try 26` does more: it plans the way, plays it in the game and shows it in pictures. What makes a level good and how to build a whole one that way is in [level-design.md](level-design.md).
+
 An editor that has the level open shows the change at once. A part that is worth keeping becomes an element for everybody: a function with `@element(...)` in `tools/worlds/elements.py`. The map format is described in `scripts/map_format.py`, the parts of the editor in `tools/editor/__init__.py`.

@@ -43,6 +43,11 @@ def route_from_json(rows) -> list[Waypoint]:
     return out
 
 
+def level_id(name: str):
+    """A level as the commands take it: the number of a level of the campaign, or a draft's name."""
+    return int(name) if str(name).lstrip("-").isdigit() else name
+
+
 def map_path(map_id, maps_dir: str = MAPS_DIR) -> str:
     return os.path.join(maps_dir, f"{map_id}.json")
 

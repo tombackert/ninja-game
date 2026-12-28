@@ -26,6 +26,10 @@ Read [docs/story.md](docs/story.md) before you write words a player reads or inv
 
 Read [docs/vibe.md](docs/vibe.md) before you add or change anything a player sees, hears or does. It defines the character of the game and how to measure a decision against it. Say in the PR which trait the change makes stronger.
 
+## Levels
+
+Read [docs/level-design.md](docs/level-design.md) before you build or change a level. It says what makes one good, what the ninja can do and how to see, plan and play a level from the command line (`python -m tools.worlds.craft try <level>`). A new level starts as a draft with a name; only the author gives it a place in the campaign.
+
 ## Sounds
 
 Read [docs/sounds.md](docs/sounds.md) before you add, change or remove a sound. It says why each one is there, how a sound should be and what was rejected before. Let a person listen before a changed sound is merged.

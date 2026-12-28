@@ -1,6 +1,7 @@
 """The rules every level keeps (tools/worlds/lint.py), on every level and one by one."""
 
 import copy
+import os
 
 import pytest
 
@@ -9,13 +10,24 @@ from scripts.level_cache import list_levels
 from tools.worlds import lint as L
 from tools.worlds.builder import Level
 from tools.worlds.mapfile import MapLevel
-from tools.worlds.route import plan_route
+from tools.worlds.route import PLANS_DIR, plan_route
 
 
 @pytest.mark.parametrize("level", list_levels())
 def test_every_level_keeps_the_rules(level):
     """A level that breaks one on purpose says so in its map: "waivers"."""
     assert [str(f) for f in L.errors(L.lint_level(level))] == []
+
+
+def _drafts() -> list[str]:
+    """The levels with a name whose way is planned: finished, but without a place in the campaign."""
+    names = (os.path.splitext(name)[0] for name in os.listdir(PLANS_DIR) if name.endswith(".json"))
+    return sorted(name for name in names if not name.isdigit() and name != "calibration")
+
+
+@pytest.mark.parametrize("name", _drafts())
+def test_every_planned_draft_keeps_the_rules(name):
+    assert [str(f) for f in L.errors(L.lint_level(name))] == []
 
 
 def test_the_calibration_course_is_built_right():

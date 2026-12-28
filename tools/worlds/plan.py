@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from scripts import map_format
 from tools.worlds import physics as ph
-from tools.worlds.mapfile import MAPS_DIR, MapLevel
+from tools.worlds.mapfile import MAPS_DIR, MapLevel, level_id
 from tools.worlds.planner import simulate
 from tools.worlds.route import RouteResult, plan_route, save_plan
 
@@ -176,7 +176,7 @@ def _job(item) -> tuple:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("levels", nargs="*", type=int)
+    ap.add_argument("levels", nargs="*", type=level_id)
     ap.add_argument("--preview", default=None, help="directory for overview PNGs")
     ap.add_argument("--no-plan", action="store_true")
     ap.add_argument("--scale", type=float, default=0.5)

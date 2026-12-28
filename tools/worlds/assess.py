@@ -62,7 +62,7 @@ from collections import defaultdict
 from scripts import map_format
 from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD
 from tools.worlds import physics as ph
-from tools.worlds.mapfile import map_path
+from tools.worlds.mapfile import level_id, map_path
 from tools.worlds.planner import Waypoint, plan_segment
 from tools.worlds.route import LEAD_IN, PLANS_DIR, load_plan
 
@@ -530,7 +530,7 @@ def _windows_job(item) -> tuple:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("levels", nargs="*", type=int)
+    ap.add_argument("levels", nargs="*", type=level_id)
     ap.add_argument("--sigma", type=float, default=2.0, help="timing error of a key press (frames, 1 sd)")
     ap.add_argument("--chunk", type=int, default=24, help="frames a player cannot correct (reaction time)")
     ap.add_argument("--samples", type=int, default=30)

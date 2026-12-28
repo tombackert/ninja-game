@@ -51,7 +51,7 @@ from scripts.water import water_leaks
 from tools import campaign
 from tools.worlds import physics as ph
 from tools.worlds import roster
-from tools.worlds.mapfile import MapLevel
+from tools.worlds.mapfile import MapLevel, level_id
 from tools.worlds.planner import simulate
 
 ERROR, WARNING = "error", "warning"
@@ -501,7 +501,7 @@ def main(argv=None) -> int:
     from scripts.level_info import level_name
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("levels", nargs="*", type=int, help="ids (default: every level)")
+    ap.add_argument("levels", nargs="*", type=level_id, help="ids (default: every level)")
     ap.add_argument("-v", "--verbose", action="store_true", help="also what is waived, and why")
     args = ap.parse_args(argv)
     bad = warned = 0
