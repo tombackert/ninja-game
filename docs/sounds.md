@@ -73,7 +73,7 @@ How the game plays sounds is described in [architecture.md](architecture.md) (Au
 
 | Sound | When | Why it is there | Made of |
 | --- | --- | --- | --- |
-| `spring` | A spring pad throws the ninja or an enemy close by | Throws higher than any jump. The boing explains why the ninja flies | A steel spring, a shamisen string |
+| `spring` | A war drum throws the ninja or an enemy close by | Throws higher than any jump. The note bends up, which explains why the ninja flies and sets it apart from the deep `taiko` | A small drum whose skin tightens, the slap of a stick, a console's rising voice, a rush of air |
 | `crumble` (2) | A block gives way underfoot | A warning: get off. Whoever runs looks ahead and not at the crack below | Breaking ground, trickling stones |
 | `enemy_telegraph` | About 0.3 seconds before an enemy close by shoots or throws | Makes shots fair. The player can dodge without having the shooter in view | A drawn knife, a catch that clicks shut |
 | `enemy_hop` (3) | A hopping enemy close by leaps | Says that something is coming before it is in the picture. Quiet, because frogs leap all the time | Frogs, a soft pat |
@@ -184,7 +184,6 @@ Where a sound was open, two versions were made and one was chosen. These are the
 
 ## Open Points
 
-- `spring` was accepted, but no level has a spring pad yet.
 - `boss_hurt` always plays together with `blade`. Check both when one of them changes.
 - Flame jets and saw blades make no sound.
 - The set was accepted before [vibe.md](vibe.md) was written. That page asks for few sounds, with the strike as the clearest of them, and for no streaks. Measure the climb of `hit` and `stomp` and the loudness of `dash` against it when they are next changed.
