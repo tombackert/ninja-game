@@ -22,6 +22,7 @@ import sys
 import threading
 
 FAR, SAID = "@ ", "= "
+HEADLESS = {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}  # no window and no sound
 NOT_READY = 2  # exit code: the level needs work (1 is a worker that broke)
 
 
@@ -36,7 +37,7 @@ class Job:
         self.doing = ""
         self.stopped = False
         self._noise = ""
-        env = {**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy", "PYTHONUNBUFFERED": "1"}
+        env = {**os.environ, **HEADLESS, "PYTHONUNBUFFERED": "1"}
         self._process = subprocess.Popen(
             [sys.executable, "-m", "tools.editor.jobs", *map(str, args)],
             stdout=subprocess.PIPE,
@@ -208,4 +209,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    os.environ.update(HEADLESS)  # also from a terminal
     sys.exit(main(sys.argv[1:]))

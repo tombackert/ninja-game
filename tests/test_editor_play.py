@@ -215,6 +215,20 @@ def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border()
         assert surf.get_at((3, 3))[:3] != (255, 0, 255)
 
 
+def test_a_preview_picture_shows_no_words_of_before(tmp_path, monkeypatch):
+    """Every +1 since the start of the run hung in it."""
+    from tools import thumbnails
+
+    monkeypatch.setattr(thumbnails, "OUT_DIR", str(tmp_path))
+    monkeypatch.setattr(thumbnails.os.path, "relpath", lambda path, *_: path)
+    studio = thumbnails.tr.Studio()
+    shown = []
+    render = studio.renderer.render
+    monkeypatch.setattr(studio.renderer, "render", lambda g, s: shown.append(len(g.popups.items)) or render(g, s))
+    thumbnails.render_level(studio, 41)
+    assert (tmp_path / "41.png").exists() and shown and not any(shown)
+
+
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):
     from tools import campaign, thumbnails
 
