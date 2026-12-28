@@ -14,7 +14,7 @@ import pygame
 from scripts import level_info, map_format
 from tools import campaign
 from tools.editor import commands, panels, ui
-from tools.editor.document import Document, left_behind, new_map
+from tools.editor.document import RECOVERY_DIR, Document, left_behind, new_map
 
 CARD = (196, 146)
 THUMB = (188, 106)
@@ -397,6 +397,12 @@ class Browser(Page):
         self.close()
         self.ed.page = NewLevel(self.ed, doc)
 
+    @staticmethod
+    def _draft(name: str) -> Document:
+        """A level that is not open, for its picture: one that was never saved as it was left."""
+        path = f"{campaign.MAPS_DIR}/{name}.json"
+        return Document(name, map_format.load(path if os.path.exists(path) else f"{RECOVERY_DIR}/{name}.json"))
+
     def picture(self, name: str) -> pygame.Surface:
         if name not in self.pictures:
             path = level_info.thumbnail_path(name)
@@ -406,7 +412,7 @@ class Browser(Page):
                 img = pygame.Surface((320, 180))
                 img.fill(ui.CANVAS)
                 try:
-                    small = panels.minimap(Document(name, map_format.load(f"{campaign.MAPS_DIR}/{name}.json")))
+                    small = panels.minimap(self.ed.levels[name].doc if name in self.ed.levels else self._draft(name))
                 except (OSError, ValueError, KeyError):
                     small = None
                 if small is not None:

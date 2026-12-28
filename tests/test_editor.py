@@ -1394,6 +1394,39 @@ def test_a_copy_of_unsaved_work_goes_when_all_of_it_is_undone(ed):
     assert not document.left_behind()
 
 
+def test_unsaved_work_is_kept_as_soon_as_the_hands_rest(ed, monkeypatch):
+    """It was kept every 15 seconds: a crash took all since then."""
+    now = [1000.0]
+    monkeypatch.setattr(document.time, "monotonic", lambda: now[0])
+
+    def kept():
+        ed.keep_aside()
+        return map_format.load(ed.doc.recovery_path)["map_data"].get("about")
+
+    ed.set_field("about", ["One"], "One")
+    assert kept() == ["One"]
+    for word in ("Two", "Three"):  # no pause between them
+        now[0] += 0.5
+        ed.set_field("about", [word], word)
+        assert kept() == ["One"]
+    now[0] += document.PAUSE_SECONDS
+    assert kept() == ["Three"]
+    for _ in range(40):  # and never one for long
+        now[0] += 0.5
+        ed.set_field("about", [str(now[0])], "On")
+        last = kept()
+    assert float(last[0]) >= now[0] - document.AUTOSAVE_SECONDS
+
+
+def test_a_draft_that_was_never_saved_has_its_picture_among_the_levels(ed):
+    ed.open("bridge", document.new_map("bridge"))
+    ed.keep_aside(now_too=True)
+    again = open_editor("3")
+    browser = pages.Browser(again)
+    picture = browser.picture("bridge")
+    assert len({tuple(picture.get_at((x, picture.get_height() // 2))) for x in range(picture.get_width())}) > 1
+
+
 def test_a_map_file_that_cannot_be_read_does_not_stop_the_editor(ed, home):
     maps = home / "data" / "maps"
     (maps / "5.json").write_text("<<<<<<< HEAD\n{")

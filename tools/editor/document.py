@@ -35,7 +35,8 @@ TS = map_format.TILE_SIZE
 STEPS = 500  # that can be undone
 MERGE_SECONDS = 1.2  # the same small change again (a nudge, a wheel click) belongs to the last step
 RECOVERY_DIR = os.path.join("out", "editor", "unsaved")
-AUTOSAVE_SECONDS = 15
+AUTOSAVE_SECONDS = 15  # at the latest, and in every pause of
+PAUSE_SECONDS = 1.5
 # Fields the tilemap has of its own; the sky and the clouds are in meta_data, the rest in extras
 OWN_FIELDS = ("route", "hints", "scenery", "boss")
 META_FIELDS = ("background", "clouds", "music")
@@ -111,6 +112,7 @@ class Document:
         self._order: list | None = None  # of the objects as the open step found them
         self._saved: Step | None = None  # the last step in the file
         self._recovered = 0.0  # when unsaved work was kept aside last
+        self._changed_at = 0.0
         self._kept = -1  # and the version it was
         self.listeners: list[Callable[[set | None], None]] = []  # told the cells that changed (None: everything)
         self.disk: tuple | None = None
@@ -388,8 +390,8 @@ class Document:
         return os.path.join(RECOVERY_DIR, f"{self.name}.json")
 
     def autosave(self, now_too: bool = False, side: dict | None = None) -> bool:
-        """Keep a copy of unsaved work, every AUTOSAVE_SECONDS (`now_too`: at once). `side`: what
-        of SIDE_FIELDS is not in its file yet."""
+        """Keep a copy of unsaved work: as soon as the hands rest, else every AUTOSAVE_SECONDS
+        (`now_too`: at once). `side`: what of SIDE_FIELDS is not in its file yet."""
         now = time.monotonic()
         if not self.unsaved:
             if self._kept >= 0:  # all of it was undone: there is nothing to bring back
@@ -397,7 +399,8 @@ class Document:
             return False
         if self._kept == self.version:
             return False
-        if not now_too and (self._open is not None or now - self._recovered < AUTOSAVE_SECONDS):
+        due = now - self._changed_at >= PAUSE_SECONDS or now - self._recovered >= AUTOSAVE_SECONDS
+        if not now_too and (self._open is not None or not due):
             return False
         self._recovered = now
         data = self.map.to_json()
@@ -432,6 +435,7 @@ class Document:
     def changed(self) -> None:
         """What follows from the level has to be worked out again."""
         self.version += 1
+        self._changed_at = time.monotonic()
 
     def _tell(self, cells: set | None) -> None:
         for listener in self.listeners:
