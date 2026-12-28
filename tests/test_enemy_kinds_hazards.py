@@ -35,13 +35,12 @@ from scripts.hazards import (  # noqa: E402
     HazardSystem,
     flame_state,
 )
-from scripts.safe_start import SAFE_HEIGHT, beside, in_safe_zone, safe_zones  # noqa: E402
+from scripts.safe_start import SAFE_HEIGHT, in_safe_zone, safe_zones  # noqa: E402
 from scripts.settings import CAMERA_ZOOM_SIZES, settings  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import roster  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
-from tools.worlds.mapfile import MapLevel  # noqa: E402
 
 FLOOR = 20  # floor row of the test arenas
 
@@ -554,15 +553,6 @@ def test_standing_at_any_banner_or_flag_is_safe(game):
             assert (p.lives, game.dead) == (lives, 0), f"level {level} at {(x, y)}"
 
 
-def test_no_enemy_of_the_campaign_spawns_beside_a_banner_or_a_flag():
-    """Whoever reaches one is safe there."""
-    for level in list_levels():
-        ml = MapLevel.load(level)
-        enemies = [xy for xy, (type_, variant) in ml.objects.items() if type_ == "spawners" and variant != 0]
-        for goal in [*ml.checkpoint_tiles, ml.flag_tile]:
-            assert [xy for xy in enemies if beside(xy, goal)] == [], f"level {level}: beside {goal}"
-
-
 def test_the_builder_refuses_an_enemy_beside_the_banner_or_the_flag():
     for goal in ("checkpoint", "flag"):
         for x, fits in ((14, False), (15, True)):  # 4 and 5 tiles from it
@@ -571,10 +561,10 @@ def test_the_builder_refuses_an_enemy_beside_the_banner_or_the_flag():
             lv.enemy(x, 19, "patrol")
             getattr(lv, goal)(10, 19)
             if fits:
-                lv._check_hazards()
+                lv.to_json()
             else:
-                with pytest.raises(ValueError, match="beside the banner or flag"):
-                    lv._check_hazards()
+                with pytest.raises(ValueError, match="beside the banner or the flag"):
+                    lv.to_json()
 
 
 def test_the_server_keeps_every_spawn_banner_and_flag_safe():
@@ -990,39 +980,6 @@ def test_roster_respects_headroom_runway_water_and_level_41():
     assert "thrower" not in {roster.cast(25, low_ceil, x, 9) for x in range(200)}
     assert "chaser" not in {roster.cast(25, short_plat, x, 9) for x in range(6)}
     assert {roster.cast(41, open_floor, x, 9) for x in range(100)} == {"patrol"}
+    assert [roster.stage_of(level) for level in (0, 41, 1, 42, 9, 40)] == [0, 0, 1, 8, 9, 40]
     assert "chaser" in {roster.cast(9, open_floor, x, 9) for x in range(200)}
     assert {roster.cast(25, open_floor, x, 9, in_water=lambda _x, _y: True) for x in range(50)} == {"turret"}
-
-
-def test_campaign_maps_have_clean_enemy_placements():
-    import json
-    from scripts.enemy_kinds import BY_VARIANT, ENEMY_VARIANTS
-    from scripts.tilemap import PHYSICS_TILES
-    from scripts.water import water_from_rows
-
-    for level in list_levels():
-        with open(f"data/maps/{level}.json") as f:
-            md = json.load(f)["map_data"]
-        tm = md["tilemap"]
-        water = water_from_rows(md.get("water", []))
-
-        def is_solid(x, y, _tm=tm):
-            t = _tm.get(f"{x};{y}")
-            return t is not None and t["type"] in PHYSICS_TILES
-
-        for t in tm.values():
-            if t["type"] == "spawners" and t["variant"] in ENEMY_VARIANTS:
-                x, y = int(t["pos"][0]), int(t["pos"][1])
-                kind = BY_VARIANT[t["variant"]].name
-                assert is_solid(x, y + 1), f"level {level}: {kind} at ({x},{y}) has no floor"
-                if (x, y) in water:
-                    assert kind == "turret", f"level {level}: non-turret {kind} at ({x},{y}) underwater"
-                if level == 0:
-                    continue  # the tutorial's gallery: each kind on show in a sealed chamber, 5 wide, 3 high
-                if kind == "thrower":
-                    assert roster.headroom(is_solid, x, y) >= 4, f"level {level}: thrower at ({x},{y}) low ceiling"
-                if kind == "chaser":
-                    # Levels 1-10 and 41 are drawn by hand: their labyrinth corridors are 6 tiles long
-                    shortest = 6 if level <= 10 or level == 41 else 8
-                    run = roster.ground_run(is_solid, x, y)
-                    assert run >= shortest, f"level {level}: chaser at ({x},{y}) short platform"

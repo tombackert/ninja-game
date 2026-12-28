@@ -40,7 +40,6 @@ from __future__ import annotations
 import json
 import os
 import random  # (a Random of its own: the shared RNG is the game's)
-import re
 from bisect import bisect_right
 from contextlib import contextmanager
 from functools import lru_cache
@@ -49,7 +48,7 @@ from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 import pygame
 
 from game import Game
-from scripts import gpu_renderer, web_runtime
+from scripts import gpu_renderer, map_format, web_runtime
 from scripts.entity_id import EntityIDGenerator
 from scripts.logger import get_logger
 from scripts.rng_service import RNGService
@@ -87,24 +86,16 @@ WORLD_OF_SKY = {
     "background-lagoon.png": "sea",
     "background-deep.png": "sea",
 }
-_SKY = re.compile(r'"background"\s*:\s*"([^"]+)"')
 
 
 @lru_cache(maxsize=64)  # the menu asks every frame; map files do not change while it runs
 def world_of(level) -> str:
-    """The world a level is set in ("sky", "cave", "desert", "mars" or "sea").
-
-    Its meta data comes first in the map file: reading the head is enough,
-    the large hand maps are megabytes.
-    """
+    """The world a level is set in ("sky", "cave", "desert", "mars" or "sea")."""
     try:
-        with open(os.path.join("data", "maps", f"{level}.json"), encoding="utf-8") as f:
-            head = f.read(4096)
-    except OSError:
+        meta = map_format.load_meta(os.path.join("data", "maps", f"{level}.json"))
+    except (OSError, ValueError):
         return "sky"
-    meta = head.split('"map_data"', 1)[0]
-    match = _SKY.search(meta)
-    return WORLD_OF_SKY.get(match.group(1) if match else None, "sky")
+    return WORLD_OF_SKY.get(meta.get("background"), "sky")
 
 
 # --- Clips ----------------------------------------------------------------
@@ -164,7 +155,7 @@ def clip_pool(clips: Optional[Sequence[dict]] = None, first: int = 0) -> List[di
 # --- The game behind the menu ---------------------------------------------
 
 
-class _Silent:
+class Silent:
     """Stands in for the AudioService: every call does nothing."""
 
     def __getattr__(self, name):
@@ -175,7 +166,7 @@ def _nothing(*_args, **_kwargs):
     return None
 
 
-class _NoReplay:
+class NoReplay:
     """Stands in for the ReplayManager: no recording and no ghost."""
 
     recording = None
@@ -185,6 +176,9 @@ class _NoReplay:
         pass
 
     def update(self, *_args) -> None:
+        pass
+
+    def step_ghost(self) -> None:
         pass
 
     def render_ghost(self, *_args) -> None:
@@ -200,12 +194,12 @@ class DemoGame(Game):
 
     def __init__(self, level) -> None:
         self.clip_level = level
-        super().__init__(fullscreen=False, audio=_Silent(), replay=_NoReplay(), level=level)
+        super().__init__(fullscreen=False, audio=Silent(), replay=NoReplay(), level=level)
 
     def load_level(self, map_id=None, lives=DEMO_LIVES, respawn=False):
         self.level = self.clip_level
-        self.audio = _Silent()
-        self.replay = _NoReplay()
+        self.audio = Silent()
+        self.replay = NoReplay()
         self.cm.save_collectables = _nothing  # coins the demo picks up are not the player's
         # The demo lasts the session: each clip shows the skin and gear the
         # player has now (picked in the Accessories, bought in the Store since)

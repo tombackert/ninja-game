@@ -20,8 +20,8 @@ PACE times the route's time (the testers: 1.4-2.3x).
     python -m tools.worlds.hearts fit          # rates from the death log
     python -m tools.worlds.hearts show 11 15   # where the hearts would go
 
-`python -m tools.worlds.build` places them for the built levels in HEART_LEVELS;
-an editor map gets them only with `build <id> --hearts` (they are written into its map).
+`python -m tools.worlds.plan <id> --hearts` writes them into the level's map; in the
+editor they are placed by hand like any other object.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ import sys
 from scripts.hazards import CRUMBLE, FLAMEJET, SPIKES, flame_cells
 from tools.worlds import physics as ph
 
-HEART_LEVELS = (11, 15)  # the test; more once playtests show what hearts do
 BUDGET = 0.75  # expected hits between two hearts
 PACE = 1.5  # a player's time over the route's time
 
@@ -216,7 +215,7 @@ def main(argv=None) -> int:
     ap.add_argument("command", choices=("fit", "show"))
     ap.add_argument("levels", nargs="*", type=int)
     args = ap.parse_args(argv)
-    levels = args.levels or list(FIT_LEVELS if args.command == "fit" else HEART_LEVELS)
+    levels = args.levels or list(FIT_LEVELS)
     if args.command == "fit":
         r = fit(levels)
         print(f"{r['minutes']:.1f} min of play, {r['enemy_hits']} hits from enemies, {r['hazard_hits']} from hazards")

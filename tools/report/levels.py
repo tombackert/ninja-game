@@ -1,10 +1,10 @@
-"""Planner run over every built level, and the difficulty of each.
+"""Planner run over every level, and the difficulty of each.
 
-Plans each level from scratch the way tools.worlds.build does, without
-writing a map or a plan, and compares the result with the checked-in plan:
-equal frames mean the plan in the repository can be regenerated from the
-level's source. The search effort per route segment is only known during
-planning, so it is recorded here.
+Plans each level from scratch the way tools.worlds.plan does, without
+writing a plan, and compares the result with the checked-in plan: equal
+frames mean the plan in the repository can be regenerated from the map. The
+search effort per route segment is only known during planning, so it is
+recorded here.
 """
 
 from __future__ import annotations
@@ -16,19 +16,18 @@ import sys
 from typing import Any, Dict
 
 from tools.worlds import physics as ph
-from tools.worlds.build import LEVELS, build_level
+from tools.worlds.mapfile import MapLevel
+from tools.worlds.plan import routed_maps
 from tools.worlds.route import load_plan, plan_route
 
-# Levels with a best-time replay of a human: difficulty reference for the built ones
+# Levels with a best-time replay of a human: difficulty reference for the others
 REFERENCE_LEVELS = [8, 9, 10]
+LEVELS = [level for level in routed_maps() if level > 10]  # the worlds after the first ones
 
 
 def plan_level(map_id: int) -> Dict[str, Any]:
-    lv = build_level(map_id)
-    solids = lv.solids()
-    spawn_px = (lv.spawn_tile[0] * 16, lv.spawn_tile[1] * 16)
-    kill_y = (max(y for _, y in solids) + 4) * 16
-    res = plan_route(solids, spawn_px, lv.route, kill_y, verbose=False)
+    lv = MapLevel.load(map_id)
+    res = plan_route(lv.solids(), lv.spawn_px, lv.route, lv.kill_y(), verbose=False)
     stored = load_plan(map_id)["frame_list"]
     st = lv.stats()
     return {
@@ -68,8 +67,7 @@ def replica_speed(steps: int = 200000) -> int:
     import time
 
     map_id = LEVELS[-1]
-    with open(f"data/maps/{map_id}.json") as f:
-        solids = ph.terrain_from_map(json.load(f)["map_data"])
+    solids = MapLevel.load(map_id).solids()
     plan = load_plan(map_id)
     frames = plan["frame_list"]
     s = ph.spawn_state(*plan["spawn"])
@@ -93,7 +91,7 @@ def play_results(play_dir: str) -> Dict[str, Any]:
 
 
 def difficulty(out_dir: str) -> Dict[str, Any]:
-    """tools.worlds.assess with --resample: built and human routes measured the same way."""
+    """tools.worlds.assess with --resample: planned and human routes measured the same way."""
     path = os.path.join(out_dir, "difficulty-rows.json")
     ids = [str(i) for i in [*REFERENCE_LEVELS, *LEVELS]]
     subprocess.run(

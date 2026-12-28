@@ -2,12 +2,11 @@
 
 The intended route is part of the map: `map_data.route`, a list of waypoints
 with the fields of tools.worlds.planner.Waypoint (x0, y0, x1, y1 in tiles,
-inclusive; ground, label, guide). A built level (tools/worlds/levels) writes it
-from its `lv.wp(...)` calls (builder.Level.to_json), an editor map gets a first
-draft from tools/worlds/draft.py. Either way the planner reads the map, not the
-code that made it:
+inclusive; ground, label, guide). It is drawn in the editor's route mode (a
+first draft comes from tools/worlds/draft.py). The planner reads the map file,
+the one source of a level:
 
-    level script or editor -> data/maps/<id>.json (tiles + route) -> planner -> plans/<id>.json
+    editor (or builder.Level) -> data/maps/<id>.json (tiles + route) -> planner -> plans/<id>.json
 
 `MapLevel` holds a loaded map with what the planner and the hearts
 (tools/worlds/hearts.py) read of it: terrain, spawn, route, and the objects
@@ -17,9 +16,9 @@ and hazard tiles. Maps without a route load with an empty one.
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 
+from scripts import map_format
 from tools.worlds.physics import PHYSICS_TILES, TS, Terrain, terrain_from_map
 from tools.worlds.planner import Waypoint
 
@@ -48,10 +47,9 @@ def map_path(map_id, maps_dir: str = MAPS_DIR) -> str:
     return os.path.join(maps_dir, f"{map_id}.json")
 
 
-def write_map(path: str, data: dict) -> None:
-    """Compact JSON, as Tilemap.save and builder.Level.save write maps."""
-    with open(path, "w") as f:
-        json.dump(data, f, separators=(",", ":"))
+def read_map(map_id, maps_dir: str = MAPS_DIR) -> dict:
+    """The map as it is held in memory (scripts/map_format.py)."""
+    return map_format.load(map_path(map_id, maps_dir))
 
 
 def kill_y(solids) -> float:
@@ -62,7 +60,7 @@ def kill_y(solids) -> float:
 class MapLevel:
     """A loaded map: its JSON (`data`) and the planner's view of it.
 
-    For the hearts it offers what they read of a builder.Level: `solid`
+    For the hearts, the lint and the checks it offers what they read of a builder.Level: `solid`
     ((x, y) -> type of the physics tiles), `objects` ((x, y) -> (type,
     variant) of the other grid tiles), `fixed` ((x, y) -> the tile's own
     fields of crumbling blocks and flame jets), `route`, `spawn_tile`,
@@ -88,12 +86,14 @@ class MapLevel:
             else:
                 self.objects[xy] = (t["type"], t.get("variant", 0))
         self._terrain = None
+        # What the level says of itself where it is not saved yet (the editor), for the lint
+        self.words: dict = {}  # texts beside data/strings.json
+        self.card: dict | None = None  # instead of tools/campaign.card
 
     @classmethod
     def load(cls, map_id, maps_dir: str = MAPS_DIR) -> "MapLevel":
         path = map_path(map_id, maps_dir)
-        with open(path) as f:
-            return cls(map_id, json.load(f), path)
+        return cls(map_id, map_format.load(path), path)
 
     # --- what the planner reads -------------------------------------------
     @property
@@ -102,7 +102,7 @@ class MapLevel:
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant == 0:
                 return x, y
-        for t in self.data["map_data"].get("offgrid", []):
+        for t in self.offgrid:
             if t["type"] == "spawners" and t.get("variant", 0) == 0:
                 return int(t["pos"][0] // TS), int(t["pos"][1] // TS)
         return None
@@ -121,10 +121,11 @@ class MapLevel:
 
     @property
     def checkpoint_tiles(self) -> list[tuple]:
-        """The air tiles a checkpoint respawns the player on (scripts/checkpoints.py), west to east."""
-        found = [(x, y) for (x, y), (kind, _v) in self.objects.items() if kind == CHECKPOINT]
-        for t in self.data["map_data"].get("offgrid", []):
-            if t["type"] == CHECKPOINT:  # banner's top left (px), two tiles tall
+        """The air tiles a checkpoint respawns the player on (scripts/checkpoints.py), west to
+        east: the lower tile of its banner, which reaches two tiles down from its place."""
+        found = [(x, y + 1) for (x, y), (kind, _v) in self.objects.items() if kind == CHECKPOINT]
+        for t in self.offgrid:
+            if t["type"] == CHECKPOINT:
                 found.append((int(t["pos"][0] // TS), int(t["pos"][1] // TS) + 1))
         return sorted(found)
 
@@ -138,6 +139,33 @@ class MapLevel:
 
     def kill_y(self) -> float:
         return kill_y(self.solids())
+
+    @property
+    def offgrid(self) -> list[dict]:
+        """The objects between the tiles, `pos` in px."""
+        return self.data["map_data"].get("offgrid", [])
+
+    @property
+    def water(self) -> dict:
+        """(x, y) -> flow of the water tiles (scripts/water.py)."""
+        return self.solids().water
+
+    @property
+    def obstacles(self) -> list[dict]:
+        """The obstacles declared for the shortcut checker (tools/worlds/shortcuts.py):
+        {"label", "box", "before", "after"} and, if not the default, "margin" and "area"."""
+        return self.data["map_data"].get("obstacles", [])
+
+    def stats(self) -> dict:
+        xs, ys = [x for x, _ in self.solid], [y for _, y in self.solid]
+        kinds = [kind for kind, _v in self.objects.values()]
+        return {
+            "size": (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1) if xs else (0, 0),
+            "tiles": len(self.solid),
+            "enemies": sum(1 for kind, v in self.objects.values() if kind == "spawners" and v != 0),
+            "coins": kinds.count("coin"),
+            "waypoints": len(self.route),
+        }
 
     # --- what changes the map ---------------------------------------------
     def set_route(self, route) -> None:
@@ -167,5 +195,5 @@ class MapLevel:
 
     def save(self, path: str | None = None) -> str:
         path = path or self.path or map_path(self.map_id)
-        write_map(path, self.data)
+        map_format.save(path, self.data)
         return path

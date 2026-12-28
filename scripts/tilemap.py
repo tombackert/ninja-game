@@ -6,7 +6,8 @@ from datetime import datetime
 
 import pygame
 
-from scripts import decor, deep_detail, dressing, gpu_renderer, ground, hd
+from scripts import decor, deep_detail, dressing, gpu_renderer, ground, hd, map_format
+from scripts.autotile import AUTOTILE_SIDES, autotile_variant
 from scripts.constants import FALL_KILL_DEPTH
 from scripts.entities import Enemy, Player
 from scripts.logger import get_logger
@@ -15,38 +16,6 @@ from scripts.utils import Animation
 from scripts.water import WaterRenderer, water_from_rows, water_to_rows
 
 log = get_logger("tilemap")
-
-# The neighbors an autotile joins up with: right, left, above, below
-AUTOTILE_SIDES = ((1, 0), (-1, 0), (0, -1), (0, 1))
-# Autotile variant for each set of same-type neighbors (sorted offsets), all 16.
-# Variants 0-8 are the corners, edges and inside of a block at least 2 tiles
-# thick; shapes 1 tile thin have no art of their own and take the closest look.
-AUTOTILE_MAP = {
-    tuple(sorted([(1, 0), (0, 1)])): 0,
-    tuple(sorted([(1, 0), (0, 1), (-1, 0)])): 1,
-    tuple(sorted([(-1, 0), (0, 1)])): 2,
-    tuple(sorted([(-1, 0), (0, -1), (0, 1)])): 3,
-    tuple(sorted([(-1, 0), (0, -1)])): 4,
-    tuple(sorted([(-1, 0), (0, -1), (1, 0)])): 5,
-    tuple(sorted([(1, 0), (0, -1)])): 6,
-    tuple(sorted([(1, 0), (0, -1), (0, 1)])): 7,
-    tuple(sorted([(1, 0), (-1, 0), (0, 1), (0, -1)])): 8,
-    # 1 tile thin: a lone block or a platform shows its top edge, ...
-    (): 1,
-    tuple(sorted([(1, 0), (-1, 0)])): 1,
-    ((1, 0),): 0,
-    ((-1, 0),): 2,
-    # ... a pillar its top edge, then its left edge down to its bottom
-    ((0, 1),): 1,
-    tuple(sorted([(0, -1), (0, 1)])): 7,
-    ((0, -1),): 5,
-}
-
-
-def autotile_variant(neighbors) -> int:
-    """Autotile variant for a tile whose same-type neighbors are `neighbors` (offsets)."""
-    return AUTOTILE_MAP[tuple(sorted(neighbors))]
-
 
 NEIGHBOR_OFFSET = [
     (-1, 0),
@@ -71,6 +40,10 @@ DYNAMIC_TILES = {"moving_platform", "sawblade", "spring"} | BANNER_TILES
 # decor is planned from the tiles now (scripts/decor.py), so a map that still
 # holds some (an old save) loads without it.
 HAND_DECOR = frozenset(("decor", "large_decor"))
+
+
+# What a Tilemap holds of map_data in fields of its own
+MAP_KEYS = frozenset(("tilemap", "tile_size", "offgrid", "water", "route", "hints", "boss", "scenery"))
 
 
 def drop_hand_decor(tilemap: dict, offgrid: list) -> None:
@@ -106,6 +79,7 @@ class Tilemap:
     _min_solid_x: int | None = None
     boss = None
     scenery: list = []
+    source = None  # a function that gives the map to load instead of its file (the editor's unsaved level)
     barriers: dict[tuple[int, int], dict] = {}
 
     def __init__(self, game, tile_size=16):
@@ -123,6 +97,7 @@ class Tilemap:
         self.hints = []  # control hints of the tutorial levels (scripts/hints.py)
         self.boss = None  # the level's boss and his hall (scripts/boss.py)
         self.scenery = []  # [sprite of data/images/shrine/, column, ground row]: torii along a path
+        self.extras = {}  # what else the map file holds for its editors (notes, obstacles), kept as it is
         self.barriers = {}  # tiles made solid for a while (set_barrier)
         self._dress = None  # depth shading and edge dressing (scripts/dressing.py), planned on render
         self._dress_n = -1  # tile count it was planned for: an edit in the editor plans again
@@ -155,6 +130,7 @@ class Tilemap:
         self._spatial_ts: int = -1
         # Chunked render cache (8x8-tile SRCALPHA surfaces, true LRU) & spatial offgrid index
         self._render_chunks: OrderedDict[tuple[int, ...], tuple] = OrderedDict()
+        self._chunks_kept: int = 0  # twice what the last picture showed
         self._chunk_dress = None
         self._chunk_ts: int = -1
         self._chunk_tilemap_id: int = -1
@@ -455,6 +431,8 @@ class Tilemap:
         return tiles
 
     def save(self, path):
+        """Write the map with its players and enemies as they are now: a saved game.
+        (The editor writes map files, with scripts/map_format.py.)"""
         game_state = self.to_json()
         try:
             with open(path, "w") as f:
@@ -522,6 +500,7 @@ class Tilemap:
             tilemap_data["boss"] = self.boss
         if self.scenery:
             tilemap_data["scenery"] = self.scenery
+        tilemap_data.update(self.extras)
         # Persist version inside meta_data for forward detection
         meta_data["version"] = self.version
         game_state["meta_data"] = meta_data
@@ -551,11 +530,7 @@ class Tilemap:
 
     def load(self, path, load_entities=True):
         try:
-            with open(path, "r") as f:
-                data = json.load(f)
-
-            # Perform schema migrations
-            data = self._migrate(data)
+            data = self._migrate(map_format.load(path) if self.source is None else self.source())
 
             self.meta_data = data.get("meta_data", {})
             self.version = self.meta_data.get("version", 1)
@@ -571,6 +546,7 @@ class Tilemap:
             self.hints = map_data.get("hints", [])
             self.boss = map_data.get("boss")
             self.scenery = map_data.get("scenery", [])
+            self.extras = {k: v for k, v in map_data.items() if k not in MAP_KEYS}
             self.barriers = {}
             self._dress = None
             self._water_renderer = None
@@ -814,7 +790,7 @@ class Tilemap:
         key = (cx, cy) if density == 1 else (cx, cy, density)
         if key in chunks:
             chunks.move_to_end(key)
-        elif len(chunks) >= 48:
+        elif len(chunks) >= self._chunks_kept:
             chunks.popitem(last=False)
         chunks[key] = entry
         return entry
@@ -911,6 +887,8 @@ class Tilemap:
         cx1 = int((ox + sw - 1) // chunk_px)
         cy0 = int(oy // chunk_px)
         cy1 = int((oy + sh - 1) // chunk_px)
+        # (with fewer kept than are shown, each one would be built anew for every picture)
+        self._chunks_kept = max(48, 2 * (cx1 - cx0 + 1) * (cy1 - cy0 + 1))
         chunks = self._render_chunks
         move_to_end = chunks.move_to_end
         build = self._build_render_chunk

@@ -1,7 +1,6 @@
 """Hearts: a life back once per run (scripts/collectableManager.py), placed
 along the route by the danger on it (tools/worlds/hearts.py)."""
 
-import json
 import os
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -212,10 +211,3 @@ def test_danger_counts_enemies_and_hazards():
     lv.flamejet(26, GROUND, "up")
     enemies, hazards = hearts.danger_sites(lv)
     assert len(enemies) == 1 and len(hazards) == 3
-
-
-@pytest.mark.parametrize("level", hearts.HEART_LEVELS)
-def test_the_test_levels_have_hearts(level):
-    with open(f"data/maps/{level}.json") as f:
-        tiles = json.load(f)["map_data"]["tilemap"].values()
-    assert sum(1 for t in tiles if t["type"] == "heart") >= 1

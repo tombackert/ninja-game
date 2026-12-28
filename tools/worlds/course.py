@@ -33,6 +33,7 @@ import sys
 from dataclasses import dataclass
 
 from tools.worlds import library as L
+from tools.worlds.playtests import map_hash, version_of
 
 WINDOWS = (2, 4, 8, 13)  # the window classes the course grades each family at
 FLOOR = 30  # floor row of the spawn ledge
@@ -146,7 +147,7 @@ def counts(lines: list[dict], n_elements: int, labels=None, map_hash: str | None
 
     session = None
     for ln in lines:
-        if map_hash is not None and ln.get("map") != map_hash:
+        if map_hash is not None and version_of(ln) != map_hash:
             continue
         if ln.get("session") != session:
             if session is not None:
@@ -351,7 +352,7 @@ def main() -> int:
         from tools.worlds.route import plan_route, save_plan
 
         lv = build(args.map_id, picks)
-        path = lv.save()
+        path = lv.save(overwrite=True)
         solids = lv.solids()
         spawn = (lv.spawn_tile[0] * 16, lv.spawn_tile[1] * 16)
         res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=True)
@@ -369,10 +370,7 @@ def main() -> int:
     els, _n, boxes, _solids = analyse_map(args.map_id)
     xs = sorted(b[0] for b in boxes)
     per_banner = _elements_per_banner(els, xs, load_plan(args.map_id)["waypoints"])
-    with open(f"data/maps/{args.map_id}.json", "rb") as f:
-        import hashlib
-
-        sha = hashlib.sha1(f.read()).hexdigest()[:12]
+    sha = map_hash(args.map_id)
     lines = death_log.read(args.map_id)
     cs = counts(lines, len(per_banner), [e.label for e in per_banner], sha, banner_xs=xs)
     if not sum(c.attempts for c in cs):

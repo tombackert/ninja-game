@@ -72,6 +72,8 @@ _log = get_logger("renderer")
 # per level). Each frame repaints the whole buffer, so sharing is safe; a new
 # buffer per level would make SDL encode the parallax layers' RLE again
 # against it, ~2.5 ms on a level's first frame.
+# (Buffers for whole pictures ask for 32 bits: a plain Surface has the format of the
+# window, and that of a Mac has an alpha channel, so part of the picture would be see-through)
 _FRAMES: dict = {}
 _SCALED_WORLDS: dict = {}
 
@@ -79,7 +81,7 @@ _SCALED_WORLDS: dict = {}
 def _frame_buffer(size) -> pygame.Surface:
     frame = _FRAMES.get(size)
     if frame is None:
-        frame = _FRAMES[size] = pygame.Surface(size)
+        frame = _FRAMES[size] = pygame.Surface(size, 0, 32)
     return frame
 
 
@@ -319,6 +321,11 @@ class Renderer:
         # Finalize full frame timing (sample available next frame)
         self.perf_hud.end_frame(clock=getattr(game, "clock", None))
 
+    def render_level(self, game) -> pygame.Surface:
+        """The level alone at game size, without a sky behind it, where the camera is:
+        a piece of a map picture (the level editor). The surface is used again."""
+        return self._render_world(game, game.display_2, None, True, game.view_h, False)[0]
+
     def _render_world(self, game, target_surface, seq, clean: bool, view_h: int, gpu_target: bool) -> tuple:
         """Steps 1 to 5: the world at game size. Returns (the picture, the whole
         pixels the camera is at, if the picture is opaque)."""
@@ -462,15 +469,19 @@ class Renderer:
     # Full frame time available next frame via self._last_frame_ms
 
     def _background(self, game, size) -> pygame.Surface:
-        """Background image (its top-left screen-sized part) scaled to `size`."""
+        """Background image (its upper, screen-sized part) scaled to `size`. A picture of another
+        shape, as in the level editor, shows less of it: it is never stretched."""
         src = game.assets["background"]
         if self._bg is None or self._bg_src is not src or self._bg.get_size() != size:
-            view = src.subsurface((0, 0, min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H)))
+            w, h = src.get_width(), min(src.get_height(), game.BASE_H)
+            k = min(w / size[0], h / size[1])
+            part = max(1, round(size[0] * k)), max(1, round(size[1] * k))
+            view = src.subsurface(((w - part[0]) // 2, 0, *part))
             scaled = pygame.transform.scale(view, size)
             # The asset's black colorkey would only skip pixels that end up
             # black anyway, but checking each one makes this blit ~6 ms
             scaled.set_colorkey(None)
-            self._bg = pygame.Surface(size)  # opaque, so blitting it is a plain copy
+            self._bg = pygame.Surface(size, 0, 32)  # opaque, so blitting it is a plain copy
             self._bg.blit(scaled, (0, 0))
             self._bg_src = src
         return self._bg
@@ -535,7 +546,7 @@ class Renderer:
                 )
             )
         ):
-            self._opaque = pygame.Surface(size, 0, fmt_surface) if match_format else pygame.Surface(size)
+            self._opaque = pygame.Surface(size, 0, fmt_surface) if match_format else pygame.Surface(size, 0, 32)
         return self._opaque
 
     def _present(
@@ -670,7 +681,7 @@ class Renderer:
             gray = outro.gray()
             if gray > 0:
                 if self._gray is None or self._gray.get_size() != size:
-                    self._gray = pygame.Surface(size)
+                    self._gray = pygame.Surface(size, 0, frame)
                 pygame.transform.grayscale(frame, self._gray)
                 if outro.TINT is not None:
                     self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
@@ -683,7 +694,7 @@ class Renderer:
             alpha = outro.flash_alpha()
             if alpha:
                 if self._flash is None or self._flash.get_size() != size:
-                    self._flash = pygame.Surface(size)
+                    self._flash = pygame.Surface(size, 0, 32)
                 self._flash.fill(outro.FLASH_COLOR)
                 self._flash.set_alpha(alpha)
                 frame.blit(self._flash, (0, 0))
@@ -909,7 +920,7 @@ class Renderer:
         position) in window pixels, or None; it fades in and out (HintFader).
         Drawn apart from the HUD layer, whose dirty area it would stretch over
         the whole screen, and rendered and scaled once per text."""
-        from scripts.hints import HintFader, active_hint, render_hint
+        from scripts.hints import BUBBLE, HintFader, active_hint, render_hint
         from scripts.input_devices import DEVICES
         from scripts.settings import settings
 
@@ -931,7 +942,7 @@ class Renderer:
                 panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
             bottom = HINT_BOTTOM_MP if getattr(game, "predicting", False) is True else HINT_BOTTOM
             y = size[1] - panel.get_height() - round(bottom * sy)
-            if key == "hint.bubble":
+            if key == BUBBLE:
                 y = round(HINT_TOP_BUBBLE * sy)
             elif DEVICES.touch:
                 y = round(HINT_TOP_TOUCH * sy)

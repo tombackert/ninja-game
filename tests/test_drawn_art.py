@@ -1,12 +1,11 @@
 """The art drawn for HD graphics (data/images_hd) and the ground laid out from it."""
 
-import json
 import os
 
 import pygame
 import pytest
 
-from scripts import ground, hd
+from scripts import ground, hd, map_format
 from scripts.asset_manager import AssetManager
 from scripts.entities import afterimage, flip_x
 
@@ -51,8 +50,7 @@ def test_every_tile_on_a_map_has_a_picture():
     pictures = {kind: len(_files(f"{LOW}/tiles/{kind}")) for kind in os.listdir(f"{LOW}/tiles")}
     missing = []
     for name in os.listdir("data/maps"):
-        with open(f"data/maps/{name}", encoding="utf-8") as f:
-            tiles = json.load(f)["map_data"]["tilemap"].values()
+        tiles = map_format.load(f"data/maps/{name}")["map_data"]["tilemap"].values()
         missing += [(name, t) for t in tiles if t["type"] in pictures and t["variant"] >= pictures[t["type"]]]
     assert missing == []
 

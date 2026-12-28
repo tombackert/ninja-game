@@ -2,6 +2,9 @@
 
 What was done and measured, newest first. Open work is in [backlog.md](backlog.md).
 
+## Completed on `add/level-studio`
+- [x] **Every level in the editor**: The 31 levels that Python scripts built are map files like the others now, in a format that reads well in a diff, and the scripts are gone. The editor (`tools/editor`, [level-editor.md](level-editor.md)) draws a level as the game does, plays it in place, offers the building blocks of the scripts as elements, edits everything a level has, checks it while it is drawn (`tools/worlds/lint.py`, the same rules as the tests) and plans only the changed part of its route again: 0.2 to 7 seconds after a small change instead of up to minutes. Tried out by changing all 43 levels at once in a copy: made ready in 0.2 to 2 seconds each, and every test passed
+
 ## Completed on `add/home-screen-address`
 - [x] **A fixed address for the game on the Home Screen**: itch.io gives every version of a browser game [another address](https://itch.io/t/4508614/pwa-support-for-html5-games-2025-edition), so an icon on an iPhone kept opening the version it was made from, and a new icon started without progress. The website now has the browser version of the latest release under `play/`, and the way to the Home Screen leads there (`packaging/touch_controls.js`, `.github/workflows/pages.yml`).
 

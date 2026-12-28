@@ -31,11 +31,12 @@ class GameState(State):
     gpu_native = True
     name = "GameState"
 
-    def __init__(self, level=None) -> None:
+    def __init__(self, level=None, game=None) -> None:
+        """`game`: a Game to drive instead of a new one (the level editor's playtest)."""
         from game import Game
 
         # Underlying Game object (entities, systems, assets)
-        self._game = Game(fullscreen=False, level=level)
+        self._game = game if game is not None else Game(fullscreen=False, level=level)
         # Death log (scripts/death_log.py): only when app.main() switched it on
         from scripts import death_log
 

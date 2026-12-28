@@ -27,7 +27,6 @@ EXCLUDED_DATA = {
     "saves", "replays", "netlogs", "deaths", "maps-old",
     "online.json", "collectables.json", "best_times.json", "settings.json",
 }
-EXCLUDED_MAPS = {"scratch.json", "calibration.json"}
 RUNTIME_MODELS = {"shadow_duel_apprentice.npz", "shadow_duel_v3.npz"}
 
 
@@ -41,7 +40,7 @@ def _collect_data_entries(data_root: Path) -> list[tuple[str, str]]:
             continue
         if name == "maps":
             for f in sorted(entry.glob("*.json")):
-                if f.name not in EXCLUDED_MAPS:
+                if f.stem.isdigit():  # the campaign; a map with a name is a draft or a test course
                     collected.append((str(f), "data/maps"))
         elif name == "models":
             for f in sorted(entry.iterdir()):

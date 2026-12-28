@@ -40,6 +40,7 @@ class Route:
     """The planned way through a level (tools/worlds/plans)."""
 
     def __init__(self, level: int) -> None:
+        from scripts import map_format
         from tools.worlds import physics
 
         plan = json.loads((ROOT / "tools" / "worlds" / "plans" / f"{level}.json").read_text())
@@ -47,7 +48,7 @@ class Route:
         self.frames = [(move, jump and i == 0, dash and i == 0) for n, move, jump, dash in moves for i in range(n)]
         # A player who stands sinks and is lifted again, by less than a pixel in four
         # frames. The route only fits a player who sets off at the same height
-        level_map = json.loads((ROOT / "data" / "maps" / f"{level}.json").read_text())["map_data"]
+        level_map = map_format.load(str(ROOT / "data" / "maps" / f"{level}.json"))["map_data"]
         terrain, stand = physics.terrain_from_map(level_map), physics.spawn_state(*plan["spawn"])
         for _ in range(wait):
             stand, _, _ = physics.apply_frame(stand, 0, False, False, terrain)

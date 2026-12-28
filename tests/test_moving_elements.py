@@ -16,7 +16,6 @@ Covers:
 
 from __future__ import annotations
 
-import json
 import os
 
 import pygame
@@ -28,6 +27,7 @@ pygame.init()
 
 import scripts.collectableManager as cm_module  # noqa: E402
 from game import Game  # noqa: E402
+from scripts import map_format  # noqa: E402
 from scripts.constants import (  # noqa: E402
     SAW_HIT_RADIUS,
     SPRING_SIDE_VX,
@@ -553,8 +553,7 @@ def test_campaign_maps_moving_elements_integrity():
     script), never sprinkled in: those there are well formed."""
     total_plats = total_saws = total_springs = 0
     for lid in list_levels():
-        with open(f"data/maps/{lid}.json") as f:
-            md = json.load(f)["map_data"]
+        md = map_format.load(f"data/maps/{lid}.json")["map_data"]
         tm = md["tilemap"]
         for t in tm.values():
             tt = t["type"]

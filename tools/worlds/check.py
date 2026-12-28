@@ -1,6 +1,6 @@
 """Every check a level needs, in one command, on one screen.
 
-docs/design/level-building-process.md, 3.4. Builds and saves the level,
+docs/design/level-building-process.md, 3.4. From the level's map file:
 plans its route, checks the physics replica against the game along it, the
 banner on the route, the shortcut probes and the breath, and rates it with
 the timing-window model (as players play: no wall jump during a dash). Prints at
@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib
 import io
 import json
 import os
@@ -36,6 +35,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("NINJA_GAME_TESTING", "1")
 
+from scripts.level_info import level_name  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
 
 OUT_DIR = os.path.join("out", "check")
@@ -48,17 +48,6 @@ PHYSICS_FRAMES = 20000
 # an outline (tools/worlds/outlines/<id>.json, "targets") overrides them.
 FINALES = {30, 35, 40}
 TARGETS = {n: (15.0, 20.0, 1.5, 15) if n in FINALES else (4.0, 6.0, 0.8, 8) for n in range(26, 41)}
-
-
-def level_title(map_id: int) -> str:
-    try:
-        mod = importlib.import_module(f"tools.worlds.levels.level_{map_id}")
-    except ModuleNotFoundError:  # a hand-drawn editor map: its name from the campaign
-        from scripts.level_info import level_name
-
-        return f"Level {map_id} {level_name(map_id)}"
-    first = (mod.__doc__ or "").strip().splitlines()[0] if mod.__doc__ else f"Level {map_id}"
-    return first.rstrip(".").replace(" - ", " ", 1)
 
 
 def _history(map_id: int) -> int:
@@ -139,26 +128,23 @@ def run_check(
 ):
     from tools.worlds import windows as W
     from tools.worlds.assess import checkpoint_boxes, checkpoint_frames
-    from tools.worlds.build import build_level
     from tools.worlds.cache import element_store, route_store
+    from tools.worlds.mapfile import MapLevel
     from tools.worlds.route import plan_route, save_plan
 
     t_all = time.time()
     lines: list = []
     report: dict = {"level": map_id}
     n_check = _history(map_id)
-    head = f"level {map_id} {level_title(map_id).split(' ', 2)[-1]}"
+    head = f"level {map_id} {level_name(map_id)}"
     lines.append(f"{head[:58]:58s} check {n_check} of this level")
 
-    # build and plan
-    lv = build_level(map_id)
-    lv.save()
+    lv = MapLevel.load(map_id)
     solids = lv.solids()
-    spawn = (lv.spawn_tile[0] * ph.TS, lv.spawn_tile[1] * ph.TS)
+    spawn = lv.spawn_px
     rstore = None if fresh else route_store()
     t0 = time.time()
-    tiles = lv.to_json()["map_data"]["tilemap"]  # its flames and saws
-    res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=False, cache=rstore, tiles=tiles)
+    res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=False, cache=rstore, tiles=lv.tilemap)
     plan_s = time.time() - t0
     guides = sum(1 for w in lv.route if w.guide)
     cached = f" ({rstore.stats()} segments)" if rstore else ""
@@ -196,7 +182,7 @@ def run_check(
     report["physics"] = {"ok": ok, "text": text}
 
     # banner (the element it stands before comes with the rating)
-    boxes = checkpoint_boxes({"tilemap": {}, "offgrid": lv.offgrid})
+    boxes = checkpoint_boxes(lv.data["map_data"])
     touched = checkpoint_frames(states, boxes)
     banner_ok = len(touched) == len(boxes)
 

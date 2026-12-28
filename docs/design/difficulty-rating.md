@@ -252,7 +252,7 @@ For calibration of the feel: level 18 (0 tight elements, 3 exposed presses) and 
 ```
 python -m tools.worlds.assess 26 --windows            # elements, windows, histogram, first clear (+ previous metric)
 python -m tools.worlds.assess --calibrate [levels]    # fit the profiles to the playtests in data/
-python -m tools.worlds.build 27 --assess              # build, plan, then the same profile
+python -m tools.worlds.plan 27 --assess               # plan the route, then the same profile
 ```
 
 In code: `windows.profile_map(id)` for a saved level, `windows.profile_built(lv)` for a `builder.Level` in memory, `calibrate.human_run(id)` to play a replay back in the replica.

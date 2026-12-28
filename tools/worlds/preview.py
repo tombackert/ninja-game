@@ -7,12 +7,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import os
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
+
+from scripts import map_format  # noqa: E402
 
 TILE_DIRS = {"coin": "collectables/coin", "flag": "collectables/flag", "checkpoint": "collectables/checkpoint"}
 
@@ -21,8 +22,7 @@ def render(map_path: str, out: str, scale: float = 0.5, route=None, path_px=None
     pygame.init()
     if pygame.display.get_surface() is None:
         pygame.display.set_mode((1, 1))
-    with open(map_path) as f:
-        data = json.load(f)
+    data = map_format.load(map_path)
     m = data["map_data"]
     ts = m["tile_size"]
     cache: dict = {}

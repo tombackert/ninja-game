@@ -120,6 +120,7 @@ from scripts.rng_service import RNGService  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from tools.rl import guide  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
+from tools.worlds.mapfile import MapLevel  # noqa: E402
 from tools.worlds.planner import Waypoint, dash_climb_press, plan_segment  # noqa: E402
 from tools.worlds.route import PLANS_DIR, load_plan  # noqa: E402
 
@@ -245,8 +246,7 @@ _TERRAIN: dict = {}
 def terrain(level: int):
     """The planner's physics terrain of `level` (tools/worlds/physics.py)."""
     if level not in _TERRAIN:
-        with open(os.path.join("data", "maps", f"{level}.json")) as f:
-            _TERRAIN[level] = ph.terrain_from_map(json.load(f)["map_data"])
+        _TERRAIN[level] = MapLevel.load(level).solids()
     return _TERRAIN[level]
 
 

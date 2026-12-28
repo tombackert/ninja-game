@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from scripts.level_info import campaign_order
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -36,9 +38,9 @@ def test_desktop_spec_excludes_dev_and_legacy_bloat() -> None:
     ):
         assert forbidden not in names, f"Unexpected dev/legacy file in desktop bundle: {forbidden}"
 
-    # All 43 campaign maps, both Shadow Duel runtime models, and stereo+underwater music remain
+    # Every map of the campaign, both Shadow Duel runtime models, and stereo+underwater music remain
     map_entries = [p for p in dst_paths if p.startswith("data/maps/") and p.endswith(".json")]
-    assert len(map_entries) == 43
+    assert len(map_entries) == len(campaign_order())
     assert "data/models/shadow_duel_apprentice.npz" in dst_paths
     assert "data/models/shadow_duel_v3.npz" in dst_paths
     assert "data/music/music_sky.ogg" in dst_paths

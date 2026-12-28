@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pygame
 import pytest
 
-from scripts import web_runtime
+from scripts import map_format, web_runtime
+from scripts.level_info import campaign_order
 
 
 class _FakeStorage:
@@ -191,9 +192,9 @@ def test_build_web_staging_filters_bloat(tmp_path: Path) -> None:
     assert not (stage / "data" / "sfx" / "ambience.wav").exists()
     assert not (stage / "data" / "models" / "route_combat_generalist.npz").exists()
 
-    # All 43 campaign maps + both Shadow Duel RL models included
+    # Every map of the campaign + both Shadow Duel RL models included
     maps = list((stage / "data" / "maps").glob("*.json"))
-    assert len(maps) == 43
+    assert len(maps) == len(campaign_order())
     assert (stage / "data" / "models" / "shadow_duel_apprentice.npz").is_file()
     assert (stage / "data" / "models" / "shadow_duel_v3.npz").is_file()
 
@@ -209,7 +210,7 @@ def test_every_level_finds_its_music_in_the_browser() -> None:
     finally:
         del sys.modules[packed.__name__]
     for path in (root / "data" / "maps").glob("*.json"):
-        meta = json.loads(path.read_text(encoding="utf-8"))["meta_data"]
+        meta = map_format.load_meta(str(path))
         track = packed.music_for(meta, level=path.stem)
         assert track.endswith(".ogg") and (root / track).is_file(), (path.name, track)
 

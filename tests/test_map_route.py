@@ -11,8 +11,9 @@ os.environ.setdefault("NINJA_GAME_TESTING", "1")
 
 import pytest  # noqa: E402
 
+from scripts import map_format  # noqa: E402
 from scripts.tilemap import Tilemap  # noqa: E402
-from tools.worlds import build, draft, route  # noqa: E402
+from tools.worlds import draft, lint, plan, route  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
 from tools.worlds.mapfile import MapLevel, route_from_json, route_to_json  # noqa: E402
 from tools.worlds.planner import Waypoint  # noqa: E402
@@ -38,8 +39,7 @@ def _build() -> Level:
 
 
 def _read(path) -> dict:
-    with open(path) as f:
-        return json.load(f)
+    return map_format.load(path)
 
 
 def test_waypoints_round_trip_with_all_fields():
@@ -53,12 +53,10 @@ def test_waypoints_round_trip_with_all_fields():
         route_from_json([{"x0": 1, "y0": 2, "x1": 1, "y1": 2, "speed": 3}])
 
 
-def test_a_built_level_saves_its_route_compactly(tmp_path):
+def test_a_built_level_saves_its_route(tmp_path):
     lv = _build()
     path = lv.save(str(tmp_path))
-    text = open(path).read()
-    assert ", " not in text and ": " not in text  # compact JSON
-    assert route_from_json(json.loads(text)["map_data"]["route"]) == lv.route
+    assert route_from_json(_read(path)["map_data"]["route"]) == lv.route
 
 
 def test_tilemap_keeps_the_route_through_load_and_save(tmp_path):
@@ -117,7 +115,7 @@ def test_the_plan_from_the_map_file_is_the_plan_from_the_level(tmp_path):
 
 @pytest.fixture
 def editor_map(tmp_path, monkeypatch):
-    """A map with no level script, as the editor leaves it, in a scratch data/maps."""
+    """A map without a route, as the editor leaves it, in a scratch data/maps."""
     monkeypatch.chdir(tmp_path)
     maps = tmp_path / "data" / "maps"
     maps.mkdir(parents=True)
@@ -151,31 +149,30 @@ def test_the_draft_runs_over_the_checkpoints_to_the_flag(editor_map):
     assert [w.label for w in MapLevel.load(MAP_ID).route] == ["checkpoint", "flag"]
 
 
-def test_an_editor_map_is_planned_from_its_file_and_left_as_it_is(editor_map):
-    assert build.process_level(MAP_ID, _args()) == 1  # no route yet
+def test_a_map_is_planned_from_its_file_and_left_as_it_is(editor_map):
+    assert plan.plan_level(MAP_ID, _args()) == 1  # no route yet
     draft.main(["draft", str(MAP_ID)])
     before = editor_map.read_bytes()
-    assert MAP_ID in build.routed_maps()
-    assert build.process_level(MAP_ID, _args()) == 0
-    assert editor_map.read_bytes() == before  # planning never rewrites an editor map
-    plan = route.load_plan(MAP_ID)
-    assert plan["waypoints"] == MapLevel.load(MAP_ID).route
-    assert plan["frames"] > route.LEAD_IN
+    assert MAP_ID in plan.routed_maps()
+    assert plan.plan_level(MAP_ID, _args()) == 0
+    assert editor_map.read_bytes() == before  # planning never rewrites the map
+    saved = route.load_plan(MAP_ID)
+    assert saved["waypoints"] == MapLevel.load(MAP_ID).route
+    assert saved["frames"] > route.LEAD_IN
 
 
-def test_hearts_go_into_an_editor_map_only_when_asked(editor_map, monkeypatch):
+def test_hearts_go_into_a_map_only_when_asked(editor_map, monkeypatch):
     from tools.worlds import hearts
 
     draft.main(["draft", str(MAP_ID)])
-    monkeypatch.setattr(build, "HEART_LEVELS", (MAP_ID,))  # listed, but an editor map still needs --hearts
     place = hearts.place
     monkeypatch.setattr(hearts, "place", lambda lv, f, s: place(lv, f, s, budget=1e-9))  # wherever one fits
     before = editor_map.read_bytes()
-    assert build.process_level(MAP_ID, _args()) == 0
+    assert plan.plan_level(MAP_ID, _args()) == 0
     assert editor_map.read_bytes() == before
-    assert build.process_level(MAP_ID, _args(hearts=True)) == 0
+    assert plan.plan_level(MAP_ID, _args(hearts=True)) == 0
     assert MapLevel.load(MAP_ID).hearts()
-    assert ", " not in editor_map.read_text()
+    assert map_format.dumps(_read(editor_map)) == editor_map.read_text()  # written as the editor does
 
 
 # --- route from a replay ----------------------------------------------------------
@@ -224,13 +221,13 @@ def test_a_replay_gives_stops_where_the_run_stood(editor_map):
 def layer(editor_map):
     import pygame
 
-    from tools.worlds.editor_route import RouteLayer
+    from tools.editor.document import Document
+    from tools.editor.route import RouteLayer
 
     pygame.init()
-    tm = Tilemap(None)
-    tm.load(str(editor_map), load_entities=False)
+    doc = Document(MAP_ID, path=str(editor_map))
     saved = []
-    lay = RouteLayer(tm, str(MAP_ID), lambda: saved.append(tm.save(str(editor_map))))
+    lay = RouteLayer(doc, lambda: saved.append(doc.save()))
     lay.toggle_active()
     lay.saved = saved
     return lay
@@ -279,8 +276,8 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     assert "Shift+N" in layer.status
     layer.render(surf, (0, 200), font, (5, 19))
     layer.plan(wait=True)
-    assert layer.saved == [True]
-    assert layer.status.startswith("OK"), layer.status
+    assert layer.saved == [None]
+    assert layer.status.startswith("The route holds"), layer.status
     assert layer.trail and layer.failed_at is None
     plan = route.load_plan(MAP_ID)
     assert plan["waypoints"] == layer.route
@@ -291,4 +288,35 @@ def test_route_mode_drafts_plans_and_saves_the_plan(layer, monkeypatch):
     # Failing takes every search from every arrival; one arrival is enough to show the report
     monkeypatch.setattr(route, "ARRIVALS", 1)
     layer.plan(wait=True)
-    assert layer.status.startswith("UNREACHED") and layer.failed_at is not None
+    assert "does not get to stop" in layer.status and layer.failed_at is not None
+
+
+def test_after_a_small_change_only_the_way_around_it_is_planned_again(monkeypatch):
+    """Level 6, where a plan from nothing takes most of a minute."""
+    ml, old = MapLevel.load(6), route.load_plan(6)
+    same = plan.plan_map(ml, verbose=False, keep=old)
+    assert same.res.frames == old["frame_list"] and same.res.seconds < 5
+    ml.tilemap["47;-35"] = {"type": "grass", "variant": 4, "pos": [47, -35]}  # in the way after a third
+    ml = MapLevel(6, ml.data)
+    assert lint.play_plan(ml, old)["missed"] is not None
+    told = []
+    new = plan.plan_map(ml, verbose=False, keep=old, told=lambda i, n: told.append((i, n)))
+    assert new.res.ok and told[-1] == (len(ml.route) - 1, len(ml.route))
+    kept = [stat.tries[0][0] == "kept" for stat in new.res.stats]
+    assert kept.count(True) > len(kept) / 2 and False in kept
+    joined = {**old, "frame_list": new.res.frames, "waypoints": ml.route}
+    assert lint.play_plan(ml, joined)["missed"] is None
+
+
+def test_after_the_start_has_moved_the_route_is_not_planned_from_nothing():
+    ml, old = MapLevel.load(24), route.load_plan(24)
+    tiles = ml.data["map_data"]["tilemap"]
+    key, start = next((k, t) for k, t in tiles.items() if t["type"] == "spawners" and t["variant"] == 0)
+    x, y = start["pos"]
+    del tiles[key]
+    tiles[f"{x + 1};{y}"] = {**start, "pos": [x + 1, y]}
+    ml = MapLevel(24, ml.data)
+    new = plan.plan_map(ml, verbose=False, keep=old)
+    joined = {**old, "spawn": ml.spawn_px, "frame_list": new.res.frames}
+    assert new.res.ok and lint.play_plan(ml, joined)["missed"] is None
+    assert sum(stat.tries[0][0] == "kept" for stat in new.res.stats) > len(ml.route) / 2

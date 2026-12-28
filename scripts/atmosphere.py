@@ -597,7 +597,8 @@ class Atmosphere:
         if self.light is not None or not self._layers or self._ref_y is None:
             return
         size = frame.get_size()
-        sx, sy = size[0] / VIEW_W, size[1] / VIEW_H
+        # (the strips repeat to the sides: a picture of another shape shows more or less of them)
+        sx = sy = size[1] / VIEW_H
         if gpu_renderer.is_gpu_surface(frame):  # scaled there, no scaled copies to keep
             fw, fh = size
             for layer in self._layers:

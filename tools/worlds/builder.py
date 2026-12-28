@@ -1,21 +1,28 @@
-"""Small level-building toolkit for the hand-designed worlds (levels 11-25).
+"""Drawing a level by code.
 
-A `Level` is a tile grid plus spawners, enemies, coins, decor, water and
-the intended route (waypoints for tools/worlds/route.py). The element
-helpers stamp the parametric building blocks the worlds are made of:
-wall-jump chimneys, zigzag shafts, box stairs, pillar runs, dash gaps,
-low-ceiling corridors and labyrinths. `save()` autotiles and writes the map
-JSON in the format `Tilemap.load` reads, the route included (map_data.route,
-tools/worlds/mapfile.py).
+A level's one source is its map file, data/maps/<id>.json; most of the time it is
+drawn in the editor. `Level` is for what a program does better: a maze from a
+seed, thirty pillars at a rhythm, a course measured to the pixel. It is a tile
+grid plus spawners, enemies, coins, hazards, water and the intended route
+(waypoints for tools/worlds/route.py), and the element helpers below stamp the
+parametric building blocks the worlds are made of: wall-jump chimneys, zigzag
+shafts, box stairs, pillar runs, dash gaps, low-ceiling corridors and mazes.
+The editor offers the same helpers as its elements (tools/worlds/elements.py).
+
+    lv = Level.open(26)           # the level as it is, with every edit of the editor
+    lv.rect(410, 60, 430, 80)
+    lv.save()                     # checked, then written back to its map file
+
+`Level(id, ...)` starts an empty one; `save` never replaces a map it was not
+opened from.
 """
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import random
-from collections import deque
+from collections import Counter, deque
 
 from scripts.enemy_kinds import get_kind
 from scripts.constants import PLATFORM_DEFAULT_WIDTH, PLATFORM_PERIOD, SAW_PERIOD, SPRING_VELOCITY
@@ -34,15 +41,18 @@ from scripts.hazards import (
     UP,
 )
 from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
-from scripts.safe_start import beside
-from scripts.tilemap import AUTOTILE_SIDES, autotile_variant
-from scripts.water import water_leaks, water_to_rows
+from scripts import map_format
+from scripts.autotile import variant_at
+from scripts.water import water_from_rows, water_to_rows
 from tools.worlds import roster
-from tools.worlds.mapfile import route_to_json
+from tools.worlds.lint import STRUCTURE, errors, lint
+from tools.worlds.mapfile import MAPS_DIR, MapLevel, map_path, route_from_json, route_to_json
 from tools.worlds.physics import Terrain, lethal_from_tiles
 from tools.worlds.planner import Waypoint
 
 FACINGS = {"up": UP, "down": DOWN, "left": LEFT, "right": RIGHT}
+# What a level holds in rows of its own, written to map_data under the same name
+_ROWS = ("hints", "scenery", "obstacles", "parts", "notes")
 CAST = -1  # spawner variant of an enemy whose kind the level's cast picks on save
 
 # Water flows (scripts/water.py)
@@ -67,6 +77,56 @@ class Level:
         self.hints: list[dict] = []  # control hints (scripts/hints.py)
         self.boss_spec: dict | None = None  # the level's boss (scripts/boss.py)
         self.scenery: list = []
+        self.parts: list[dict] = []  # the named stretches of the level, for whoever edits it
+        self.notes: list[dict] = []
+        self.looks: dict[tuple[int, int], int] = {}  # ground tiles whose look was set by hand
+        # Of a level opened from its map: what else the file holds, and the place of
+        # each object in it (the game sets them up in that order)
+        self.meta: dict = {}
+        self.extras: dict = {}
+        self.order: dict[tuple[int, int], int] = {}
+        self.opened: str | None = None  # the file
+
+    @classmethod
+    def open(cls, map_id, maps_dir: str = MAPS_DIR) -> "Level":
+        """The level as its map file has it, to be changed by code and saved again."""
+        path = map_path(map_id, maps_dir)
+        data = map_format.load(path)
+        md = data["map_data"]
+        meta = data["meta_data"]
+        ground = Counter(t["type"] for t in md["tilemap"].values() if map_format.is_ground(t))
+        tile = ground.most_common(1)[0][0] if ground else "stone"
+        lv = cls(map_id, tile, meta.get("background"), meta.get("clouds", True))
+        lv.opened, lv.meta = path, meta
+        for i, t in enumerate(md["tilemap"].values()):
+            xy = (int(t["pos"][0]), int(t["pos"][1]))
+            fields = {k: v for k, v in t.items() if k not in ("type", "variant", "pos")}
+            if map_format.is_ground(t):
+                lv.solid[xy] = t["type"]
+                continue
+            lv.order[xy] = i
+            if t["type"] in (CRUMBLE, FLAMEJET, ITEM_BLOCK):
+                lv.solid[xy] = t["type"]
+                lv.fixed[xy] = {"variant": t["variant"], **fields}
+                continue
+            lv.objects[xy] = (t["type"], t["variant"])
+            if fields:
+                lv.object_fields[xy] = fields
+            if lv.objects[xy] == ("spawners", 0):
+                lv.spawn_tile = xy
+        for xy in lv.solid:
+            look = md["tilemap"][f"{xy[0]};{xy[1]}"]["variant"]
+            if xy not in lv.fixed and look != variant_at(lv.solid, *xy):
+                lv.looks[xy] = look
+        lv.offgrid = md["offgrid"]
+        lv.water_tiles = water_from_rows(md.get("water", ()))
+        lv.route = route_from_json(md.get("route"))
+        lv.boss_spec = md.get("boss")
+        for name in ("obstacles", "hints", "scenery", "parts", "notes"):
+            setattr(lv, name, md.get(name, []))
+        known = ("tilemap", "tile_size", "offgrid", "water", "route", "boss", *_ROWS)
+        lv.extras = {k: v for k, v in md.items() if k not in known}
+        return lv
 
     # --- terrain ---------------------------------------------------------
     def rect(self, x0, y0, x1, y1, t: str | None = None):
@@ -93,7 +153,7 @@ class Level:
 
     def drain(self, x0, y0, x1, y1):
         """Take the water out of tiles x0..x1, y0..y1: an air pocket. Air stays
-        only under rock with rock beside it, water under it (see `to_json`)."""
+        only under rock with rock beside it, water under it (the lint's rule "water")."""
         for x in range(min(x0, x1), max(x0, x1) + 1):
             for y in range(min(y0, y1), max(y0, y1) + 1):
                 self.water_tiles.pop((x, y), None)
@@ -263,61 +323,28 @@ class Level:
             {"label": label, "box": (x0, y0, x1, y1), "before": before, "after": after, "margin": margin, "area": area}
         )
 
-    def _check_hazards(self):
-        """Spikes need a solid tile behind their base, a flame jet air in front
-        of its nozzle, and no enemy may spawn in a jet's flame (it would burn on
-        the first beat) or beside the banner or the flag (scripts/safe_start.py):
-        a later carve or rect can break what was placed."""
-        # (UP, DOWN, ... are the water flows here, FACINGS holds the hazard facings)
-        offsets = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
-        steps = {FACINGS[k]: v for k, v in offsets.items()}
-        bad = []
-        for (x, y), (kind, variant) in self.objects.items():
-            if kind == SPIKES:
-                dx, dy = steps[variant]
-                if not self.is_solid(x - dx, y - dy):
-                    bad.append(f"spikes at {(x, y)} hang in the air")
-        for (x, y), fields in self.fixed.items():
-            if self.solid.get((x, y)) != FLAMEJET:
-                continue
-            dx, dy = steps[fields["variant"]]
-            if self.is_solid(x + dx, y + dy):
-                bad.append(f"flame jet at {(x, y)} fires into rock")
-            for i in range(1, 4):
-                c = (x + dx * i, y + dy * i)
-                if self.is_solid(*c):
-                    break
-                if self.objects.get(c, ("",))[0] == "spawners" and self.objects[c][1] != 0:
-                    bad.append(f"enemy at {c} spawns in the flame of the jet at {(x, y)}")
-        goals = [(t["pos"][0] // 16, t["pos"][1] // 16 + 1) for t in self.offgrid if t["type"] == "checkpoint"]
-        goals += [tile for tile, (kind, _variant) in self.objects.items() if kind == "flag"]
-        for (x, y), (kind, variant) in self.objects.items():
-            if kind == "spawners" and variant != 0:
-                if not self.is_solid(x, y + 1):
-                    bad.append(f"enemy at {(x, y)} has no solid floor beneath it")
-                for goal in goals:
-                    if beside((x, y), goal):
-                        bad.append(f"enemy at {(x, y)} spawns beside the banner or flag at {goal}")
-        if bad:
-            raise ValueError(f"level {self.map_id}: " + "; ".join(bad))
+    def part(self, x0: int, y0: int, x1: int, y1: int, name: str):
+        """Name a stretch of the level: the editor shows it and jumps to it."""
+        self.parts.append({"at": [x0, y0, x1, y1], "name": name})
+
+    def note(self, x0: int, y0: int, x1: int, y1: int, text: str):
+        """A note on the map for whoever edits the level next."""
+        self.notes.append({"at": [x0, y0, x1, y1], "text": text})
 
     # --- export ----------------------------------------------------------
-    def to_json(self) -> dict:
+    def data(self) -> dict:
+        """The map as it is held in memory (scripts/map_format.py), as far as it is drawn."""
         clash = sorted(set(self.objects) & set(self.solid))
         if clash:  # an object placed first, a solid stamped over it later
             raise ValueError(f"level {self.map_id}: objects inside solid tiles at {clash}")
-        self._check_hazards()
-        leaks = water_leaks(self.water_tiles, self.is_solid)
-        if leaks:  # water with no rock to hold it, beside or under it
-            raise ValueError(f"level {self.map_id}: water would run out into {leaks[:12]}")
         tilemap = {}
         for (x, y), t in self.solid.items():
             fixed = self.fixed.get((x, y))
             if fixed is not None and t in (CRUMBLE, FLAMEJET, ITEM_BLOCK):
-                tilemap[f"{x};{y}"] = {"type": t, "pos": [x, y], **fixed}
+                tilemap[f"{x};{y}"] = {"type": t, "variant": fixed["variant"], "pos": [x, y], **fixed}
                 continue
-            nb = [o for o in AUTOTILE_SIDES if self.solid.get((x + o[0], y + o[1])) == t]
-            tilemap[f"{x};{y}"] = {"type": t, "variant": autotile_variant(nb), "pos": [x, y]}
+            look = self.looks.get((x, y), variant_at(self.solid, x, y))
+            tilemap[f"{x};{y}"] = {"type": t, "variant": look, "pos": [x, y]}
         in_water = (lambda x, y: (x, y) in self.water_tiles) if self.water_tiles else None
         for (x, y), (kind, variant) in self.objects.items():
             if kind == "spawners" and variant == CAST:
@@ -327,37 +354,45 @@ class Level:
             if extra:
                 entry.update(extra)
             tilemap[f"{x};{y}"] = entry
-        meta = {
-            "map": self.map_id,
-            "timer": {"current_time": "00:00:00", "start_time": "00:00:00"},
-            "version": 2,
-        }
-        if self.background:
-            meta["background"] = self.background
-        if not self.clouds:
-            meta["clouds"] = False
-        map_data = {"tilemap": tilemap, "tile_size": 16, "offgrid": self.offgrid}
-        if self.water_tiles:
-            map_data["water"] = water_to_rows(self.water_tiles)
-        if self.route:  # the intended route, for the planner (tools/worlds/mapfile.py)
-            map_data["route"] = route_to_json(self.route)
-        if self.hints:
-            map_data["hints"] = self.hints
-        if self.boss_spec:
-            map_data["boss"] = self.boss_spec
-        if self.scenery:
-            map_data["scenery"] = self.scenery
-        return {
-            "meta_data": meta,
-            "entities_data": {"players": [], "enemies": []},
-            "map_data": map_data,
-        }
+        if self.order:  # an opened map: its objects keep their places, new ones come after them
+            last = max(self.order.values()) + 1
+            place = {f"{x};{y}": i for (x, y), i in self.order.items()}
+            tilemap = dict(sorted(tilemap.items(), key=lambda item: place.get(item[0], last)))
+        meta = {**self.meta, "map": self.map_id, "version": map_format.SCHEMA}
+        for key, value, usual in (("background", self.background, None), ("clouds", self.clouds, True)):
+            meta.pop(key, None)
+            if value != usual:
+                meta[key] = value
+        map_data = {**self.extras, "tilemap": tilemap, "tile_size": 16, "offgrid": self.offgrid}
+        rows = {name: getattr(self, name) for name in _ROWS}
+        for key, value in {
+            "water": water_to_rows(self.water_tiles),
+            "route": route_to_json(self.route),  # for the planner (tools/worlds/mapfile.py)
+            "boss": self.boss_spec,
+            **rows,
+        }.items():
+            if value:
+                map_data[key] = value
+        return {"meta_data": meta, "entities_data": {"players": [], "enemies": []}, "map_data": map_data}
 
-    def save(self, maps_dir: str = "data/maps") -> str:
-        path = os.path.join(maps_dir, f"{self.map_id}.json")
+    def to_json(self) -> dict:
+        """The finished map, as `data` gives it. Raises ValueError if it breaks a rule every
+        map keeps at any time (tools/worlds/lint.py STRUCTURE)."""
+        data = self.data()
+        broken = [str(f) for f in errors(lint(MapLevel(self.map_id, data), rules=STRUCTURE))]
+        if broken:
+            raise ValueError(f"level {self.map_id}: " + "; ".join(broken[:12]))
+        return data
+
+    def save(self, maps_dir: str = MAPS_DIR, overwrite: bool = False) -> str:
+        """Check the level and write its map file. An existing map is only replaced by a
+        level opened from it, so that no edit is lost, or with `overwrite`."""
+        path = map_path(self.map_id, maps_dir)
         data = self.to_json()  # checks first: a failed check leaves the old map in place
-        with open(path, "w") as f:
-            json.dump(data, f, separators=(",", ":"))
+        if os.path.exists(path) and path != self.opened and not overwrite:
+            raise FileExistsError(f"{path} exists: change it with Level.open({self.map_id!r})")
+        map_format.save(path, data)
+        self.opened = path
         return path
 
     def solids(self) -> Terrain:

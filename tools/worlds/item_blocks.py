@@ -15,13 +15,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 
+from scripts import map_format
 from scripts.item_blocks import ITEM_BLOCK, VARIANT_MYSTERY
 from scripts.tilemap import AUTOTILE_TILES, PHYSICS_TILES
-from tools.worlds.mapfile import MAPS_DIR, map_path, write_map
+from tools.worlds.mapfile import MAPS_DIR, map_path
 from tools.worlds.physics import PH, PW, TS, X, Y, spawn_state, terrain_from_map
 from tools.worlds.planner import simulate
 from tools.worlds.route import load_plan
@@ -201,8 +201,7 @@ def apply_to_level(level_id: int, write: bool = True) -> list[tuple[int, int, in
     path = map_path(level_id)
     if not os.path.exists(path):
         return []
-    with open(path) as f:
-        data = json.load(f)
+    data = map_format.load(path)
     md = data.get("map_data", data)
     tm = md.get("tilemap", {})
     # Remove any prior auto-placed item_blocks first (idempotent)
@@ -228,7 +227,7 @@ def apply_to_level(level_id: int, write: bool = True) -> list[tuple[int, int, in
         spots = kept
 
     if write:
-        write_map(path, data)
+        map_format.save(path, data)
     return spots
 
 
@@ -255,14 +254,13 @@ def main(argv=None) -> int:
             path = map_path(lid)
             if not os.path.exists(path):
                 continue
-            with open(path) as f:
-                data = json.load(f)
+            data = map_format.load(path)
             tm = data.get("map_data", data).get("tilemap", {})
             keys = [k for k, v in tm.items() if v.get("type") == ITEM_BLOCK]
             for k in keys:
                 del tm[k]
             if keys:
-                write_map(path, data)
+                map_format.save(path, data)
                 removed += len(keys)
         print(f"stripped {removed} item blocks across {len(levels)} levels")
         return 0

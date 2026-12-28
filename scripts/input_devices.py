@@ -224,6 +224,13 @@ class Devices:
 
 
 DEVICES = Devices()
+KEYBOARD = "keyboard"  # and mouse
+
+
+def device_in_use() -> str:
+    """KEYBOARD, or the family of the controller used last."""
+    return DEVICES.active.family if DEVICES.active is not None else KEYBOARD
+
 
 _KEY_LABELS = {
     "escape": "ESC",
@@ -266,23 +273,24 @@ def input_label(inp: bindings.Input, family: str = "generic") -> str:
     return BUTTON_LABELS[family][inp] if isinstance(inp, str) else key_label(inp)
 
 
-def action_inputs(action: str, duel: bool = False) -> tuple[List[bindings.Input], str]:
-    """What does `action` on the device in use: its keys or buttons, and the controller family."""
+def action_inputs(action: str, duel: bool = False, device: Optional[str] = None) -> tuple[List[bindings.Input], str]:
+    """What does `action` on `device` (KEYBOARD or a controller family; None: the one in use):
+    its keys or buttons, and the controller family."""
     from scripts.settings import settings
 
-    pad = DEVICES.active
-    if pad is not None:
+    family = device or device_in_use()
+    if family != KEYBOARD:
         if action in ("left", "right"):
-            return [f"dpad_{action}"], pad.family
+            return [f"dpad_{action}"], family
         if duel and action == "restart":
             action = "checkpoint"  # the save point button restarts a duel
-        table = settings.pad_table(pad.family)
+        table = settings.pad_table(family)
     else:
         table = settings.key_bindings["GameState"]
     inputs: List[bindings.Input] = [i for i in table.get(action, ()) if bindings.owner(table, i, duel) == action]
-    if pad is None:
+    if family == KEYBOARD:
         return inputs, "generic"
-    return inputs or (["stick_down"] if action == "roll" else []), pad.family
+    return inputs or (["stick_down"] if action == "roll" else []), family
 
 
 def main_input(action: str, duel: bool = False) -> tuple[Optional[bindings.Input], str]:

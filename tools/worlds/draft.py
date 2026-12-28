@@ -3,8 +3,8 @@
 The draft is what every map has to offer: the spawn, the checkpoints and the
 flag. It runs from the spawn over each checkpoint (a ground box on the tile
 the checkpoint respawns on, in the order an air path from the spawn reaches
-them) to the flag (its tile, as the built levels end). The planner
-(`python -m tools.worlds.build <id>`) then shows where it gets stuck: a
+them) to the flag (its tile, as every route ends). The planner
+(`python -m tools.worlds.plan <id>`) then shows where it gets stuck: a
 waypoint it reports UNREACHED needs stops before it, put in with `insert`,
 until the route is OK. The route lives in the map (map_data.route,
 tools/worlds/mapfile.py); nothing else of the map is changed.

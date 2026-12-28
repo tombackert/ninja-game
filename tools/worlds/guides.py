@@ -12,7 +12,7 @@ shortcut past what the guide marks, and the guide is kept and reported.
 
     python -m tools.worlds.guides 31 37 38 [--jobs 8] [--json out.json]
 
-Nothing is written: the level files are edited by hand from the report.
+Nothing is written: the routes are edited in the editor's route mode from the report.
 """
 
 from __future__ import annotations
@@ -39,15 +39,15 @@ def _through(start: tuple, frames: list, wp, solids, margin: int = 1) -> bool:
 
 
 def analyse(map_id: int) -> dict:
-    from tools.worlds.build import build_level
+    from tools.worlds.mapfile import MapLevel
     from tools.worlds.route import LEAD_IN, _Segment
     from tools.worlds.windows import settle
 
     t0 = time.time()
-    lv = build_level(map_id)
+    lv = MapLevel.load(map_id)
     solids = lv.solids()
-    spawn = (lv.spawn_tile[0] * ph.TS, lv.spawn_tile[1] * ph.TS)
-    kill_y = (max(y for _, y in solids) + 4) * 16
+    spawn = lv.spawn_px
+    kill_y = lv.kill_y()
     route = lv.route
     s = ph.spawn_state(*spawn)
     for _ in range(LEAD_IN):

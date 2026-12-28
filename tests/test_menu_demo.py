@@ -138,8 +138,8 @@ def test_the_demo_is_silent_unhittable_and_keeps_nothing(tmp_path, monkeypatch):
 
     demo = menu_demo.MenuDemo(_clips()[:1])
     g = demo.game
-    assert isinstance(g.audio, menu_demo._Silent)
-    assert isinstance(g.replay, menu_demo._NoReplay)
+    assert isinstance(g.audio, menu_demo.Silent)
+    assert isinstance(g.replay, menu_demo.NoReplay)
     demo.update()
     # Invulnerable, but never long enough to blink
     assert g.player.invulnerable > 0 and not g.player.blink_hidden()

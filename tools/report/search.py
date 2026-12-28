@@ -22,7 +22,7 @@ import pygame  # noqa: E402
 
 from tools.report.routes import render_level  # noqa: E402
 from tools.worlds import physics as ph  # noqa: E402
-from tools.worlds.build import build_level  # noqa: E402
+from tools.worlds.mapfile import MapLevel  # noqa: E402
 from tools.worlds.planner import Waypoint  # noqa: E402
 from tools.worlds.route import plan_route  # noqa: E402
 
@@ -44,10 +44,8 @@ class TracingWaypoint(Waypoint):
 def collect(out_dir: str, level: int, label: str, occurrence: int = 0) -> Dict[str, Any]:
     from game import Game
 
-    lv = build_level(level)
-    solids = lv.solids()
-    spawn_px = (lv.spawn_tile[0] * 16, lv.spawn_tile[1] * 16)
-    kill_y = (max(y for _, y in solids) + 4) * 16
+    lv = MapLevel.load(level)
+    solids, spawn_px, kill_y = lv.solids(), lv.spawn_px, lv.kill_y()
 
     matches = [i for i, wp in enumerate(lv.route) if wp.label == label]
     index = matches[occurrence]
