@@ -86,7 +86,7 @@ A test with `Return` shows hints that are not saved yet, too. The words are kept
 | `F11` | Full screen |
 | `Esc` | Back to drawing |
 
-It is the real game in the whole of the editor's window: the same physics, enemies, light and music. The bar with these keys goes away while the mouse rests. A window of another shape than the game's shows a little more of the level. Nothing of it reaches your coins, best times or replays. It is as loud as you set the game in its options; where the game was never turned up, the editor picks a volume.
+It is the real game in the whole of the editor's window: the same physics, enemies, light and music. The bar with these keys at the lower edge goes away while the mouse rests. While another window is in front the playtest waits. A window of another shape than the game's shows a little more of the level. Nothing of it reaches your coins, best times or replays. It is as loud as you set the game in its options; where the game was never turned up, the editor picks a volume.
 
 ![The way of a playtest over the level](media/editor/trail.jpg)
 

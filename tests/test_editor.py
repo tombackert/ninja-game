@@ -390,11 +390,12 @@ def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     def buttons():
         ed.update(1 / 60)
         ed.draw()
-        return [h for h in ed.ui.hits if h.rect.bottom > 0]
+        return ed.ui.hits
 
     assert ed.play is not None and buttons()  # what can be done, at first
+    assert min(h.rect.y for h in buttons()) > 800  # hearts, coins and time are at the top
     now[0] += app.BAR_SECONDS + 0.1
-    assert not buttons() and not pygame.mouse.get_visible()  # though the mouse is where the bar was
+    assert not buttons() and not pygame.mouse.get_visible()
     _hover(ed, (600, 500))
     assert buttons() and pygame.mouse.get_visible()
     now[0] += app.BAR_SECONDS + 0.1
@@ -405,6 +406,29 @@ def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     ed.draw()
     _key(ed, pygame.K_ESCAPE)
     assert ed.play is None and pygame.mouse.get_visible()
+
+
+def test_a_playtest_waits_while_another_window_is_in_front(ed):
+    ed.start_play()
+    play = ed.play
+    ed.update(1 / 60)
+    assert play.ticks == 1 and any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode=""))
+    assert any(play.game.movement)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSLOST))
+    for _ in range(5):
+        ed.update(1 / 60)
+        ed.draw()
+    assert play.ticks == 1 and not any(play.game.movement) and not any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSGAINED))
+    ed.update(1 / 60)
+    assert play.ticks == 2 and any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSLOST))
+    ed.stop_play()
+    ed.start_play()  # with a click into the window
+    ed.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=(700, 300), button=1))
+    ed.update(1 / 60)
+    assert ed.play.ticks == 1
 
 
 def test_nothing_shows_black_in_a_window_with_an_alpha_channel(ed, monkeypatch):
