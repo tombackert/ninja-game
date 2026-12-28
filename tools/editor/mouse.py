@@ -146,8 +146,9 @@ def place_free(ed, world: tuple) -> None:
 
 
 def erase(ed, cell: tuple, world: tuple | None = None) -> None:
-    """Take away what is at `cell` (in a step): with the water brush the water, else the tile,
-    a platform whose body is there, or an object between the tiles under `world`."""
+    """Take away what is at `cell` (in a step): with the water brush the water, else the tile, a
+    platform whose body is there, or an object between the tiles: the one under `world`, without
+    it those that start in the tile."""
     doc = ed.doc
     if ed.group == catalog.WATER and ed.tool.name in ("brush", "rect", "fill"):
         doc.pour(cell, None)
@@ -157,9 +158,11 @@ def erase(ed, cell: tuple, world: tuple | None = None) -> None:
     if mover is not None:
         doc.put(tuple(mover["pos"]), None)
     if world is not None:
-        i = ed.offgrid_at(world)
-        if i is not None:
-            doc.set("offgrid", [t for k, t in enumerate(doc.offgrid) if k != i])
+        gone = {ed.offgrid_at(world)}
+    else:
+        gone = sel_.in_box(doc, (*cell, *cell), marks=False).offgrid
+    if gone - {None}:
+        doc.set("offgrid", [t for k, t in enumerate(doc.offgrid) if k not in gone])
 
 
 class Eraser(Tool):
@@ -186,24 +189,22 @@ class Eraser(Tool):
             self.box = cell
             return
         for c in self.ed.brush_cells(cell):
-            erase(self.ed, c, world)
+            erase(self.ed, c, world if c == cell else None)
 
     def drag(self, cell, world):
         if self.last is None or self.box is not None or self.ed.tool.name == "mark":
             return
         for at in line_tiles(self.last, cell):
             for c in self.ed.brush_cells(at):
-                erase(self.ed, c, world)
+                erase(self.ed, c, world if c == cell else None)
         self.last = cell
 
     def release(self, cell, world):
         if self.box is not None:
+            found = sel_.in_box(self.ed.doc, span(self.box, cell), marks=False)
             water = self.ed.group == catalog.WATER
-            for c in box_cells(self.box, cell):
-                if water:
-                    self.ed.doc.pour(c, None)
-                else:
-                    self.ed.doc.put(c, None)
+            gone = Selection(water=found.water) if water else Selection(found.tiles, offgrid=found.offgrid)
+            sel_.remove(self.ed.doc, gone)
         self.last = self.box = None
         self.ed.doc.commit()
 

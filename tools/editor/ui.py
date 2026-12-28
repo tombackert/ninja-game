@@ -152,6 +152,10 @@ class Hit:
     keeps: bool = False  # what is being typed goes on
 
 
+# What Cmd does in a text: all of it, copy, cut, paste, to its ends, away with the line, done
+CMD_KEYS = {getattr(pygame, f"K_{k}") for k in "a c x v LEFT RIGHT HOME END BACKSPACE DELETE RETURN KP_ENTER".split()}
+
+
 class TextField:
     """The text that is being typed: one field at a time has the keys."""
 
@@ -175,6 +179,11 @@ class TextField:
         self.text = self.text[: span[0]] + new + self.text[span[1] :]
         self.at = span[0] + len(new)
         self.mark = None
+
+    @staticmethod
+    def leaves(event) -> bool:
+        """A key with Cmd that means nothing in a text: it is for the editor."""
+        return bool(event.mod & (pygame.KMOD_META | pygame.KMOD_CTRL)) and event.key not in CMD_KEYS
 
     def key_down(self, event) -> str:
         """Act on a key: "" goes on, "done" and "cancel" end the typing."""

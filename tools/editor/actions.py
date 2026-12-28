@@ -196,6 +196,8 @@ class Actions:
     def use_tool(self, name: str) -> None:
         self.settle()
         self.tool = self.tools[name]
+        if name == "mark":
+            self.tool.kind = "hints"  # (write_mark asks it for a note or a part)
 
     def fit_edges(self) -> None:
         """Every ground tile gets the edge its neighbours ask for (they do while you paint)."""
@@ -343,6 +345,8 @@ class Actions:
 
     def edit_mark(self, kind: str, i: int, **fields) -> None:
         rows = sel_.rows_of(self.doc, kind)
+        if i >= len(rows):
+            return  # (it went while its words were typed)
         if kind == "scenery":
             rows[i] = [fields.get("sprite", rows[i][0]), *rows[i][1:]]
         else:
@@ -399,7 +403,6 @@ class Actions:
         if label is None:
             self.flash("Nothing to redo" if redo else "Nothing to undo", ui.DIM)
             return
-        self.sel.prune(self.doc)
         self.route.trail = self.route.failed_at = None
         self.flash(("Redone: " if redo else "Undone: ") + label)
 

@@ -208,6 +208,8 @@ class Document:
         step, self._open = self._open, None
         self._drop_unchanged(step)
         if not step:
+            if self._order is not None:  # an object went and came back: to its place in the file, too
+                self._sort_objects(self._order)
             return False
         if self._order is not None:
             step.order = (self._order, self._object_keys())

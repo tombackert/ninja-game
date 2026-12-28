@@ -51,9 +51,12 @@ class Words:
         if kind != "hints":
             self.edit_mark(kind, i, **{FIELDS[kind]: text})
             return
+        hints_ = self.doc.get("hints", ())
+        if i >= len(hints_):
+            return  # (it went while its words were typed)
         rows = [row.rstrip() for row in text.strip().split("\n")]
         with self.doc.step("Change the words of a hint"):
-            self._keep(self.doc.get("hints")[i]["text"], "\n".join(rows))
+            self._keep(hints_[i]["text"], "\n".join(rows))
 
     def write_on(self, kind: str, i: int) -> None:
         """Select a mark and type its words."""
@@ -97,7 +100,7 @@ class Words:
         """The texts of an open level that are not in the file yet, by name. A change that was
         saved and then undone is one, too: the text as it was before."""
         now, saved = level.doc.side.get("words", {}), level.saved_side.get("words", {})
-        undone = {name: level.words_before[name] for name in saved if name not in now}
+        undone = {name: text for name, text in level.words_before.items() if name in saved and name not in now}
         return {**undone, **{name: text for name, text in now.items() if text != saved.get(name)}}
 
     def _keep(self, name: str, text: str) -> None:
@@ -195,6 +198,8 @@ class Words:
             if name in shown or not OWN.fullmatch(name):
                 level.words_before.setdefault(name, texts.get(name, ""))
                 _put(texts, name, text)
+            else:  # its hint was taken away before a save: not in the file, but an undo needs it
+                self._gone[name] = text
         for name in level.hint_names - shown:
             if name in texts and OWN.fullmatch(name) and not self.also_in(name, level):
                 self._gone[name] = texts.pop(name)

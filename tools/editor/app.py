@@ -509,6 +509,7 @@ class Editor(Actions, Levels, Words):
             return
         if not in_view or self.busy is not None:
             return
+        self.ui.blur()  # what is typed counts before the level changes
         cell, world = self.tile_at(event.pos), self.world_at(event.pos)
         if self.route.active:
             self.route.handle_event(event, cell)
@@ -565,6 +566,9 @@ class Editor(Actions, Levels, Words):
     def _key(self, event) -> bool:
         first = event.key not in self.keys_down
         self.keys_down.add(event.key)
+        if self.page is None and self.ui.typing is not None and self.ui.typing.leaves(event):
+            if commands.find(self.commands, event, self) is not None:
+                self.ui.blur()  # Cmd S saves what is being typed, too
         if self.ui.type_key(event):
             if self.page is not None:
                 self.page.typed(event)

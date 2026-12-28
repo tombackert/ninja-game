@@ -8,7 +8,7 @@ import pytest
 
 from scripts import map_format
 from tools.editor import diff
-from tools.editor.document import Document, cell_of, new_map
+from tools.editor.document import Document, cell_of, copy_tile, new_map
 from tools.editor.selection import Clip, drop, everything, flip, in_box, move, remove, take
 
 MAPS = sorted(os.path.basename(p)[:-5] for p in glob.glob("data/maps/*.json"))
@@ -104,6 +104,17 @@ def test_small_changes_of_the_same_thing_are_one_step():
     assert [s.label for s in doc.done] == ["Place", "Wider"]
     doc.undo()
     assert "width" not in doc.at((14, 5))
+
+
+def test_a_step_that_changes_nothing_leaves_the_order_of_the_objects():
+    """The order of the objects is that of their random numbers, and of the file."""
+    doc = Document("3")
+    before = doc.text()
+    cell, tile = next(iter(doc.objects("coin")))
+    with doc.step("Take it and put it back"):
+        doc.put(cell, None)
+        doc.put(cell, copy_tile(tile))
+    assert not doc.done and doc.text() == before
 
 
 def test_a_value_that_is_the_default_leaves_the_line():

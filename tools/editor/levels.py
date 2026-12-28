@@ -25,7 +25,7 @@ from tools.editor.document import Document, new_map
 from tools.editor.look import GameLook
 from tools.editor.play import Trail
 from tools.editor.route import RouteLayer
-from tools.editor.selection import Selection
+from tools.editor.selection import MARKS, Selection, rows_of
 from tools.editor.tiles import WorldView
 from tools.editor.words import names_in
 
@@ -51,7 +51,8 @@ class OpenLevel:
         self.route = RouteLayer(doc, ed.save)
         self.checks = Checks(doc)
         self.changes = Changes(doc)
-        self.sel = Selection()
+        self._sel = Selection()
+        self._sel_of: tuple = (-1, {})  # (version, how long the lists were) the selection holds for
         self.trail: Trail | None = None
         self.cam = [0.0, 0.0]
         self.zoom = ui.DEFAULT_ZOOM
@@ -66,6 +67,20 @@ class OpenLevel:
             self.tiles.invalidate_all()
         else:
             self.tiles.invalidate_tiles(cells)
+
+    @property
+    def sel(self) -> Selection:
+        """What is selected, without what has left the level since (erased, undone, loaded again)."""
+        if self._sel_of[0] != self.doc.version:
+            before, lists = self._sel_of[1], list_lengths(self.doc)
+            if self._sel:
+                self._sel.prune(self.doc, {kind for kind, n in lists.items() if n != before.get(kind)})
+            self._sel_of = (self.doc.version, lists)
+        return self._sel
+
+    @sel.setter
+    def sel(self, value: Selection) -> None:
+        self._sel, self._sel_of = value, (self.doc.version, list_lengths(self.doc))
 
     def fill_side(self) -> None:
         """The level's entry in the campaign, and which texts its hints show."""
@@ -84,6 +99,11 @@ class OpenLevel:
     @property
     def unsaved(self) -> bool:
         return self.doc.unsaved
+
+
+def list_lengths(doc: Document) -> dict:
+    """How many there are of what a selection knows by its place in a list."""
+    return {"offgrid": len(doc.offgrid), **{kind: len(rows_of(doc, kind)) for kind in MARKS}}
 
 
 class Levels:

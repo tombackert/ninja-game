@@ -17,6 +17,7 @@ import copy
 import os
 import re
 from dataclasses import dataclass, field
+from typing import Iterable
 
 from scripts import map_format
 from scripts.checkpoints import CHECKPOINT
@@ -114,7 +115,7 @@ class Selection:
 
     def toggle(self, other: "Selection") -> None:
         """Shift click: what is in it goes out, what is not comes in."""
-        if other.tiles <= self.tiles and other.offgrid <= self.offgrid and other.marks <= self.marks:
+        if self.holds(other):
             self.tiles -= other.tiles
             self.offgrid -= other.offgrid
             self.marks -= other.marks
@@ -130,12 +131,14 @@ class Selection:
             and other.water <= self.water
         )
 
-    def prune(self, doc: Document) -> None:
-        """Forget what is not in the level any more (after an undo)."""
+    def prune(self, doc: Document, lists: Iterable[str] = ()) -> None:
+        """Forget what is not in the level any more. `lists`: those that got longer or shorter
+        ("offgrid", a kind of marks), so that a place in them is something else now."""
         self.tiles = {c for c in self.tiles if doc.at(c) is not None}
         self.water &= set(doc.water)
-        self.offgrid = {i for i in self.offgrid if i < len(doc.offgrid)}
-        self.marks = {(kind, i) for kind, i in self.marks if i < len(rows_of(doc, kind))}
+        if "offgrid" in lists:
+            self.offgrid = set()
+        self.marks = {(kind, i) for kind, i in self.marks if kind not in lists}
 
     def bounds(self, doc: Document) -> tuple | None:
         """(x0, y0, x1, y1) in tiles, both ends in."""

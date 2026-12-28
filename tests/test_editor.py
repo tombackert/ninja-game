@@ -431,6 +431,61 @@ def test_a_double_click_takes_the_whole_piece(ed):
     assert ed.sel.tiles == sel_.joined(ed.doc, ground).tiles
 
 
+def test_what_is_erased_or_undone_is_no_longer_selected(ed):
+    ed.select_tile("coin", 0)
+    a = _room(ed, 3)
+    b = (a[0] + 2, a[1])
+    _click(ed, _over(ed, a))
+    _click(ed, _over(ed, b))
+    _key(ed, pygame.K_v)
+    ed.sel = sel_.Selection(tiles={a, b})
+    _click(ed, _over(ed, a), 3)
+    assert ed.sel.tiles == {b}
+    _key(ed, pygame.K_RIGHT)  # moves what is left of it
+    assert ed.doc.at((b[0] + 1, b[1])) is not None and ed.doc.at(b) is None
+    x, y = a
+    with ed.doc.step("Two between the tiles"):
+        two = [{"type": "coin", "variant": 0, "pos": [(x + i) * 16 + 5, y * 16 + 5]} for i in range(2)]
+        ed.doc.set("offgrid", [*ed.doc.offgrid, *two])
+    n = len(ed.doc.offgrid)
+    ed.sel = sel_.Selection(offgrid={n - 1})
+    _click(ed, _over(ed, a), 3)
+    assert len(ed.doc.offgrid) == n - 1 and not ed.sel
+    ed.nudge(1, 0)
+    ed.draw()
+
+
+def test_shift_click_takes_water_into_the_selection(ed):
+    a = _room(ed, 4)
+    b = (a[0] + 3, a[1])
+    with ed.doc.step("Pour"):
+        ed.doc.pour(a, "still")
+        ed.doc.pour(b, "still")
+    _key(ed, pygame.K_v)
+    _click(ed, _over(ed, a))
+    pygame.key.set_mods(SHIFT)
+    _click(ed, _over(ed, b))
+    assert ed.sel.water == {a, b}
+    _click(ed, _over(ed, b))
+    assert ed.sel.water == {a}
+
+
+def test_the_eraser_takes_what_lies_between_the_tiles_whatever_its_shape(ed):
+    x, y = _room(ed, 5, 3)
+    with ed.doc.step("Between the tiles"):
+        coin = {"type": "coin", "variant": 0, "pos": [(x + 2) * 16 + 5, (y + 1) * 16 + 5]}
+        ed.doc.set("offgrid", [*ed.doc.offgrid, coin])
+    n = len(ed.doc.offgrid)
+    ed.use_tool("rect")
+    _drag(ed, _over(ed, (x, y)), _over(ed, (x + 4, y + 2)), 3)
+    assert len(ed.doc.offgrid) == n - 1
+    ed.undo()
+    assert len(ed.doc.offgrid) == n
+    ed.use_tool("brush")
+    _drag(ed, _over(ed, (x, y + 1)), _over(ed, (x + 4, y + 1)), 3)  # a fast stroke over it
+    assert len(ed.doc.offgrid) == n - 1
+
+
 # --- objects -----------------------------------------------------------------------------------
 
 
@@ -616,6 +671,55 @@ def test_words_that_were_saved_can_be_undone(home):
     ed.open("0")
     ed.set_field("clouds", False, "Clouds")
     assert ed.save() and _texts(home)[name] == "Leap"
+
+
+def test_a_hint_that_is_deleted_and_saved_comes_back_with_its_words(ed, home):
+    ed.new_mark("hints", (5, 5, 9, 9))
+    _type(ed, "Hello")
+    ed.ui.blur()
+    name = ed.doc.get("hints")[-1]["text"]
+    ed.choose(sel_.Selection(marks={("hints", len(ed.doc.get("hints")) - 1)}))
+    ed.delete()
+    assert ed.save()
+    ed.undo()
+    ed.panel_tab = "level"
+    ed.draw()
+    assert ed.hint_words(name) == "Hello"
+    assert ed.save()
+    assert json.loads((home / "data" / "strings.json").read_text())["en-US"][name] == "Hello"
+    while ed.doc.done:
+        ed.undo()
+    ed.draw()
+    assert ed.save()
+
+
+def test_a_hint_can_be_deleted_while_its_words_are_typed(ed):
+    before = len(ed.doc.get("hints", ()))
+    at = _room(ed, 4, 4)
+    ed.new_mark("hints", (*at, at[0] + 3, at[1] + 3))
+    _type(ed, "Hel")
+    ed.tool = ed.tools["mark"]
+    _click(ed, _over(ed, (at[0] + 1, at[1] + 1)), 3)
+    ed.ui.blur()
+    ed.draw()
+    assert len(ed.doc.get("hints", ())) == before
+
+
+def test_the_hint_button_writes_a_hint_after_a_note_was_drawn(ed):
+    ed.write_mark("notes")
+    assert ed.tool.kind == "notes"
+    ed.use_tool("brush")
+    _click(ed, _button(ed, "Hint  (").rect.center)
+    assert ed.tool.name == "mark" and ed.tool.kind == "hints"
+
+
+def test_the_save_key_saves_what_is_being_typed(ed, home):
+    ed.new_mark("hints", (5, 5, 9, 9))
+    _type(ed, "Hello")
+    _key(ed, pygame.K_s, CMD, "s")
+    name = ed.doc.get("hints")[-1]["text"]
+    assert not ed.doc.unsaved
+    assert json.loads((home / "data" / "strings.json").read_text())["en-US"][name] == "Hello"
 
 
 def test_a_pasted_hint_brings_words_that_are_not_saved(home):
