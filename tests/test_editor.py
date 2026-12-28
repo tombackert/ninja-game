@@ -13,6 +13,7 @@ import pygame
 import pytest
 
 from scripts import level_info, map_format
+from scripts.audio_service import AudioService
 from scripts.settings import settings
 from tools import campaign
 from tools.editor import app, commands, document, jobs, pages, ui
@@ -982,6 +983,33 @@ def test_an_error_of_the_game_ends_the_test_and_not_the_editor(ed):
         ed.update(1 / 60)
         ed.draw()
     assert ed.play is None and "half drawn" in ed.message[0]
+
+
+def test_a_playtest_is_heard_also_where_the_game_was_never_turned_up(ed, monkeypatch):
+    monkeypatch.setattr(settings, "_music_volume", 0.0)  # a new copy of the project
+    monkeypatch.setattr(settings, "_sound_volume", 0.0)
+    ed.start_play()
+    audio = AudioService.get()
+    assert min(audio.own_volumes) > 0
+    ed.draw()
+    _key(ed, pygame.K_F9)
+    assert ed.play is not None and audio.own_volumes == (0.0, 0.0)
+    _key(ed, pygame.K_F9)
+    assert min(audio.own_volumes) > 0
+    _key(ed, pygame.K_ESCAPE)
+    assert audio.own_volumes is None and (settings.music_volume, settings.sound_volume) == (0.0, 0.0)
+    monkeypatch.setattr(settings, "_sound_volume", 0.3)  # what the player chose counts, music off as well
+    ed.start_play()
+    assert audio.own_volumes == (0.0, 0.3)
+
+
+def test_the_music_and_the_ambience_end_with_the_playtest(ed, monkeypatch):
+    monkeypatch.setenv("NINJA_GAME_TESTING", "0")  # (otherwise there is none)
+    audio = AudioService.get()
+    ed.start_play()
+    _wait(ed, lambda: audio._ambience_snd is not None and audio._is_music_busy())
+    ed.stop_play()
+    assert not pygame.mixer.get_busy() and not audio._is_music_busy() and audio._ambience_name is None
 
 
 def test_a_single_change_goes_back_to_the_last_commit(ed, monkeypatch):

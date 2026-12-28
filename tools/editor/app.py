@@ -334,6 +334,11 @@ class Editor(Actions, Levels, Words):
         self.center_on(x, y)
         self.flash(trail.text(), ui.OK if trail.finished else ui.TEXT)
 
+    def toggle_sound(self) -> None:
+        self.toggle("sound", "Sound while playing")
+        if self.play is not None:
+            self.play.set_sound(bool(self.prefs["sound"]))
+
     # --- pages, panels ---------------------------------------------------------------------------------------
     def open_browser(self) -> None:
         self.settle()
@@ -504,6 +509,7 @@ class Editor(Actions, Levels, Words):
                 pygame.K_F5: play.restart,
                 pygame.K_F6: lambda: setattr(play, "slow", not play.slow),
                 pygame.K_F7: lambda: setattr(play, "unhurt", not play.unhurt),
+                pygame.K_F9: self.toggle_sound,
             }
             if event.key in keys:
                 keys[event.key]()
