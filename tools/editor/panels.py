@@ -129,7 +129,7 @@ def play_bar(ed, rect: pygame.Rect) -> None:
         ("Unhurt  F7", lambda: setattr(play, "unhurt", not play.unhurt), play.unhurt, "Hits pass through (F7)"),
         ("Slow  F6", lambda: setattr(play, "slow", not play.slow), play.slow, "Half as fast (F6)"),
         ("Sound  F9", ed.toggle_sound, bool(ed.prefs["sound"]), "Music and sounds on or off (F9)"),
-        ("Full screen  F11", ed.toggle_fullscreen, pygame.display.is_fullscreen(), "The whole screen (F11)"),
+        ("Full screen  F11", ed.toggle_fullscreen, ed.full, "The whole screen (F11)"),
     ):
         w = f.small.size(label)[0] + 26
         r = pygame.Rect(bx - w, rect.y + 4, w, rect.h - 7)
@@ -910,7 +910,7 @@ def status(ed, rect: pygame.Rect) -> None:
     name = "Game look" if ed.prefs["look"] == "game" else "Plain tiles"
     u.button(look, name, ed.toggle_look, tip=tip(ed, "The game's look / plain tiles"))
     full = pygame.Rect(look.left - 100, rect.y + 4, 92, rect.h - 8)
-    on = pygame.display.is_fullscreen()
+    on = ed.full
     u.button(full, "Full screen", ed.toggle_fullscreen, tip=tip(ed, "Full screen"), active=on)
     x = rect.x + 14
     if ed.over_view:

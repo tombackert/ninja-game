@@ -381,6 +381,27 @@ def test_the_editor_fills_the_whole_screen_and_comes_back(ed, key, mod):
         ed.draw()
 
 
+def test_full_screen_by_the_button_of_the_window_ends_with_the_key_too(ed, monkeypatch):
+    """The green button of a Mac's window: pygame does not call it full screen, and the key did
+    nothing the first time."""
+    calls = []
+
+    class Window:
+        def set_fullscreen(self, desktop):
+            calls.append("full")
+
+        def set_windowed(self):
+            calls.append("window")
+
+    monkeypatch.setattr(app.Editor, "_window", staticmethod(Window))
+    monkeypatch.setattr(pygame.display, "get_desktop_sizes", lambda: [(3000, 2000)])
+    assert not ed.full
+    monkeypatch.setattr(pygame.display, "get_desktop_sizes", lambda: [(3000, 2000), ed.screen.get_size()])
+    assert ed.full
+    _key(ed, pygame.K_f, SHIFT)
+    assert calls[-1] == "window"
+
+
 def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(app.time, "monotonic", lambda: now[0])

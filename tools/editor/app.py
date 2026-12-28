@@ -220,13 +220,20 @@ class Editor(Actions, Levels, Words):
             warnings.simplefilter("ignore", DeprecationWarning)
             return pygame.Window.from_display_module()
 
+    @property
+    def full(self) -> bool:
+        """The editor has the whole screen, also by the green button of a Mac's window, which
+        pygame does not call full screen."""
+        return pygame.display.is_fullscreen() or pygame.display.get_window_size() in pygame.display.get_desktop_sizes()
+
     def toggle_fullscreen(self) -> None:
         """The whole screen, and back to the window."""
         try:
-            if pygame.display.is_fullscreen():
-                self._window().set_windowed()
-            else:
-                self._window().set_fullscreen(desktop=True)
+            full, window = self.full, self._window()
+            if not pygame.display.is_fullscreen():
+                window.set_fullscreen(desktop=True)
+            if full:
+                window.set_windowed()
         except (AttributeError, pygame.error) as e:
             self.flash(f"No full screen here: {e}", ui.WARN)
         self.screen = self._canvas()
