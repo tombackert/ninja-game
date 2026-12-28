@@ -299,6 +299,9 @@ def test_a_list_scrolls_as_far_as_the_wheel_or_the_trackpad_turns(ed, monkeypatc
     assert turn(2) == app.WHEEL_STEP - 10  # a fast part of the same move
     now[0] += 1
     assert turn(-1) == 2 * app.WHEEL_STEP - 10
+    for _ in range(3):  # all of them before it is drawn again
+        _wheel(ed, -1)
+    assert turn() == 5 * app.WHEEL_STEP - 10
 
 
 def test_a_trackpad_changes_the_pace_of_a_platform_by_whole_steps(ed):
@@ -654,6 +657,38 @@ def test_the_label_of_a_piece_at_the_mouse_stays_in_sight(ed):
     r = c.label("Island  12 × 6", (view.w - 20, -24), ui.ACCENT)
     assert c.surf.get_rect().contains(r)
     assert not c.surf.get_rect().contains(c.label("a part", (view.w - 20, -24), ui.ACCENT, taken=[]))
+
+
+def test_a_tip_leaves_its_button_free(ed):
+    for tip in ("Play the level", "Click: default zoom", "Mirror", "Full screen"):
+        ed.sel = sel_.Selection(tiles={next(cell for cell, _tile in ed.doc.objects("stone"))})
+        ed.panel_tab = "properties"
+        ed.draw()
+        button = _button(ed, tip).rect
+        _hover(ed, button.center)
+        plates = []
+        panel = ed.ui.panel
+        ed.ui.panel = lambda rect, *a, **k: plates.append(rect.copy()) or panel(rect, *a, **k)
+        ed.draw()
+        ed.ui.panel = panel
+        assert ed.ui.at(button.center).tip.startswith(tip)
+        assert not plates[-1].colliderect(button) and plates[-1].w > 60, tip  # the last one is over all
+
+
+def test_all_of_the_notes_about_a_level_show(ed):
+    """The last line was cut in half."""
+    ed.set_field("about", [f"Line {i}" for i in range(20)], "Notes")
+    ed.panel_tab = "level"
+    ed.draw()
+    drawn = []
+    text = ed.ui.text
+    ed.ui.text = lambda s, *a, **k: drawn.append(s) or text(s, *a, **k)
+    ed.ui.surf = ed.screen
+    ed.ui._type_lines(pygame.Rect(0, 0, 200, 40), "a\nb\nc\nd", ed.fonts.small, False)
+    assert drawn == ["a", "b …"]  # whole lines, and a sign of more
+    drawn.clear()
+    ed.draw()
+    assert {f"Line {i}" for i in range(20)} <= set(drawn)
 
 
 def test_the_eraser_takes_what_lies_between_the_tiles_whatever_its_shape(ed):

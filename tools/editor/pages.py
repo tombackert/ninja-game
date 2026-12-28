@@ -478,6 +478,8 @@ class Browser(Page):
         tip = "Not saved yet" if opened is not None and opened.unsaved else ""
         if opened is None and name in self.left:
             tip = "Work on it was not saved the last time: open it to bring it back"
+        if not tip and u.fonts.small.size(title)[0] > r.right - text.right - 28:
+            tip = title
         u.hit(r, lambda: self.pick(name), tip)
         if hover and not self.choosing and self.moving is None:
             b = pygame.Rect(r.right - 56, r.y + 8, 48, 22)
