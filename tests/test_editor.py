@@ -1038,6 +1038,21 @@ def test_a_new_level_becomes_part_of_the_campaign(ed, home):
     )
 
 
+def test_a_level_can_be_put_before_another_one(ed):
+    first = campaign.load()["chapters"][1]["levels"][0]["id"]
+    ed.page = pages.Browser(ed)
+    ed.page.move("3")
+    ed.draw()
+    pygame.key.set_mods(SHIFT)
+    ed.page.pick(str(first))
+    assert ed.place_of("3") == "2-1" and ed.place_of(str(first)) == "2-2"
+    ed.open("new-one", document.new_map("new-one"))
+    ed.save()
+    ed.page = pages.Browser(ed, choosing=True)
+    ed.page.pick("3")
+    assert ed.place_of(ed.doc.name) == "2-1" and ed.place_of("3") == "2-2"
+
+
 def test_name_story_and_medals_are_edited_in_the_panel_and_saved_with_the_level(ed, home):
     ed.edit_entry(name="Another Name", setting="Another story")
     ed.set_target(0, "1,5")

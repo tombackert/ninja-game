@@ -285,7 +285,7 @@ class Browser(Page):
     """Every level with its picture: open one, find one, put one elsewhere."""
 
     def __init__(self, ed, choosing: bool = False):
-        """`choosing`: a click puts the draft that is open after that level (into the campaign)."""
+        """`choosing`: a click puts the draft that is open next to that level (into the campaign)."""
         super().__init__(ed)
         self.choosing = choosing
         self.query = ""
@@ -367,13 +367,15 @@ class Browser(Page):
 
     # --- what a click does ----------------------------------------------------------------
     def pick(self, name: str) -> None:
+        """Open a level; or, when one is to be placed: after this one, with Shift before it."""
         ed = self.ed
+        side = "before" if pygame.key.get_mods() & pygame.KMOD_SHIFT else "after"
         if self.choosing:
             self.close()
-            ed.add_to_campaign(int(name))
+            ed.add_to_campaign(**{side: int(name)})
         elif self.moving is not None:
             if name != str(self.moving):
-                ed.move_level(self.moving, after=int(name))
+                ed.move_level(self.moving, **{side: int(name)})
                 self.data = campaign.load()
                 ed.flash(f"{level_info.level_info(self.moving).name} is now {ed.place_of(str(self.moving))}", ui.OK)
             self.moving = None
@@ -420,7 +422,12 @@ class Browser(Page):
             title = f"Which level does {level_info.level_info(self.moving).name!r} come after?"
         t = u.text(title, (r.x + 24, r.y + 24), u.fonts.big)
         if self.moving is not None or self.choosing:
-            u.text("Esc: leave everything as it is", (t.right + 16, r.y + 34), u.fonts.small, ui.DIM)
+            u.text(
+                "Shift click: before it  ·  Esc: leave everything as it is",
+                (t.right + 16, r.y + 34),
+                u.fonts.small,
+                ui.DIM,
+            )
         x = r.right - 24
         b = pygame.Rect(x - 80, r.y + 20, 80, 34)
         u.button(b, "Close", self.close)

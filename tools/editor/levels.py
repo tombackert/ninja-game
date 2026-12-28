@@ -268,21 +268,21 @@ class Levels:
         saved = [self.save(level) for level in self.levels.values() if level.unsaved]
         return all(saved)
 
-    def add_to_campaign(self, after: int) -> None:
-        """Give a draft the next free id and its place in the campaign, after level `after`."""
+    def add_to_campaign(self, after: int | None = None, before: int | None = None) -> None:
+        """Give a draft the next free id and its place in the campaign, after or before a level."""
         doc = self.doc
-        data, before = campaign.load(), campaign.load()
+        data, was = campaign.load(), campaign.load()
         new = campaign.next_id(data, campaign.map_ids())
         name = doc.name.replace("-", " ").replace("_", " ").title()
         names = {entry["name"] for chapter in data["chapters"] for entry in chapter["levels"]}
         if name in names:
             name = f"{name} {new}"
-        campaign.add(data, new, name, "", after=after, gameplay="")
+        campaign.add(data, new, name, "", after=after, before=before, gameplay="")
         fresh = Document(str(new), doc.copy())
         fresh.map_id = new
         fresh.map.meta_data["map"] = new
         fresh.save()
-        campaign.rearrange(before, data)
+        campaign.rearrange(was, data)
         self.save_words(self.level)
         old = self.levels.pop(doc.name)
         old.doc.forget_recovery()

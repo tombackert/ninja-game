@@ -112,7 +112,7 @@ For a small change you never need it: saving keeps what still holds and plans on
 
 ![The campaign, with the picture of every level](media/editor/levels.jpg)
 
-`Cmd O` opens the campaign. A card copies its level or moves it to another place in the campaign, the levels after it move along. `PgUp` and `PgDn` go to the level before and after, each with its own undo.
+`Cmd O` opens the campaign. A card copies its level or moves it to another place in the campaign: a click puts it after a level, `Shift` click before it, and the levels after it move along. `PgUp` and `PgDn` go to the level before and after, each with its own undo.
 
 `Cmd N` starts a new level in the world you pick. It is a draft with a name until you give it a place in the campaign; then it gets its number, the other levels of the chapter keep their lines of the story, and the Checks tab says what the new one still lacks. "Suggest" sets medal times that fit its planned run. Read [story.md](story.md) before you name it and [vibe.md](vibe.md) before you build it. Drafts are not part of the packed game.
 
