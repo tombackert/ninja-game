@@ -54,6 +54,18 @@ def test_a_playtest_leaves_the_level_and_the_player_as_they_are(monkeypatch):
     assert doc.text() == text
 
 
+def test_the_planned_run_goes_through_the_hall_of_a_boss_who_is_beaten_already():
+    """Awake he shut his gates on it, and it stood in front of them until it was over."""
+    test = Playtest(Document(42), plan=route.load_plan(42))
+    for _again in range(2):
+        for _ in range(100):
+            test.update()
+        test.restart()  # he does not come back with it
+    while not test.over:
+        test.update()
+    assert test.trail.finished and not test.trail.deaths
+
+
 def test_playing_starts_at_the_chosen_tile_again_after_a_fall():
     doc = Document("gap", new_map("gap"))
     test = Playtest(doc, at=(11, 5))

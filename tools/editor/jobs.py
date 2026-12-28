@@ -177,8 +177,7 @@ def _has_plan(level) -> bool:
 
 
 def _reaches_the_flag(level) -> bool:
-    """The plan, played by the game itself. (A boss closes his gates on a run without him:
-    there the way to his hall is what a plan can show.)"""
+    """The plan, played by the game itself."""
     import pygame
 
     from tools.editor.document import Document
@@ -193,7 +192,7 @@ def _reaches_the_flag(level) -> bool:
         test.update()
         if test.trail.deaths:
             return False
-    return test.trail.finished or bool(doc.get("boss"))
+    return test.trail.finished
 
 
 def main(argv: list[str]) -> int:

@@ -17,6 +17,7 @@ import math
 
 import pygame
 
+from scripts.boss import make_boss
 from scripts.constants import TRANSITION_MAX
 from scripts.ground import KINDS
 from scripts.rng_service import RNGService
@@ -84,13 +85,22 @@ class Playtest:
         self.game.frame(GAME)
         self.game.level_card = None  # no level name first
         self.game.transition = 0
-        if plan:  # the planner knows no enemies: the route is shown without them
-            self.game.enemies.clear()
+        self._clear_way()
         self.state = GameState(game=self.game)
         self._loads = self.game.loads
         self._place()
         if self.audio is not None:
             self.state.on_enter(None)
+
+    def _clear_way(self) -> None:
+        """The planner knows no enemies: its route is shown without them, and a boss is beaten already."""
+        if self.plan is None:
+            return
+        g = self.game
+        g.enemies.clear()
+        if g.boss is not None:
+            g.boss_beaten = True
+            g.boss = make_boss(g)
 
     def _place(self) -> None:
         """The ninja at the place to play from, which is also where he comes back to."""
@@ -134,6 +144,7 @@ class Playtest:
             self.trail.deaths.append(where)
         if g.loads != self._loads:  # back after a death, at the start of this test or at a banner
             self._loads = g.loads
+            self._clear_way()
             if not self._came_back():
                 self._place()
             g.player.lives = LIVES
@@ -174,6 +185,7 @@ class Playtest:
         g = self.game
         g.load_level(g.level)
         self._loads = g.loads
+        self._clear_way()
         g.level_card = None
         g.transition = 0
         g.movement = [False, False]

@@ -87,6 +87,8 @@ It is the real game in the editor's window: the same physics, enemies, light and
 
 ![The way of a playtest over the level](media/editor/trail.jpg)
 
+The planned run is shown without enemies, and through the hall of a boss as if he was beaten.
+
 `J` shows how far a jump goes from the ground under the mouse, in green, and with a dash in orange.
 
 ## Checks
