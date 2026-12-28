@@ -112,14 +112,17 @@ class Canvas:
         lines: int = 1,
         taken: list | None = None,
     ) -> pygame.Rect:
-        """Small text on a plate. `taken`: the plates so far; one that would lie on them is left out."""
+        """Small text on a plate, always in sight. `taken`: the plates so far, of what stays at its
+        place in the level; one that would lie on them is left out."""
         font = self.fonts.small
         rows = ui.wrap_text(font, text, width)
         if len(rows) > lines:
             rows = [*rows[: lines - 1], ui.fit_text(self.fonts, rows[lines - 1] + " …", font, width)]
         h = font.get_linesize()
         r = pygame.Rect(pos[0], pos[1], max(font.size(row)[0] for row in rows) + 10, h * len(rows) + 4)
-        if taken is not None:
+        if taken is None:
+            r.clamp_ip(self.surf.get_rect().inflate(-4, -4))
+        else:
             if r.collidelist(taken) >= 0:
                 return r
             taken.append(r)

@@ -149,6 +149,7 @@ class Hit:
     click: Callable[[], Any] | None = None
     tip: str = ""
     wheel: Callable[[int], Any] | None = None  # steps up (+) or down (-)
+    roll: Callable[[int], Any] | None = None  # or, for what scrolls: px up (+) or down (-)
     drag: Callable[[tuple], Any] | None = None  # called with the mouse while the button is held
     cursor: str = ""  # "text": a field to type in
     keeps: bool = False  # what is being typed goes on
@@ -327,11 +328,16 @@ class Ui:
         held, self.held = self.held, None
         return held is not None
 
-    def wheel(self, pos: tuple, steps: int) -> bool:
+    def wheel(self, pos: tuple, steps: int, px: int) -> bool:
+        """The wheel over a control: whole steps of it, or how far that scrolls."""
         for hit in reversed(self.hits):
-            if hit.wheel is not None and hit.rect.collidepoint(pos):
+            if (hit.wheel is None and hit.roll is None) or not hit.rect.collidepoint(pos):
+                continue
+            if hit.roll is not None:
+                hit.roll(px)
+            elif hit.wheel is not None and steps:
                 hit.wheel(steps)
-                return True
+            return True
         return False
 
     def type_key(self, event) -> bool:
@@ -585,7 +591,7 @@ class Ui:
         """A scrolled area `content` px high at offset `at` (kept in range, returned); the
         wheel over it calls `move` with the new offset. Draw between this and `end_scroll`."""
         at = max(0, min(at, content - area.h))
-        self.hits.append(Hit(pygame.Rect(area), None, "", wheel=lambda steps: move(at - steps * 40)))
+        self.hits.append(Hit(pygame.Rect(area), None, "", roll=lambda px: move(at - px)))
         if content > area.h:
             h = max(30, area.h * area.h // content)
             y = area.y + (area.h - h) * at // max(1, content - area.h)
@@ -704,6 +710,20 @@ def icon_element(surf, at, color, w):
         x0, y0 = at(x, y)
         x1, y1 = at(x + 6, y + 6)
         pygame.draw.rect(surf, color, (x0, y0, x1 - x0, y1 - y0), w)
+
+
+@_icon
+def icon_mirror_x(surf, at, color, w):
+    pygame.draw.line(surf, color, at(4, 8), at(12, 8), w)
+    pygame.draw.polygon(surf, color, [at(0, 8), at(5, 4), at(5, 12)])
+    pygame.draw.polygon(surf, color, [at(16, 8), at(11, 4), at(11, 12)])
+
+
+@_icon
+def icon_mirror_y(surf, at, color, w):
+    pygame.draw.line(surf, color, at(8, 4), at(8, 12), w)
+    pygame.draw.polygon(surf, color, [at(8, 0), at(4, 5), at(12, 5)])
+    pygame.draw.polygon(surf, color, [at(8, 16), at(4, 11), at(12, 11)])
 
 
 @_icon

@@ -3,19 +3,22 @@
 Drawn with the limbs, shapes and light of the figures (tools/gen_figures.py), at two
 pixels per game pixel for HD graphics (data/images_hd) and at one (data/images):
 
-    tiles/spikes/0-3.png               spikes pointing up, down, left, right (16x16)
+    tiles/spikes/0-3.png               spearheads pointing up, down, left, right (16x16)
     tiles/crumble/0-1.png              crumbling block, whole and cracked (16x16)
-    tiles/flamejet/0-3.png             flame jet nozzle opening up, down, left, right (16x16)
+    tiles/flamejet/0-3.png             flame jet, a fire lantern open up, down, left, right (16x16)
     tiles/moving_platform/0-2.png      editor icons: horiz, vert, diagonal platform (16x16)
-    tiles/moving_platform_body/0-2.png gameplay caps/middle: left, mid, right (16x10)
+    tiles/moving_platform_body/0-2.png gameplay ends and middle: left, mid, right (16x10)
     tiles/sawblade/0-3.png             editor icons: horiz, vert, static, diagonal saw (16x16)
-    tiles/sawblade_spin/0-3.png        spinning sawblade rotation frames (20x20)
-    tiles/spring/0-3.png               editor icons: up, down, left, right spring (16x16)
+    tiles/sawblade_spin/0-3.png        the sawblade in the game, a big shuriken spinning (20x20)
+    tiles/spring/0-3.png               editor icons: up, down, left, right spring, a drum (16x16)
     tiles/spring_anim/0-11.png         4 facings x 3 states (rest, compressed, extended) (16x16)
     tiles/item_block/0-1.png           item block: full, and opened (16x16)
     tiles/collectables/heart/0.png     the editor's heart (16x16)
 
-Whatever way a hazard faces, the light comes from above and in front.
+One look tells friend from foe: what helps the ninja is light wood, rope and drum skin,
+what hurts is dark steel with a bright edge, or fire. Each is one plain shape with few
+details, so that it reads from afar in every world (docs/vibe.md). Whatever way a hazard
+faces, the light comes from above and in front.
 
 Usage:
     python tools/gen_hazard_art.py [--preview PATH [--low]]
@@ -33,11 +36,15 @@ from PIL import Image
 
 STEEL = rgb("3a4260", "66718f", "98a5bc", "ccd6e4", "ffffff")
 IRON = rgb("14142a", "22243c", "343a5a", "4c5678", "707c9c")
+BLACK = rgb("1a1830", "2a2944", "40425f", "62678a", "949dbd")  # black lacquer and slate
+LACQUER = rgb("5a1a2c", "8c2a30", "bd4236", "dc6444", "f0966a")  # the vermilion of the gates
+SKIN = rgb("a08a78", "d2bea0", "efe2c4", "fdf6e0", "ffffff")  # of a drum
+PLANK = rgb("6e4636", "a06c46", "cf9c62", "ecc58a", "fbe6b8")
+ROPE = rgb("7a6048", "a88c60", "d2b87e", "ecd8a4", "fff2cc")
 CLAY = rgb("4a2a26", "744234", "9c5e44", "c07e58", "e0a67a")
 MORTAR = rgb("2e1a20", "3c2228")
 EMBER = rgb("7a2418", "d0481e", "ff8a2c", "ffd060", "fff6cc")
 CYAN = rgb("145078", "1f8cb8", "4cd4ee", "b4f8ff")
-CRIMSON = rgb("5c1428", "98203a", "d83e48", "ff7a64")
 WOOD = rgb("3c241e", "5e3a2a", "845438", "a8744c", "c8986a")
 
 TURNS = (0.0, math.pi, -math.pi / 2, math.pi / 2)  # facing up, down, left, right
@@ -81,20 +88,15 @@ def disc(c: Canvas, x: float, y: float, r: float, ramp, contact=0.4) -> None:
 
 
 def spikes(c: Canvas) -> None:
-    """Four forged spikes on an iron bar, a short one between each two."""
-    for x in (8, 16, 24):
-        c.shape([(x - 2.6, 28), (x - 0.5, 18.5), (x - 0.5, 28)], STEEL, 0.5)
-        c.shape([(x - 0.5, 28), (x - 0.5, 18.5), (x + 1.8, 28)], STEEL, 0.2)
-    lx = c.light[0]
-    for k, x in enumerate((3.5, 11.5, 19.5, 27.5)):
-        tip = (x, 13.0 + (k % 2))
-        c.shape([(x - 3.6, 28), tip, (x, 28)], STEEL, 0.66 - 0.24 * lx, (0, -0.012), 0.45)
-        far = tip if c.scale == 1 else (x, tip[1] + 6)  # one pixel wide at the point
-        c.shape([(x, 28), far, (x + 3.6, 28)], STEEL, 0.42 + 0.24 * lx, (0, -0.012))
-        c.shape([(x - 0.8, 24), tip, (x + 0.6, 22)], STEEL[3:], 0.9)
-    bevel(c, 0, 27, 32, 32, IRON, 0.55, 1.5)
-    for x in (7, 15, 23, 31):
-        disc(c, x, 29.5, 1.0, STEEL[1:4], 0.4)
+    """Three broad spearheads in a bar of black lacquer, one half of each in the light."""
+    left, right = (0.45, 0.9) if c.light[0] > 0 else (0.9, 0.45)
+    for x in (5.0, 15.5, 26.0):
+        tip, wide, neck = (x, 11.5), 23.0, 28.0
+        c.shape([(x - 2.2, neck), (x - 4.6, wide), tip, (x, neck)], STEEL, left, contact=0.45)
+        c.shape([(x, neck), tip, (x + 4.6, wide), (x + 2.2, neck)], STEEL, right)
+        if c.scale < 1:  # the point is thinner than a pixel
+            c.put(box(c, x - 1.01, 12, x + 0.99, 18), np.full(c.x.shape, right), STEEL)
+    c.put(box(c, 0, 27, 32, 32), 0.75 - (c.y - 27) * 0.12, BLACK)
 
 
 # --- crumbling block -------------------------------------------------------------
@@ -134,19 +136,14 @@ def crumble(cracked: bool) -> Draw:
 
 
 def flamejet(c: Canvas) -> None:
-    """An iron-bound block with a brass nozzle, embers glowing in its throat."""
-    bevel(c, 0, 0, 32, 32, IRON, 0.5, 2.5, extra=0.05 * grain(c, 5, 2) if c.scale == 1 else 0.0)
-    bevel(c, 4, 12, 28, 28, IRON, 0.36, 1.5)
-    for y in (16, 20, 24):  # louvres, warm behind
-        c.put(box(c, 7, y - 1, 25, y + 1), 0.15 + 0.35 * (1 - np.abs(c.x - 15.5) / 9), EMBER[:3])
-        c.put(box(c, 7, y + 1, 25, y + 2), np.full(c.x.shape, 0.75), IRON)
-    for x, y in ((3.5, 28), (27.5, 28), (3.5, 10), (27.5, 10)):
-        disc(c, x, y, 1.3, STEEL[:4], 0.4)
-    bevel(c, 7, 0, 25, 9, GOLD, 0.5, 2.0, contact=0.5)
-    c.put(box(c, 7, 6, 25, 7), np.full(c.x.shape, 0.1), GOLD)
-    c.put(box(c, 11, 0, 21, 6), np.full(c.x.shape, 0.0), IRON[:1])
-    glow = 1 - np.hypot((c.x - 15.5) / 5.5, (c.y + 0.5) / 5.5)
-    c.put(box(c, 11, 0, 21, 6) & (glow > 0.12), glow * 1.05, EMBER)
+    """A lantern of black lacquer, open where the flame comes out, with the fire behind its paper."""
+    bevel(c, 0, 0, 32, 32, BLACK, 0.45, 2.0)
+    c.put(box(c, 5, 9, 27, 28), np.full(c.x.shape, 0.0), BLACK)
+    fire = np.hypot((c.x - 15.5) / 10, (c.y - 18.0) / 13)  # brightest in the middle
+    c.put(box(c, 6, 10, 26, 27), np.where(fire < 0.75, 0.75, 0.5), EMBER)
+    c.put(box(c, 12, 10, 13, 27) | box(c, 19, 10, 20, 27), np.full(c.x.shape, 0.0), BLACK)
+    c.put(box(c, 5, 0, 27, 6), np.full(c.x.shape, 0.0), BLACK)
+    c.put(box(c, 7, 0, 25, 5), np.where(c.y < 2, 0.75, np.where(c.y < 4, 0.5, 0.25)), EMBER)
 
 
 # --- moving platform -----------------------------------------------------------------
@@ -154,26 +151,16 @@ def flamejet(c: Canvas) -> None:
 
 def platform(part: str) -> Draw:
     def draw(c: Canvas) -> None:
-        """A brass deck on a riveted steel frame, floating on a strip of light."""
-        x0, x1 = (1.0 if part == "left" else -4), (31.0 if part == "right" else 36)
-        # rounded ends
-        end = np.zeros(c.x.shape)
-        if part == "left":
-            end = np.clip(4 - c.x, 0, 4)
-        if part == "right":
-            end = np.clip(c.x - 27, 0, 4)
-        inside = (c.x >= x0) & (c.x < x1)
-        deck = inside & (c.y >= np.floor(end * end / 8)) & (c.y < 7)
-        c.put(deck, 0.95 - c.y * 0.13, GOLD)
-        c.put(deck & (np.mod(c.x + c.y, 8) < 2) & (c.y >= 2) & (c.y < 5), 0.62 - c.y * 0.1, GOLD)
-        frame = inside & (c.y >= 7) & (c.y < 16 - np.floor(end * end / 5))
-        c.put(frame, 0.72 - (c.y - 7) * 0.075, IRON)
-        c.put(frame & (c.y < 8), np.full(c.x.shape, 0.0), IRON)
-        for x in (4.5, 15.5, 26.5):
-            disc(c, x, 11.0, 1.4, STEEL[1:], 0.4)
-        lamp = (c.x >= (6 if part == "left" else -4)) & (c.x < (26 if part == "right" else 36))
-        c.put(lamp & (c.y >= 15) & (c.y < 17), np.full(c.x.shape, 0.9), CYAN)
-        c.put(lamp & (c.y >= 17) & (c.y < 19), np.full(c.x.shape, 0.55), CYAN)
+        """A plank of light wood, tied with rope onto a beam of black lacquer."""
+        x0, x1 = (0.0 if part == "left" else -4), (32.0 if part == "right" else 36)
+        inset = 4.0
+        b0, b1 = (x0 + inset if part == "left" else -4), (x1 - inset if part == "right" else 36)
+        c.put(box(c, b0, 8, b1, 18), 0.72 - (c.y - 8) * 0.07, BLACK)
+        end = np.where(part == "left", c.x < 1, False) | np.where(part == "right", c.x >= 31, False)
+        plank = box(c, x0, 0, x1, 8) & ~(end & ((c.y < 1) | (c.y >= 7)))
+        c.put(plank, np.where(c.y < 2, 0.95, np.where(c.y < 6, 0.62, 0.3)), PLANK, contact=0.4)
+        for x in {"left": (10,), "right": (18,)}.get(part, ()):
+            c.put(box(c, x, 0, x + 4, 19), 0.9 - c.y * 0.035, ROPE, contact=0.5)
 
     return draw
 
@@ -196,28 +183,23 @@ def platform_icon(mode: int) -> Draw:
 
 def saw(turn: float, size: float = 40.0) -> Draw:
     def draw(c: Canvas) -> None:
-        """A hooked steel blade with four slots and a brass hub."""
+        """A shuriken as big as the ninja: eight points of dark steel, ground bright at their edges."""
         mid, k = (size - 1) / 2, size / 40
-        dx, dy = (c.x - mid) / k, (c.y - mid) / k
-        r, a = np.hypot(dx, dy), np.arctan2(dy, dx) - turn
-        lean = (dx * 0.42 + dy * -0.91) / np.maximum(r, 0.1)  # how much a rim faces the light
-        phase = np.mod(a * 8 / math.tau, 1.0)
-        tooth = 14.2 + 5.2 * (1 - phase) ** 0.7
-        blade = r <= tooth
-        c.put(blade, 0.5 + 0.2 * lean + np.where(r > tooth - 1.3, 0.24, 0) - np.where(phase > 0.86, 0.3, 0), STEEL)
-        # brushed steel: light lies on it in two opposite fans that do not turn
-        fan = np.cos(2 * (np.arctan2(dy, dx) + 0.9))
-        c.put(r <= 13.4, 0.5 + 0.24 * fan + 0.03 * np.sin(r * 4), STEEL)
-        c.put((r <= 14.2) & (r > 13.2), 0.3 - 0.2 * lean, STEEL)
-        for n in range(4):
-            b = n * math.pi / 2 + turn + 0.4
-            at = [(mid + k * q * math.cos(b + s), mid + k * q * math.sin(b + s)) for q, s in ((11.2, 0.0), (8.6, 0.28))]
-            c.limb(at, [1.3 * k, 1.0 * k], IRON[:2], contact=0)
-        disc(c, mid, mid, 5.6 * k, IRON, 0.4)
-        disc(c, mid, mid, 4.2 * k, GOLD, 0)
-        b = turn * 2 + 0.6
-        disc(c, mid + 2.1 * k * math.cos(b), mid + 2.1 * k * math.sin(b), 0.9 * k, GOLD[:1], 0)
-        disc(c, mid - 2.1 * k * math.cos(b), mid - 2.1 * k * math.sin(b), 0.9 * k, GOLD[:1], 0)
+        lx, ly = c.light
+
+        def points(reach: float, notch: float, ramp, flat: float, relief: float) -> None:
+            for n in range(8):
+                a = turn + n * math.pi / 4
+                tip = (mid + reach * k * math.cos(a), mid + reach * k * math.sin(a))
+                for side in (-1, 1):
+                    b, face = a + side * math.pi / 8, a + side * math.pi / 2
+                    dip = (mid + notch * k * math.cos(b), mid + notch * k * math.sin(b))
+                    c.shape([(mid, mid), tip, dip], ramp, flat + relief * (math.cos(face) * lx + math.sin(face) * ly))
+
+        points(19.6, 12.6, STEEL, 0.68, 0.24)
+        points(14.2, 10.0, BLACK, 0.6, 0.14)
+        disc(c, mid, mid, 5.2 * k, LACQUER, 0)
+        disc(c, mid, mid, 2.6 * k, BLACK[:1], 0)
 
     return draw
 
@@ -237,26 +219,20 @@ def saw_icon(mode: int) -> Draw:
 
 def spring(state: int) -> Draw:
     def draw(c: Canvas) -> None:
-        """A coil on a bolted foot under a red cushion with a brass rim."""
-        top = {0: 14.0, 1: 20.0, 2: 4.0}[state]
-        low, high = 26.0, top + 7.0
-        turns = 3
-        for back in (True, False):
-            for n in range(turns):
-                y0 = low + (high - low) * n / turns
-                y1 = low + (high - low) * (n + 1) / turns
-                mid = (y0 + y1) / 2
-                if back:
-                    c.limb([(23.0, mid), (8.0, y1)], [1.1, 1.1], STEEL[:3], contact=0.2)
-                else:
-                    c.limb([(8.0, y0), (23.0, mid)], [1.6, 1.6], STEEL[1:], contact=0.45)
-        bevel(c, 2, 26, 30, 32, IRON, 0.5, 1.5, contact=0.5)
-        for x in (6.0, 25.0):
-            disc(c, x, 29.0, 1.2, STEEL[1:], 0.4)
-        c.limb([(6.0, top + 4.4), (25.0, top + 4.4)], [3.0, 3.0], CRIMSON, contact=0.5)
-        c.limb([(4.6, top + 2.2), (26.4, top + 2.2)], [2.3, 2.3], GOLD, contact=0.35)
-        for x in (12.0, 15.5, 19.0):  # an arrow the way it throws
-            c.limb([(x, top + 2.9 - 0.9 * (x == 15.5)), (15.5, top + 1.6)], [0.6, 0.6], GOLD[:1], contact=0)
+        """A war drum: its skin gives way under a step and throws back."""
+        top, half = {0: (15.0, 13.5), 1: (20.0, 14.5), 2: (8.0, 12.0)}[state]
+        mid, low = 15.5, 32.0
+        h = low - top
+        across = (c.x - mid) / half
+        belly = 1 + 0.12 * np.sin(np.clip((c.y - top) / h, 0, 1) * math.pi)
+        barrel = (np.abs(across) <= belly) & (c.y >= top + 2) & (c.y < low)
+        c.put(barrel, 0.62 - 0.42 * np.abs(across + 0.25) ** 1.6, LACQUER)
+        dome = {0: 1.0, 1: -2.0, 2: 4.0}[state] * (1 - across**2)
+        skin = (np.abs(across) <= 1.04) & (c.y >= top - dome) & (c.y < top + 5)
+        c.put(skin, 0.9 - (c.y - top + dome) * 0.09, SKIN, contact=0.5)
+        for n in range(5):
+            disc(c, mid + (n - 2) * half * 0.42, top + 6.5, 1.1, BLACK[:3], 0)
+        c.put(barrel & (c.y >= low - 3), np.full(c.x.shape, 0.4), BLACK)
 
     return draw
 

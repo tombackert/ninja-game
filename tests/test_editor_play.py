@@ -50,6 +50,23 @@ def test_the_sky_stays_the_same_where_the_picture_is_put_together_from_pieces(le
     assert sum(abs(a - b) for a, b in zip(*small, strict=True)) / len(small[0]) < 12
 
 
+def test_what_a_picture_shows_of_the_ground_is_kept_for_the_next(monkeypatch):
+    """Zoomed out more pieces of it are in sight than were kept: all were built for every picture."""
+    look = GameLook(Document(41))
+    look.sync()
+    tilemap = look.game.tilemap
+    surf = pygame.Surface((1800, 1100))
+    x, y = look.doc.start
+    built = []
+    build = tilemap._build_render_chunk
+    monkeypatch.setattr(tilemap, "_build_render_chunk", lambda *a: built.append(a[:2]) or build(*a))
+    tilemap.render(surf, (x * 16 - 300, y * 16 - 600))
+    assert len(built) > 100
+    built.clear()
+    tilemap.render(surf, (x * 16 - 290, y * 16 - 600))
+    assert len(built) < 5
+
+
 def test_the_background_is_never_stretched():
     look = GameLook(Document(41))
     look.sync()
@@ -141,6 +158,46 @@ def test_nobody_is_dropped_where_there_is_nothing_under_him():
     assert not test.trail.deaths and test.game.player.collisions["down"]
 
 
+class _MacSurface(pygame.Surface):
+    """A plain surface has the format of the window, and on a Mac that has an alpha channel."""
+
+    def __init__(self, size, flags=0, *form, **named):
+        if not (flags or form or named):
+            form = (32, (0xFF0000, 0xFF00, 0xFF, 0xFF000000))
+        super().__init__(size, flags, *form, **named)
+
+
+@pytest.mark.parametrize("level", [3, 9])
+def test_a_playtest_shows_the_same_picture_on_a_mac(level, monkeypatch):
+    """A level with its own light was black there, or the last picture of another level, and at a
+    game over the flash stayed over everything."""
+    from scripts import renderer
+
+    test = Playtest(Document(level))
+    test.update()
+
+    def picture(kind):
+        with monkeypatch.context() as m:
+            m.setattr(pygame, "Surface", kind)
+            m.setattr(renderer, "_FRAMES", {})
+            test.state._renderer = renderer.Renderer(show_perf=False)
+            surf = plain((640, 360))
+            surf.fill((255, 0, 255))
+            test.draw(surf)
+        return pygame.image.tobytes(pygame.transform.smoothscale(surf, (64, 36)), "RGB")
+
+    plain = pygame.Surface
+    for over in (False, True):
+        if over:
+            test.game.player.lives, test.game.dead = 0, 1
+            for _ in range(12):
+                test.update()
+            assert test.game.outro is not None and test.game.outro.gray() > 0
+        ours, theirs = picture(plain), picture(_MacSurface)
+        apart = sum(abs(a - b) for a, b in zip(ours, theirs, strict=True)) / len(ours)
+        assert max(ours) > 100 and apart < 1  # (a drop or a leaf may have moved on)
+
+
 def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border():
     test = Playtest(Document(41))
     test.game.movement = [False, True]
@@ -156,6 +213,20 @@ def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border()
         assert w >= own[0] and h >= own[1] and min(w / own[0], h / own[1]) == 1
         assert abs(area.w / w - area.h / h) < 0.02 * area.w / w
         assert surf.get_at((3, 3))[:3] != (255, 0, 255)
+
+
+def test_a_preview_picture_shows_no_words_of_before(tmp_path, monkeypatch):
+    """Every +1 since the start of the run hung in it."""
+    from tools import thumbnails
+
+    monkeypatch.setattr(thumbnails, "OUT_DIR", str(tmp_path))
+    monkeypatch.setattr(thumbnails.os.path, "relpath", lambda path, *_: path)
+    studio = thumbnails.tr.Studio()
+    shown = []
+    render = studio.renderer.render
+    monkeypatch.setattr(studio.renderer, "render", lambda g, s: shown.append(len(g.popups.items)) or render(g, s))
+    thumbnails.render_level(studio, 41)
+    assert (tmp_path / "41.png").exists() and shown and not any(shown)
 
 
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):

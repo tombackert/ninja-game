@@ -215,7 +215,9 @@ class NewLevel(Page):
             self.make()
 
     def typed(self, event) -> None:
-        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+        if event.key == pygame.K_ESCAPE:
+            self.close()
+        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.make()
 
     def problem(self) -> str:
