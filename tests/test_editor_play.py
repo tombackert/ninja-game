@@ -141,6 +141,46 @@ def test_nobody_is_dropped_where_there_is_nothing_under_him():
     assert not test.trail.deaths and test.game.player.collisions["down"]
 
 
+class _MacSurface(pygame.Surface):
+    """A plain surface has the format of the window, and on a Mac that has an alpha channel."""
+
+    def __init__(self, size, flags=0, *form, **named):
+        if not (flags or form or named):
+            form = (32, (0xFF0000, 0xFF00, 0xFF, 0xFF000000))
+        super().__init__(size, flags, *form, **named)
+
+
+@pytest.mark.parametrize("level", [3, 9])
+def test_a_playtest_shows_the_same_picture_on_a_mac(level, monkeypatch):
+    """A level with its own light was black there, or the last picture of another level, and at a
+    game over the flash stayed over everything."""
+    from scripts import renderer
+
+    test = Playtest(Document(level))
+    test.update()
+
+    def picture(kind):
+        with monkeypatch.context() as m:
+            m.setattr(pygame, "Surface", kind)
+            m.setattr(renderer, "_FRAMES", {})
+            test.state._renderer = renderer.Renderer(show_perf=False)
+            surf = plain((640, 360))
+            surf.fill((255, 0, 255))
+            test.draw(surf)
+        return pygame.image.tobytes(pygame.transform.smoothscale(surf, (64, 36)), "RGB")
+
+    plain = pygame.Surface
+    for over in (False, True):
+        if over:
+            test.game.player.lives, test.game.dead = 0, 1
+            for _ in range(12):
+                test.update()
+            assert test.game.outro is not None and test.game.outro.gray() > 0
+        ours, theirs = picture(plain), picture(_MacSurface)
+        apart = sum(abs(a - b) for a, b in zip(ours, theirs, strict=True)) / len(ours)
+        assert max(ours) > 100 and apart < 1  # (a drop or a leaf may have moved on)
+
+
 def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border():
     test = Playtest(Document(41))
     test.game.movement = [False, True]
