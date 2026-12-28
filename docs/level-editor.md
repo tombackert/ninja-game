@@ -35,6 +35,8 @@ The way through a small change, from start to end:
 | `Shift` `Q` | Hint | Drag a frame and type what the player reads there, or click a hint to change it |
 | `E` | Elements | Ready parts, made to measure |
 
+`Shift` `F` fills the whole screen and comes back to the window. `Shift` `H` shows nothing but the level: the bars come when the mouse goes to the upper or lower edge, `Esc` brings everything back.
+
 The right mouse button always takes away, with every tool. The wheel zooms at the mouse, `Space` and drag moves the view, and so do `W` `A` `S` `D`. Edges and corners of the ground fit by themselves; a tile whose look was picked by hand keeps it.
 
 `G` switches the grid off for coins, hearts and enemies, which can stand between the tiles. `[` and `]` change the size of the brush, `X` and `Y` mirror what is selected or about to be placed.
@@ -81,9 +83,10 @@ A test with `Return` shows hints that are not saved yet, too. The words are kept
 | `F5` | Again from the same place |
 | `F6` / `F7` | Slow motion / nothing hurts |
 | `F9` | Sound on or off |
+| `F11` | Full screen |
 | `Esc` | Back to drawing |
 
-It is the real game in the editor's window: the same physics, enemies, light and music. Nothing of it reaches your coins, best times or replays. It is as loud as you set the game in its options; where the game was never turned up, the editor picks a volume.
+It is the real game in the whole of the editor's window: the same physics, enemies, light and music. The bar with these keys goes away while the mouse rests. A window of another shape than the game's shows a little more of the level. Nothing of it reaches your coins, best times or replays. It is as loud as you set the game in its options; where the game was never turned up, the editor picks a volume.
 
 ![The way of a playtest over the level](media/editor/trail.jpg)
 

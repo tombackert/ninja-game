@@ -23,12 +23,12 @@ from scripts.ground import KINDS
 from scripts.rng_service import RNGService
 from scripts.states.game import GameState
 from tools.editor.document import Document
-from tools.editor.look import StudioGame
+from tools.editor.look import GAME, StudioGame
 
 TS = 16
 LIVES = 3
 UNHURT = 2  # Player.invulnerable set every frame: hits pass, and the ninja does not blink
-GAME = (640, 360)  # what the game shows of a level
+MORE = 1.2  # so much more of the level shows at most in a window of another shape than the game's
 TRAIL_EVERY = 2  # ticks per point of the trail
 FREE_ABOVE = 12  # tiles looked up from the mouse for a place to stand
 
@@ -196,12 +196,16 @@ class Playtest:
         self.trail.ways.append([])
 
     def draw(self, surf: pygame.Surface) -> pygame.Rect:
-        """The game's picture, as large as fits into `surf`; where it is."""
+        """The game's picture, as large as fits into `surf`; where it is. Where the window has
+        another shape it is not framed in black, but shows more of the level at those sides."""
         w, h = surf.get_size()
         k = min(w / GAME[0], h / GAME[1])
-        area = pygame.Rect(0, 0, int(GAME[0] * k), int(GAME[1] * k))
+        shown = [min(round(side / k), int(own * MORE)) for side, own in zip((w, h), GAME, strict=True)]
+        area = pygame.Rect(0, 0, min(w, round(shown[0] * k)), min(h, round(shown[1] * k)))
         area.center = (w // 2, h // 2)
-        surf.fill((8, 9, 12))
+        if area.size != (w, h):
+            surf.fill((8, 9, 12))
+        self.game.frame(tuple(shown))
         self.state.render(surf.subsurface(area))
         return area
 

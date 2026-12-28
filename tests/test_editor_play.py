@@ -141,6 +141,23 @@ def test_nobody_is_dropped_where_there_is_nothing_under_him():
     assert not test.trail.deaths and test.game.player.collisions["down"]
 
 
+def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border():
+    test = Playtest(Document(41))
+    test.game.movement = [False, True]
+    test.update()
+    own = None
+    for size, border in (((1280, 720), False), ((1440, 900), False), ((1100, 620), False), ((800, 800), True)):
+        surf = pygame.Surface(size)
+        surf.fill((255, 0, 255))
+        area = test.draw(surf)
+        own = own or (test.game.view_w, test.game.view_h)
+        assert (area.size != size) == border and area.center == (size[0] // 2, size[1] // 2)
+        w, h = test.game.view_w, test.game.view_h  # as near as the player has the camera, nothing stretched
+        assert w >= own[0] and h >= own[1] and min(w / own[0], h / own[1]) == 1
+        assert abs(area.w / w - area.h / h) < 0.02 * area.w / w
+        assert surf.get_at((3, 3))[:3] != (255, 0, 255)
+
+
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):
     from tools import campaign, thumbnails
 

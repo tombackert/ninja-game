@@ -37,6 +37,7 @@ PIECE_SECONDS = 0.02  # per frame, for drawing pieces
 ROCK = (38, 40, 52)  # what stands for the ground of a piece until it is drawn
 SCALED_BUDGET = 40_000_000  # pixels of scaled pieces kept
 REST = 1.2  # a slow picture is drawn again after this times what it cost
+GAME = (640, 360)  # what the game shows of a level
 
 
 class StudioGame(Game):
@@ -76,6 +77,13 @@ class StudioGame(Game):
         if (self.BASE_W, self.BASE_H) != size:
             self.BASE_W, self.BASE_H = size
         self.sync_camera_zoom()
+
+    def _target_view_size(self) -> tuple[int, int]:
+        """(In a frame of another shape the player's camera is as near as in his own.)"""
+        w, h = super()._target_view_size()
+        if (w, h) == (self.BASE_W, self.BASE_H):
+            return w, h
+        return round(w * self.BASE_W / GAME[0]), round(h * self.BASE_H / GAME[1])
 
     def work_light(self) -> None:
         """Every place as bright as day: a dark world's light would follow the ninja."""
@@ -340,4 +348,4 @@ class _Area:
         return ((x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
 
 
-__all__ = ["GameLook", "LIVE_ZOOM", "StudioGame"]
+__all__ = ["GAME", "GameLook", "LIVE_ZOOM", "StudioGame"]

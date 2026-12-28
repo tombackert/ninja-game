@@ -339,11 +339,72 @@ def test_the_window_can_be_resized_and_the_panels_hidden(ed):
     ed.draw()
     _key(ed, pygame.K_h)  # the right panel hides, the level gets its room
     assert ed.layout()["view"].right == 1100
-    _key(ed, pygame.K_h, SHIFT)  # and only the level
-    assert ed.layout()["view"].w == 1100
+    assert _key(ed, pygame.K_h) and ed.prefs["panel"]
+
+
+def test_only_the_level_shows_and_the_bars_come_at_the_edges(ed, monkeypatch):
+    _hover(ed, (700, 400))
+    middle = ed.world_at(ed.layout()["view"].center)
+    _key(ed, pygame.K_h, SHIFT)
+    assert ed.layout()["view"] == ed.screen.get_rect()
+    assert ed.world_at(ed.layout()["view"].center) == pytest.approx(middle, abs=1)
+    before = pygame.image.tobytes(ed.screen, "RGB")
     ed.draw()
-    assert _key(ed, pygame.K_ESCAPE)
-    assert ed.layout()["view"].x > 0
+    assert pygame.image.tobytes(ed.screen, "RGB") != before
+    assert not [h for h in ed.ui.hits if h.rect.colliderect(ed.screen.get_rect())]  # no button left
+    for y, bar, tip in ((1, "top", "Play the level"), (859, "status", "Click: default zoom")):
+        _hover(ed, (700, y))
+        ed.update(1 / 60)
+        assert ed.peek == bar and ed.screen.get_rect().contains(_button(ed, tip).rect)
+        assert not ed.over_view  # a click on the bar draws nothing
+        _hover(ed, (700, 400))
+        ed.update(1 / 60)
+        assert not ed.peek and ed.over_view
+    _hover(ed, (700, 1))
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: False)  # it has left the window there
+    ed.update(1 / 60)
+    assert not ed.peek
+    _key(ed, pygame.K_k)  # a panel that is asked for shows
+    assert not ed.wide and ed.panel_tab == "checks" and ed.layout()["right"].w
+    _key(ed, pygame.K_h, SHIFT)
+    assert _key(ed, pygame.K_ESCAPE) and not ed.wide
+
+
+@pytest.mark.parametrize("key, mod", [(pygame.K_f, SHIFT), (pygame.K_F11, 0)])
+def test_the_editor_fills_the_whole_screen_and_comes_back(ed, key, mod):
+    for full in (True, False):
+        _key(ed, key, mod)
+        assert pygame.display.is_fullscreen() == full
+        for event in pygame.event.get():
+            ed.handle_event(event)
+        assert ed.screen.get_size() == pygame.display.get_surface().get_size()
+        ed.draw()
+
+
+def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
+    _hover(ed, _button(ed, "Play the level").rect.center)
+    _click(ed, ed.mouse)
+
+    def buttons():
+        ed.update(1 / 60)
+        ed.draw()
+        return [h for h in ed.ui.hits if h.rect.bottom > 0]
+
+    assert ed.play is not None and buttons()  # what can be done, at first
+    now[0] += app.BAR_SECONDS + 0.1
+    assert not buttons() and not pygame.mouse.get_visible()  # though the mouse is where the bar was
+    _hover(ed, (600, 500))
+    assert buttons() and pygame.mouse.get_visible()
+    now[0] += app.BAR_SECONDS + 0.1
+    assert not buttons()
+    _key(ed, pygame.K_F6)
+    assert ed.play.slow and buttons()  # it shows what the key did
+    now[0] += app.BAR_SECONDS + 0.1
+    ed.draw()
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.play is None and pygame.mouse.get_visible()
 
 
 def test_nothing_shows_black_in_a_window_with_an_alpha_channel(ed, monkeypatch):

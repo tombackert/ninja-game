@@ -27,7 +27,12 @@ class Actions:
     # --- what is under the mouse ------------------------------------------------------------
     @property
     def over_view(self) -> bool:
-        return self.page is None and self.play is None and self.layout()["view"].collidepoint(self.mouse)
+        if self.page is not None or self.play is not None:
+            return False
+        lay = self.layout()
+        return lay["view"].collidepoint(self.mouse) and not any(
+            lay[k].collidepoint(self.mouse) for k in ("top", "status")
+        )
 
     def mover_at(self, world: tuple) -> dict | None:
         """The platform or saw whose start covers world px `world` (a platform's whole width)."""

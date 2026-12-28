@@ -62,7 +62,7 @@ class Words:
         """Select a mark and type its words."""
         self.use_tool("select")
         self.choose(Selection(marks={(kind, i)}))
-        self.prefs["panel"], self.wide = True, False
+        self.show_panel()
         self.ui.focus(
             ui.TextField(
                 f"{kind} {i} words",
