@@ -14,8 +14,10 @@ Zooms are multiples of 1/16: a tile is a whole number of screen pixels.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable, Sequence
 
 import pygame
@@ -614,25 +616,24 @@ class Ui:
             self.text(row, (r.x + 8, r.y + 5 + i * h), self.fonts.small)
 
 
-def wrap_spans(font, text: str, w: int) -> list:
+@lru_cache(maxsize=2000)
+def wrap_spans(font, text: str, w: int) -> tuple:
     """(start, end) of each line of `text` broken to `w` px at its spaces and line breaks."""
     out = []
     start = 0
     for part in text.split("\n"):
-        a = start
-        while True:
-            line = text[a : start + len(part)]
-            if font.size(line)[0] <= w:
-                out.append((a, start + len(part)))
-                break
-            n = len(line)
-            while n > 1 and font.size(line[:n])[0] > w:
-                cut = line.rfind(" ", 0, n)
-                n = cut if cut > 0 else n - 1
+        a, end = start, start + len(part)
+        while font.size(text[a:end])[0] > w:
+            line = text[a:end]
+            fits = bisect_right(range(1, len(line)), w, key=lambda n: font.size(line[:n])[0])
+            n = max(1, fits)
+            if line[n : n + 1] != " " and (cut := line.rfind(" ", 0, n)) > 0:
+                n = cut
             out.append((a, a + n))
             a += n + (1 if line[n : n + 1] == " " else 0)
-        start += len(part) + 1
-    return out
+        out.append((a, end))
+        start = end + 1
+    return tuple(out)
 
 
 def wrap_text(font, text: str, w: int) -> list[str]:

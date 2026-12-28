@@ -479,8 +479,10 @@ class Actions:
         return out
 
     def level_facts(self) -> str:
-        """Size and content of the level in words."""
+        """Size and content of the level in words, counted once for each state of it."""
         doc = self.doc
+        if self.level.facts[0] == doc.version:
+            return self.level.facts[1]
         b = ui.map_bounds(doc.map)
         counts: dict = {}
         for tile in [*doc.tiles.values(), *doc.offgrid]:
@@ -491,7 +493,8 @@ class Actions:
         rows = [f"{n} {name}{'s' if n != 1 else ''}" for name, n in sorted(counts.items(), key=lambda kv: -kv[1])]
         if doc.water:
             rows.append(f"{len(doc.water)} tiles of water")
-        return ", ".join([size, *rows]) + "."
+        self.level.facts = (doc.version, ", ".join([size, *rows]) + ".")
+        return self.level.facts[1]
 
     # --- checks, plans, "ready" ---------------------------------------------------------------------------
     def take_back(self) -> None:

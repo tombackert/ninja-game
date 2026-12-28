@@ -1206,6 +1206,19 @@ def test_the_checks_find_what_is_wrong_and_a_reason_allows_it(ed):
     assert ed.doc.get("waivers")
 
 
+def test_text_is_broken_at_its_spaces_to_the_width_of_its_place(ed):
+    font = ed.fonts.small
+    text = "The tutorial: run, jump and a wall slide, each with its keys\n\nAnaverylongwordwithoutanyspaceatall ok"
+    for w in (40, 90, 300):
+        rows = ui.wrap_text(font, text, w)
+        assert all(font.size(row)[0] <= w for row in rows)
+        assert "".join(rows).replace(" ", "") == text.replace(" ", "").replace("\n", "")
+        for row, following in zip(rows, rows[1:]):  # nothing more would have fitted
+            word = following.split(" ")[0]
+            assert not row or not word or row.endswith("keys") or font.size(f"{row} {word}")[0] > w or " " not in row
+    assert ui.wrap_text(font, "", 90) == [""]
+
+
 def test_every_command_has_its_own_key_and_the_palette_finds_it(ed):
     keys = [k for c in ed.commands for k in c.keys]
     assert len(keys) == len(set(keys))
@@ -1240,6 +1253,20 @@ def test_every_panel_draws_for_every_level(home):
         assert not ed.level.look.error, name
         assert not ed.doc.unsaved
         del ed.levels[name]
+
+
+def test_the_largest_level_is_drawn_without_measuring_its_texts_again(home, monkeypatch):
+    """The panel measured the story of the level again in every frame: 6 frames a second."""
+    size = {i: os.path.getsize(f"data/maps/{i}.json") for i in campaign.order(campaign.load())}
+    e = open_editor(max(size, key=size.get))
+    e.panel_tab = "level"
+    e.draw()
+    wraps = ui.wrap_spans.cache_info().misses
+    facts = []
+    monkeypatch.setattr(ui, "map_bounds", lambda tilemap: facts.append(1))
+    e.level_facts()
+    e.draw()
+    assert ui.wrap_spans.cache_info().misses == wraps and not facts
 
 
 def test_the_editor_runs_and_remembers_its_state(home, monkeypatch):

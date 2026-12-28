@@ -60,6 +60,7 @@ class OpenLevel:
         self.zoom_f = self.zoom
         self.banner: Banner | None = None
         self.hot = None  # the finding a click brought into view
+        self.facts = (-1, "")  # (version, what is in the level)
         doc.listeners.append(self._changed)
         self.fill_side()
 
