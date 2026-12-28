@@ -24,12 +24,12 @@ and headless RL stay bit-for-bit deterministic without extra snapshot state:
   "linear"). Carries standing players and enemies by exact per-tick delta
   while resolving against static solid tiles (no wall clipping or crushing).
 - **Patrolling sawblades** (`sawblade`, variant: 0 horizontal, 1 vertical,
-  2 stationary, 3 diagonal): deterministic spinning circular blade patrolling
+  2 stationary, 3 diagonal): deterministic spinning shuriken patrolling
   `(dx, dy)` tiles with `period`, `phase`, `motion`. Hurts players on touch
   (fair inset circular hitbox) and shreds enemies.
 - **Spring pads** (`spring`, variant = facing: 0 up, 1 down, 2 left, 3 right):
   non-solid kinetic launch pad that boosts players (and enemies) along its
-  facing with coil bounce animation, SFX, and burst sparks.
+  facing with a bounce of its drum skin, SFX, and burst sparks.
 """
 
 from __future__ import annotations
@@ -93,18 +93,19 @@ FLAME_INNER = (252, 206, 84)
 FLAME_CORE = (255, 246, 214)
 SMOKE = (70, 64, 80)
 
-# Track & fallback rendering colors (matching stone/steel hazard palette)
-TRACK_LINE = (32, 30, 48)
-TRACK_HILITE = (78, 84, 110)
-TRACK_BOLT = (140, 150, 174)
-PLAT_TOP = (212, 170, 96)
-PLAT_BODY = (82, 90, 118)
-PLAT_DARK = (34, 34, 52)
-PLAT_GLOW = (94, 216, 238)
-SAW_HUB = (232, 86, 54)
-SPRING_PAD_COL = (242, 198, 68)
-SPRING_COIL_COL = (188, 198, 216)
-SPRING_BASE_COL = (57, 58, 86)
+# The rope a platform or a blade travels along, and what stands in for missing pictures:
+# light wood and rope help the ninja, dark steel hurts (tools/gen_hazard_art.py)
+ROPE_DARK = (74, 54, 52)
+ROPE_LIGHT = (210, 184, 126)
+PLAT_TOP = (236, 197, 138)
+PLAT_BODY = (64, 66, 95)
+PLAT_DARK = (26, 24, 48)
+SAW_STEEL = (152, 165, 188)
+SAW_DARK = (42, 41, 68)
+SAW_HUB = (189, 66, 54)
+DRUM_SKIN = (253, 246, 224)
+DRUM_BODY = (189, 66, 54)
+DRUM_FOOT = (42, 41, 68)
 
 # Cached pre-assembled moving platform surfaces keyed by (width_tiles, parts_id)
 _PLATFORM_SURF_CACHE: dict[tuple[int, int], pygame.Surface] = {}
@@ -391,7 +392,7 @@ class Sawblade:
 
 
 class SpringPad:
-    """Kinetic launch pad (stateless physics trigger, cosmetic coil animation)."""
+    """Kinetic launch pad (stateless physics trigger, cosmetic drum animation)."""
 
     __slots__ = ("tile_pos", "facing", "power", "has_custom_power", "ts", "rect", "triggered_at")
 
@@ -516,8 +517,7 @@ def _assemble_platform_surface(width_tiles: int, parts: list | None, ts: int = 1
         else:
             surf.fill(PLAT_DARK, (0, 0, w * k, h * k))
             surf.fill(PLAT_BODY, (k, k, (w - 2) * k, (h - 2) * k))
-            surf.fill(PLAT_TOP, (k, k, (w - 2) * k, 2 * k))
-            surf.fill(PLAT_GLOW, (3 * k, (h - 2) * k, max(2, w - 6) * k, k))
+            surf.fill(PLAT_TOP, (k, k, (w - 2) * k, 3 * k))
         return surf if pygame.display.get_surface() is None else surf.convert_alpha()
 
     surf = hd.painted(assemble)
@@ -1190,12 +1190,12 @@ class HazardSystem:
                     self._draw_flame(surf, jet, offset, tick)
 
     def _draw_track(self, surf: pygame.Surface, x0: int, y0: int, x1: int, y1: int) -> None:
-        """Draw a crisp recessed guide rail with end-cap anchor bolts."""
-        gpu_renderer.draw_line(surf, TRACK_LINE, (x0, y0), (x1, y1), 3)
-        gpu_renderer.draw_line(surf, TRACK_HILITE, (x0, y0), (x1, y1), 1)
+        """Draw the taut rope the way runs along, with a knot at each end."""
+        gpu_renderer.draw_line(surf, ROPE_DARK, (x0, y0), (x1, y1), 3)
+        gpu_renderer.draw_line(surf, ROPE_LIGHT, (x0, y0), (x1, y1), 1)
         for bx, by in ((x0, y0), (x1, y1)):
-            surf.fill(TRACK_LINE, (bx - 2, by - 2, 5, 5))
-            surf.fill(TRACK_BOLT, (bx - 1, by - 1, 3, 3))
+            surf.fill(ROPE_DARK, (bx - 2, by - 2, 5, 5))
+            surf.fill(ROPE_LIGHT, (bx - 1, by - 1, 3, 3))
 
     def _render_platforms(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
         if self._p_max_x < ox - 8 or self._p_min_x > ox + w + 8 or self._p_max_y < oy - 8 or self._p_min_y > oy + h + 8:
@@ -1245,8 +1245,8 @@ class HazardSystem:
             if frame is not None:
                 surf.blit(frame, (sx - fw_half, sy - fh_half))
             else:
-                gpu_renderer.draw_circle(surf, TRACK_BOLT, (sx, sy), saw.radius + 2)
-                gpu_renderer.draw_circle(surf, TRACK_LINE, (sx, sy), saw.radius, 1)
+                gpu_renderer.draw_circle(surf, SAW_STEEL, (sx, sy), saw.radius + 2)
+                gpu_renderer.draw_circle(surf, SAW_DARK, (sx, sy), saw.radius, 1)
                 gpu_renderer.draw_circle(surf, SAW_HUB, (sx, sy), 2)
 
     def _render_springs(self, surf: pygame.Surface, ox: float, oy: float, w: int, h: int, tick: int) -> None:
@@ -1274,11 +1274,11 @@ class HazardSystem:
                 rx, ry = int(r.x - ox), int(r.y - oy)
                 stretch = 3 if state_idx == 2 else (-2 if state_idx == 1 else 0)
                 if pad.facing == UP:
-                    surf.fill(SPRING_BASE_COL, (rx, ry + r.h - 3, r.w, 3))
-                    surf.fill(SPRING_COIL_COL, (rx + 3, ry + 3 - stretch, r.w - 6, max(2, r.h - 6 + stretch)))
-                    surf.fill(SPRING_PAD_COL, (rx, ry - stretch, r.w, 3))
+                    surf.fill(DRUM_FOOT, (rx, ry + r.h - 3, r.w, 3))
+                    surf.fill(DRUM_BODY, (rx + 3, ry + 3 - stretch, r.w - 6, max(2, r.h - 6 + stretch)))
+                    surf.fill(DRUM_SKIN, (rx, ry - stretch, r.w, 3))
                 else:
-                    surf.fill(SPRING_PAD_COL, (rx, ry, r.w, r.h))
+                    surf.fill(DRUM_SKIN, (rx, ry, r.w, r.h))
 
     def _mouth(self, jet: FlameJet, offset) -> tuple:
         """Screen px of the middle of the nozzle's open side."""
