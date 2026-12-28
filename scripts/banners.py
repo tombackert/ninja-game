@@ -42,6 +42,40 @@ CREST = (
     "....W....",
     "....W....",
 )
+# The gate on the flag, at 1 and at 2 pixels per game pixel
+GATE = {
+    1: (
+        "WWWWWWWWWWW",
+        ".WWWWWWWWW.",
+        "..W.....W..",
+        ".WWWWWWWWW.",
+        "..W.....W..",
+        "..W.....W..",
+        "..W.....W..",
+        "..W.....W..",
+        "..W.....W..",
+    ),
+    2: (
+        "WW..................WW",
+        "WWWWWWWWWWWWWWWWWWWWWW",
+        ".WWWWWWWWWWWWWWWWWWWW.",
+        "..WWWWWWWWWWWWWWWWWW..",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "..WWWWWWWWWWWWWWWWWW..",
+        "..WWWWWWWWWWWWWWWWWW..",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+        "....WWW........WWW....",
+    ),
+}
 LIGHT = (255, 236, 150)
 WHITE = (255, 255, 255)
 WOOD = ((186, 138, 84), (134, 92, 54), (84, 54, 34))  # lit, flat, shaded
@@ -54,7 +88,7 @@ LIGHTS = (1.28, 1.1, 0.97, 0.8, 0.62)
 # The flag at the end -------------------------------------------------------
 POLE_H = 58  # px from the ground to the pole's top, 44 under a low ceiling
 POLE_LOW = 44
-FLAG_W, FLAG_H = 34, 20
+FLAG_W, FLAG_H = 24, 15
 FLAG_HIGH = 8  # the cloth's top edge below the pole's top, raised
 NEAR = 110  # px: from here on the flag feels the ninja coming
 SWINGS = (1.8, 2.5, 3.3)  # px the loose end swings: calm, ninja near, right at it
@@ -129,35 +163,22 @@ def _crest(surf, center, disc, sign, k: int) -> None:
 
 
 def _flag_cloth(gold: bool, k: int = 1) -> pygame.Surface:
-    """The flag lying flat: a swallowtail with a woven pattern, a trim and a crest."""
+    """The flag lying flat: a plain swallowtail with a gate on it, for the end is the way on."""
     if gold:
-        top, bottom, weave, trim, seam = (
-            (255, 214, 92),
-            (238, 164, 44),
-            (255, 230, 130),
-            (255, 252, 226),
-            (178, 104, 24),
-        )
-        disc, sign = (186, 34, 48), (255, 236, 150)
+        top, bottom, seam, sign = (255, 222, 104), (240, 170, 50), (178, 104, 24), (176, 34, 46)
     else:
-        top, bottom, weave, trim, seam = (232, 52, 58), (188, 28, 52), (246, 84, 78), (250, 200, 84), (120, 14, 38)
-        disc, sign = (252, 240, 220), (196, 30, 48)
+        top, bottom, seam, sign = (226, 54, 58), (190, 32, 50), (126, 18, 40), (252, 240, 220)
     w, h = FLAG_W * k, FLAG_H * k
     surf = pygame.Surface((w, h), pygame.SRCALPHA)
     mid = (h - 1) / 2
     for y in range(h):
-        end = w - max(0, round(9 * k - abs(y - mid) * 1.15))
-        for x in range(end):
-            color = _mix(top, bottom, y / (h - 1))
-            if _woven(x, y, k) and x > 2 * k:
-                color = weave
-            inner = min(y, h - 1 - y, end - 1 - x)
-            if inner < k:
-                color = trim if inner == 0 or k == 1 else _mix(trim, seam, 0.35)
-            elif inner < 2 * k and (k == 1 or inner == k) or x < k:
-                color = seam
-            surf.set_at((x, y), color)
-    _crest(surf, (12, 10), disc, sign, k)
+        end = w - round(7 * k * (1 - abs(y - mid) / mid))
+        surf.fill(_mix(top, bottom, y / (h - 1)), (0, y, end, 1))
+        surf.fill(seam, (0, y, end if y >= h - k else k, 1))
+    for y, row in enumerate(GATE[k]):
+        for x, c in enumerate(row):
+            if c == "W":
+                surf.set_at((4 * k + x, 3 * k + y), sign)
     return surf
 
 
@@ -247,24 +268,6 @@ def _paint_flag(k: int, phase: float, swing: float, gilded: float, lag: float, w
         v = round(210 * min(1.0, white))
         out.fill((v, v, v, 0), special_flags=pygame.BLEND_RGBA_ADD)
     return out
-
-
-def _ribbon_image(phase: float, swing: float, gold: bool) -> pygame.Surface:
-    """Two thin streamers from the pole's tip, flying to the right."""
-    return hd.painted(_paint_ribbon, phase, swing, gold)
-
-
-def _paint_ribbon(k: int, phase: float, swing: float, gold: bool) -> pygame.Surface:
-    pen = _Pen(30, 26, k)
-    colors = (BRASS[0], (255, 255, 255)) if gold else (BRASS[1], (240, 90, 80))
-    for n, (length, drop) in enumerate(((28, -0.12), (20, 0.02)) if gold else ((28, 0.22), (20, 0.5))):
-        for step in range(length * k):
-            x = step / k
-            t = x / length
-            y = 8 + drop * x * 0.7 + (0.6 + swing) * t * math.sin(phase * (1 if n else 2) - x * 0.42 + n * 2)
-            shade = colors[n] if math.cos(phase - x * 0.42 + n * 2) > -0.3 else _mix(colors[n], (60, 20, 30), 0.4)
-            pen.fill(shade, (x, round(y * k) / k, 1 / k, 2 if t < 0.5 else 1))
-    return pen.surf
 
 
 def banner_image(height: int, phase: float, down: float = 1.0, swing: float = 1.4, white: float = 0.0):
@@ -536,7 +539,7 @@ class FinishFlag:
         x, ground = rect.centerx, rect.bottom
         low = any(_solid(game, x + dx, ground - POLE_H - 4) for dx in (-6, 0, 6))
         self.pole_h = POLE_LOW if low else POLE_H
-        self.low = self.pole_h - FLAG_H - 13  # the cloth's top edge below the pole's top, waiting
+        self.low = self.pole_h - FLAG_H - 16  # the cloth's top edge below the pole's top, waiting
 
         def blocked(side: int) -> bool:
             return any(_solid(game, x + side * 18, ground - y) for y in range(12, self.pole_h, 12))
@@ -590,11 +593,6 @@ class FinishFlag:
         settled = SNAP + 44
         gold = age is not None and age >= SNAP
         strength = _wind(game, self.rect.center) if age is None else 1
-        # Streamers from the tip, then the cloth
-        ribbon = _cached(
-            ("ribbon", gold, strength, step),
-            lambda: _ribbon_image(math.tau * step / PHASES, SWINGS[strength], gold),
-        )
         if age is None or age >= settled:
             img = _cached(
                 ("flag", gold, strength, step),
@@ -610,10 +608,9 @@ class FinishFlag:
                 lag=2.2 * speed,
                 white=0.8 * (1 - clamp01(age / 9)) + 0.6 * (1 - clamp01(abs(age - SNAP) / 5)),
             )
-        for part, y in ((ribbon, top - 7), (img, round(top + self.height(age)) - PAD)):
-            if self.side < 0:
-                part = hd.derive(pygame.transform.flip(part, True, False), part, _mirrored)
-            surf.blit(part, (x + 2 if self.side > 0 else x - 1 - part.get_width(), y))
+        if self.side < 0:
+            img = hd.derive(pygame.transform.flip(img, True, False), img, _mirrored)
+        surf.blit(img, (x + 2 if self.side > 0 else x - 1 - img.get_width(), round(top + self.height(age)) - PAD))
         # Two brass rings hold the cloth on the pole
         for dy in (2, FLAG_H - 4):
             gpu_renderer.draw_rect(surf, BRASS[1], (x - 2, round(top + self.height(age)) + dy, 5, 2))
@@ -634,7 +631,7 @@ class FinishFlag:
         """(x, y, radius, how much it shines 0..1) for the world's light."""
         age = self.age(game)
         raised = 0.0 if age is None else clamp01((age - RISE) / (SNAP - RISE))
-        return self.rect.centerx + 10 * self.side, self.top + self.height(age) + 9, 50 + 44 * raised, raised
+        return self.rect.centerx + 10 * self.side, self.top + self.height(age) + FLAG_H // 2, 50 + 44 * raised, raised
 
 
 # The checkpoint ------------------------------------------------------------

@@ -1541,7 +1541,7 @@ SFX_GAIN = {
     "checkpoint": 0.5,
     "heart": 0.82,
     "crumble": 0.19,
-    "spring": 0.32,
+    "spring": 0.55,
     "level_clear": 0.68,
     "boss_roar": 0.43,
     "boss_leap": 0.25,

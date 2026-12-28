@@ -487,7 +487,8 @@ def collect_lights(
                         )
                     )
 
-    # 1b. Moving platforms (cyan hover glow) & sawblades (warm crimson hub glint)
+    # 1b. Moving platforms and springs (light wood and drum skin, found in the dark)
+    # & sawblades (warm crimson hub glint)
     # Emitted in atmospheric/dark worlds where local glow reads cleanly without
     # adding extra lightmap blits on bright outdoor sky/desert/lagoon scenes.
     if hazards is not None and world in ("cave", "mars", "deep"):
@@ -498,7 +499,11 @@ def collect_lights(
                 if plat.max_x < x0 or plat.min_x > x1 or plat.max_y < y0 or plat.min_y > y1:
                     continue
                 pr = plat.rect_at(h_tick)
-                lights.append((pr.centerx, pr.bottom, 22, (94, 216, 238), 0.34, 0.16))
+                lights.append((pr.centerx, pr.centery, 26, (255, 214, 150), 0.38, 0.10))
+        for pad in getattr(hazards, "springs", None) or ():
+            px, py = pad.rect.center
+            if x0 <= px <= x1 and y0 <= py <= y1:
+                lights.append((px, py, 20, (255, 222, 170), 0.38, 0.10))
         saws = getattr(hazards, "saws", None)
         if saws:
             for saw in saws:
