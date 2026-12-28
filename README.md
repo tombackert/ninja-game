@@ -50,7 +50,7 @@ ninja-game
   </tr>
   <tr>
     <td width="50%" valign="top"><strong>Tight Movement</strong><br>Wall-jump, air-dash, grapple, swimming &amp; full controller support.</td>
-    <td width="50%" valign="top"><strong>Level Editor &amp; Headless RL</strong><br>Built-in editor (<code>ninja-editor</code>) and gym-style <code>TrainingEnv</code>.</td>
+    <td width="50%" valign="top"><strong>Level Editor &amp; Headless RL</strong><br>The editor every level is made in (<code>ninja-editor</code>), and a gym-style <code>TrainingEnv</code>.</td>
   </tr>
 </table>
 
@@ -89,7 +89,7 @@ On phones and tablets the [browser version](https://tombackert.itch.io/ninja-gam
 
 ![The level editor](docs/media/editor/window.jpg)
 
-Run `ninja-editor` (or `python editor.py 3`). It opens every level of the campaign, draws it as the game does and plays it in place with `Return`. The guide: [docs/level-editor.md](docs/level-editor.md).
+Run `ninja-editor` (or `python editor.py 3`). Every level of the campaign is one map file, made and changed here: the editor draws it as the game does and plays it in place with `Return`. The guide: [docs/level-editor.md](docs/level-editor.md), and what makes a level good: [docs/level-design.md](docs/level-design.md).
 
 </details>
 
@@ -143,7 +143,7 @@ python tools/trailer.py --cut trailer         # render trailer / --cut teaser / 
   title   = {Ninja Game: A Deterministic 2D Platformer with Modular AI},
   year    = {2026},
   url     = {https://github.com/tombackert/ninja-game},
-  version = {3.7.6}
+  version = {3.7.7}
 }
 ```
 

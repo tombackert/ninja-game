@@ -67,7 +67,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - **Faster, time-aware route planner**: a new route takes `tools/worlds/planner.py` and `route.py` one to several minutes (after a change only its part is planned again) and needs special searches for shafts and flames. Rework them and let them plan for flame phases and crumbling blocks instead of rejecting routes only in `hazard_check`
 - Difficulty model (`tools/worlds/assess`): add an exposure term for enemies and bullets alongside `tools.worlds.check --combat`
 - Re-cast hand-placed finale enemies by kind (`Level.enemy(x, y, "turret")`, etc.)
-- Record human replays for hand levels 8-10
+- Record human replays for levels 8-10
 - Raise the skill ceiling on water levels and improve human-input coverage in level evaluation
 
 ### Performance and code

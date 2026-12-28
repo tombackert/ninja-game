@@ -9,7 +9,7 @@ The level tools rate how hard a level is before anybody plays it, so new levels 
 
 ## 1. The Question
 
-How hard is a level, really, and how long does a player need for the first clear? The answer has to come from the level's geometry and the physics (the levels are built from code, `tools/worlds/levels/level_N.py`), it has to match what testers actually do, and it has to say where a level is hard, not only how hard.
+How hard is a level, really, and how long does a player need for the first clear? The answer has to come from the level's geometry and the physics (its map, `data/maps/<id>.json`), it has to match what testers actually do, and it has to say where a level is hard, not only how hard.
 
 ## 2. Evidence: The Old Rating Against Real Runs
 
@@ -225,7 +225,7 @@ The calibration says two things for design: a press only becomes hard below ~4 f
 
 The rules of the table above still decide *how* a level gets there: length from safe elements (more elements per level is welcome), difficulty from deliberate tight elements (2-4 frames) placed right after the spawn or a banner where a death is cheap, as few exposed presses as the design allows, enemies only as seasoning. Re-check these targets against the next playtests (section 11).
 
-For calibration of the feel: level 18 (0 tight elements, 3 exposed presses) and level 16 (1 tight, 4 exposed) were clean first tries; level 15 (2 tight, 45 exposed presses over crater rims) is the hardest of 11-20 by the model; level 26 (2 tight, 18 exposed, banner halfway) sits at the upper end of the normal target (about 9 exposed presses per half). To raise difficulty, move elements from "free" to 6-12 frames and add a 3-4-frame highlight per half, rather than adding more exposed presses. Use `python -m tools.worlds.build <id> --assess` after each change: it prints the element list with windows, the histogram and both profiles' first clear.
+For calibration of the feel: level 18 (0 tight elements, 3 exposed presses) and level 16 (1 tight, 4 exposed) were clean first tries; level 15 (2 tight, 45 exposed presses over crater rims) is the hardest of 11-20 by the model; level 26 (2 tight, 18 exposed, banner halfway) sits at the upper end of the normal target (about 9 exposed presses per half). To raise difficulty, move elements from "free" to 6-12 frames and add a 3-4-frame highlight per half, rather than adding more exposed presses. Use `python -m tools.worlds.plan <id> --assess` after each change: it prints the element list with windows, the histogram and both profiles' first clear.
 
 ## 10. Limitations and Open Questions
 
