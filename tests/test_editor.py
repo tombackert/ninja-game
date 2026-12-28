@@ -121,7 +121,7 @@ def _type(e, text):
 def _wheel(e, y, mod=0):
     pygame.key.set_mods(mod)
     try:
-        e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=y, precise_x=0.0, precise_y=float(y), flipped=False))
+        e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=int(y), precise_x=0.0, precise_y=float(y), flipped=False))
     finally:
         pygame.key.set_mods(0)
 
@@ -280,6 +280,38 @@ def test_free_placement_goes_between_the_tiles_but_springs_stay_on_the_grid(ed):
     assert ed.doc.at((x + 2, y + 2))["type"] == "spring"
     _click(ed, (px[0] + 5, px[1] + 3), button=3)
     assert len(ed.doc.offgrid) == n
+
+
+def test_a_list_scrolls_as_far_as_the_wheel_or_the_trackpad_turns(ed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
+    left = ed.layout()["left"]
+    _hover(ed, (left.centerx, left.bottom - 100))
+
+    def turn(*steps):
+        for y in steps:
+            _wheel(ed, y)
+            ed.draw()
+        return ed.scrolls["palette"]
+
+    assert turn(-1) == app.WHEEL_STEP
+    assert turn(*[-0.1] * 10) == app.WHEEL_STEP + 10  # each of them moved it by a whole step
+    assert turn(2) == app.WHEEL_STEP - 10  # a fast part of the same move
+    now[0] += 1
+    assert turn(-1) == 2 * app.WHEEL_STEP - 10
+
+
+def test_a_trackpad_changes_the_pace_of_a_platform_by_whole_steps(ed):
+    x, y = _room(ed, 3)
+    ed.select_tile("moving_platform", 0)
+    _click(ed, _over(ed, (x, y)))
+    _hover(ed, _over(ed, (x, y)))
+    assert ed.hovered_mover() is not None
+    for _ in range(5):
+        _wheel(ed, -0.1, ALT)
+    assert "period" not in ed.hovered_mover()
+    _wheel(ed, -1, ALT)
+    assert ed.hovered_mover()["period"] == 380
 
 
 def test_no_enemy_can_be_placed_beside_a_flag_nor_a_flag_beside_an_enemy(ed):

@@ -149,6 +149,7 @@ class Hit:
     click: Callable[[], Any] | None = None
     tip: str = ""
     wheel: Callable[[int], Any] | None = None  # steps up (+) or down (-)
+    roll: Callable[[int], Any] | None = None  # or, for what scrolls: px up (+) or down (-)
     drag: Callable[[tuple], Any] | None = None  # called with the mouse while the button is held
     cursor: str = ""  # "text": a field to type in
     keeps: bool = False  # what is being typed goes on
@@ -327,11 +328,16 @@ class Ui:
         held, self.held = self.held, None
         return held is not None
 
-    def wheel(self, pos: tuple, steps: int) -> bool:
+    def wheel(self, pos: tuple, steps: int, px: int) -> bool:
+        """The wheel over a control: whole steps of it, or how far that scrolls."""
         for hit in reversed(self.hits):
-            if hit.wheel is not None and hit.rect.collidepoint(pos):
+            if (hit.wheel is None and hit.roll is None) or not hit.rect.collidepoint(pos):
+                continue
+            if hit.roll is not None:
+                hit.roll(px)
+            elif hit.wheel is not None and steps:
                 hit.wheel(steps)
-                return True
+            return True
         return False
 
     def type_key(self, event) -> bool:
@@ -585,7 +591,7 @@ class Ui:
         """A scrolled area `content` px high at offset `at` (kept in range, returned); the
         wheel over it calls `move` with the new offset. Draw between this and `end_scroll`."""
         at = max(0, min(at, content - area.h))
-        self.hits.append(Hit(pygame.Rect(area), None, "", wheel=lambda steps: move(at - steps * 40)))
+        self.hits.append(Hit(pygame.Rect(area), None, "", roll=lambda px: move(at - px)))
         if content > area.h:
             h = max(30, area.h * area.h // content)
             y = area.y + (area.h - h) * at // max(1, content - area.h)
