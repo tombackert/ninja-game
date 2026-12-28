@@ -14,7 +14,7 @@ import pygame
 from scripts import level_info, map_format
 from tools import campaign
 from tools.editor import commands, panels, ui
-from tools.editor.document import Document, new_map
+from tools.editor.document import Document, left_behind, new_map
 
 CARD = (196, 146)
 THUMB = (188, 106)
@@ -292,10 +292,11 @@ class Browser(Page):
         self.data = campaign.load()
         self.pictures: dict = {}
         self.moving: int | None = None  # the level to be put elsewhere
+        self.left = left_behind()  # levels with work that was not saved the last time
         ids = {str(i) for i in campaign.order(self.data)}
         self.drafts = sorted(
             {f[:-5] for f in os.listdir(campaign.MAPS_DIR) if f.endswith(".json")} - ids
-            | {name for name in ed.levels if name not in ids}
+            | {name for name in {*ed.levels, *self.left} if name not in ids}
         )
         self._show_current()
 
@@ -384,7 +385,11 @@ class Browser(Page):
         self.moving = int(name)
 
     def copy(self, name: str) -> None:
-        doc = self.ed.levels[name].doc if name in self.ed.levels else Document(name)
+        try:
+            doc = self.ed.levels[name].doc if name in self.ed.levels else Document(name)
+        except (OSError, ValueError) as e:
+            self.ed.flash(f"The map file cannot be read: {e}", ui.ERR)
+            return
         self.close()
         self.ed.page = NewLevel(self.ed, doc)
 
@@ -459,7 +464,11 @@ class Browser(Page):
         if opened is not None:
             color = ui.WARN if opened.unsaved else ui.ERR if opened.checks.errors else ui.OK
             pygame.draw.circle(u.surf, color, (r.right - 12, r.bottom - 18), 4)
+        elif name in self.left:
+            pygame.draw.circle(u.surf, ui.WARN, (r.right - 12, r.bottom - 18), 4)
         tip = "Not saved yet" if opened is not None and opened.unsaved else ""
+        if opened is None and name in self.left:
+            tip = "Work on it was not saved the last time: open it to bring it back"
         u.hit(r, lambda: self.pick(name), tip)
         if hover and not self.choosing and self.moving is None:
             b = pygame.Rect(r.right - 56, r.y + 8, 48, 22)

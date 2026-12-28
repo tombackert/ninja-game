@@ -42,6 +42,7 @@ META_FIELDS = ("background", "clouds", "music")
 # What belongs to the level but is kept in another file: its entry in data/levels.json, the
 # words of its hints in data/strings.json. The editor fills them in and writes them back.
 SIDE_FIELDS = ("entry", "words")
+KEPT_SIDE = "beside"  # where a copy of unsaved work holds them
 CARD_LINE = "story.card"  # in "words": the line on the level's own card, whatever place it has
 # What a new level under a sky stands on; everywhere else it is grass
 GROUND_OF_SKY = {
@@ -109,7 +110,8 @@ class Document:
         self._depth = 0
         self._order: list | None = None  # of the objects as the open step found them
         self._saved: Step | None = None  # the last step in the file
-        self._recovered = 0.0
+        self._recovered = 0.0  # when unsaved work was kept aside last
+        self._kept = -1  # and the version it was
         self.listeners: list[Callable[[set | None], None]] = []  # told the cells that changed (None: everything)
         self.disk: tuple | None = None
         fresh = data is None and os.path.exists(self.path)
@@ -319,8 +321,9 @@ class Document:
         self._apply(step, back=False)
         return step.label
 
-    def replace(self, data: dict, label: str) -> bool:
-        """Make the level what `data` says, as one step (back to the saved file, a recovered level)."""
+    def replace(self, data: dict, label: str, side: dict | None = None) -> bool:
+        """Make the level what `data` says, as one step (back to the saved file, a recovered level).
+        `side`: SIDE_FIELDS that change with it."""
         other = Document(self.name, data, self.path)
         with self.step(label):
             for key in [k for k in self.tiles if k not in other.tiles]:
@@ -334,6 +337,8 @@ class Document:
             extras = set(self.map.extras) | set(other.map.extras)
             for name in ("offgrid", *OWN_FIELDS, *META_FIELDS, *sorted(extras)):
                 self.set(name, other.get(name))
+            for name, value in (side or {}).items():
+                self.set(name, value)
         same = self._object_keys() != other._object_keys()
         if same and self.done and self.done[-1].label == label:
             self._sort_objects(other._object_keys())
@@ -382,30 +387,42 @@ class Document:
     def recovery_path(self) -> str:
         return os.path.join(RECOVERY_DIR, f"{self.name}.json")
 
-    def autosave(self, now_too: bool = False) -> bool:
-        """Keep a copy of unsaved work, every AUTOSAVE_SECONDS (`now_too`: at once)."""
+    def autosave(self, now_too: bool = False, side: dict | None = None) -> bool:
+        """Keep a copy of unsaved work, every AUTOSAVE_SECONDS (`now_too`: at once). `side`: what
+        of SIDE_FIELDS is not in its file yet."""
         now = time.monotonic()
-        if not self.unsaved or (not now_too and (self._open is not None or now - self._recovered < AUTOSAVE_SECONDS)):
+        if not self.unsaved:
+            if self._kept >= 0:  # all of it was undone: there is nothing to bring back
+                self.forget_recovery()
+            return False
+        if self._kept == self.version:
+            return False
+        if not now_too and (self._open is not None or now - self._recovered < AUTOSAVE_SECONDS):
             return False
         self._recovered = now
+        data = self.map.to_json()
         try:
             os.makedirs(RECOVERY_DIR, exist_ok=True)
-            map_format.write_text(self.recovery_path, self.text())
+            map_format.write_text(
+                self.recovery_path, map_format.dumps({**data, "map_data": {**data["map_data"], KEPT_SIDE: side or {}}})
+            )
         except OSError:
             return False
+        self._kept = self.version
         return True
 
-    def recovery(self) -> dict | None:
-        """Unsaved work an earlier editor left behind, if it is newer than the file and not the same."""
+    def recovery(self) -> tuple | None:
+        """Unsaved work an earlier editor left behind: (the level, SIDE_FIELDS), None if there
+        is none or it is what the file says."""
         try:
-            if os.path.exists(self.path) and os.path.getmtime(self.recovery_path) < os.path.getmtime(self.path):
-                return None
             data = map_format.load(self.recovery_path)
         except (OSError, ValueError):
             return None
-        return data if map_format.dumps(data) != self.text() else None
+        side = data["map_data"].pop(KEPT_SIDE, {})
+        return (data, side) if side or map_format.dumps(data) != self.text() else None
 
     def forget_recovery(self) -> None:
+        self._kept = -1
         try:
             os.remove(self.recovery_path)
         except OSError:
@@ -523,6 +540,13 @@ class Document:
                 self.put((x, y), {**tile, "variant": BY_BITS[bits]})
 
 
+def left_behind() -> set[str]:
+    """The levels an earlier editor left unsaved work of."""
+    if not os.path.isdir(RECOVERY_DIR):
+        return set()
+    return {f[:-5] for f in os.listdir(RECOVERY_DIR) if f.endswith(".json")}
+
+
 def new_map(name, background: str | None = None) -> dict:
     """A level to start from, small but whole: a piece of ground with the start, and one with
     the banner and the flag."""
@@ -540,4 +564,4 @@ def new_map(name, background: str | None = None) -> dict:
     return data
 
 
-__all__ = ["Document", "Step", "cell_of", "copy_tile", "key_of", "new_map"]
+__all__ = ["Document", "Step", "cell_of", "copy_tile", "key_of", "left_behind", "new_map"]

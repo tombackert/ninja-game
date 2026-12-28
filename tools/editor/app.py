@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import time
+import traceback
 import warnings
 
 import pygame
@@ -150,7 +151,15 @@ class Editor(Actions, Levels, Words):
         self.levels: dict[str, OpenLevel] = {}  # every level that was opened, by name
         self.level: OpenLevel
         wanted = str(name) if name not in (None, "") else ""
-        self.open(wanted or self._last_level())
+        names = [wanted] if wanted else [self._last_level(), *map(str, campaign.order(campaign.load()))]
+        for first in names:
+            try:
+                self.open(first)
+                break
+            except (OSError, ValueError) as e:
+                wrong = e
+        else:
+            raise SystemExit(f"This level cannot be opened. {wrong}")
         if not wanted:
             self.page = pages.Browser(self)
 
@@ -615,7 +624,13 @@ class Editor(Actions, Levels, Words):
     # --- per frame ---------------------------------------------------------------------------------------------
     def update(self, dt: float) -> None:
         if self.play is not None:
-            self.play.update()
+            try:
+                self.play.update()
+            except Exception as e:  # what a half drawn level does to the game ends the test, not the editor
+                traceback.print_exc()
+                self.stop_play()
+                self.flash(f"The game stopped here: {type(e).__name__}: {e}", ui.ERR)
+                return
             if self.play.over:
                 self.stop_play()
             return
@@ -636,7 +651,7 @@ class Editor(Actions, Levels, Words):
             self.level.changes.update()
         self.poll_jobs()
         self.look_at_disk()
-        self.doc.autosave()
+        self.keep_aside()
 
     # --- drawing -------------------------------------------------------------------------------------------------
     def draw(self) -> None:
@@ -788,8 +803,7 @@ class Editor(Actions, Levels, Words):
             while left and self.frame(self.clock.tick(60) / 1000):
                 left -= 1
         except Exception:
-            for level in self.levels.values():  # nothing drawn is lost: the next start offers it
-                level.doc.autosave(now_too=True)
+            self.keep_aside(now_too=True)  # nothing drawn is lost: the next start offers it
             raise
         self.close()
 

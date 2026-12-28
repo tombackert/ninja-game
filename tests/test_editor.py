@@ -15,7 +15,7 @@ import pytest
 from scripts import level_info, map_format
 from scripts.settings import settings
 from tools import campaign
-from tools.editor import app, commands, jobs, pages, ui
+from tools.editor import app, commands, document, jobs, pages, ui
 from tools.editor import selection as sel_
 from tools.worlds import lint
 from tools.worlds import route as route_mod
@@ -805,6 +805,22 @@ def test_a_stamp_is_kept_with_the_project_and_placed_in_another_level(ed, home):
     assert len(ed.doc.tiles) >= n + 3
 
 
+def test_a_stamp_is_replaced_only_after_a_yes_and_a_broken_one_is_left_out(ed, home):
+    x, y = ed.doc.start
+    ed.sel = sel_.in_box(ed.doc, (x, y, x + 3, y + 3), marks=False)
+    ed.save_stamp("Ledge")
+    ed.sel = sel_.in_box(ed.doc, (x, y, x + 6, y + 6), marks=False)
+    ed.save_stamp("ledge")
+    assert isinstance(ed.page, pages.Dialog) and ed.stamp_clips()["ledge"].size[0] <= 4
+    ed.page.answer(ed.page.answers[0][1])
+    assert ed.stamp_clips()["ledge"].size[0] > 4
+    (home / "tools" / "worlds" / "stamps" / "half-merged.json").write_text("<<<<<<< HEAD\n{")
+    ed._stamps = None
+    ed.palette_tab = "stamps"
+    ed.draw()
+    assert list(ed.stamp_clips()) == ["ledge"] and "cannot be read" in ed.message[0]
+
+
 # --- the route -------------------------------------------------------------------------------------
 
 
@@ -928,6 +944,19 @@ def test_the_planned_run_can_be_watched(ed):
     assert ed.level.trail.finished and not ed.level.trail.deaths
 
 
+def test_an_error_of_the_game_ends_the_test_and_not_the_editor(ed):
+    ed.start_play(False)
+
+    def broken(dt):
+        raise KeyError("half drawn")
+
+    ed.play.state.update = broken
+    for _ in range(3):
+        ed.update(1 / 60)
+        ed.draw()
+    assert ed.play is None and "half drawn" in ed.message[0]
+
+
 def test_a_single_change_goes_back_to_the_last_commit(ed, monkeypatch):
     before, text = ed.doc.copy(), ed.doc.text()
     monkeypatch.setattr("tools.editor.diff.committed", lambda path: before)
@@ -1049,15 +1078,87 @@ def test_a_file_changed_by_something_else_is_loaded_or_asked_about(ed, home):
     assert map_format.load(str(path))["map_data"]["about"] == ["Mine"]
 
 
+def test_a_save_waits_for_the_answer_when_the_file_was_changed(ed, home):
+    path = home / "data" / "maps" / "3.json"
+    ed.set_field("about", ["Mine"], "Change the notes")
+    other = map_format.load(str(path))
+    other["map_data"]["about"] = ["Theirs"]
+    map_format.save(str(path), other)
+    assert not ed.save() and ed.level.banner is not None
+    ed.level.banner = None
+    ed.open("5")
+    assert not ed.save_all()  # and the level it is about comes to the front
+    assert ed.doc.name == "3" and ed.level.banner is not None
+    assert map_format.load(str(path))["map_data"]["about"] == ["Theirs"]
+    ed.level.banner.answers[1][1]()  # keep mine
+    assert ed.save() and map_format.load(str(path))["map_data"]["about"] == ["Mine"]
+
+
 def test_unsaved_work_is_offered_again_after_a_crash(ed):
+    """Of every level that was open, with what is kept beside the map; a new draft, too."""
     ed.set_field("about", ["Not saved"], "Change the notes")
-    assert ed.doc.autosave(now_too=True)
+    ed.new_mark("hints", (5, 5, 9, 9))
+    _type(ed, "Hello")
+    ed.ui.blur()
+    ed.edit_entry(name="Another name")
+    ed.set_card_line("Another line")
+    ed.open("new-one", document.new_map("new-one"))
+    ed.set_field("about", ["A draft"], "Change the notes")
+    ed.keep_aside(now_too=True)
     again = open_editor("3")
     assert again.level.banner is not None and again.doc.get("about") != ["Not saved"]
     again.level.banner.answers[0][1]()
     assert again.doc.get("about") == ["Not saved"] and again.doc.unsaved
+    assert again.hint_words(again.doc.get("hints")[-1]["text"]) == "Hello"
+    assert (again.level.title, again.card_line()) == ("Another name", "Another line")
     again.save()
-    assert again.doc.recovery() is None
+    assert again.doc.recovery() is None and campaign.card(3)["line"] == "Another line"
+    again.page = pages.Browser(again)
+    again.draw()
+    assert "new-one" in again.page.drafts
+    again.page.pick("new-one")
+    again.level.banner.answers[0][1]()
+    assert again.doc.get("about") == ["A draft"]
+
+
+def test_a_copy_of_unsaved_work_goes_when_all_of_it_is_undone(ed):
+    ed.set_field("about", ["Not saved"], "Change the notes")
+    ed.keep_aside(now_too=True)
+    assert document.left_behind() == {"3"}
+    ed.undo()
+    ed.keep_aside()
+    assert not document.left_behind()
+
+
+def test_a_map_file_that_cannot_be_read_does_not_stop_the_editor(ed, home):
+    maps = home / "data" / "maps"
+    (maps / "5.json").write_text("<<<<<<< HEAD\n{")
+    ed.open("5")
+    assert ed.doc.name == "3" and "cannot be read" in ed.message[0]
+    ed.page = pages.Browser(ed)
+    ed.draw()
+    ed.page.copy("5")
+    ed.page.close()
+    ed.set_field("about", ["Mine"], "Change the notes")
+    (maps / "3.json").write_text("<<<<<<< HEAD\n{")
+    ed._disk_at = -9
+    ed.look_at_disk()
+    ed.level.banner.answers[0][1]()  # load the file
+    assert "cannot be read" in ed.message[0] and ed.doc.get("about") == ["Mine"]
+    with pytest.raises(SystemExit, match="cannot be opened"):
+        app.Editor("5")
+    ed.save_prefs()  # the last level was "3"
+    assert app.Editor().doc.name == str(campaign.order(campaign.load())[0])  # the first that can be read
+
+
+def test_a_save_leaves_what_a_pull_changed_in_the_campaign(ed):
+    data = campaign.load()
+    campaign.change(data, 3, setting="Written by somebody else")
+    campaign.save(data)
+    ed.edit_entry(name="Another name")
+    assert ed.save()
+    entry = campaign.entry(campaign.load(), 3)
+    assert (entry["name"], entry["setting"]) == ("Another name", "Written by somebody else")
 
 
 def test_esc_closes_one_thing_after_the_other_then_saves_and_quits(ed, home):

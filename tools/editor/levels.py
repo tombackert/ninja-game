@@ -145,16 +145,24 @@ class Levels:
             self.settle()
         if name not in self.levels:
             path = os.path.join(campaign.MAPS_DIR, f"{name}.json")
+            made = data is not None
             if data is None and not os.path.exists(path):
                 data = new_map(int(name) if name.isdigit() else name)
                 self.flash(f"{name} is a new level: it is written when you save it")
-            level = OpenLevel(self, Document(name, data))
+            try:
+                level = OpenLevel(self, Document(name, data))
+            except (OSError, ValueError) as e:  # half merged, written by hand
+                if not self.levels:
+                    raise
+                self.flash(f"The map file cannot be read: {e}", ui.ERR)
+                return self.level
             self.levels[name] = level
-            left = level.doc.recovery() if data is None else None
+            left = level.doc.recovery() if not made else None
             if left is not None:
+                back = lambda: self._recover(level, *left)  # noqa: E731
                 level.banner = Banner(
                     "Work on this level was not saved the last time",
-                    [("Bring it back", lambda: self._recover(level, left)), ("Forget it", lambda: self._forget(level))],
+                    [("Bring it back", back), ("Forget it", lambda: self._forget(level))],
                 )
         self.level = self.levels[name]
         if self.level.cam == [0.0, 0.0]:
@@ -166,9 +174,19 @@ class Levels:
             self.group = self.ground_kind()
         return self.level
 
-    def _recover(self, level: OpenLevel, data: dict) -> None:
+    def keep_aside(self, now_too: bool = False) -> None:
+        """Keep a copy of what is not saved, of every level, for after a crash."""
+        for level in self.levels.values():
+            side = {}
+            if level.doc.side.get("entry") != level.saved_side.get("entry"):
+                side["entry"] = level.doc.side.get("entry")
+            if words := self.new_words(level):
+                side["words"] = words
+            level.doc.autosave(now_too, side)
+
+    def _recover(self, level: OpenLevel, data: dict, side: dict) -> None:
         level.banner = None
-        level.doc.replace(data, "Bring back unsaved work")
+        level.doc.replace(data, "Bring back unsaved work", side)
         self.flash("The unsaved work is back (undo takes it away again)", ui.OK)
 
     def _forget(self, level: OpenLevel) -> None:
@@ -203,14 +221,16 @@ class Levels:
         level = level or self.level
         doc = level.doc
         self.ui.blur()
-        if doc.changed_on_disk() and doc.unsaved and level.banner is None:
+        if doc.changed_on_disk() and doc.unsaved:
+            if level is not self.level:
+                self.open(doc.name)  # the question is asked over its level
             self._ask_about_disk(level)
             self.flash("The map file was changed by something else: choose first", ui.WARN)
             return False
         try:
             doc.save()
             self._save_side(level)
-        except (OSError, SystemExit) as e:
+        except (OSError, ValueError, SystemExit) as e:
             self.flash(f"Could not save {doc.path}: {e}", ui.ERR)
             return False
         self.flash(f"Saved {doc.path}  ·  {time.strftime('%H:%M:%S')}", ui.OK)
@@ -230,12 +250,13 @@ class Levels:
 
     def _save_side(self, level: OpenLevel) -> None:
         side = level.doc.side
-        if side.get("entry") != level.saved_side.get("entry") and side.get("entry"):
+        entry, saved = side.get("entry"), level.saved_side.get("entry") or {}
+        if entry and entry != saved:  # only what was changed here: the file may have moved on
             data = campaign.load()
-            campaign.change(data, level.doc.map_id, **side["entry"])
-            old = campaign.entry(data, level.doc.map_id) or {}
-            for name in [n for n in old if n not in side["entry"]]:
-                del old[name]
+            campaign.change(data, level.doc.map_id, **{k: v for k, v in entry.items() if v != saved.get(k)})
+            now = campaign.entry(data, level.doc.map_id) or {}
+            for name in [n for n in saved if n not in entry]:
+                now.pop(name, None)
             campaign.save(data)
             campaign.write_docs(data)
         self.save_words(level)
@@ -287,8 +308,12 @@ class Levels:
 
     def _ask_about_disk(self, level: OpenLevel) -> None:
         def theirs():
+            try:
+                level.doc.reload()
+            except (OSError, ValueError) as e:
+                self.flash(f"The map file cannot be read: {e}", ui.ERR)
+                return
             level.banner = None
-            level.doc.reload()
             level.sel.clear()
             self.flash("Loaded the changed file (undo brings yours back)", ui.OK)
 

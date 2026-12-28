@@ -302,9 +302,17 @@ class Actions:
         if not self.sel or not name.strip():
             return
         clip = sel_.take(self.doc, sel_.for_copy(self.sel), name.strip())
-        path = clip.save(name)
-        self._stamps = None
-        self.flash(f"Stamp kept in {path}", ui.OK)
+
+        def keep():
+            path = clip.save(name)
+            self._stamps = None
+            self.flash(f"Stamp kept in {path}", ui.OK)
+
+        old = sel_.slug(name)
+        if old in sel_.stamps():
+            self.ask("Replace the stamp?", f"There is a stamp {old!r} already.", [("Replace it", keep)])
+        else:
+            keep()
 
     # --- moving elements and other objects ----------------------------------------------------------
     def edit_mover(self, tile: dict, **fields) -> None:
@@ -444,7 +452,12 @@ class Actions:
     def stamp_clips(self) -> dict:
         """The stamps by name; read again when one is added or thrown away."""
         if self._stamps is None:
-            self._stamps = {name: sel_.load_stamp(path) for name, path in sel_.stamps().items()}
+            self._stamps = {}
+            for name, path in sel_.stamps().items():
+                try:
+                    self._stamps[name] = sel_.load_stamp(path)
+                except (OSError, ValueError, KeyError) as e:  # half merged, written by hand
+                    self.flash(f"The stamp cannot be read: {e}", ui.ERR)
         return self._stamps
 
     def drop_stamp(self, name: str) -> None:
