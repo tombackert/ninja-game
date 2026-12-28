@@ -136,6 +136,12 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 
 What was decided by ear, and why, newest first. As of 26 December 2026 all 45 effects, the seven ambiences and the nine pieces of music are accepted.
 
+**28 December 2026.** The steel spring became a war drum in the picture, so its sound had to change too.
+
+| Sound | What was decided | What changed |
+| --- | --- | --- |
+| `spring` | The version with one stroke is the better one of two | The boing of a steel spring became a drum whose note bends up |
+
 **26 December 2026, third round.** The last three sounds were accepted, and with them the whole set.
 
 | Sound | What was decided |
@@ -179,6 +185,7 @@ Where a sound was open, two versions were made and one was chosen. These are the
 | `hit` | A pop upwards, a tap on wood and a quick blade. More playful, and close to `stomp` |
 | `hurt` | Two notes in quick turn that sink together, as if the ninja was shaken |
 | `shoot` | A classic "pew" with a falling tone. More of a laser than a gun |
+| `spring` | Two strokes: the skin gives way deep down, then throws back higher. The stroke that counts comes a moment after the ninja has left the drum |
 | `boss_defeat` | A short cry, his strength running down a scale, two falls on wood and two koto notes |
 | `ambience_underwater` | The dark rush in the lead, current and bubbles quieter behind it |
 
