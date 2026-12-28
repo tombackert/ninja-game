@@ -7,7 +7,7 @@
     lantern 0 dark, 1 lit, 2 ghost light       gate    one leaf of the hall's gates
     ../../../brush/  characters written with a brush: gate, guard
 
-The hall's air is 320x160: 20 by 10 tiles (tools/worlds/levels/level_42.py).
+The hall's air is 320x160: 20 by 10 tiles (data/maps/42.json).
 
 Usage:
     python tools/gen_hall_art.py [--preview PATH]

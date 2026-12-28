@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-06
 **Status:** Round stopped after 7 of 15 levels. The build process gets a rethink before more levels are built.
+**Since December 2026:** The scripts this page speaks of are gone. Every level is a map made in the [level editor](../level-editor.md).
 
 The plan was 15 new levels, 5 per world: desert 26-30, Mars 31-35, water 36-40. They had to be built from code (`tools/worlds/levels/level_N.py`) and to hit the targets in [difficulty-rating.md](difficulty-rating.md) section 9: an expert needs 4-6 minutes for the first clear of a normal level, and 15-20 minutes for a world finale. One subagent built each world.
 
