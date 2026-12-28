@@ -1,0 +1,95 @@
+# Level Design
+
+What makes a level of this game good, and how to build one without a window. It is written for whoever builds with words and code, above all for AI agents; the rules hold for a hand and an eye as well. How the editor works: [level-editor.md](level-editor.md). Read [vibe.md](vibe.md) for the character of the game and [story.md](story.md) for its worlds before you start.
+
+## What Makes One Good
+
+The author drew levels 1 to 10 by hand. Most of the later ones were written by programs, and they are worse: they are long strips on which one test follows the other. The difference can be measured (`craft measure`, medians, taken on 27 December 2026):
+
+| | Drawn by hand | Written by programs |
+| --- | --- | --- |
+| The way is so many times as long as the level | 5.7 | 2.4 |
+| Long side to short side of the level | 1.5 | 3.4 |
+| Time in which another part of the way is in the picture | 59 % | 13 % |
+| Steps that lead in the most frequent direction | 32 % | 54 % |
+| Places to stand that look like another one | 7 % | 30 % |
+| Rock in the level's box | 20 % | 46 % |
+
+Behind the numbers are a few habits:
+
+1. **One thing to remember.** The whole level is one shape that can be said in a word: a wheel, a face, a shell. The shape is the way, not a decoration around it.
+2. **You see places before you get there.** The way folds back over itself, so the flag, a coin or the next climb is in the picture long before you know how to reach it. In a strip there is nothing to look forward to.
+3. **No two places alike.** Every stretch asks for another verb: hop, ride, squeeze, climb, fall, swim. A test that comes back comes back changed.
+4. **Large and small.** A narrow crack, then the open sky. A long calm ride, then one leap. The scale changes as often as the verb.
+5. **Mostly air.** Rock is where the ninja lands or kicks off. What is behind it is the world, and the world is the point.
+6. **Rough edges.** Outlines are never straight for long. Islands have roots, walls have steps, and ledges are of different lengths.
+7. **Something beside the way.** An island with a few coins that nobody has to visit.
+8. **You saw it coming.** What can hurt is in the picture before it can. A fall is your own doing, and the next try starts at once.
+
+## How to Go About It
+
+1. **Say the idea in one sentence** before you place a tile. "The flag lies in the mouth of a stone face, right above your head, and the way there leads once around the whole head." If the sentence could describe another level, look for a better one.
+2. **Draw the silhouette** with formulas, not with rows of rectangles: `Level.fill(box, inside)` takes any function of x and y. A circle, a spiral or two mirrored eyes are one line each. Then look at it with `craft see --plain`. If the picture does not make you want to go there, start again. This is the cheapest moment to do so.
+3. **Lay the way through it** as a list of stops (`Level.wp`), each with another verb. Aim for 15 to 25 stops and 40 to 90 seconds.
+4. **Try it** (`craft try`). It checks the rules, plans the way, plays it in the real game and measures it. Where the planner gets stuck, look at `stuck.png`: mostly a wall is in the way, a ledge is a tile too high or a climb needs a hold.
+5. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
+6. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
+7. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+
+## The Commands
+
+```bash
+python -m tools.worlds.craft see ring                    # the whole level: tiles numbered, route, tracks
+python -m tools.worlds.craft see ring --plain            # as a picture
+python -m tools.worlds.craft see ring --box 0 -10 42 24  # a part of it, larger
+python -m tools.worlds.craft rows ring --box 0 0 30 20   # the same as letters, to the tile
+python -m tools.worlds.craft try ring                    # check, plan, play and measure it
+python -m tools.worlds.craft film ring                   # what the player sees on the way
+python -m tools.worlds.craft measure ring                # its numbers beside those of the hand-drawn levels
+ninja-editor ring                                        # by hand
+```
+
+A level is written with `tools/worlds/builder.py`. The map file is what counts: the script is only a way to get there and is not kept, so that everybody can go on with the level in the editor. Go on by code with `Level.open("ring")`.
+
+```python
+import math
+from tools.worlds.builder import Level
+
+lv = Level("ring", "grass", "background-dusk.png")
+lv.about("A ring of rock in the evening sky. The flag hangs in the middle of it, and the way there goes once around.")
+lv.fill(-14, -14, 14, 14, lambda x, y: 11 <= math.hypot(x, y) < 13)
+lv.carve(-2, -13, 2, -11)          # open at the top
+lv.sketch(-2, 0, """
+    ..F..
+    #####
+""")
+lv.wp(0, 0, label="flag")
+# still missing: a start, a banner, and the way there, stop by stop
+lv.save()
+```
+
+`Level.sketch` draws a place as letters. `#` is rock, `x` takes away what is there, `%` crumbles, `?` is an item block, `^ v < >` are spikes, `n` is a spring, `o` a coin, `h` a heart, `~` water, `S` the start, `B` the banner, `F` the flag, and `g p t c j r` are enemies (gunner, patrol, turret, chaser, jumper, thrower).
+
+## What the Ninja Can Do
+
+One tile is 16 px. The picture shows 40 by 22 tiles.
+
+| Move | Reach |
+| --- | --- |
+| Jump | not quite 3 tiles high |
+| Jump over a gap | 3 tiles, 2 if it leads two tiles up |
+| Jump and dash over a gap | 7 tiles, 6 if it leads two tiles up |
+| Kick up between two walls | walls 3 or 4 tiles apart, with a hold every 5 tiles or so |
+| Spring | 6.6 tiles, more with `power` |
+| Under water | 12 seconds of air, and then some to get out |
+
+Leave a tile to spare on what everybody has to do. What only the best can do belongs on the way to a few coins, or saves them time.
+
+## Rules
+
+`craft try` and `python -m tools.worlds.lint` check them. The ones that shape a design:
+
+- One start, one flag on the ground, one banner between 30 and 67 % of the way, on the ground where everybody passes.
+- No enemy beside the start, the banner or the flag, and none where the player lands without having seen it.
+- Water is held by rock on both sides and below. Spikes and springs are fixed to rock. What moves has a free track.
+- A saw or a flame in a narrow place leaves time to stand somewhere and watch it once.

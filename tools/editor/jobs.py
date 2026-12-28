@@ -101,13 +101,14 @@ def _say(text: str) -> None:
     print(f"{SAID}{text}", flush=True)
 
 
-def plan(level, map_file: str, told=None) -> dict:
-    """Plan a map's route: what of its saved plan still holds stays, the rest is searched."""
+def plan(level, map_file: str, told=None, thorough: bool = True) -> dict:
+    """Plan a map's route: what of its saved plan still holds stays, the rest is searched
+    (`thorough`: also with the searches that take minutes)."""
     from scripts import map_format
     from tools.worlds import cache
     from tools.worlds.mapfile import MapLevel
     from tools.worlds.plan import plan_map
-    from tools.worlds.route import load_plan
+    from tools.worlds.route import load_plan, tries_for
 
     level = int(level) if str(level).isdigit() else level
     ml = MapLevel(level, map_format.load(map_file), map_file)
@@ -115,7 +116,8 @@ def plan(level, map_file: str, told=None) -> dict:
         old = load_plan(level)
     except (OSError, ValueError):
         old = None
-    planned = plan_map(ml, verbose=False, cache=cache.route_store(), keep=old, told=told)
+    tries = tries_for(ml.solids(), thorough)
+    planned = plan_map(ml, verbose=False, cache=cache.route_store(), keep=old, told=told, tries=tries)
     res = planned.res
     return {
         "ok": res.ok,
@@ -157,7 +159,7 @@ def ready(level) -> int:
         save(ml, result)
         _say(f"Planned the route: {len(result['frames']) / 60:.1f} s")
     _far(1, steps, "Playing the route in the game")
-    if not _reaches_the_flag(level):
+    if not reaches_the_flag(level):
         _say("The planned run does not reach the flag in the game: watch it with F8")
         return NOT_READY
     _far(2, steps, "Taking the preview picture")
@@ -177,7 +179,7 @@ def _has_plan(level) -> bool:
     return os.path.exists(os.path.join(PLANS_DIR, f"{level}.json"))
 
 
-def _reaches_the_flag(level) -> bool:
+def reaches_the_flag(level) -> bool:
     """The plan, played by the game itself."""
     import pygame
 

@@ -63,7 +63,7 @@ class Probe:
         probe = self
         orig = self._orig
 
-        def step(s, m, solids):
+        def step(s, m, solids, *decks):
             x, y = s[0], s[1]
             if x < probe.x0:
                 probe.x0 = x
@@ -73,7 +73,7 @@ class Probe:
                 probe.y0 = y
             if y > probe.y1:
                 probe.y1 = y
-            return orig(s, m, solids)
+            return orig(s, m, solids, *decks)
 
         ph.step = step
         return self
@@ -110,11 +110,13 @@ def tiles_hash(solids, box: tuple | None) -> str:
     """Hash of the solid tiles and water in `box` (None: the whole level)."""
     water = getattr(solids, "water", None) or {}
     lethal = getattr(solids, "lethal", None) or {}  # spikes: in the key only where there are any
+    found = getattr(solids, "things", None)  # springs, platforms, saws: all of them, one may come from far away
+    things = (found.key,) if found else ()
     if box is None:
         cache = getattr(solids, "__dict__", None)
         if cache is not None and "_whole_hash" in cache:
             return cache["_whole_hash"]
-        parts = (sorted(solids), sorted(water.items()))
+        parts = (sorted(solids), sorted(water.items()), *things)
         if lethal:
             parts += (sorted(lethal.items()),)
         h = hashlib.sha1(repr(parts).encode()).hexdigest()
@@ -124,7 +126,7 @@ def tiles_hash(solids, box: tuple | None) -> str:
     x0, y0, x1, y1 = box
     rock = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) if (x, y) in solids]
     wet = [((x, y), water[(x, y)]) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) if (x, y) in water]
-    parts = (rock, wet)
+    parts = (rock, wet, *things)
     spikes = [(t, lethal[t]) for t in sorted(lethal) if x0 <= t[0] <= x1 and y0 <= t[1] <= y1]
     if spikes:
         parts += (spikes,)

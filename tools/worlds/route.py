@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from tools.worlds import physics as ph
-from tools.worlds.planner import SegmentResult, SegmentSearch, Waypoint, _arrival_key
+from tools.worlds.planner import WAITING, SegmentResult, SegmentSearch, Waypoint, _arrival_key
 
 PLANS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plans")
 
@@ -84,7 +84,34 @@ TRIES = (
     ("field w2", {"weight": 2.0, "max_expand": 120000, **FIXES}),
     ("plain w2", {"weight": 2.0, "max_expand": 120000}),
 )
-TRY_LIMITS = {name: kw["max_expand"] for name, kw in TRIES}
+# In a level with a clock (physics.Terrain.moves) a player waits for the platform before he
+# goes, and rides it. The search is poor at that, so these tries stand still a while longer
+# each (`idle`) and take larger steps.
+RIDE = {"weight": 5.0, "max_expand": 2000, "durations": (3, 10, 30), **FIXES}
+RIDES = tuple((f"after {n}", {**RIDE, "idle": n}) for n in range(0, 601, 30))
+QUICK = tuple((name, {**kw, "max_expand": 8000}) for name, kw in TRIES[:2])
+
+
+def tries_for(solids, thorough: bool = True) -> tuple:
+    """The searches for a level; without `thorough` only the short ones, which say within
+    seconds whether a stop is easy to get to (tools/worlds/craft.py)."""
+    rides = RIDES if solids.moves else ()
+    if not thorough:
+        return QUICK + rides
+    return TRIES[:2] + rides + TRIES[2:]
+
+
+def _worth(tries, s: tuple, wp: Waypoint, solids) -> tuple:
+    """`tries` without the waiting where nothing moves, neither here nor at the stop."""
+    if not solids.moves or any(
+        solids.things.near(x, y, WAITING)
+        for x, y in ((s[ph.X], s[ph.Y]), (wp.x0 * ph.TS, wp.y0 * ph.TS), (wp.x1 * ph.TS, wp.y1 * ph.TS))
+    ):
+        return tries
+    return tuple(t for t in tries if "idle" not in t[1])
+
+
+TRY_LIMITS = {name: kw["max_expand"] for name, kw in RIDES + TRIES}
 IDLE = [(0, False, False)]
 WAIT_STEP, WAIT_MAX = 6, 240  # frames a segment's start is put off by until its flames and saws let it pass
 WAIT_BACK = 4  # segments before it to look for a place to wait
@@ -110,8 +137,14 @@ class _Segment:
         try:
             while self.k < len(self.tries):
                 name, kw = self.tries[self.k]
+                idle = kw.get("idle", 0)
                 if self.search is None:
-                    self.search = SegmentSearch(self.start, self.wp, self.solids, kill_y=self.kill_y, **kw)
+                    start = self._rested(idle)
+                    if start is None:  # there is no standing here for so long
+                        self.k += 1
+                        continue
+                    how = {k: v for k, v in kw.items() if k != "idle"}
+                    self.search = SegmentSearch(start, self.wp, self.solids, kill_y=self.kill_y, **how)
                     self.log.append([name, 0, False])
                 res = self.search.next_arrival()
                 self.log[-1][1] = self.search.expanded
@@ -125,10 +158,20 @@ class _Segment:
                 self.seen.add(key)
                 self.log[-1][2] = True
                 self.arrivals += 1
+                res.frames = IDLE * idle + res.frames
                 return res
             return None
         finally:
             self.t += time.time() - t0
+
+    def _rested(self, idle: int) -> tuple | None:
+        """The start after `idle` frames of standing still (None if that is a fall)."""
+        s = self.start
+        for _ in range(idle):
+            s, _down, dead = ph.step(s, 0, self.solids)
+            if dead or s[ph.AIR] > 4:
+                return None
+        return s
 
     def stat(self, arrival: int) -> SegmentStat:
         return SegmentStat(self.wp.label, [tuple(x) for x in self.log], round(self.t, 2), arrival)
@@ -207,11 +250,11 @@ def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids) -> tuple[l
     the way is clear at once or no wait helps."""
     from tools.worlds.hazard_check import check_route
 
-    if not tiles or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
+    if not tiles or solids.moves or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
         return frames, segments, end
     for i in range(len(segments) - 1, max(-1, len(segments) - 2 - WAIT_BACK), -1):
         at = segments[i][1]
-        s = _play(ph.spawn_state(*spawn_px), frames[:at], solids)
+        s = _play(ph.spawn_state(*spawn_px, solids), frames[:at], solids)
         for wait in range(WAIT_STEP, WAIT_MAX + 1, WAIT_STEP):
             s = _play(s, IDLE * WAIT_STEP, solids)
             last = _play(s, frames[at:], solids)
@@ -237,14 +280,14 @@ def plan_route(
     route: list[Waypoint],
     kill_y: float,
     verbose=True,
-    tries=TRIES,
+    tries=None,
     cache=None,
     tiles: dict | None = None,
     keep: dict | None = None,
     told: Callable[[int, int], None] | None = None,
 ) -> RouteResult:
     """Inputs from the spawn through every waypoint of `route` in order. Each
-    segment runs the `tries` until one reaches the waypoint; if the next segment
+    segment runs the `tries` (default: `tries_for`) until one reaches the waypoint; if the next segment
     cannot be planned from there, it is tried from up to ARRIVALS distinct
     arrivals at this waypoint (F5) before the route fails. `cache`: a
     tools.worlds.cache.Store for the segments' first arrivals. `tiles`: the map's
@@ -252,8 +295,9 @@ def plan_route(
     `keep`: a plan (load_plan) of this route before a change of the map: what of it still
     gets there stays, only the rest is searched. `told(done, all)` hears of every stop."""
     known = _known(keep)
+    tries = tries or tries_for(solids)
     t0 = time.time()
-    s = ph.spawn_state(*spawn_px)
+    s = ph.spawn_state(*spawn_px, solids)
     frames: list = IDLE * LEAD_IN
     for _ in range(LEAD_IN):
         s, _down, _dead = ph.step(s, 0, solids)
@@ -264,7 +308,8 @@ def plan_route(
         wp = route[i]
         if told is not None:
             told(i, len(route))
-        seg, res = _kept(s, wp, solids, kill_y, tries, known) or _first_arrival(s, wp, solids, kill_y, tries, cache)
+        worth = _worth(tries, s, wp, solids)
+        seg, res = _kept(s, wp, solids, kill_y, worth, known) or _first_arrival(s, wp, solids, kill_y, worth, cache)
         while res is None and prev is not None and prev.arrivals < ARRIVALS:
             # F5: go on from another arrival at the waypoint before
             alt = prev.next()
@@ -275,7 +320,7 @@ def plan_route(
             segments[-1] = (prev.wp.label, start, len(alt.frames), alt.expanded)
             stats[-1] = prev.stat(prev.arrivals - 1)
             frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames, segments, alt.end, solids)
-            seg, res = _first_arrival(s, wp, solids, kill_y, tries, cache)
+            seg, res = _first_arrival(s, wp, solids, kill_y, worth, cache)
         if res is None:
             stats.append(seg.stat(0))
             if verbose:

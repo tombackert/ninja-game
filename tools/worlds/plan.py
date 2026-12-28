@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from scripts import map_format
 from tools.worlds import physics as ph
-from tools.worlds.mapfile import MAPS_DIR, MapLevel
+from tools.worlds.mapfile import MAPS_DIR, MapLevel, level_id
 from tools.worlds.planner import simulate
 from tools.worlds.route import RouteResult, plan_route, save_plan
 
@@ -58,18 +58,29 @@ class Planned:
     problems: list
 
 
-def plan_map(ml: MapLevel, verbose: bool = True, cache=None, keep: dict | None = None, told=None) -> Planned:
+def plan_map(
+    ml: MapLevel, verbose: bool = True, cache=None, keep: dict | None = None, told=None, tries: tuple | None = None
+) -> Planned:
     """Plan `ml`'s route with the physics replica and check it against the flame
     jets' beat and the crumbling blocks (tools/worlds/hazard_check.py). Saves
-    nothing: `plan_level` and the editor save the plan themselves. `keep`, `told`: see
-    `plan_route`."""
+    nothing: `plan_level` and the editor save the plan themselves. `keep`, `told`, `tries`:
+    see `plan_route`."""
     solids = ml.solids()
     spawn_px = ml.spawn_px
     res = plan_route(
-        solids, spawn_px, ml.route, ml.kill_y(), verbose=verbose, cache=cache, tiles=ml.tilemap, keep=keep, told=told
+        solids,
+        spawn_px,
+        ml.route,
+        ml.kill_y(),
+        verbose=verbose,
+        tries=tries,
+        cache=cache,
+        tiles=ml.tilemap,
+        keep=keep,
+        told=told,
     )
     trail = [spawn_px] + [
-        (s[ph.X], s[ph.Y]) for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn_px), res.frames, solids)
+        (s[ph.X], s[ph.Y]) for _i, s, _d, _dead in simulate(ph.spawn_state(*spawn_px, solids), res.frames, solids)
     ]
     problems: list = []
     if res.ok:
@@ -165,7 +176,7 @@ def _job(item) -> tuple:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("levels", nargs="*", type=int)
+    ap.add_argument("levels", nargs="*", type=level_id)
     ap.add_argument("--preview", default=None, help="directory for overview PNGs")
     ap.add_argument("--no-plan", action="store_true")
     ap.add_argument("--scale", type=float, default=0.5)

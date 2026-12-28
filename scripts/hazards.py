@@ -406,42 +406,34 @@ class SpringPad:
         self.rect = pygame.Rect(spring_box(self.tile_pos[0], self.tile_pos[1], self.facing, ts))
         self.triggered_at = -1000
 
-    def trigger(self, entity, tick: int, game=None) -> bool:
-        """Apply spring launch to `entity` if eligible. Returns True when triggered."""
-        vel = entity.velocity
+    def launch(self, vx: float, vy: float, dashing: int = 0) -> tuple[float, float] | None:
+        """The velocity this pad gives a body that touches it at (vx, vy), or None if it is
+        already on its way."""
         facing = self.facing
+        # Cancelling an active high-speed dash into a vertical spring brakes it as its end does,
+        # so clearing `dashing` does not cause an infinite horizontal fling
+        braked = vx * 0.1 if abs(dashing) > DASH_MIN_ACTIVE_ABS else vx
         if facing == UP:
             # Gate lets a normal jump (-3.0) upgrade to full spring bounce when power > 3.5,
             # while scaling down for custom low-power springs so they never multi-trigger.
-            gate = -min(3.5, self.power * 0.85)
-            if vel[1] <= gate:
-                return False
-            vel[1] = -self.power
-            # If cancelling an active high-speed dash into a vertical spring, apply normal
-            # dash deceleration so clearing `dashing` does not cause an infinite horizontal fling.
-            if abs(getattr(entity, "dashing", 0)) > DASH_MIN_ACTIVE_ABS:
-                vel[0] *= 0.1
-        elif facing == DOWN:
+            return None if vy <= -min(3.5, self.power * 0.85) else (braked, -self.power)
+        if facing == DOWN:
             down_v = self.power if self.has_custom_power else abs(SPRING_DOWN_VY)
-            if vel[1] >= min(1.5, down_v * 0.5):
-                return False
-            vel[1] = down_v
-            if abs(getattr(entity, "dashing", 0)) > DASH_MIN_ACTIVE_ABS:
-                vel[0] *= 0.1
-        elif facing == LEFT:
-            side_vx = self.power if self.has_custom_power else SPRING_SIDE_VX
-            if vel[0] <= -side_vx * 0.5:
-                return False
-            vel[0] = -side_vx
-            vel[1] = min(vel[1], SPRING_SIDE_VY)
-        elif facing == RIGHT:
-            side_vx = self.power if self.has_custom_power else SPRING_SIDE_VX
-            if vel[0] >= side_vx * 0.5:
-                return False
-            vel[0] = side_vx
-            vel[1] = min(vel[1], SPRING_SIDE_VY)
-        else:
+            return None if vy >= min(1.5, down_v * 0.5) else (braked, down_v)
+        side_vx = self.power if self.has_custom_power else SPRING_SIDE_VX
+        if facing == LEFT:
+            return None if vx <= -side_vx * 0.5 else (-side_vx, min(vy, SPRING_SIDE_VY))
+        if facing == RIGHT:
+            return None if vx >= side_vx * 0.5 else (side_vx, min(vy, SPRING_SIDE_VY))
+        return None
+
+    def trigger(self, entity, tick: int, game=None) -> bool:
+        """Apply spring launch to `entity` if eligible. Returns True when triggered."""
+        vel = entity.velocity
+        thrown = self.launch(vel[0], vel[1], getattr(entity, "dashing", 0))
+        if thrown is None:
             return False
+        vel[0], vel[1] = thrown
 
         # Clear contact flags so wall-adjacent springs never clamp launch via wall_slide
         col = entity.collisions
@@ -487,7 +479,7 @@ class SpringPad:
             if isinstance(sparks, list):
                 from scripts.spark import Spark
 
-                dx, dy = FACING.get(facing, FACING[UP])
+                dx, dy = FACING.get(self.facing, FACING[UP])
                 base = math.atan2(dy, dx)
                 cx, cy = self.rect.center
                 # Deterministic burst angles (never consumes simulation RNG)

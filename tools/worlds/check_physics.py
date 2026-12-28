@@ -49,7 +49,8 @@ def set_state(p, s: tuple) -> None:
     p.velocity = [s[ph.VX], s[ph.VY]]
     p.air_time, p.jumps, p.wall_slide, p.dashing, p.flip = s[ph.AIR : ph.LASTM]
     p.last_movement = (s[ph.LASTM], 0)
-    p.breath, p.swim_cooldown, p.kick_side, p.kick_y = s[ph.BREATH :]
+    p.breath, p.swim_cooldown, p.kick_side, p.kick_y = s[ph.BREATH : ph.CLOCK]
+    p.collisions = {"up": False, "down": s[ph.AIR] == 0, "right": False, "left": False}
 
 
 def route_states(map_id, solids) -> list:
@@ -57,7 +58,7 @@ def route_states(map_id, solids) -> list:
     from tools.worlds.route import load_plan
 
     data = load_plan(map_id)
-    states = [ph.spawn_state(*data["spawn"])]
+    states = [ph.spawn_state(*data["spawn"], solids)]
     for m, j, d in data["frame_list"]:
         states.append(ph.apply_frame(states[-1], m, j, d, solids)[0])
     return states
@@ -65,22 +66,38 @@ def route_states(map_id, solids) -> list:
 
 def check_map(game, map_id, frames: int, seed: int, route: bool = False) -> int:
     game.load_level(map_id)
-    # The replica knows movement only: no stomps and hits that throw the player,
-    # no crumbling blocks that fall (they are solid tiles to it), no springs
-    game.enemies.clear()
-    game.hazards = None
     solids = ph.Terrain(ph.solids_from_map(game.tilemap.tilemap), game.tilemap.water)
-    p = game.player
-    s = real_state(p)
-    rng = random.Random(seed)
     spots = route_states(map_id, solids) if route else []
+    return compare(game, f"map {map_id}", solids, frames, seed, spots)
+
+
+def compare(game, name: str, solids, frames: int, seed: int, spots: list = ()) -> int:
+    """Play random keys in the level that `game` has loaded, in the game and in the replica,
+    now and then from one of the states `spots`. Returns 1 at the first difference."""
+    # The replica knows movement only: no stomps and hits that throw the player and no
+    # crumbling blocks that fall (they are solid tiles to it)
+    game.enemies.clear()
+    timed = solids.moves
+    if solids.things:
+        game.hazards.crumble_count = 0
+    else:
+        game.hazards = None
+    p = game.player
+
+    def now() -> tuple:
+        return (*real_state(p), game.hazards.clock) if timed else real_state(p)
+
+    s = now()
+    rng = random.Random(seed)
     m, hold = 0, 0
-    wet = currents = 0
+    wet = currents = ridden = thrown = 0
     for f in range(frames):
         if spots and f % 300 == 0:
             game.dead = 0
             s = rng.choice(spots)
             set_state(p, s)
+            if timed:
+                game.hazards.sync_clock(s[ph.CLOCK])
         if hold <= 0:
             m = rng.choice((-1, 0, 1, 1, -1))
             hold = rng.randint(1, 40)
@@ -93,13 +110,18 @@ def check_map(game, map_id, frames: int, seed: int, route: bool = False) -> int:
         if dash:
             p.dash()
         game.movement = [m < 0, m > 0]
+        if solids.things:
+            p.invulnerable = 2  # a saw or a spike is not to throw the player: the replica says when it kills
         game.step()
-        s, _down, dead = ph.apply_frame(s, m, jump, dash, solids)
+        s, down, dead = ph.apply_frame(s, m, jump, dash, solids)
         wet += p.water is not None
         currents += bool(p.water)
-        r = real_state(p)
+        under = (int(p.pos[0]) // 16, int(p.pos[1] + 15) // 16), (int(p.pos[0] + 7) // 16, int(p.pos[1] + 15) // 16)
+        ridden += down and not any(c in solids for c in under)
+        thrown += abs(p.velocity[1]) > 3.2 and p.air_time == 5
+        r = now()
         if r != s:
-            print(f"map {map_id} frame {f}: MISMATCH\n real    {r}\n replica {s}")
+            print(f"{name} frame {f}: MISMATCH\n real    {r}\n replica {s}")
             return 1
         if dead or game.dead:
             # Respawn both at the spawn point, as the game does
@@ -108,9 +130,10 @@ def check_map(game, map_id, frames: int, seed: int, route: bool = False) -> int:
             p.velocity = [0, 0]
             p.air_time = 0
             p.breath = ph.BREATH_FRAMES
-            s = real_state(p)
-    water = f" ({wet} of them in water, {currents} in a current)" if wet else ""
-    print(f"map {map_id}: {frames} frames identical{water}")
+            s = now()
+    met = [f"{n} of them {what}" for n, what in ((wet, "in water"), (currents, "in a current")) if wet]
+    met += [f"{n} {what}" for n, what in ((ridden, "on a platform"), (thrown, "thrown by a spring")) if solids.things]
+    print(f"{name}: {frames} frames identical" + (f" ({', '.join(met)})" if met else ""))
     return 0
 
 

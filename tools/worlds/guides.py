@@ -49,7 +49,7 @@ def analyse(map_id: int) -> dict:
     spawn = lv.spawn_px
     kill_y = lv.kill_y()
     route = lv.route
-    s = ph.spawn_state(*spawn)
+    s = ph.spawn_state(*spawn, solids)
     for _ in range(LEAD_IN):
         s, _down, _dead = ph.step(s, 0, solids)
 

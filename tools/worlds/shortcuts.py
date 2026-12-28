@@ -91,7 +91,7 @@ def load(level: int) -> Route:
     lv = MapLevel.load(level)
     solids = lv.solids()
     plan = load_plan(level)
-    s = ph.spawn_state(*plan["spawn"])
+    s = ph.spawn_state(*plan["spawn"], solids)
     states = [s]
     for m, j, d in plan["frame_list"]:
         s = ph.apply_frame(s, m, j, d, solids)[0]
@@ -111,7 +111,7 @@ def from_level(lv, level: int | None = None) -> Route:
     res = plan_route(solids, spawn, lv.route, solids.kill_y, verbose=False)
     if not res.ok:
         raise ValueError(f"the route fails at {lv.route[res.failed_at].label!r}")
-    s = ph.spawn_state(*spawn)
+    s = ph.spawn_state(*spawn, solids)
     states = [s]
     for m, j, d in res.frames:
         s = ph.apply_frame(s, m, j, d, solids)[0]

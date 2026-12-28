@@ -70,11 +70,11 @@ def replica_speed(steps: int = 200000) -> int:
     solids = MapLevel.load(map_id).solids()
     plan = load_plan(map_id)
     frames = plan["frame_list"]
-    s = ph.spawn_state(*plan["spawn"])
+    s = ph.spawn_state(*plan["spawn"], solids)
     t0 = time.perf_counter()
     done = 0
     while done < steps:
-        s = ph.spawn_state(*plan["spawn"])
+        s = ph.spawn_state(*plan["spawn"], solids)
         for m, j, d in frames:
             s, _down, _dead = ph.apply_frame(s, m, j, d, solids)
         done += len(frames)

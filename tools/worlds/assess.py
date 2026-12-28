@@ -62,7 +62,7 @@ from collections import defaultdict
 from scripts import map_format
 from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD
 from tools.worlds import physics as ph
-from tools.worlds.mapfile import map_path
+from tools.worlds.mapfile import level_id, map_path
 from tools.worlds.planner import Waypoint, plan_segment
 from tools.worlds.route import LEAD_IN, PLANS_DIR, load_plan
 
@@ -133,7 +133,7 @@ def route_from_plan(map_id: int, solids: set, every: int = 45):
     Also returns, per waypoint, the designed route's frames up to it and the
     state there: where re-planning gets stuck, the designed piece stands in."""
     data = load_plan(map_id)
-    s = ph.spawn_state(*data["spawn"])
+    s = ph.spawn_state(*data["spawn"], solids)
     route, fallback = [], []
     last = 0
     for i, (m, j, d) in enumerate(data["frame_list"]):
@@ -164,7 +164,7 @@ def load_route(map_id: int, solids: set, resample: bool = False):
         spawn, route = route_from_replay(map_id)
         source = "human best-time route"
     kill_y = (max(y for _, y in solids) + 4) * 16
-    s = ph.spawn_state(*spawn)
+    s = ph.spawn_state(*spawn, solids)
     frames = [(0, False, False)] * LEAD_IN
     for _ in range(LEAD_IN):
         s, _d, _dead = ph.step(s, 0, solids)
@@ -381,7 +381,7 @@ def _measure(
     map_id, solids, tiles, spawn, frames, source, teleports, sigma, chunk, samples, labels, sections, times, boxes=()
 ):
     kill_y = (max(y for _, y in solids) + 4) * 16
-    states = [ph.spawn_state(*spawn)]
+    states = [ph.spawn_state(*spawn, solids)]
     jumps = walljumps = dashes = 0
     for i, (m, j, d) in enumerate(frames):
         s = teleports.get(i, states[-1])
@@ -530,7 +530,7 @@ def _windows_job(item) -> tuple:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("levels", nargs="*", type=int)
+    ap.add_argument("levels", nargs="*", type=level_id)
     ap.add_argument("--sigma", type=float, default=2.0, help="timing error of a key press (frames, 1 sd)")
     ap.add_argument("--chunk", type=int, default=24, help="frames a player cannot correct (reaction time)")
     ap.add_argument("--samples", type=int, default=30)

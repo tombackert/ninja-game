@@ -114,7 +114,7 @@ def rated(level) -> tuple[list, list]:
     boxes = checkpoint_boxes(_map_data(level))
     cuts = W.checkpoint_cuts(els, boxes, solids) if boxes else []
     if len(cuts) < len(boxes):
-        s = ph.spawn_state(*plan["spawn"])
+        s = ph.spawn_state(*plan["spawn"], solids)
         states = [s]
         for m, j, d in plan["frame_list"]:
             s = ph.apply_frame(s, m, j, d, solids)[0]

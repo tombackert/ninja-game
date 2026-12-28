@@ -56,7 +56,7 @@ def collect(out_dir: str, level: int, label: str, occurrence: int = 0) -> Dict[s
         raise RuntimeError(f"segment {label} of level {level} failed")
 
     _label, start, n_frames, expanded = res.segments[-1]
-    s = ph.spawn_state(*spawn_px)
+    s = ph.spawn_state(*spawn_px, solids)
     path = []
     for i, (m, j, d) in enumerate(res.frames):
         s = ph.apply_frame(s, m, j, d, solids)[0]

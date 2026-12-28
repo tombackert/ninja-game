@@ -51,7 +51,7 @@ from scripts.water import water_leaks
 from tools import campaign
 from tools.worlds import physics as ph
 from tools.worlds import roster
-from tools.worlds.mapfile import MapLevel
+from tools.worlds.mapfile import MapLevel, level_id
 from tools.worlds.planner import simulate
 
 ERROR, WARNING = "error", "warning"
@@ -199,23 +199,21 @@ def _route(ml):
 def play_plan(ml: MapLevel, plan: dict) -> dict:
     """The saved plan played on the map as it is now: {"states", "arrivals" (the frame each
     stop of the plan's route is reached at), "died" and "missed" (the first stop that is
-    not), "unsure"}. The physics replica knows no moving platforms: a run on a level with
-    some is "unsure", only the game itself can tell (tools/worlds/play.py)."""
-    unsure = any(kind == MOVING_PLATFORM for kind, _v in ml.objects.values())
+    not)}."""
     states, arrivals = [], []
     stops = plan["waypoints"]
     died = None
-    for i, s, _down, dead in simulate(ph.spawn_state(*plan["spawn"]), plan["frame_list"], ml.solids()):
+    solids = ml.solids()
+    for i, s, _down, dead in simulate(ph.spawn_state(*plan["spawn"], solids), plan["frame_list"], solids):
         states.append(s)
         # (a dash along the ground takes a stop on the ground, too: `down` does not count)
         while len(arrivals) < len(stops) and stops[len(arrivals)].contains(s, True):
             arrivals.append(i)
         if dead and died is None:
             died = i
-            if not unsure:
-                break
+            break
     missed = len(arrivals) if len(arrivals) < len(stops) else None
-    return {"states": states, "arrivals": arrivals, "died": died, "missed": missed, "unsure": unsure}
+    return {"states": states, "arrivals": arrivals, "died": died, "missed": missed}
 
 
 def _tile_of(s: tuple) -> tuple:
@@ -234,7 +232,7 @@ def _plan(ml):
         yield "the route has changed since it was planned: plan it again", None
         return
     run = ml.played = play_plan(ml, ml.plan)
-    if run["missed"] is not None and not run["unsure"]:
+    if run["missed"] is not None:
         wp = ml.route[run["missed"]]
         end = _tile_of(run["states"][-1])
         how = "dies on the way" if run["died"] is not None else "no longer gets"
@@ -244,7 +242,7 @@ def _plan(ml):
 @rule("banner-middle", "the banner stands on the way, about halfway", needs_plan=True)
 def _banner_middle(ml):
     run = getattr(ml, "played", None)
-    if run is None or not ml.checkpoint_tiles or (run["missed"] is not None and not run["unsure"]):
+    if run is None or not ml.checkpoint_tiles or run["missed"] is not None:
         return
     x, y = ml.checkpoint_tiles[0]
     left, top, right, bottom = x * ph.TS, (y - 1) * ph.TS, (x + 1) * ph.TS, (y + 1) * ph.TS
@@ -503,7 +501,7 @@ def main(argv=None) -> int:
     from scripts.level_info import level_name
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("levels", nargs="*", type=int, help="ids (default: every level)")
+    ap.add_argument("levels", nargs="*", type=level_id, help="ids (default: every level)")
     ap.add_argument("-v", "--verbose", action="store_true", help="also what is waived, and why")
     args = ap.parse_args(argv)
     bad = warned = 0
