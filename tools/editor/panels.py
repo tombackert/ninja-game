@@ -481,14 +481,14 @@ def properties(ed, x: int, y: int, w: int) -> int:
     half = (w - 8) // 2
     y += 6
     buttons = [
-        ("Duplicate", "Duplicate", ed.duplicate),
-        ("Delete", "Delete the selection", ed.delete),
-        ("Mirror ↔", "Mirror left to right", lambda: ed.flip("x")),
-        ("Mirror ↕", "Mirror upside down", lambda: ed.flip("y")),
+        ("Duplicate", "Duplicate", ed.duplicate, None),
+        ("Delete", "Delete the selection", ed.delete, None),
+        ("Mirror", "Mirror left to right", lambda: ed.flip("x"), ui.icon_mirror_x),
+        ("Mirror", "Mirror upside down", lambda: ed.flip("y"), ui.icon_mirror_y),
     ]
-    for i, (label, name, act) in enumerate(buttons):
+    for i, (label, name, act, icon) in enumerate(buttons):
         r = pygame.Rect(x + (i % 2) * (half + 8), y + (i // 2) * 36, half, 30)
-        u.button(r, label, act, tip=tip(ed, name))
+        u.button(r, label, act, tip=tip(ed, name), icon=icon)
     return y + 80
 
 
@@ -574,8 +574,8 @@ def element_numbers(ed, x: int, y: int, w: int) -> int:
     kinds = [(k, catalog.GROUP_NAMES[k]) for k in catalog.GROUND_KINDS]
     y = u.choice(x, y + 4, w, "Made of", kinds, ed.ground_kind_for_element(), ed.set_ground)
     half = (w - 8) // 2
-    for i, (label, axis) in enumerate((("Mirror ↔", "x"), ("Mirror ↕", "y"))):
-        u.button(pygame.Rect(x + i * (half + 8), y + 6, half, 30), label, lambda a=axis: ed.flip(a))
+    for i, (icon, axis) in enumerate(((ui.icon_mirror_x, "x"), (ui.icon_mirror_y, "y"))):
+        u.button(pygame.Rect(x + i * (half + 8), y + 6, half, 30), "Mirror", lambda a=axis: ed.flip(a), icon=icon)
     return y + 44
 
 

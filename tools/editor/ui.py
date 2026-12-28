@@ -713,6 +713,20 @@ def icon_element(surf, at, color, w):
 
 
 @_icon
+def icon_mirror_x(surf, at, color, w):
+    pygame.draw.line(surf, color, at(4, 8), at(12, 8), w)
+    pygame.draw.polygon(surf, color, [at(0, 8), at(5, 4), at(5, 12)])
+    pygame.draw.polygon(surf, color, [at(16, 8), at(11, 4), at(11, 12)])
+
+
+@_icon
+def icon_mirror_y(surf, at, color, w):
+    pygame.draw.line(surf, color, at(8, 4), at(8, 12), w)
+    pygame.draw.polygon(surf, color, [at(8, 0), at(4, 5), at(12, 5)])
+    pygame.draw.polygon(surf, color, [at(8, 16), at(4, 11), at(12, 11)])
+
+
+@_icon
 def icon_play(surf, at, color, w):
     pygame.draw.polygon(surf, color, [at(4, 2), at(14, 8), at(4, 14)])
 

@@ -647,6 +647,15 @@ def test_shift_click_takes_water_into_the_selection(ed):
     assert ed.sel.water == {a}
 
 
+def test_the_label_of_a_piece_at_the_mouse_stays_in_sight(ed):
+    """At the upper edge its name and size were outside."""
+    view = ed.layout()["view"]
+    c = ed.canvas(ed.screen.subsurface(view))
+    r = c.label("Island  12 × 6", (view.w - 20, -24), ui.ACCENT)
+    assert c.surf.get_rect().contains(r)
+    assert not c.surf.get_rect().contains(c.label("a part", (view.w - 20, -24), ui.ACCENT, taken=[]))
+
+
 def test_the_eraser_takes_what_lies_between_the_tiles_whatever_its_shape(ed):
     x, y = _room(ed, 5, 3)
     with ed.doc.step("Between the tiles"):
