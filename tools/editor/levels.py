@@ -48,11 +48,12 @@ class OpenLevel:
         self.doc = doc
         self.look = GameLook(doc)
         self.tiles = WorldView(doc.map, ed.assets, ed.water_icons, skip=("spawners", *catalog.MOVERS))
-        self.route = RouteLayer(doc, ed.save)
+        self.route = RouteLayer(doc, lambda: ed.save(self, plan=False))
         self.checks = Checks(doc)
         self.changes = Changes(doc)
         self._sel = Selection()
         self._sel_of: tuple = (-1, {})  # (version, how long the lists were) the selection holds for
+        self.plan_due = False  # the level was saved: if its run broke, it is planned again
         self.trail: Trail | None = None
         self.cam = [0.0, 0.0]
         self.zoom = ui.DEFAULT_ZOOM
@@ -196,8 +197,9 @@ class Levels:
             }
         return self._places.get(name, "")
 
-    def save(self, level: OpenLevel | None = None) -> bool:
-        """Write the level: its map, its entry in the campaign, the words of its hints."""
+    def save(self, level: OpenLevel | None = None, plan: bool = True) -> bool:
+        """Write the level: its map, its entry in the campaign, the words of its hints. With
+        `plan` its route is searched again if the planned run no longer gets through."""
         level = level or self.level
         doc = level.doc
         self.ui.blur()
@@ -212,9 +214,19 @@ class Levels:
             self.flash(f"Could not save {doc.path}: {e}", ui.ERR)
             return False
         self.flash(f"Saved {doc.path}  ·  {time.strftime('%H:%M:%S')}", ui.OK)
-        if level.checks.needs_plan and not level.route.planning and level.checks.plan is not None:
-            level.route.plan()  # the change broke the run: search it again around the change
+        level.plan_due = plan
+        self.plan_if_due(level)
         return True
+
+    def plan_if_due(self, level: OpenLevel) -> None:
+        """After a save, once the checks know the level as it was saved: search a run that broke
+        again, around the change. A level that never had a plan waits until it is asked for."""
+        busy = level.route.planning or (self.job is not None and self.job_level is level)
+        if not level.plan_due or busy or not level.checks.fresh:
+            return
+        level.plan_due = False
+        if level.checks.needs_plan and level.checks.plan is not None and not level.unsaved:
+            level.route.plan()
 
     def _save_side(self, level: OpenLevel) -> None:
         side = level.doc.side

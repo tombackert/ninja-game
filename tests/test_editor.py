@@ -7,6 +7,7 @@ levels and the campaign can be tried for real.
 import json
 import os
 import shutil
+import time
 
 import pygame
 import pytest
@@ -121,6 +122,15 @@ def _wheel(e, y, mod=0):
         e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=y, precise_x=0.0, precise_y=float(y), flipped=False))
     finally:
         pygame.key.set_mods(0)
+
+
+def _wait(e, done, seconds=20.0):
+    """Frames until `done()`, as the window runs them."""
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, e.message
+        e.update(1 / 60)
+        time.sleep(0.005)
 
 
 def _button(e, tip):
@@ -812,21 +822,76 @@ def test_route_mode_edits_stops_with_undo_and_saves(ed, home):
     assert len(saved["map_data"].get("route", [])) == n and not ed.doc.unsaved
 
 
-def test_saving_a_level_whose_planned_run_broke_plans_it_again(ed, monkeypatch):
+def _move_start(e, dx=1):
+    x, y = e.doc.start
+    with e.doc.step("Move the start"):
+        e.doc.put((x, y), None)
+        e.doc.put((x + dx, y), {"type": "spawners", "variant": 0})
+
+
+def _asked_for(e, monkeypatch):
+    """The plans the route asks for from here on, without a planner."""
+
+    class Job:
+        def __init__(self, title, what, level, *_args):
+            asked.append((what, str(level)))
+
+        running, done, all = True, 0, 0
+        stop = staticmethod(lambda: None)
+
     asked = []
-    monkeypatch.setattr(ed.route, "plan", lambda wait=False: asked.append(True))
+    monkeypatch.setattr(jobs, "Job", Job)
+    return asked
+
+
+@pytest.mark.parametrize("how", ["save", "plan key", "make ready"])
+def test_saving_a_level_whose_planned_run_broke_plans_it_again(ed, monkeypatch, how):
+    asked = _asked_for(ed, monkeypatch)
     ed.level.checks.run(wait=True)
     assert not ed.level.checks.needs_plan
     ed.save()
     assert not asked
-    x, y = ed.doc.start
-    with ed.doc.step("Move the start"):
-        ed.doc.put((x, y), None)
-        ed.doc.put((x + 1, y), {"type": "spawners", "variant": 0})
+    _move_start(ed)
     ed.level.checks.run(wait=True)
     assert ed.level.checks.needs_plan
+    if how == "save":
+        ed.save()
+    elif how == "plan key":
+        ed.route.plan()
+    else:
+        ed.make_ready()
+    assert [what for what, _level in asked] == ["ready" if how == "make ready" else "plan"] and not ed.doc.unsaved
+
+
+def test_a_level_saved_right_after_the_change_is_planned_once_it_was_checked(ed, monkeypatch):
+    asked = _asked_for(ed, monkeypatch)
+    ed.level.checks.run(wait=True)
+    _move_start(ed)
     ed.save()
-    assert asked == [True]
+    assert not asked  # nobody knows yet whether the run still gets through
+    _wait(ed, lambda: asked)
+    assert asked == [("plan", "3")]
+
+
+def test_a_level_changed_while_it_is_planned_is_planned_again_after_the_next_save(ed, monkeypatch):
+    asked = _asked_for(ed, monkeypatch)
+    ed.level.checks.run(wait=True)
+    _move_start(ed)
+    ed.save()
+    _wait(ed, lambda: asked)
+    _move_start(ed)
+    ed.save()
+    ed.level.checks.run(wait=True)
+    ed.update(1 / 60)
+    assert len(asked) == 1  # one at a time
+    ed.route.job = None  # the first one is there
+    ed.update(1 / 60)
+    assert len(asked) == 2
+
+
+def test_esc_leaves_the_route_mode(ed):
+    _key(ed, pygame.K_r)
+    assert _key(ed, pygame.K_ESCAPE) and not ed.route.active
 
 
 # --- playing ----------------------------------------------------------------------------------------

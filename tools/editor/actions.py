@@ -507,11 +507,9 @@ class Actions:
             if not self.doc.get("route"):
                 self.flash(self.route.status, ui.WARN)
                 return
-        self.level.checks.plan = None  # (saving does not start a plan of its own)
-        saved = self.save()
-        self.level.checks.load_plan()
-        if saved:
+        if self.save(plan=False):
             self.job = jobs.Job("Make ready", "ready", self.doc.name)
+            self.job_level = self.level
 
     def poll_jobs(self) -> None:
         for level in self.levels.values():
@@ -522,7 +520,7 @@ class Actions:
         job = self.job
         if job is not None and not job.running:
             self.job = None
-            self.level.checks.load_plan()
+            self.job_level.checks.load_plan()
             self.flash(job.outcome, ui.OK if job.ok else ui.WARN)
 
     def show_finding(self, found) -> None:

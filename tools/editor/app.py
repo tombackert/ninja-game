@@ -146,6 +146,7 @@ class Editor(Actions, Levels, Words):
 
         self.play: Playtest | None = None
         self.job: jobs.Job | None = None  # "make ready"
+        self.job_level: OpenLevel  # the level it is for
         self.levels: dict[str, OpenLevel] = {}  # every level that was opened, by name
         self.level: OpenLevel
         wanted = str(name) if name not in (None, "") else ""
@@ -404,6 +405,9 @@ class Editor(Actions, Levels, Words):
         if self.route.planning:
             self.route.stop()
             return True
+        if self.route.active:
+            self.toggle_route_mode()
+            return True
         if self.wide:
             self.wide = False
             return True
@@ -627,6 +631,7 @@ class Editor(Actions, Levels, Words):
             self.keys_down.clear()
         self.level.look.update()
         self.level.checks.update()
+        self.plan_if_due(self.level)
         if self.show_changes:
             self.level.changes.update()
         self.poll_jobs()

@@ -106,6 +106,7 @@ For a small change you never need it: saving keeps what still holds and plans on
 - Drag on the map for a new stop, click to select one, right click to delete it.
 - `F` says whether the ninja has to stand there, `U` makes the stop a mere guide for the planner.
 - `P` plans it. If a stop cannot be reached, it turns red and the view goes there.
+- `R` or `Esc` goes back to the tiles.
 
 ## Levels
 
