@@ -7,7 +7,7 @@ import pytest
 from tools.editor import jobs
 from tools.editor.document import Document, new_map
 from tools.editor.look import GameLook
-from tools.editor.play import Playtest
+from tools.editor.play import Playtest, free_place
 from tools.worlds import route
 
 
@@ -36,6 +36,34 @@ def test_the_picture_follows_a_change(level):
     assert look.pending == set()
 
 
+@pytest.mark.parametrize("level", [3, 31])
+def test_the_sky_stays_the_same_where_the_picture_is_put_together_from_pieces(level):
+    """Farther out than 75 % the mountains and islands behind the level were gone, and the sun an egg."""
+    look = GameLook(Document(level))
+    x, y = look.doc.start
+    small = []
+    for zoom in (0.75, 0.74):
+        surf = pygame.Surface((700, 700))
+        for _ in range(40):
+            look.draw(surf, (x * 16 - 350 / zoom, y * 16 - 350 / zoom), zoom)
+        small.append(pygame.image.tobytes(pygame.transform.smoothscale(surf, (35, 35)), "RGB"))
+    assert sum(abs(a - b) for a, b in zip(*small, strict=True)) / len(small[0]) < 12
+
+
+def test_the_background_is_never_stretched():
+    look = GameLook(Document(41))
+    look.sync()
+    game = look.game
+    round_sun = pygame.Surface((640, 480))
+    pygame.draw.circle(round_sun, (255, 255, 0), (320, 100), 50)
+    game.assets["background"] = round_sun
+    for size in ((640, 360), (1280, 720), (640, 400), (400, 400), (900, 800)):
+        game.BASE_W, game.BASE_H = size if size[0] < 1000 else (640, 360)
+        shown = look.renderer._background(game, size)
+        sun = pygame.mask.from_threshold(shown, (255, 255, 0), (60, 60, 60)).get_bounding_rects()[0]
+        assert abs(sun.w - sun.h) <= 3 and abs(sun.centerx - size[0] / 2) <= 2, size
+
+
 def test_a_playtest_leaves_the_level_and_the_player_as_they_are(monkeypatch):
     from scripts.collectableManager import CollectableManager
     from scripts.settings import settings
@@ -54,11 +82,24 @@ def test_a_playtest_leaves_the_level_and_the_player_as_they_are(monkeypatch):
     assert doc.text() == text
 
 
+def test_the_planned_run_goes_through_the_hall_of_a_boss_who_is_beaten_already():
+    """Awake he shut his gates on it, and it stood in front of them until it was over."""
+    test = Playtest(Document(42), plan=route.load_plan(42))
+    for _again in range(2):
+        for _ in range(100):
+            test.update()
+        test.restart()  # he does not come back with it
+    while not test.over:
+        test.update()
+    assert test.trail.finished and not test.trail.deaths
+
+
 def test_playing_starts_at_the_chosen_tile_again_after_a_fall():
     doc = Document("gap", new_map("gap"))
-    test = Playtest(doc, at=(13, 5))  # over the gap: he falls
+    test = Playtest(doc, at=(11, 5))
     x0 = test.game.player.pos[0]
     for _ in range(600):
+        test.game.movement = [False, True]  # into the gap
         test.update()
         if len(test.trail.ways) > 1:
             break
@@ -66,6 +107,55 @@ def test_playing_starts_at_the_chosen_tile_again_after_a_fall():
     test.restart(at=(5, 5))
     assert int(test.game.player.pos[0] // 16) == 5
     assert "1 life lost" in test.stop().text()
+
+
+def test_again_brings_back_the_start_the_coins_and_the_enemies():
+    """The first run had taken them out of the level the second one got: no enemy was left, and the
+    ninja went on from where he was, also from the middle of a fall."""
+    test = Playtest(Document(3))
+    g = test.game
+
+    def there():
+        coins = [t for t in g.tilemap.tilemap.values() if t["type"] == "coin"]
+        return list(g.player.pos), len(g.enemies), len(coins) + len(g.cm.coin_list), len(g.item_blocks.blocks)
+
+    before = there()
+    assert before[1] and before[2]
+    for _ in range(120):
+        g.movement = [False, True]
+        test.update()
+    test.restart()
+    assert there() == before and g.player is g.players[0]
+
+
+def test_nobody_is_dropped_where_there_is_nothing_under_him():
+    doc = Document("gap", new_map("gap"))
+    ground = {cell for cell, _tile in doc.objects("grass", "stone")}
+    assert free_place(doc, (5, 5)) == (5, 5)  # he falls on to the ground
+    x = max(cx for cx, _cy in ground) + 6
+    spot = free_place(doc, (x, 5))  # beyond the last island: on its nearest ground
+    assert (spot[0], spot[1] + 1) in ground and spot not in ground
+    test = Playtest(doc, at=(x, 5))
+    for _ in range(240):
+        test.update()
+    assert not test.trail.deaths and test.game.player.collisions["down"]
+
+
+def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border():
+    test = Playtest(Document(41))
+    test.game.movement = [False, True]
+    test.update()
+    own = None
+    for size, border in (((1280, 720), False), ((1440, 900), False), ((1100, 620), False), ((800, 800), True)):
+        surf = pygame.Surface(size)
+        surf.fill((255, 0, 255))
+        area = test.draw(surf)
+        own = own or (test.game.view_w, test.game.view_h)
+        assert (area.size != size) == border and area.center == (size[0] // 2, size[1] // 2)
+        w, h = test.game.view_w, test.game.view_h  # as near as the player has the camera, nothing stretched
+        assert w >= own[0] and h >= own[1] and min(w / own[0], h / own[1]) == 1
+        assert abs(area.w / w - area.h / h) < 0.02 * area.w / w
+        assert surf.get_at((3, 3))[:3] != (255, 0, 255)
 
 
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):

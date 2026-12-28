@@ -15,6 +15,7 @@ import pytest
 from scripts import level_info, map_format
 from scripts.audio_service import AudioService
 from scripts.settings import settings
+from scripts.story import say
 from tools import campaign
 from tools.editor import app, commands, document, jobs, pages, ui
 from tools.editor import selection as sel_
@@ -338,11 +339,72 @@ def test_the_window_can_be_resized_and_the_panels_hidden(ed):
     ed.draw()
     _key(ed, pygame.K_h)  # the right panel hides, the level gets its room
     assert ed.layout()["view"].right == 1100
-    _key(ed, pygame.K_h, SHIFT)  # and only the level
-    assert ed.layout()["view"].w == 1100
+    assert _key(ed, pygame.K_h) and ed.prefs["panel"]
+
+
+def test_only_the_level_shows_and_the_bars_come_at_the_edges(ed, monkeypatch):
+    _hover(ed, (700, 400))
+    middle = ed.world_at(ed.layout()["view"].center)
+    _key(ed, pygame.K_h, SHIFT)
+    assert ed.layout()["view"] == ed.screen.get_rect()
+    assert ed.world_at(ed.layout()["view"].center) == pytest.approx(middle, abs=1)
+    before = pygame.image.tobytes(ed.screen, "RGB")
     ed.draw()
-    assert _key(ed, pygame.K_ESCAPE)
-    assert ed.layout()["view"].x > 0
+    assert pygame.image.tobytes(ed.screen, "RGB") != before
+    assert not [h for h in ed.ui.hits if h.rect.colliderect(ed.screen.get_rect())]  # no button left
+    for y, bar, tip in ((1, "top", "Play the level"), (859, "status", "Click: default zoom")):
+        _hover(ed, (700, y))
+        ed.update(1 / 60)
+        assert ed.peek == bar and ed.screen.get_rect().contains(_button(ed, tip).rect)
+        assert not ed.over_view  # a click on the bar draws nothing
+        _hover(ed, (700, 400))
+        ed.update(1 / 60)
+        assert not ed.peek and ed.over_view
+    _hover(ed, (700, 1))
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: False)  # it has left the window there
+    ed.update(1 / 60)
+    assert not ed.peek
+    _key(ed, pygame.K_k)  # a panel that is asked for shows
+    assert not ed.wide and ed.panel_tab == "checks" and ed.layout()["right"].w
+    _key(ed, pygame.K_h, SHIFT)
+    assert _key(ed, pygame.K_ESCAPE) and not ed.wide
+
+
+@pytest.mark.parametrize("key, mod", [(pygame.K_f, SHIFT), (pygame.K_F11, 0)])
+def test_the_editor_fills_the_whole_screen_and_comes_back(ed, key, mod):
+    for full in (True, False):
+        _key(ed, key, mod)
+        assert pygame.display.is_fullscreen() == full
+        for event in pygame.event.get():
+            ed.handle_event(event)
+        assert ed.screen.get_size() == pygame.display.get_surface().get_size()
+        ed.draw()
+
+
+def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
+    _hover(ed, _button(ed, "Play the level").rect.center)
+    _click(ed, ed.mouse)
+
+    def buttons():
+        ed.update(1 / 60)
+        ed.draw()
+        return [h for h in ed.ui.hits if h.rect.bottom > 0]
+
+    assert ed.play is not None and buttons()  # what can be done, at first
+    now[0] += app.BAR_SECONDS + 0.1
+    assert not buttons() and not pygame.mouse.get_visible()  # though the mouse is where the bar was
+    _hover(ed, (600, 500))
+    assert buttons() and pygame.mouse.get_visible()
+    now[0] += app.BAR_SECONDS + 0.1
+    assert not buttons()
+    _key(ed, pygame.K_F6)
+    assert ed.play.slow and buttons()  # it shows what the key did
+    now[0] += app.BAR_SECONDS + 0.1
+    ed.draw()
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.play is None and pygame.mouse.get_visible()
 
 
 def test_nothing_shows_black_in_a_window_with_an_alpha_channel(ed, monkeypatch):
@@ -985,6 +1047,17 @@ def test_an_error_of_the_game_ends_the_test_and_not_the_editor(ed):
     assert ed.play is None and "half drawn" in ed.message[0]
 
 
+def test_a_click_goes_on_in_the_talk_of_a_boss(home):
+    ed = open_editor("42")
+    ed.start_play(False)
+    say(ed.play.game, "boss_before")
+    talk = ed.play.game.talk
+    _click(ed, (700, 600))
+    assert talk.shown >= len(talk.text)  # the whole line, then the next one
+    _click(ed, (700, 600))
+    assert talk.line == 1
+
+
 def test_a_playtest_is_heard_also_where_the_game_was_never_turned_up(ed, monkeypatch):
     monkeypatch.setattr(settings, "_music_volume", 0.0)  # a new copy of the project
     monkeypatch.setattr(settings, "_sound_volume", 0.0)
@@ -1256,6 +1329,14 @@ def test_closing_the_window_asks_about_unsaved_work(ed, home):
 
 
 # --- the checks, the commands ----------------------------------------------------------------------------
+
+
+def test_closing_the_window_while_playing_asks_as_well(ed):
+    with ed.doc.step("A tile"):
+        ed.doc.put((2, 2), {"type": "stone", "variant": 0})
+    ed.start_play()
+    assert ed.handle_event(_ev(pygame.QUIT))
+    assert ed.play is None and isinstance(ed.page, pages.Dialog)
 
 
 def test_the_checks_find_what_is_wrong_and_a_reason_allows_it(ed):

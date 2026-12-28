@@ -47,6 +47,9 @@ MIN_SIZE = (1000, 620)
 PAN_SPEED = 900  # screen px per second (keys)
 MESSAGE_SECONDS = 6.0
 QUIT_SECONDS = 2.5  # in which a second Esc saves and quits
+BAR_SECONDS = 2.5  # the bar over a playtest stays after the mouse has moved
+BAR_SLIDE = 0.2  # of them, in which it slides out
+EDGE = 6  # px of the window's edge that bring the bars back while only the level shows
 PREFS = os.path.join("out", "editor", "state.json")
 PAN_KEYS = (
     pygame.K_a,
@@ -79,9 +82,7 @@ class Editor(Actions, Levels, Words):
         pygame.display.set_mode(self._start_size(), pygame.RESIZABLE)
         self.screen = self._canvas()
         try:
-            with warnings.catch_warnings():  # from_display_module is deprecated, but the only handle on this window
-                warnings.simplefilter("ignore", DeprecationWarning)
-                pygame.Window.from_display_module().minimum_size = MIN_SIZE
+            self._window().minimum_size = MIN_SIZE
         except (AttributeError, pygame.error):
             pass
         pygame.key.set_repeat(300, 40)
@@ -122,7 +123,9 @@ class Editor(Actions, Levels, Words):
         self.followed: tuple | None = None  # the stop the route panel was scrolled to
         self.waiving = ""  # the rule a reason is asked for
         self.message_seconds = MESSAGE_SECONDS
-        self.wide = False  # both sides hidden
+        self.wide = False  # only the level: the bars come at the window's edges
+        self.peek = ""  # the one that is out then: "top" or "status"
+        self.bar_at = 0.0  # since when the bar over a playtest is out
         self.page: pages.Page | None = None
         self.message = ("", ui.DIM, 0.0)
         self.mouse = (0, 0)
@@ -209,11 +212,36 @@ class Editor(Actions, Levels, Words):
             return last
         return str(campaign.order(campaign.load())[0])
 
+    @staticmethod
+    def _window():
+        with warnings.catch_warnings():  # from_display_module is deprecated, but the only handle on this window
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return pygame.Window.from_display_module()
+
+    def toggle_fullscreen(self) -> None:
+        """The whole screen, and back to the window."""
+        try:
+            if pygame.display.is_fullscreen():
+                self._window().set_windowed()
+            else:
+                self._window().set_fullscreen(desktop=True)
+        except (AttributeError, pygame.error) as e:
+            self.flash(f"No full screen here: {e}", ui.WARN)
+        self.screen = self._canvas()
+
     # --- the view ------------------------------------------------------------------------
     def layout(self) -> dict:
         w, h = self.screen.get_size()
-        right = RIGHT_W if self.prefs["panel"] and not self.wide else 0
-        left = 0 if self.wide else LEFT_W
+        if self.wide:
+            return {
+                "top": pygame.Rect(0, 0 if self.peek == "top" else -TOP_H, w, TOP_H),
+                "left": pygame.Rect(0, 0, 0, h),
+                "right": pygame.Rect(w, 0, 0, h),
+                "view": pygame.Rect(0, 0, w, h),
+                "status": pygame.Rect(0, h - STATUS_H if self.peek == "status" else h, w, STATUS_H),
+            }
+        right = RIGHT_W if self.prefs["panel"] else 0
+        left = LEFT_W
         mid = h - TOP_H - STATUS_H
         return {
             "top": pygame.Rect(0, 0, w, TOP_H),
@@ -319,6 +347,7 @@ class Editor(Actions, Levels, Words):
             self.flash(f"The level cannot be played yet: {e}", ui.ERR)
             self.play = None
             return
+        self.bar_at = time.monotonic()
         pygame.key.set_repeat()  # a held key is one key to the game
         self.keys_down.clear()
 
@@ -328,6 +357,7 @@ class Editor(Actions, Levels, Words):
         trail = self.play.stop()
         x, y = self.play.camera()
         self.play = None
+        pygame.mouse.set_visible(True)
         pygame.key.set_repeat(300, 40)
         self.keys_down.clear()
         self.level.trail = trail if trail else None
@@ -376,6 +406,30 @@ class Editor(Actions, Levels, Words):
     # --- small things -----------------------------------------------------------------------------------------
     def flash(self, text: str, color=ui.TEXT) -> None:
         self.message = (text, color, time.monotonic())
+
+    def toggle_wide(self) -> None:
+        """Nothing but the level, and everything around it again."""
+        middle = self.world_at(self.layout()["view"].center)
+        self.wide, self.peek = not self.wide, ""
+        self.center_on(*middle)
+        if self.wide:
+            self.flash("Only the level. The bars are at the window's upper and lower edge, Esc brings all of them back")
+
+    def show_panel(self) -> None:
+        """The right panel, wherever it was."""
+        self.prefs["panel"] = True
+        if self.wide:
+            self.toggle_wide()
+
+    def look_for_bars(self) -> None:
+        """Only the level shows: the mouse at the upper or lower edge brings the bar that belongs there."""
+        if not self.wide or self.page is not None or self.busy is not None or self.panning_from is not None:
+            return
+        y, h = self.mouse[1], self.screen.get_height()
+        if not pygame.mouse.get_focused():
+            self.peek = ""
+        elif not self.peek or not self.layout()[self.peek].inflate(0, 2 * EDGE).collidepoint(self.mouse):
+            self.peek = "top" if y < EDGE else "status" if y >= h - EDGE else ""
 
     def toggle(self, name: str, text: str = "") -> None:
         self.prefs[name] = not self.prefs[name]
@@ -434,7 +488,7 @@ class Editor(Actions, Levels, Words):
             self.toggle_route_mode()
             return True
         if self.wide:
-            self.wide = False
+            self.toggle_wide()
             return True
         now = time.monotonic()
         if now - self.quit_since > QUIT_SECONDS:
@@ -473,6 +527,7 @@ class Editor(Actions, Levels, Words):
     def handle_event(self, event) -> bool:
         """Act on one event; False when the editor should close."""
         if event.type == pygame.QUIT:
+            self.stop_play()  # (the question stands over the level)
             return not self.ask_to_close()
         if event.type in (pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED):
             self.screen = self._canvas()
@@ -503,6 +558,8 @@ class Editor(Actions, Levels, Words):
     def _play_event(self, event) -> bool:
         play = self.play
         assert play is not None
+        if event.type == pygame.MOUSEMOTION:
+            self.bar_at = time.monotonic()
         if event.type == pygame.KEYDOWN:
             keys = {
                 pygame.K_ESCAPE: self.stop_play,
@@ -510,13 +567,15 @@ class Editor(Actions, Levels, Words):
                 pygame.K_F6: lambda: setattr(play, "slow", not play.slow),
                 pygame.K_F7: lambda: setattr(play, "unhurt", not play.unhurt),
                 pygame.K_F9: self.toggle_sound,
+                pygame.K_F11: self.toggle_fullscreen,
             }
             if event.key in keys:
+                self.bar_at = time.monotonic()  # it shows what the key did
                 keys[event.key]()
                 return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.ui.press(event.pos):
             return True
-        if event.type in (pygame.KEYDOWN, pygame.KEYUP):
+        if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.MOUSEBUTTONDOWN):  # (a click goes on in a talk)
             play.handle(event)
         return True
 
@@ -661,6 +720,7 @@ class Editor(Actions, Levels, Words):
         if (held or self.keys_down) and not pygame.key.get_focused():
             held.clear()
             self.keys_down.clear()
+        self.look_for_bars()
         self.level.look.update()
         self.level.checks.update()
         self.plan_if_due(self.level)
@@ -686,6 +746,8 @@ class Editor(Actions, Levels, Words):
             if self.prefs["panel"]:
                 panels.right(self, lay["right"])
         panels.status(self, lay["status"])
+        if self.wide and self.peek != "status":
+            panels.message(self, lay["view"])
         if self.page is not None:
             shade = pygame.Surface(self.screen.get_size())
             shade.set_alpha(150)
@@ -695,10 +757,14 @@ class Editor(Actions, Levels, Words):
         self.ui.tooltip()
 
     def draw_play(self) -> None:
+        """The game in the whole window. Its bar is over it, for as long as the mouse moves."""
         assert self.play is not None
-        w, h = self.screen.get_size()
-        self.play.draw(self.screen.subsurface((0, TOP_H, w, h - TOP_H)))
-        panels.play_bar(self, pygame.Rect(0, 0, w, TOP_H))
+        self.play.draw(self.screen)
+        left = BAR_SECONDS - (time.monotonic() - self.bar_at)
+        pygame.mouse.set_visible(left > 0)
+        if left > 0:
+            out = round(TOP_H * max(0.0, 1 - left / BAR_SLIDE))
+            panels.play_bar(self, pygame.Rect(0, -out, self.screen.get_width(), TOP_H))
 
     def draw_view(self, rect: pygame.Rect) -> None:
         surf = self.screen.subsurface(rect)

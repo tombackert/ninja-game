@@ -467,10 +467,14 @@ class Renderer:
     # Full frame time available next frame via self._last_frame_ms
 
     def _background(self, game, size) -> pygame.Surface:
-        """Background image (its top-left screen-sized part) scaled to `size`."""
+        """Background image (its upper, screen-sized part) scaled to `size`. A picture of another
+        shape, as in the level editor, shows less of it: it is never stretched."""
         src = game.assets["background"]
         if self._bg is None or self._bg_src is not src or self._bg.get_size() != size:
-            view = src.subsurface((0, 0, min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H)))
+            w, h = src.get_width(), min(src.get_height(), game.BASE_H)
+            k = min(w / size[0], h / size[1])
+            part = max(1, round(size[0] * k)), max(1, round(size[1] * k))
+            view = src.subsurface(((w - part[0]) // 2, 0, *part))
             scaled = pygame.transform.scale(view, size)
             # The asset's black colorkey would only skip pixels that end up
             # black anyway, but checking each one makes this blit ~6 ms
