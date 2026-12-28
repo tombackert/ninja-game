@@ -7,7 +7,7 @@ the dark worlds they are lit by ``compose_lit``).
 - **What they look like**: sprites, at one or two pixels per game pixel: a
   Japanese shrine's pillars, torii, garden walls, bamboo fences and clan banners
   on the sky islands (scripts/shrine.py); elsewhere (scripts/ruins.py) sandstone
-  with painted bands in the desert, the steel of an abandoned base on Mars,
+  with painted bands in the desert, great worn blocks and round gates on Mars,
   marble and coral in the lagoon, basalt with glowing signs in the deep, hewn
   rock and iron in the caves.
 - **Anchored to real geometry**: every pillar hangs from a real solid ceiling
