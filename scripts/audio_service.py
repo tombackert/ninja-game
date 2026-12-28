@@ -94,7 +94,7 @@ BASE_VOLUME = {
     "menu_back": 0.1,
     "breath_low": 0.244,
     "crumble": 0.352,
-    "spring": 0.258,
+    "spring": 0.444,
     # Micro-feedback SFX
     "step_grass": 0.223,
     "step_stone": 0.249,

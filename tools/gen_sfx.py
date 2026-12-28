@@ -454,11 +454,15 @@ def crumble(i: int) -> Clip:
 
 
 def spring() -> Clip:
-    """A steel spring lets go: boing."""
-    coil = band(pitch(rec("opengameart/spring-4", 0, 0.7, 0.4), -4, 3), 180)
-    twang = pitch(note("shamisen_57", 0.4, 0.25), -5, 7)
-    air = pitch(rec("wyzowl/whoosh-fast-medium", 0.06, 0.18, 0.1, 0.01), -2, 7)
-    return mix((0, coil, 0), (0, twang, -6), (0.02, air, -10))
+    """A stroke on a war drum, and its note bends up as the skin throws back."""
+    drum = press(fall(pitch(note("taiko_52", 1.3, 0.3), 14, 24), 0.24, 0.03), 7)
+    slap = boost(pitch(rec("sonicpi/drum_tom_lo_hard", 0, 0.2, 0.12), 7), 500, 2500, 9)
+    stick = boost(band(rec("kenney/impactWood_medium_0", 0, 0.09, 0.06), 500), 900, 3500, 4)
+    # The rise has to be heard on a phone too, so the voices of a console carry it
+    up = np.geomspace(185, 420, n(0.46))
+    rise = fall(mix((0, triangle(up), 0), (0, band(pulse(up), 500, 3000), -7)), 0.22, 0.02)
+    air = rush("medium-soft", 0.06, 2, 10)
+    return mix((0, drum, 0), (0, slap, -5), (0, stick, -6), (0, rise, -7), (0.03, air, -4))
 
 
 def coin() -> Clip:
