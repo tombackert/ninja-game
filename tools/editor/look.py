@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import time
 from collections import OrderedDict
+from typing import Callable
 
 import pygame
 
@@ -36,14 +37,16 @@ PIECE_SECONDS = 0.02  # per frame, for drawing pieces
 ROCK = (38, 40, 52)  # what stands for the ground of a piece until it is drawn
 SCALED_BUDGET = 40_000_000  # pixels of scaled pieces kept
 REST = 1.2  # a slow picture is drawn again after this times what it cost
+GAME = (640, 360)  # what the game shows of a level
 
 
 class StudioGame(Game):
-    """A Game on a level that is being edited: no window, saves or replays of its own."""
+    """A Game on a level that is being edited: no window, saves or replays of its own. `data`
+    gives the level as it is now, new each time: the game takes coins and enemies out of it."""
 
     allow_camera_zoom: bool = False
 
-    def __init__(self, data: dict, level, audio=None) -> None:
+    def __init__(self, data: Callable[[], dict], level, audio=None) -> None:
         self._data = data
         self.silent = audio is None
         super().__init__(fullscreen=False, audio=audio or Silent(), replay=NoReplay(), level=level)
@@ -52,9 +55,8 @@ class StudioGame(Game):
         window = pygame.display.get_surface()
         return window if window is not None else pygame.display.set_mode((self.WIN_W, self.WIN_H))
 
-    def take(self, data: dict) -> None:
-        """Go on with the level as `data` has it now."""
-        self._data = data
+    def take(self) -> None:
+        """Go on with the level as it is now."""
         clock = self.hazards.clock
         sky, looks = self.tilemap.meta_data.get("background"), self.atmosphere
         self.load_level(self.level)
@@ -63,7 +65,7 @@ class StudioGame(Game):
         self.hazards.clock = clock
 
     def load_level(self, map_id, lives=3, respawn=False):
-        self.tilemap.source = lambda: self._data
+        self.tilemap.source = self._data
         self.cm.save_collectables = _nothing  # coins picked up here are not the player's
         super().load_level(map_id, lives, respawn)
 
@@ -75,6 +77,13 @@ class StudioGame(Game):
         if (self.BASE_W, self.BASE_H) != size:
             self.BASE_W, self.BASE_H = size
         self.sync_camera_zoom()
+
+    def _target_view_size(self) -> tuple[int, int]:
+        """(In a frame of another shape the player's camera is as near as in his own.)"""
+        w, h = super()._target_view_size()
+        if (w, h) == (self.BASE_W, self.BASE_H):
+            return w, h
+        return round(w * self.BASE_W / GAME[0]), round(h * self.BASE_H / GAME[1])
 
     def work_light(self) -> None:
         """Every place as bright as day: a dark world's light would follow the ninja."""
@@ -151,11 +160,10 @@ class GameLook:
         if self.doc.in_step and self.game is not None:
             return True  # (in the middle of a brush stroke the tiles are drawn on top)
         try:
-            data = self.doc.copy()
             if self.game is None:
-                self.game = StudioGame(data, self.doc.map_id)
+                self.game = StudioGame(self.doc.copy, self.doc.map_id)
             else:
-                self.game.take(data)
+                self.game.take()
             self.game.work_light()
             if not self.game.players:
                 raise ValueError("the level has no start: put a player spawner on it")
@@ -227,18 +235,22 @@ class GameLook:
 
     # --- still pieces ------------------------------------------------------------------
     def _draw_sky(self, surf) -> None:
-        """The world's sky behind the pieces, as large as the view."""
+        """The world's sky behind the pieces: as much of the picture as fills the view."""
         assert self.game is not None
         image = self.game.assets["background"]
         key = (id(image), surf.get_size())
         if not self._sky or self._sky[0] != key:
-            opaque = pygame.Surface(image.get_size())
-            opaque.blit(image, (0, 0))
+            (w, h), (iw, ih) = surf.get_size(), image.get_size()
+            k = min(iw / w, ih / h)
+            opaque = pygame.Surface((max(1, round(w * k)), max(1, round(h * k))))
+            opaque.blit(image, ((opaque.get_width() - iw) // 2, 0))
             self._sky = (key, pygame.transform.smoothscale(opaque, surf.get_size()))
         surf.blit(self._sky[1], (0, 0))
 
     def _draw_still(self, surf, cam, zoom: float) -> None:
         self._draw_sky(surf)
+        assert self.game is not None
+        self.game.atmosphere.render_layers(surf, (math.floor(cam[0]), math.floor(cam[1])))
         side = round(PIECE * zoom)
         ox, oy = round(cam[0] * zoom), round(cam[1] * zoom)
         sw, sh = surf.get_size()
@@ -336,4 +348,4 @@ class _Area:
         return ((x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
 
 
-__all__ = ["GameLook", "LIVE_ZOOM", "StudioGame"]
+__all__ = ["GAME", "GameLook", "LIVE_ZOOM", "StudioGame"]

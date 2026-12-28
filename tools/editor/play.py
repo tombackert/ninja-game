@@ -13,18 +13,22 @@ instead of the keyboard: the planned route, played by the real game.
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
+from scripts.boss import make_boss
 from scripts.constants import TRANSITION_MAX
+from scripts.ground import KINDS
 from scripts.rng_service import RNGService
 from scripts.states.game import GameState
 from tools.editor.document import Document
-from tools.editor.look import StudioGame
+from tools.editor.look import GAME, StudioGame
 
 TS = 16
 LIVES = 3
 UNHURT = 2  # Player.invulnerable set every frame: hits pass, and the ninja does not blink
-GAME = (640, 360)  # what the game shows of a level
+MORE = 1.2  # so much more of the level shows at most in a window of another shape than the game's
 TRAIL_EVERY = 2  # ticks per point of the trail
 FREE_ABOVE = 12  # tiles looked up from the mouse for a place to stand
 
@@ -74,20 +78,29 @@ class Playtest:
         self._plan_tick = 0
         if plan:
             RNGService.get().seed(0)
-        self.game = StudioGame(doc.copy(), doc.map_id, self.audio)
+        self.game = StudioGame(doc.copy, doc.map_id, self.audio)
         if not self.game.players:
             raise ValueError("the level has no start: put a player spawner on it")
         self.game.allow_camera_zoom = plan is None  # by hand as near as the player has the camera
         self.game.frame(GAME)
         self.game.level_card = None  # no level name first
         self.game.transition = 0
-        if plan:  # the planner knows no enemies: the route is shown without them
-            self.game.enemies.clear()
+        self._clear_way()
         self.state = GameState(game=self.game)
         self._loads = self.game.loads
         self._place()
         if self.audio is not None:
             self.state.on_enter(None)
+
+    def _clear_way(self) -> None:
+        """The planner knows no enemies: its route is shown without them, and a boss is beaten already."""
+        if self.plan is None:
+            return
+        g = self.game
+        g.enemies.clear()
+        if g.boss is not None:
+            g.boss_beaten = True
+            g.boss = make_boss(g)
 
     def _place(self) -> None:
         """The ninja at the place to play from, which is also where he comes back to."""
@@ -131,6 +144,7 @@ class Playtest:
             self.trail.deaths.append(where)
         if g.loads != self._loads:  # back after a death, at the start of this test or at a banner
             self._loads = g.loads
+            self._clear_way()
             if not self._came_back():
                 self._place()
             g.player.lives = LIVES
@@ -171,6 +185,7 @@ class Playtest:
         g = self.game
         g.load_level(g.level)
         self._loads = g.loads
+        self._clear_way()
         g.level_card = None
         g.transition = 0
         g.movement = [False, False]
@@ -181,12 +196,16 @@ class Playtest:
         self.trail.ways.append([])
 
     def draw(self, surf: pygame.Surface) -> pygame.Rect:
-        """The game's picture, as large as fits into `surf`; where it is."""
+        """The game's picture, as large as fits into `surf`; where it is. Where the window has
+        another shape it is not framed in black, but shows more of the level at those sides."""
         w, h = surf.get_size()
         k = min(w / GAME[0], h / GAME[1])
-        area = pygame.Rect(0, 0, int(GAME[0] * k), int(GAME[1] * k))
+        shown = [min(round(side / k), int(own * MORE)) for side, own in zip((w, h), GAME, strict=True)]
+        area = pygame.Rect(0, 0, min(w, round(shown[0] * k)), min(h, round(shown[1] * k)))
         area.center = (w // 2, h // 2)
-        surf.fill((8, 9, 12))
+        if area.size != (w, h):
+            surf.fill((8, 9, 12))
+        self.game.frame(tuple(shown))
         self.state.render(surf.subsurface(area))
         return area
 
@@ -215,15 +234,20 @@ def volumes() -> tuple:
 
 
 def free_place(doc: Document, tile: tuple) -> tuple:
-    """The nearest tile at or above `tile` with room for the ninja (else `tile` itself)."""
+    """The nearest tile at or above `tile` with room for the ninja (else `tile` itself). With
+    nothing under it he would only fall out of the level, again and again: then the nearest
+    ground he can stand on."""
     from scripts.tilemap import PHYSICS_TILES
 
-    for up in range(FREE_ABOVE):
-        spot = (tile[0], tile[1] - up)
-        here = doc.at(spot)
-        if here is None or here["type"] not in PHYSICS_TILES:
-            return spot
-    return tile
+    solid = {cell for cell, _tile in doc.objects(*PHYSICS_TILES)}
+    x, top = tile
+    y = next((top - up for up in range(FREE_ABOVE) if (x, top - up) not in solid), top)
+    if any(cx == x and cy >= y for cells in (solid, doc.water) for cx, cy in cells):
+        return x, y
+    ground = [(cx, cy - 1) for (cx, cy), _tile in doc.objects(*KINDS)]
+    return min(
+        (spot for spot in ground if doc.at(spot) is None), key=lambda spot: math.dist(spot, tile), default=(x, y)
+    )
 
 
 __all__ = ["GAME", "Playtest", "Trail", "free_place", "volumes"]

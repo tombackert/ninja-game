@@ -66,7 +66,7 @@ def test_the_replica_rides_and_bounces_like_the_game(seed):
     solids = lv.solids()
     rng = random.Random(seed)
     spots = [_on_deck(solids, rng) for _ in range(40)]
-    assert compare(StudioGame(lv.data(), 0), f"seed {seed}", solids, 6000, seed, spots) == 0
+    assert compare(StudioGame(lv.data, 0), f"seed {seed}", solids, 6000, seed, spots) == 0
 
 
 def test_a_level_where_nothing_moves_has_no_clock():
