@@ -770,14 +770,15 @@ def level_tab(ed, x: int, y: int, w: int) -> int:
     y = u.paragraph(ed.level_facts(), x, y, w) + 12
     y = u.heading(x, y, w, "About this level, for you")
     about = "\n".join(doc.get("about", []))
+    high = max(130, u.lines_high(about, w))
     u.field(
-        pygame.Rect(x, y, w, 130),
+        pygame.Rect(x, y, w, high),
         "about",
         about,
         lambda t: ed.set_field("about", [row.strip() for row in t.split("\n") if row.strip()], "Change the notes"),
         lines=True,
     )
-    y += 142
+    y += high + 12
     y = add_marks(ed, x, y, w)
     text = "Plan the route, play it in the game, take the preview picture, write the docs, check"
     ready(ed, x, y, w, text)
