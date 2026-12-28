@@ -121,7 +121,7 @@ def _type(e, text):
 def _wheel(e, y, mod=0):
     pygame.key.set_mods(mod)
     try:
-        e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=y, precise_x=0.0, precise_y=float(y), flipped=False))
+        e.handle_event(_ev(pygame.MOUSEWHEEL, x=0, y=int(y), precise_x=0.0, precise_y=float(y), flipped=False))
     finally:
         pygame.key.set_mods(0)
 
@@ -282,6 +282,38 @@ def test_free_placement_goes_between_the_tiles_but_springs_stay_on_the_grid(ed):
     assert len(ed.doc.offgrid) == n
 
 
+def test_a_list_scrolls_as_far_as_the_wheel_or_the_trackpad_turns(ed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
+    left = ed.layout()["left"]
+    _hover(ed, (left.centerx, left.bottom - 100))
+
+    def turn(*steps):
+        for y in steps:
+            _wheel(ed, y)
+            ed.draw()
+        return ed.scrolls["palette"]
+
+    assert turn(-1) == app.WHEEL_STEP
+    assert turn(*[-0.1] * 10) == app.WHEEL_STEP + 10  # each of them moved it by a whole step
+    assert turn(2) == app.WHEEL_STEP - 10  # a fast part of the same move
+    now[0] += 1
+    assert turn(-1) == 2 * app.WHEEL_STEP - 10
+
+
+def test_a_trackpad_changes_the_pace_of_a_platform_by_whole_steps(ed):
+    x, y = _room(ed, 3)
+    ed.select_tile("moving_platform", 0)
+    _click(ed, _over(ed, (x, y)))
+    _hover(ed, _over(ed, (x, y)))
+    assert ed.hovered_mover() is not None
+    for _ in range(5):
+        _wheel(ed, -0.1, ALT)
+    assert "period" not in ed.hovered_mover()
+    _wheel(ed, -1, ALT)
+    assert ed.hovered_mover()["period"] == 380
+
+
 def test_no_enemy_can_be_placed_beside_a_flag_nor_a_flag_beside_an_enemy(ed):
     from tools.editor.mouse import paint, place_free, spawners_of
 
@@ -381,6 +413,27 @@ def test_the_editor_fills_the_whole_screen_and_comes_back(ed, key, mod):
         ed.draw()
 
 
+def test_full_screen_by_the_button_of_the_window_ends_with_the_key_too(ed, monkeypatch):
+    """The green button of a Mac's window: pygame does not call it full screen, and the key did
+    nothing the first time."""
+    calls = []
+
+    class Window:
+        def set_fullscreen(self, desktop):
+            calls.append("full")
+
+        def set_windowed(self):
+            calls.append("window")
+
+    monkeypatch.setattr(app.Editor, "_window", staticmethod(Window))
+    monkeypatch.setattr(pygame.display, "get_desktop_sizes", lambda: [(3000, 2000)])
+    assert not ed.full
+    monkeypatch.setattr(pygame.display, "get_desktop_sizes", lambda: [(3000, 2000), ed.screen.get_size()])
+    assert ed.full
+    _key(ed, pygame.K_f, SHIFT)
+    assert calls[-1] == "window"
+
+
 def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
@@ -390,11 +443,12 @@ def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     def buttons():
         ed.update(1 / 60)
         ed.draw()
-        return [h for h in ed.ui.hits if h.rect.bottom > 0]
+        return ed.ui.hits
 
     assert ed.play is not None and buttons()  # what can be done, at first
+    assert min(h.rect.y for h in buttons()) > 800  # hearts, coins and time are at the top
     now[0] += app.BAR_SECONDS + 0.1
-    assert not buttons() and not pygame.mouse.get_visible()  # though the mouse is where the bar was
+    assert not buttons() and not pygame.mouse.get_visible()
     _hover(ed, (600, 500))
     assert buttons() and pygame.mouse.get_visible()
     now[0] += app.BAR_SECONDS + 0.1
@@ -405,6 +459,29 @@ def test_the_bar_over_a_playtest_goes_while_the_mouse_rests(ed, monkeypatch):
     ed.draw()
     _key(ed, pygame.K_ESCAPE)
     assert ed.play is None and pygame.mouse.get_visible()
+
+
+def test_a_playtest_waits_while_another_window_is_in_front(ed):
+    ed.start_play()
+    play = ed.play
+    ed.update(1 / 60)
+    assert play.ticks == 1 and any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode=""))
+    assert any(play.game.movement)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSLOST))
+    for _ in range(5):
+        ed.update(1 / 60)
+        ed.draw()
+    assert play.ticks == 1 and not any(play.game.movement) and not any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSGAINED))
+    ed.update(1 / 60)
+    assert play.ticks == 2 and any(play.audio.own_volumes)
+    ed.handle_event(_ev(pygame.WINDOWFOCUSLOST))
+    ed.stop_play()
+    ed.start_play()  # with a click into the window
+    ed.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=(700, 300), button=1))
+    ed.update(1 / 60)
+    assert ed.play.ticks == 1
 
 
 def test_nothing_shows_black_in_a_window_with_an_alpha_channel(ed, monkeypatch):
@@ -568,6 +645,15 @@ def test_shift_click_takes_water_into_the_selection(ed):
     assert ed.sel.water == {a, b}
     _click(ed, _over(ed, b))
     assert ed.sel.water == {a}
+
+
+def test_the_label_of_a_piece_at_the_mouse_stays_in_sight(ed):
+    """At the upper edge its name and size were outside."""
+    view = ed.layout()["view"]
+    c = ed.canvas(ed.screen.subsurface(view))
+    r = c.label("Island  12 × 6", (view.w - 20, -24), ui.ACCENT)
+    assert c.surf.get_rect().contains(r)
+    assert not c.surf.get_rect().contains(c.label("a part", (view.w - 20, -24), ui.ACCENT, taken=[]))
 
 
 def test_the_eraser_takes_what_lies_between_the_tiles_whatever_its_shape(ed):
@@ -1302,6 +1388,16 @@ def test_a_save_leaves_what_a_pull_changed_in_the_campaign(ed):
     assert ed.save()
     entry = campaign.entry(campaign.load(), 3)
     assert (entry["name"], entry["setting"]) == ("Another name", "Written by somebody else")
+
+
+@pytest.mark.parametrize("key", [pygame.K_o, pygame.K_n, pygame.K_k])
+def test_one_esc_closes_a_page_also_while_something_is_typed_there(ed, key):
+    _key(ed, key, CMD)
+    ed.draw()
+    _type(ed, "ab")
+    assert ed.page is not None and ed.ui.typing is not None
+    _key(ed, pygame.K_ESCAPE)
+    assert ed.page is None and ed.ui.typing is None
 
 
 def test_esc_closes_one_thing_after_the_other_then_saves_and_quits(ed, home):

@@ -120,10 +120,10 @@ def _play_tip(ed) -> str:
 
 
 def play_bar(ed, rect: pygame.Rect) -> None:
-    """The top bar while a level is played."""
+    """The bar over a level that is played."""
     u, f, play = ed.ui, ed.fonts, ed.play
     pygame.draw.rect(u.surf, ui.PANEL, rect)
-    pygame.draw.line(u.surf, ui.ACCENT, (rect.x, rect.bottom - 1), (rect.right, rect.bottom - 1), 2)
+    pygame.draw.line(u.surf, ui.ACCENT, rect.topleft, rect.topright, 2)
     bx = rect.right - 12
     for label, action, on, text in (
         ("Back  Esc", ed.stop_play, False, "Back to the drawing (Esc)"),
@@ -131,14 +131,16 @@ def play_bar(ed, rect: pygame.Rect) -> None:
         ("Unhurt  F7", lambda: setattr(play, "unhurt", not play.unhurt), play.unhurt, "Hits pass through (F7)"),
         ("Slow  F6", lambda: setattr(play, "slow", not play.slow), play.slow, "Half as fast (F6)"),
         ("Sound  F9", ed.toggle_sound, bool(ed.prefs["sound"]), "Music and sounds on or off (F9)"),
-        ("Full screen  F11", ed.toggle_fullscreen, pygame.display.is_fullscreen(), "The whole screen (F11)"),
+        ("Full screen  F11", ed.toggle_fullscreen, ed.full, "The whole screen (F11)"),
     ):
         w = f.small.size(label)[0] + 26
-        r = pygame.Rect(bx - w, rect.y + 11, w, rect.h - 22)
+        r = pygame.Rect(bx - w, rect.y + 4, w, rect.h - 7)
         u.button(r, label, action, active=on, tip=text)
         bx = r.left - 8
     x, y = play.game.player.rect().center
     text = f"{play.trail.seconds:.1f} s   ·   tile {int(x // TS)}, {int(y // TS)}"
+    if ed.away:
+        text = "waits while another window is in front"
     room = bx - 16 - 20 - f.small.size(text)[0]
     name = ui.fit_text(f, ("Planned run: " if play.plan else "") + ed.level.title, f.title, max(60, room))
     r = u.text(name, (16, rect.centery), f.title, ui.TEXT, "midleft")
@@ -481,14 +483,14 @@ def properties(ed, x: int, y: int, w: int) -> int:
     half = (w - 8) // 2
     y += 6
     buttons = [
-        ("Duplicate", "Duplicate", ed.duplicate),
-        ("Delete", "Delete the selection", ed.delete),
-        ("Mirror ↔", "Mirror left to right", lambda: ed.flip("x")),
-        ("Mirror ↕", "Mirror upside down", lambda: ed.flip("y")),
+        ("Duplicate", "Duplicate", ed.duplicate, None),
+        ("Delete", "Delete the selection", ed.delete, None),
+        ("Mirror", "Mirror left to right", lambda: ed.flip("x"), ui.icon_mirror_x),
+        ("Mirror", "Mirror upside down", lambda: ed.flip("y"), ui.icon_mirror_y),
     ]
-    for i, (label, name, act) in enumerate(buttons):
+    for i, (label, name, act, icon) in enumerate(buttons):
         r = pygame.Rect(x + (i % 2) * (half + 8), y + (i // 2) * 36, half, 30)
-        u.button(r, label, act, tip=tip(ed, name))
+        u.button(r, label, act, tip=tip(ed, name), icon=icon)
     return y + 80
 
 
@@ -574,8 +576,8 @@ def element_numbers(ed, x: int, y: int, w: int) -> int:
     kinds = [(k, catalog.GROUP_NAMES[k]) for k in catalog.GROUND_KINDS]
     y = u.choice(x, y + 4, w, "Made of", kinds, ed.ground_kind_for_element(), ed.set_ground)
     half = (w - 8) // 2
-    for i, (label, axis) in enumerate((("Mirror ↔", "x"), ("Mirror ↕", "y"))):
-        u.button(pygame.Rect(x + i * (half + 8), y + 6, half, 30), label, lambda a=axis: ed.flip(a))
+    for i, (icon, axis) in enumerate(((ui.icon_mirror_x, "x"), (ui.icon_mirror_y, "y"))):
+        u.button(pygame.Rect(x + i * (half + 8), y + 6, half, 30), "Mirror", lambda a=axis: ed.flip(a), icon=icon)
     return y + 44
 
 
@@ -910,7 +912,7 @@ def status(ed, rect: pygame.Rect) -> None:
     name = "Game look" if ed.prefs["look"] == "game" else "Plain tiles"
     u.button(look, name, ed.toggle_look, tip=tip(ed, "The game's look / plain tiles"))
     full = pygame.Rect(look.left - 100, rect.y + 4, 92, rect.h - 8)
-    on = pygame.display.is_fullscreen()
+    on = ed.full
     u.button(full, "Full screen", ed.toggle_fullscreen, tip=tip(ed, "Full screen"), active=on)
     x = rect.x + 14
     if ed.over_view:

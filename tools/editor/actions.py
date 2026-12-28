@@ -373,6 +373,7 @@ class Actions:
         self.prefs["marks"] = True
         if box is not None:
             self.new_mark(kind, box)
+            self.flash(f"A new {kind.rstrip('s')} over the selection: write its words on the right")
             return
         self.use_tool("mark")
         self.tools["mark"].kind = kind

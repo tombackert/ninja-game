@@ -40,10 +40,12 @@ from tools.worlds import reach
 
 TS = ui.TS
 TOP_H = 52
+PLAY_H = 30  # of the bar over a playtest: it fits under the hints of the tutorial
 STATUS_H = 34
 LEFT_W = 288
 RIGHT_W = 330
 MIN_SIZE = (1000, 620)
+WHEEL_STEP, TRACKPAD_STEP = 40, 10  # px a list scrolls for one step (SDL calls 10 px of a trackpad one)
 PAN_SPEED = 900  # screen px per second (keys)
 MESSAGE_SECONDS = 6.0
 QUIT_SECONDS = 2.5  # in which a second Esc saves and quits
@@ -119,6 +121,7 @@ class Editor(Actions, Levels, Words):
         self.palette_tab = "tiles"  # "tiles", "elements", "stamps"
         self.panel_tab = str(self.prefs["tab"])
         self.scrolls: dict = {}  # name of a scrolled area -> offset
+        self.rolled_at = 0.0  # when the wheel last moved by less than a step, as a trackpad does
         self.heights: dict = {}  # name of a panel -> how high it was drawn last
         self.followed: tuple | None = None  # the stop the route panel was scrolled to
         self.waiving = ""  # the rule a reason is asked for
@@ -126,6 +129,7 @@ class Editor(Actions, Levels, Words):
         self.wide = False  # only the level: the bars come at the window's edges
         self.peek = ""  # the one that is out then: "top" or "status"
         self.bar_at = 0.0  # since when the bar over a playtest is out
+        self.away = False  # another window is in front: a playtest waits
         self.page: pages.Page | None = None
         self.message = ("", ui.DIM, 0.0)
         self.mouse = (0, 0)
@@ -218,13 +222,20 @@ class Editor(Actions, Levels, Words):
             warnings.simplefilter("ignore", DeprecationWarning)
             return pygame.Window.from_display_module()
 
+    @property
+    def full(self) -> bool:
+        """The editor has the whole screen, also by the green button of a Mac's window, which
+        pygame does not call full screen."""
+        return pygame.display.is_fullscreen() or pygame.display.get_window_size() in pygame.display.get_desktop_sizes()
+
     def toggle_fullscreen(self) -> None:
         """The whole screen, and back to the window."""
         try:
-            if pygame.display.is_fullscreen():
-                self._window().set_windowed()
-            else:
-                self._window().set_fullscreen(desktop=True)
+            full, window = self.full, self._window()
+            if not pygame.display.is_fullscreen():
+                window.set_fullscreen(desktop=True)
+            if full:
+                window.set_windowed()
         except (AttributeError, pygame.error) as e:
             self.flash(f"No full screen here: {e}", ui.WARN)
         self.screen = self._canvas()
@@ -412,8 +423,8 @@ class Editor(Actions, Levels, Words):
         middle = self.world_at(self.layout()["view"].center)
         self.wide, self.peek = not self.wide, ""
         self.center_on(*middle)
-        if self.wide:
-            self.flash("Only the level. The bars are at the window's upper and lower edge, Esc brings all of them back")
+        at_edge = "Only the level. The bars are at the window's upper and lower edge, Esc brings all of them back"
+        self.flash(at_edge if self.wide else "")
 
     def show_panel(self) -> None:
         """The right panel, wherever it was."""
@@ -532,6 +543,11 @@ class Editor(Actions, Levels, Words):
         if event.type in (pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED):
             self.screen = self._canvas()
             return True
+        if event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWFOCUSGAINED):
+            self.leave(event.type == pygame.WINDOWFOCUSLOST)
+            return True
+        if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            self.leave(False)  # whatever became of the event for it
         if event.type == pygame.MOUSEMOTION:
             self.mouse = event.pos
         elif event.type == pygame.KEYUP:
@@ -632,20 +648,23 @@ class Editor(Actions, Levels, Words):
     def _wheel(self, event) -> None:
         y = getattr(event, "precise_y", event.y)
         x = getattr(event, "precise_x", event.x)
-        steps = event.y or (1 if y > 0 else -1 if y < 0 else 0)
-        if self.ui.wheel(self.mouse, steps):
+        if y != int(y):
+            self.rolled_at = time.monotonic()
+        step = TRACKPAD_STEP if time.monotonic() - self.rolled_at < 0.5 else WHEEL_STEP
+        if self.ui.wheel(self.mouse, event.y, round(y * step) or (y > 0) - (y < 0)):
             return
         if not self.over_view:
             return
         mods = pygame.key.get_mods()
         mover = self.hovered_mover()
+        steps = event.y or event.x  # (whole ones: a trackpad sends many small parts of them)
         if mods & pygame.KMOD_ALT and mover is not None:
-            if y:
-                self.change_period(mover, 1 if y < 0 else -1)
+            if steps:
+                self.change_period(mover, 1 if steps < 0 else -1)
             return
         if mods & pygame.KMOD_SHIFT and not self.route.active:
-            if y or x:
-                self.step_variant(-1 if (y or x) > 0 else 1)
+            if steps:
+                self.step_variant(-1 if steps > 0 else 1)
             return
         if y:
             self.zoom_by(1.18**y, self.mouse)
@@ -698,7 +717,19 @@ class Editor(Actions, Levels, Words):
         return False
 
     # --- per frame ---------------------------------------------------------------------------------------------
+    def leave(self, away: bool) -> None:
+        """Another window comes to the front, or the editor again: a playtest waits, in silence."""
+        if away == self.away:
+            return
+        self.away = away
+        if self.play is not None:
+            self.bar_at = time.monotonic()
+            self.play.game.movement = [False, False]
+            self.play.set_sound(bool(self.prefs["sound"]) and not away)
+
     def update(self, dt: float) -> None:
+        if self.play is not None and self.away:
+            return
         if self.play is not None:
             try:
                 self.play.update()
@@ -760,11 +791,11 @@ class Editor(Actions, Levels, Words):
         """The game in the whole window. Its bar is over it, for as long as the mouse moves."""
         assert self.play is not None
         self.play.draw(self.screen)
-        left = BAR_SECONDS - (time.monotonic() - self.bar_at)
+        left = BAR_SECONDS - (0 if self.away else time.monotonic() - self.bar_at)
         pygame.mouse.set_visible(left > 0)
-        if left > 0:
-            out = round(TOP_H * max(0.0, 1 - left / BAR_SLIDE))
-            panels.play_bar(self, pygame.Rect(0, -out, self.screen.get_width(), TOP_H))
+        if left > 0:  # (at the bottom: hearts, coins and time are at the top)
+            w, h = self.screen.get_size()
+            panels.play_bar(self, pygame.Rect(0, h - round(PLAY_H * min(1.0, left / BAR_SLIDE)), w, PLAY_H))
 
     def draw_view(self, rect: pygame.Rect) -> None:
         surf = self.screen.subsurface(rect)

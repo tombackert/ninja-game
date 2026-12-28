@@ -72,6 +72,8 @@ _log = get_logger("renderer")
 # per level). Each frame repaints the whole buffer, so sharing is safe; a new
 # buffer per level would make SDL encode the parallax layers' RLE again
 # against it, ~2.5 ms on a level's first frame.
+# (Buffers for whole pictures ask for 32 bits: a plain Surface has the format of the
+# window, and that of a Mac has an alpha channel, so part of the picture would be see-through)
 _FRAMES: dict = {}
 _SCALED_WORLDS: dict = {}
 
@@ -79,7 +81,7 @@ _SCALED_WORLDS: dict = {}
 def _frame_buffer(size) -> pygame.Surface:
     frame = _FRAMES.get(size)
     if frame is None:
-        frame = _FRAMES[size] = pygame.Surface(size)
+        frame = _FRAMES[size] = pygame.Surface(size, 0, 32)
     return frame
 
 
@@ -479,7 +481,7 @@ class Renderer:
             # The asset's black colorkey would only skip pixels that end up
             # black anyway, but checking each one makes this blit ~6 ms
             scaled.set_colorkey(None)
-            self._bg = pygame.Surface(size)  # opaque, so blitting it is a plain copy
+            self._bg = pygame.Surface(size, 0, 32)  # opaque, so blitting it is a plain copy
             self._bg.blit(scaled, (0, 0))
             self._bg_src = src
         return self._bg
@@ -544,7 +546,7 @@ class Renderer:
                 )
             )
         ):
-            self._opaque = pygame.Surface(size, 0, fmt_surface) if match_format else pygame.Surface(size)
+            self._opaque = pygame.Surface(size, 0, fmt_surface) if match_format else pygame.Surface(size, 0, 32)
         return self._opaque
 
     def _present(
@@ -679,7 +681,7 @@ class Renderer:
             gray = outro.gray()
             if gray > 0:
                 if self._gray is None or self._gray.get_size() != size:
-                    self._gray = pygame.Surface(size)
+                    self._gray = pygame.Surface(size, 0, frame)
                 pygame.transform.grayscale(frame, self._gray)
                 if outro.TINT is not None:
                     self._gray.fill(outro.TINT, special_flags=pygame.BLEND_MULT)
@@ -692,7 +694,7 @@ class Renderer:
             alpha = outro.flash_alpha()
             if alpha:
                 if self._flash is None or self._flash.get_size() != size:
-                    self._flash = pygame.Surface(size)
+                    self._flash = pygame.Surface(size, 0, 32)
                 self._flash.fill(outro.FLASH_COLOR)
                 self._flash.set_alpha(alpha)
                 frame.blit(self._flash, (0, 0))
