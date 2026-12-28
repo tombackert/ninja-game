@@ -57,12 +57,14 @@ def table(ed) -> list[Command]:
     def tab(name: str) -> Callable[[], None]:
         def show():
             ed.panel_tab = name
-            ed.prefs["panel"] = True
+            ed.show_panel()
 
         return show
 
     def palette(name: str) -> Callable[[], None]:
         def show():
+            if ed.wide:
+                ed.toggle_wide()
             ed.palette_tab = name
             if ed.route.active:
                 ed.toggle_route_mode()
@@ -123,8 +125,9 @@ def table(ed) -> list[Command]:
         c("What is new", ("C",), lambda: ed.toggle_changes(), "View", "since the last commit", tiles),
         c("Take a change back", ("Shift C",), lambda: ed.take_back(), "View", "the one under the mouse", tiles),
         c("Go to the start", ("Home",), lambda: ed.center_on_start(), "View", shown=False),
-        c("Right panel", ("H",), lambda: ed.toggle("panel"), "View"),
-        c("Only the level", ("Shift H",), lambda: setattr(ed, "wide", not ed.wide), "View"),
+        c("Right panel", ("H",), lambda: ed.show_panel() if ed.wide else ed.toggle("panel"), "View"),
+        c("Only the level", ("Shift H",), lambda: ed.toggle_wide(), "View", "the bars come at the edges"),
+        c("Full screen", ("Shift F", "F11"), lambda: ed.toggle_fullscreen(), "View"),
         # play
         c("Play from the mouse", ("Return", "F5"), lambda: ed.start_play(), "Play", "F5: again, Esc: back"),
         c("Play from the start", ("Shift Return",), lambda: ed.start_play(here=False), "Play"),

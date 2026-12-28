@@ -124,12 +124,6 @@ def play_bar(ed, rect: pygame.Rect) -> None:
     u, f, play = ed.ui, ed.fonts, ed.play
     pygame.draw.rect(u.surf, ui.PANEL, rect)
     pygame.draw.line(u.surf, ui.ACCENT, (rect.x, rect.bottom - 1), (rect.right, rect.bottom - 1), 2)
-    what = "Watching the planned run" if play.plan else "Playing"
-    r = u.text(f"{what}: {ed.level.title}", (16, rect.centery), f.title, ui.TEXT, "midleft")
-    p = play.game.player
-    x, y = p.rect().center
-    text = f"{play.trail.seconds:.1f} s   ·   tile {int(x // TS)}, {int(y // TS)}"
-    u.text(text, (r.right + 20, rect.centery), f.small, ui.DIM, "midleft")
     bx = rect.right - 12
     for label, action, on, text in (
         ("Back  Esc", ed.stop_play, False, "Back to the drawing (Esc)"),
@@ -137,11 +131,18 @@ def play_bar(ed, rect: pygame.Rect) -> None:
         ("Unhurt  F7", lambda: setattr(play, "unhurt", not play.unhurt), play.unhurt, "Hits pass through (F7)"),
         ("Slow  F6", lambda: setattr(play, "slow", not play.slow), play.slow, "Half as fast (F6)"),
         ("Sound  F9", ed.toggle_sound, bool(ed.prefs["sound"]), "Music and sounds on or off (F9)"),
+        ("Full screen  F11", ed.toggle_fullscreen, pygame.display.is_fullscreen(), "The whole screen (F11)"),
     ):
         w = f.small.size(label)[0] + 26
         r = pygame.Rect(bx - w, rect.y + 11, w, rect.h - 22)
         u.button(r, label, action, active=on, tip=text)
         bx = r.left - 8
+    x, y = play.game.player.rect().center
+    text = f"{play.trail.seconds:.1f} s   ·   tile {int(x // TS)}, {int(y // TS)}"
+    room = bx - 16 - 20 - f.small.size(text)[0]
+    name = ui.fit_text(f, ("Planned run: " if play.plan else "") + ed.level.title, f.title, max(60, room))
+    r = u.text(name, (16, rect.centery), f.title, ui.TEXT, "midleft")
+    u.text(text, (r.right + 20, rect.centery), f.small, ui.DIM, "midleft", max(20, bx - r.right - 28))
 
 
 def banner(ed, view: pygame.Rect, b) -> None:
@@ -908,6 +909,9 @@ def status(ed, rect: pygame.Rect) -> None:
     look = pygame.Rect(zoom.left - 100, rect.y + 4, 92, rect.h - 8)
     name = "Game look" if ed.prefs["look"] == "game" else "Plain tiles"
     u.button(look, name, ed.toggle_look, tip=tip(ed, "The game's look / plain tiles"))
+    full = pygame.Rect(look.left - 100, rect.y + 4, 92, rect.h - 8)
+    on = pygame.display.is_fullscreen()
+    u.button(full, "Full screen", ed.toggle_fullscreen, tip=tip(ed, "Full screen"), active=on)
     x = rect.x + 14
     if ed.over_view:
         tx, ty = ed.tile_at(ed.mouse)
@@ -918,9 +922,22 @@ def status(ed, rect: pygame.Rect) -> None:
             x = u.text(here, (x, rect.centery), f.small, ui.DIM, "midleft").right + 18
     message, color, at = ed.message
     if message and time.monotonic() - at < ed.message_seconds:
-        u.text(message, (x, rect.centery), f.small, color, "midleft", look.left - x - 12)
+        u.text(message, (x, rect.centery), f.small, color, "midleft", full.left - x - 12)
     elif ed.sel:
-        u.text("Selected: " + ed.selection_text(), (x, rect.centery), f.small, ui.DIM, "midleft", look.left - x - 12)
+        u.text("Selected: " + ed.selection_text(), (x, rect.centery), f.small, ui.DIM, "midleft", full.left - x - 12)
+
+
+def message(ed, view: pygame.Rect) -> None:
+    """What the status line would say, over the level while the line is away."""
+    text, color, at = ed.message
+    if not text or time.monotonic() - at >= ed.message_seconds:
+        return
+    u, f = ed.ui, ed.fonts
+    text = ui.fit_text(f, text, f.small, view.w - 80)
+    r = pygame.Rect(0, 0, f.small.size(text)[0] + 28, 34)
+    r.midbottom = view.centerx, view.bottom - 14
+    u.panel(r, ui.PANEL, 8, ui.BORDER)
+    u.text(text, r.center, f.small, color, "center")
 
 
 def under(ed, cell: tuple) -> str:
