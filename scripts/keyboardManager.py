@@ -20,7 +20,7 @@ class KeyboardManager:
         self.game = game
 
     # Centralized event processing
-    def process_events(self, events, *, on_jump=None, on_dash=None):
+    def process_events(self, events, *, on_jump=None, on_dash=None, on_restart=None):
         """Process a batch of pygame events.
 
         Takes the events instead of polling the global event queue, so
@@ -50,9 +50,10 @@ class KeyboardManager:
                 if is_key(event.key, "shoot"):
                     self.game.player.shoot()
                 if is_key(event.key, "restart"):
-                    death_log.set_cause(self.game, "restart")
-                    self.game.dead += 1
-                    self.game.player.lives -= 1
+                    if on_restart is not None:
+                        on_restart()
+                    elif hasattr(self.game, "quick_restart"):
+                        self.game.quick_restart()
                 if is_key(event.key, "checkpoint"):
                     if self.game.saves > 0:
                         self.game.saves -= 1

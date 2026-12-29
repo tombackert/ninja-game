@@ -157,14 +157,14 @@ def test_running_out_of_breath_names_its_cause(maps, deaths):
     assert _lines(deaths)[0]["cause"] == "breath"
 
 
-def test_r_costs_a_life_and_is_logged_as_a_restart(maps, deaths):
+def test_r_restarts_immediately_without_costing_a_life(maps, deaths):
     gs = _game_state()
     for _ in range(5):
         gs.update(1 / 60)
     gs.handle([pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_r})])
-    _until_reload(gs)
-    d = _lines(deaths)[0]
-    assert d["cause"] == "restart" and d["lives"] == 2 and d["restart"] is False
+    assert gs.game.dead == 0 and gs.game.player.lives == 3
+    lines = _lines(deaths)
+    assert len(lines) == 1 and lines[0]["event"] == "restart" and lines[0]["attempt"] == 1
 
 
 def test_the_last_life_lost_to_a_bullet_logs_a_hit_and_then_out_of_lives(maps, deaths):
@@ -190,9 +190,9 @@ def test_the_first_cause_wins(maps, deaths):
     while not g.dead:
         gs.update(1 / 60)
     gs.handle([pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_r})])  # R during the death fade
-    _until_reload(gs)
+    assert g.dead == 0
     lines = _lines(deaths)
-    assert len(lines) == 1 and lines[0]["cause"] == "fell_out"
+    assert len(lines) == 1 and lines[0]["cause"] == "fell_out" and lines[0]["restart"] is True
 
 
 def test_a_ghost_or_another_player_names_no_cause(maps, deaths):

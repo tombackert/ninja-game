@@ -4,6 +4,9 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Chase the shadow ahead for gold:** Until you win a level's gold medal, the world's companion now runs ahead of you at gold pace as a dark silhouette with a golden rim, and the timer shows the gold target alongside your split. Beat them to the flag to win gold, and once they join your clan they run in full golden tint. Options → Ghost Mode also lets you race the gold companion anytime (`GOLD`), your own best (`BEST`) or your previous run (`LAST`).
+- **One-key instant restart:** Pressing `R` in single player now starts the level over right away from the beginning with full lives, a fresh clock and the ghost back at the start — no lost life, no death fade and no trip through the pause menu. It also works mid-fall to skip the death animation.
+
 ## [v3.7.8](docs/release-notes/v3.7.8.md) — 2026-12-29
 
 - **Full-screen play on phones:** On a smartphone, the game now fills the whole screen from edge to edge with the notch embedded in the sky, while keeping the HUD, menus and on-screen controls clear of the notch and home bar. Desktop keeps its 16:9 view.

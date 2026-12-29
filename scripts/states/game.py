@@ -146,6 +146,41 @@ class GameState(State):
         except Exception:  # pragma: no cover
             pass
 
+    def quick_restart(self) -> None:
+        """One-key instant restart (R): back at the start with full lives,
+        clock at zero, fresh ghost, and a snappy ~133 ms transition."""
+        g = self._game
+        if g.endpoint or g.talk is not None or self.game_over:
+            return
+        from scripts import death_log
+
+        death_log.record_restart(g)
+        g.quick_restart()
+        self._deaths_in_run = 0
+        self._coins_at_start = g.cm.coins
+        self._hold_ticks = None
+        self._held_actions, self._held_events = [], []
+        self._input_buffer.reset()
+        self._death_heard = False
+        self._clear_heard = False
+        self.level_complete_capture = None
+        try:
+            audio = getattr(g, "audio", None)
+            if audio is not None:
+                if hasattr(audio, "set_wall_slide"):
+                    audio.set_wall_slide(False)
+                if hasattr(audio, "set_underwater"):
+                    audio.set_underwater(False, immediate=True)
+                if hasattr(audio, "reset_combo"):
+                    audio.reset_combo()
+                if self._boss_playing:
+                    meta = getattr(getattr(g, "tilemap", None), "meta_data", {}) or {}
+                    has_water = bool(getattr(getattr(g, "tilemap", None), "water", None))
+                    audio.play_world(meta, getattr(g, "level", None), has_water)
+        except Exception:
+            pass
+        self._boss_playing = False
+
     def continue_run(self) -> None:
         """Go on from the last checkpoint after a game over, with full lives.
 
@@ -251,7 +286,12 @@ class GameState(State):
         km = getattr(self._game, "km", None)
         if km and hasattr(km, "process_events"):
             try:
-                km.process_events(events, on_jump=self._on_jump_press, on_dash=self._on_dash_press)
+                km.process_events(
+                    events,
+                    on_jump=self._on_jump_press,
+                    on_dash=self._on_dash_press,
+                    on_restart=self.quick_restart,
+                )
             except Exception:
                 pass
 
