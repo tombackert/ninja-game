@@ -1049,14 +1049,18 @@ class DuelGameState(State):
             ws.blit(ptxt, ptxt.get_rect(center=(round(pop.x - ox), round(pop.y - oy))))
 
         # 7. Upscale crisp pixel art to window with screenshake (reuse buffer: zero per-frame alloc)
+        # Keep the fixed 16:9 arena unstretched and centered on wider smartphone screens.
+        arena_w = min(w, round(h * VIEW_W / VIEW_H)) if w * VIEW_H > h * VIEW_W else w
+        arena_x = (w - arena_w) // 2
         shake_x = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
         shake_y = self._rng.randint(-self.screenshake, self.screenshake) // 2 if self.screenshake else 0
         if gpu is not None:
-            if shake_x or shake_y:
+            if shake_x or shake_y or arena_x:
                 gpu.fill((8, 10, 18))
-            gpu.draw_even(ws, (shake_x, shake_y, w, h))
+            gpu.draw_even(ws, (arena_x + shake_x, shake_y, arena_w, h))
         elif (
-            shake_x == 0
+            arena_x == 0
+            and shake_x == 0
             and shake_y == 0
             and surface.get_bitsize() == ws.get_bitsize()
             and surface.get_masks() == ws.get_masks()
@@ -1066,16 +1070,16 @@ class DuelGameState(State):
             buf = getattr(self, "_scaled_buf", None)
             if (
                 buf is None
-                or buf.get_size() != (w, h)
+                or buf.get_size() != (arena_w, h)
                 or buf.get_bitsize() != ws.get_bitsize()
                 or buf.get_masks() != ws.get_masks()
             ):
-                buf = pygame.Surface((w, h), 0, ws)
+                buf = pygame.Surface((arena_w, h), 0, ws)
                 self._scaled_buf = buf
-            pygame.transform.scale(ws, (w, h), buf)
-            if shake_x or shake_y:
+            pygame.transform.scale(ws, (arena_w, h), buf)
+            if shake_x or shake_y or arena_x:
                 surface.fill((8, 10, 18))
-            surface.blit(buf, (shake_x, shake_y))
+            surface.blit(buf, (arena_x + shake_x, shake_y))
 
         # 3. HUD & Overlays
         self._render_hud(surface)
@@ -1148,15 +1152,25 @@ class DuelGameState(State):
             draw_progress_bar(surface, bar_r, frac, fill_color=ccol if frac >= 0.99 else (90, 108, 136))
 
     def _render_hud(self, surface: pygame.Surface) -> None:
+        from scripts import web_runtime
+
         w, h = surface.get_size()
+        safe_top, safe_right, _, safe_left = web_runtime.safe_area_insets(w, h)
         f0, f1 = self.sim.fighters
-        bar_w = min(310, (w - 170) // 2)
+        bar_w = min(310, (w - safe_left - safe_right - 170) // 2)
+        y = 14 + safe_top
         self._render_fighter_bar(
-            surface, pygame.Rect(18, 14, bar_w, 74), self.p0_label, f0, self.scores[0], READY_CYAN, right_align=False
+            surface,
+            pygame.Rect(18 + safe_left, y, bar_w, 74),
+            self.p0_label,
+            f0,
+            self.scores[0],
+            READY_CYAN,
+            right_align=False,
         )
         self._render_fighter_bar(
             surface,
-            pygame.Rect(w - 18 - bar_w, 14, bar_w, 74),
+            pygame.Rect(w - 18 - safe_right - bar_w, y, bar_w, 74),
             self.p1_label,
             f1,
             self.scores[1],
@@ -1165,7 +1179,7 @@ class DuelGameState(State):
         )
 
         # Center round / timer badge
-        mid = pygame.Rect(w // 2 - 58, 14, 116, 56)
+        mid = pygame.Rect(w // 2 - 58, y, 116, 56)
         draw_card(surface, mid, bg=PANEL_BG_DEEP, rim=ACCENT_RIM, shadow_offset=4)
         rlbl = _render_text(f"ROUND {self.round_num}", 11, TEXT_MUTED)
         secs_left = max(0, (self.sim.max_ticks - self.sim.tick) // 60)

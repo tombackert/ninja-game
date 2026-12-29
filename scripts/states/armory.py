@@ -324,28 +324,33 @@ class ArmoryState(State):
             self._draw_price(surface, 16, price, x, rect.centery, COIN_GOLD if ready else TEXT_MUTED)
 
     def render(self, surface: pygame.Surface) -> None:
+        from scripts import web_runtime
         from scripts.menu_theme import TEXT_MUTED, TEXT_PRIMARY, draw_coin_pill, draw_tab
 
         UI = self._ui
         W, H = surface.get_size()
+        safe_top, safe_right, safe_bottom, safe_left = web_runtime.safe_area_insets(W, H)
         UI.render_menu_bg(surface, self.display, self.bg)
         self._buttons.clear()
 
         pad_x = max(16, min(28, W // 40))
+        left_x = max(pad_x, safe_left + 12)
+        right_x = W - max(pad_x, safe_right + 12)
         UI.draw_text_with_outline(
-            surface, UI.get_font(34), self.loc.translate("armory.title"), pad_x, 18, TEXT_PRIMARY, scale=3
+            surface, UI.get_font(34), self.loc.translate("armory.title"), left_x, 18 + safe_top, TEXT_PRIMARY, scale=3
         )
-        draw_coin_pill(surface, self.cm.coins, W - pad_x, 18, align="right", highlight=self._coin_flash > 0)
+        draw_coin_pill(surface, self.cm.coins, right_x, 18 + safe_top, align="right", highlight=self._coin_flash > 0)
 
-        tab_w = max(120, min(170, (W - pad_x * 2) // 5))
-        tab = pygame.Rect(pad_x, 68, tab_w, 34)
+        tab_w = max(120, min(170, (right_x - left_x) // 5))
+        tab = pygame.Rect(left_x, 68 + safe_top, tab_w, 34)
         for cat in self.CATEGORIES:
             active, hovered = cat == self.category, cat == self._buttons.hovered
             draw_tab(surface, tab, self.loc.translate(f"armory.{cat}"), active=active, hovered=hovered)
             self._buttons[cat] = tab
             tab = tab.move(tab_w + 10, 0)
 
-        body = pygame.Rect(pad_x, 116, W - pad_x * 2, max(120, H - 56 - 116))
+        body_top = 116 + safe_top
+        body = pygame.Rect(left_x, body_top, max(320, right_x - left_x), max(120, H - 56 - safe_bottom - body_top))
         col_gap = 18
         left_w = max(250, min(560, round((body.w - col_gap) * 0.45)))
         self._render_list(surface, pygame.Rect(body.left, body.top, left_w, body.h))
@@ -357,7 +362,9 @@ class ArmoryState(State):
         self.back.render(surface)
         hint = self.loc.translate("armory.hint")
         font = UI.get_font(14)
-        UI.draw_text_with_outline(surface, font, hint, W - pad_x - font.size(hint)[0], H - 36, TEXT_MUTED, scale=2)
+        UI.draw_text_with_outline(
+            surface, font, hint, right_x - font.size(hint)[0], H - 36 - safe_bottom, TEXT_MUTED, scale=2
+        )
 
     def _render_list(self, surface: pygame.Surface, card: pygame.Rect) -> None:
         """The items of the open tab, and where the selected one turns up in a level."""

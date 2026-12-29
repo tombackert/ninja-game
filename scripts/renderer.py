@@ -136,7 +136,7 @@ class Renderer:
         self._bg: Optional[pygame.Surface] = None
         self._bg_src: Optional[pygame.Surface] = None
         self._bg_view: Optional[pygame.Surface] = None  # its game-sized part, unscaled (GPU)
-        self._bg_view_src: Optional[pygame.Surface] = None
+        self._bg_view_src: Optional[tuple] = None
         # Window-sized opaque buffer the final frame is composed in
         self._frame: Optional[pygame.Surface] = None
         # display_2 flattened to opaque, when the world drew the background into it
@@ -235,7 +235,7 @@ class Renderer:
             return
 
         # 6. HUD, on its own layer so it does not move with the camera:
-        hud = self._hud_layer(game)
+        hud = self._hud_layer(game, target_surface.get_size())
         game_counts = {
             "players": len(getattr(game, "players", [])),
             "enemies": len(getattr(game, "enemies", [])),
@@ -487,19 +487,32 @@ class Renderer:
         return self._bg
 
     def _draw_background(self, game, frame, twin: bool) -> None:
-        """The background image (its HD `twin`) over the whole of the GPU frame."""
+        """The background image (its HD `twin`) over the whole of the GPU frame.
+
+        On wider-than-16:9 frames (full-screen smartphones), crops vertically from
+        the top to match the frame's aspect ratio so the sky and sun never stretch.
+        """
         src = game.assets["background"]
-        if self._bg_view is None or self._bg_view_src is not src:
-            w, h = min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H)
+        fw, fh = frame.get_size()
+        w, h = min(src.get_width(), game.BASE_W), min(src.get_height(), game.BASE_H)
+        if fw > 0 and fh > 0 and fw * h > fh * w:
+            h = max(1, min(h, round(w * fh / fw)))
+        key = (src, w, h)
+        if self._bg_view is None or self._bg_view_src != key:
             view = src.subsurface((0, 0, w, h)).copy()
             view.set_colorkey(None)
             k = hd.DENSITY
             hd.derive(view, src, lambda art: art.subsurface((0, 0, w * k, h * k)).copy(), once=True)
-            self._bg_view, self._bg_view_src = view, src
-        frame.draw_scaled(self._bg_view, (0, 0, *frame.get_size()), twin=twin)
+            self._bg_view, self._bg_view_src = view, key
+        frame.draw_scaled(self._bg_view, (0, 0, fw, fh), twin=twin)
 
-    def _hud_layer(self, game) -> pygame.Surface:
-        size = (game.BASE_W, game.BASE_H)
+    def _hud_layer(self, game, target_size: Optional[tuple[int, int]] = None) -> pygame.Surface:
+        hud_h = game.BASE_H
+        if target_size is not None and target_size[0] > 0 and target_size[1] > 0:
+            hud_w = max(game.BASE_W, round(hud_h * target_size[0] / target_size[1]))
+        else:
+            hud_w = game.BASE_W
+        size = (hud_w, hud_h)
         if self._hud is None or self._hud.get_size() != size:
             self._hud = pygame.Surface(size, pygame.SRCALPHA)
         elif self._hud_dirty_rects:
@@ -515,16 +528,17 @@ class Renderer:
         The overlay is rebuilt only every 10th frame, so it is scaled once per
         rebuild. Scaled with the HUD layer every frame it cost ~1 ms per frame.
         """
-        if self._perf is None or self._perf[0] is not overlay or self._perf[1] != size:
-            sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
+        safe_left = web_runtime.safe_area_insets(*size)[3]
+        if self._perf is None or self._perf[0] is not overlay or self._perf[1] != (size, safe_left):
+            s = size[1] / game.BASE_H
             w, h = overlay.get_size()
             y = game.BASE_H - 170
             if y + h > game.BASE_H:  # keep it on screen
                 y = game.BASE_H - h - 5
-            scaled = pygame.transform.scale(overlay, (round(w * sx), round(h * sy)))
+            scaled = pygame.transform.scale(overlay, (round(w * s), round(h * s)))
             # Mostly transparent: RLE skips the empty runs (0.09 -> 0.02 ms per blit)
             scaled.set_alpha(255, pygame.RLEACCEL)
-            self._perf = (overlay, size, scaled, (round(5 * sx), round(y * sy)))
+            self._perf = (overlay, (size, safe_left), scaled, (round(5 * s) + safe_left, round(y * s)))
         return self._perf[2], self._perf[3]
 
     def _ensure_opaque(
@@ -567,7 +581,8 @@ class Renderer:
         view_w = getattr(game, "view_w", game.BASE_W)
         view_h = getattr(game, "view_h", game.BASE_H)
         wsx, wsy = size[0] / view_w, size[1] / view_h
-        hsx, hsy = size[0] / game.BASE_W, size[1] / game.BASE_H
+        hud_w, hud_h = hud.get_size() if hud is not None else (game.BASE_W, game.BASE_H)
+        hsx, hsy = size[0] / hud_w, size[1] / hud_h
         if gpu_renderer.is_gpu_surface(target_surface):
             return self._present_gpu(
                 game,
@@ -937,15 +952,15 @@ class Renderer:
             from scripts.localization import LocalizationService
 
             panel = render_hint(LocalizationService.get().translate(key))
-            sx, sy = size[0] / game.BASE_W, size[1] / game.BASE_H
-            if (sx, sy) != (1, 1):
-                panel = pygame.transform.scale(panel, (round(panel.get_width() * sx), round(panel.get_height() * sy)))
+            s = size[1] / game.BASE_H
+            if s != 1:
+                panel = pygame.transform.scale(panel, (round(panel.get_width() * s), round(panel.get_height() * s)))
             bottom = HINT_BOTTOM_MP if getattr(game, "predicting", False) is True else HINT_BOTTOM
-            y = size[1] - panel.get_height() - round(bottom * sy)
+            y = size[1] - panel.get_height() - round(bottom * s)
             if key == BUBBLE:
-                y = round(HINT_TOP_BUBBLE * sy)
+                y = round(HINT_TOP_BUBBLE * s)
             elif DEVICES.touch:
-                y = round(HINT_TOP_TOUCH * sy)
+                y = round(HINT_TOP_TOUCH * s)
             pos = ((size[0] - panel.get_width()) // 2, y)
             cached = self._hint_cache = (version, panel, pos)
         cached[1].set_alpha(alpha)

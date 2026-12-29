@@ -934,11 +934,15 @@ class Atmosphere:
         bx, by = round(fx), round(fy)
         if self._bg is not None:
             bg = self._bg
-            if sw < VIEW_W or sh < VIEW_H:
+            if sw != VIEW_W or sh != VIEW_H:
                 bg_key = (id(bg), sw, sh)
                 cached_bg = self._lit_bg_cache.get(bg_key)
                 if cached_bg is None:
-                    crop = bg.subsurface((0, 0, min(bg.get_width(), VIEW_W), min(bg.get_height(), VIEW_H)))
+                    cw = min(bg.get_width(), VIEW_W)
+                    ch = min(bg.get_height(), VIEW_H)
+                    if sw * ch > sh * cw:
+                        ch = max(1, min(ch, round(cw * sh / sw)))
+                    crop = bg.subsurface((0, 0, cw, ch))
                     cached_bg = pygame.transform.scale(crop, (sw, sh))
                     cached_bg.set_colorkey(None)
                     self._lit_bg_cache[bg_key] = cached_bg
@@ -999,7 +1003,7 @@ class Atmosphere:
             return
         # The pool is sized for the classic view: a closer camera (smaller
         # `out`) shrinks it alike, or its dark rim would fall off the screen
-        k = min(1.0, (sw - 1) / VIEW_W)
+        k = min(1.0, (sh - 1) / VIEW_H)
         overlay = glow_light(light["color"], light["strength"], round(light["inner"] * k), round(light["outer"] * k))
         if light_at is None:
             px, py = sw / 2, sh / 2
@@ -1007,8 +1011,8 @@ class Atmosphere:
             px, py = light_at[0] - scroll[0] + fx, light_at[1] - scroll[1] + fy
         ow, oh = overlay.get_size()
         # The light's center is the overlay's middle: shift it onto the player
-        ox = min(max(round(ow / 2 - px), 0), ow - sw)
-        oy = min(max(round(oh / 2 - py), 0), oh - sh)
+        ox = min(max(round(ow / 2 - px), 0), max(0, ow - sw))
+        oy = min(max(round(oh / 2 - py), 0), max(0, oh - sh))
 
         mul_blits = []
         add_blits = []
@@ -1097,7 +1101,7 @@ class Atmosphere:
         t07 = t * 0.7
         scale_steps = len(_TWINKLE) - 0.01
         sin = math.sin
-        fw = _FIELD_W
+        fw = max(_FIELD_W, surf.get_width() + 2 * _PAD)
         fh = _FIELD_H
         pad = _PAD
         blits = [

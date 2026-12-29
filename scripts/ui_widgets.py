@@ -183,6 +183,7 @@ class BackButton:
         self.hovered = False  # set by PointerRouter
 
     def render(self, surface: pygame.Surface, x: int = 20, bottom_margin: int = 44) -> None:
+        from scripts import web_runtime
         from scripts.localization import LocalizationService
         from scripts.menu_theme import (
             ACCENT_RIM,
@@ -193,12 +194,13 @@ class BackButton:
             draw_pill,
         )
 
+        _, _, safe_bottom, safe_left = web_runtime.safe_area_insets(*surface.get_size())
         font = UI.get_font(15)
         label = LocalizationService.get().translate(self.label)
         tw, th = font.size(label)
         pill_w = tw + self.PAD_X * 2
         pill_h = max(30, th + self.PAD_Y * 2)
-        rect = pygame.Rect(x, surface.get_height() - bottom_margin, pill_w, pill_h)
+        rect = pygame.Rect(max(x, safe_left + 12), surface.get_height() - bottom_margin - safe_bottom, pill_w, pill_h)
         bg = PILL_ACTIVE_BG if self.hovered else PANEL_BG_DEEP
         border = (*BAR_ACCENT, 230) if self.hovered else ACCENT_RIM
         draw_pill(surface, rect, bg=bg, border=border, radius=4)

@@ -21,6 +21,7 @@ from typing import Dict, Optional, Tuple
 
 import pygame
 
+from scripts import web_runtime
 from scripts.constants import (
     DASH_DURATION_FRAMES,
     GRAPPLE_COOLDOWN_FRAMES,
@@ -402,11 +403,12 @@ class GameHUD:
         if getattr(game, "boss", None) is not None and game.boss.finishing:
             self.last_rects = []
             return None
+        safe_top, safe_right, safe_bottom, safe_left = web_runtime.safe_area_insets(*surface.get_size())
         card_r = render_card(surface, game)
-        left_r = self._render_left_stack(game, surface, player, lives)
-        level_r = self._render_level_pill(game, surface)
-        timer_r = self._render_timer_card(game, surface)
-        boss_r = self._render_boss_bar(game, surface)
+        left_r = self._render_left_stack(game, surface, player, lives, safe_left=safe_left, safe_top=safe_top)
+        level_r = self._render_level_pill(game, surface, safe_top=safe_top)
+        timer_r = self._render_timer_card(game, surface, safe_right=safe_right, safe_top=safe_top)
+        boss_r = self._render_boss_bar(game, surface, safe_bottom=safe_bottom)
         title_r = story.render_title(surface, game)
         talk_r = story.render_talk(surface, game)
         drawn = (card_r, left_r, level_r, timer_r, boss_r, title_r, talk_r)
@@ -416,7 +418,9 @@ class GameHUD:
             dirty = _union(dirty, r)
         return dirty
 
-    def _render_left_stack(self, game, surface: pygame.Surface, player, lives: int) -> Optional[pygame.Rect]:
+    def _render_left_stack(
+        self, game, surface: pygame.Surface, player, lives: int, *, safe_left: int = 0, safe_top: int = 0
+    ) -> Optional[pygame.Rect]:
         """Individually framed HUD pills stacked vertically on the top-left:
         Hearts -> Coins -> Dash -> Active Weapon -> Active Gear.
         """
@@ -429,8 +433,8 @@ class GameHUD:
         heart_flash = _load_icon("gear/heart.png", 9, 8, "flash")
         coin_icon = _load_icon("collectables/coin/0.png", 9, 9, "normal")
 
-        x = self.MARGIN_X
-        y = self.MARGIN_Y
+        x = self.MARGIN_X + safe_left
+        y = self.MARGIN_Y + safe_top
         pill_h = 15
         gap_y = 2
         pad_x = 5
@@ -692,7 +696,7 @@ class GameHUD:
 
         return dirty
 
-    def _render_level_pill(self, game, surface: pygame.Surface) -> pygame.Rect:
+    def _render_level_pill(self, game, surface: pygame.Surface, *, safe_top: int = 0) -> pygame.Rect:
         """Top-center pill showing chapter code + level name (cached per level)."""
         level = getattr(game, "level", 0)
         if self._level_pill_cache is None or self._level_pill_cache[0] != level:
@@ -716,12 +720,12 @@ class GameHUD:
             self._level_pill_cache = (level, pill)
 
         pill_surf = self._level_pill_cache[1]
-        pos = ((surface.get_width() - pill_surf.get_width()) // 2, self.MARGIN_Y)
+        pos = ((surface.get_width() - pill_surf.get_width()) // 2, self.MARGIN_Y + safe_top)
         return surface.blit(pill_surf, pos)
 
     BOSS_PIP = (26, 7)  # one hit
 
-    def _render_boss_bar(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
+    def _render_boss_bar(self, game, surface: pygame.Surface, *, safe_bottom: int = 0) -> Optional[pygame.Rect]:
         """Bottom center during a boss fight (scripts/boss.py): his name over one
         pip per hit he takes, a wider gap between his phases."""
         boss = getattr(game, "boss", None)
@@ -743,7 +747,7 @@ class GameHUD:
         w = HITS * pip_w + sum(gaps) + 2 * 8
         h = 9 + name.get_height() + pip_h
         shake = (self._boss_flash // 2 % 2) * 2 - 1 if self._boss_flash > 12 else 0
-        card = pygame.Rect((surface.get_width() - w) // 2 + shake, surface.get_height() - h - 10, w, h)
+        card = pygame.Rect((surface.get_width() - w) // 2 + shake, surface.get_height() - h - 10 - safe_bottom, w, h)
         rage = boss.hp <= HITS_PER_PHASE
         _draw_card(surface, card, inner_border=(255, 120, 84, 220) if rage else PANEL_INNER)
         surface.blit(name, (card.centerx - name.get_width() // 2, card.y + 3))
@@ -761,7 +765,9 @@ class GameHUD:
             x += pip_w + (gaps[i] if i < len(gaps) else 0)
         return card.inflate(4, 2)
 
-    def _render_timer_card(self, game, surface: pygame.Surface) -> Optional[pygame.Rect]:
+    def _render_timer_card(
+        self, game, surface: pygame.Surface, *, safe_right: int = 0, safe_top: int = 0
+    ) -> Optional[pygame.Rect]:
         """Top-right speedrun timer card with best time and live ahead/behind delta."""
         timer = getattr(game, "timer", None)
         if timer is None:
@@ -796,7 +802,9 @@ class GameHUD:
         row2_w = best_lbl.get_width() + 3 + best_w
         card_w = max(row1_w, row2_w) + pad_x * 2
         card_h = 27
-        card = pygame.Rect(surface.get_width() - self.MARGIN_X - card_w, self.MARGIN_Y, card_w, card_h)
+        card = pygame.Rect(
+            surface.get_width() - self.MARGIN_X - safe_right - card_w, self.MARGIN_Y + safe_top, card_w, card_h
+        )
         _draw_card(surface, card)
 
         # Row 1: live delta (left) + current time (right)

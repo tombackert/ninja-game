@@ -157,7 +157,7 @@ class StoryState(State):
             if settings.hd_graphics:
                 image = hd.twin(image)
             wide = BACK_W if part == "back" else FRONT_W
-            wanted = (round(wide * size[0] / 640), size[1])
+            wanted = (round(wide * size[1] / H), size[1])
             if image.get_size() != wanted:
                 whole = wanted[0] % image.get_width() == 0
                 image = (pygame.transform.scale if whole else pygame.transform.smoothscale)(image, wanted)
@@ -173,15 +173,23 @@ class StoryState(State):
         return self._texts[key]
 
     def render(self, surface: pygame.Surface) -> None:
+        from scripts import web_runtime
+
         size = w, h = surface.get_size()
-        k = w / 640
+        k = h / H
+        view_w = round(640 * k)
+        ox = (w - view_w) // 2
+        _, safe_right, safe_bottom, _ = web_runtime.safe_area_insets(w, h)
         surface.fill((0, 0, 0))
         # The camera glides to the right, faster past what is near
         glide = min(1.0, self.age / (PAGE + 60))
         glide = glide * (2 - glide)
         for part, wide in (("back", BACK_W), ("front", FRONT_W)):
-            surface.blit(self._layer(part, size), (-round((wide - 640) * (0.1 + 0.8 * glide) * k), 0))
+            surface.blit(self._layer(part, size), (ox - round((wide - 640) * (0.1 + 0.8 * glide) * k), 0))
         self._render_flying(surface, k)
+        if ox > 0:
+            surface.fill((0, 0, 0), (0, 0, ox, h))
+            surface.fill((0, 0, 0), (ox + view_w, 0, w - ox - view_w, h))
         bottom = round(BAR_BOTTOM * k)
         surface.fill((0, 0, 0), (0, 0, w, round(BAR_TOP * k)))
         surface.fill((0, 0, 0), (0, h - bottom, w, bottom))
@@ -197,7 +205,7 @@ class StoryState(State):
         if not DEVICES.touch:
             small = f"{prompt('back')}  {small}"
         skip = self._label(small, max(8, round((8 if DEVICES.touch else 6) * k)), (120, 116, 132))
-        at = skip.get_rect(right=w - round(10 * k), top=h - round(14 * k))
+        at = skip.get_rect(right=w - round(10 * k) - safe_right, top=h - round(14 * k) - safe_bottom)
         surface.blit(skip, at)
         self._skip = at.inflate(round(24 * k), round(30 * k))
         dark = max(1 - self.age / FADE, self.leaving / FADE)

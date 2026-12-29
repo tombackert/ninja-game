@@ -766,24 +766,99 @@ def test_web_loading_screen_stays_until_the_first_frame(monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize(
-    ("view", "density", "pixels", "box"),
+    ("view", "density", "coarse", "pixels", "logical", "box"),
     [
-        ((863, 360), 2.625, (1280, 720), (640, 360)),  # Pixel 7
-        ((568, 320), 2, (1280, 720), (568, 320)),  # iPhone SE: 1136 pixels, scaled down
-        ((960, 540), 1, (960, 540), (960, 540)),  # a small window on the desktop, as before
-        ((1920, 1080), 1, (1920, 1080), (1920, 1080)),
-        ((1440, 900), 2, (1440, 810), (1440, 810)),
+        # Smartphones wider than 16:9 fill the entire screen edge-to-edge (notch embedded)
+        ((852, 393), 3, True, (1560, 720), (1560, 720), (852, 393)),  # iPhone 15/16 Pro
+        ((863, 360), 2.625, True, (1726, 720), (1726, 720), (863, 360)),  # Pixel 7
+        ((568, 320), 2, True, (1280, 720), (1280, 720), (568, 320)),  # iPhone SE (16:9)
+        ((1024, 768), 2, True, (1280, 720), (1280, 720), (1024, 576)),  # iPad 4:3 stays 16:9
+        # Desktops keep canonical 16:9 cinematic view with black bars
+        ((960, 540), 1, False, (960, 540), (1280, 720), (960, 540)),
+        ((1920, 1080), 1, False, (1920, 1080), (1280, 720), (1920, 1080)),
+        ((1440, 900), 2, False, (1440, 810), (1280, 720), (1440, 810)),
+        ((2560, 1080), 1, False, (1920, 1080), (1280, 720), (1920, 1080)),  # ultrawide desktop
     ],
 )
-def test_phones_get_the_whole_picture(monkeypatch, view, density, pixels, box) -> None:
-    """A phone's canvas is small in CSS pixels, but its screen shows two or three for each."""
+def test_phones_get_the_whole_picture(monkeypatch, view, density, coarse, pixels, logical, box) -> None:
+    """Smartphones fill the screen edge-to-edge; desktops keep cinematic 16:9."""
     canvas = SimpleNamespace(style=SimpleNamespace())
     page = SimpleNamespace(
         innerWidth=view[0],
         innerHeight=view[1],
         devicePixelRatio=density,
+        matchMedia=lambda q: SimpleNamespace(matches=coarse and "coarse" in q),
         document=SimpleNamespace(getElementById=lambda _: canvas),
     )
     monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
-    assert web_runtime.fit_canvas((1280, 720), force=True) == pixels
+    assert web_runtime.canvas_layout((1280, 720), force=True) == (pixels, logical)
     assert (canvas.style.width, canvas.style.height) == (f"{box[0]}px", f"{box[1]}px")
+
+
+def test_safe_area_insets_and_wide_hud(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Safe-area insets shift HUD widgets past the notch on full-screen phones, never on desktop."""
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: None)
+    assert web_runtime.safe_area_insets(780, 360) == (0, 0, 0, 0)
+
+    # Full-screen iPhone 15 Pro (852x393) with 59px left notch and 21px bottom home bar
+    box = SimpleNamespace(left=0, top=0, width=852, height=393, right=852, bottom=393)
+    page = SimpleNamespace(
+        matchMedia=lambda q: SimpleNamespace(matches="coarse" in q),
+        document=SimpleNamespace(getElementById=lambda _: SimpleNamespace(getBoundingClientRect=lambda: box)),
+        __ninjaSafeArea=lambda: [0, 0, 21, 59, 852, 393],
+    )
+    monkeypatch.setattr(web_runtime, "_browser_window", lambda: page)
+    top, right, bottom, left = web_runtime.safe_area_insets(780, 360)
+    assert (top, right) == (0, 0)
+    assert bottom == round(21 * 360 / 393)
+    assert left == round(59 * 780 / 852)
+
+    # Letterboxed canvas whose side bars already clear the notch needs zero extra HUD inset
+    box_bars = SimpleNamespace(left=76, top=0, width=700, height=393, right=776, bottom=393)
+    page.document = SimpleNamespace(getElementById=lambda _: SimpleNamespace(getBoundingClientRect=lambda: box_bars))
+    assert web_runtime.safe_area_insets(640, 360)[3] == 0
+
+    # Verify GameHUD shifts the left stack clear of the notch
+    page.document = SimpleNamespace(getElementById=lambda _: SimpleNamespace(getBoundingClientRect=lambda: box))
+    from game import Game
+    from scripts.hud import GameHUD
+
+    g = Game(fullscreen=False, level=0)
+    hud = GameHUD()
+    surf = pygame.Surface((780, 360), pygame.SRCALPHA)
+    hud.render(g, surf)
+    left_rect = hud.last_rects[0]
+    assert left_rect.left >= GameHUD.MARGIN_X + left
+
+
+def test_wide_smartphone_screens_render_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Wide smartphone logical surfaces (1560x720) expand horizontal view without errors."""
+    os.environ["NINJA_GAME_TESTING"] = "1"
+    pygame.init()
+    wide = pygame.Surface((1560, 720), 0, 32)
+
+    from game import Game
+    from scripts.duel.duel_state import SCRIPTED_PROFILE, DuelGameState
+    from scripts.renderer import Renderer
+    from scripts.state_manager import ArmoryState, LevelsState, MenuState
+    from scripts.states.story import StoryState
+
+    g = Game(fullscreen=False, level=0)
+    g.screen = wide
+    g.sync_camera_zoom()
+    assert g.view_h == 270
+    assert g.view_w == round(270 * 1560 / 720)
+
+    r = Renderer(show_perf=False)
+    r.render(g, wide)
+    assert r._hud is not None and r._hud.get_size() == (780, 360)
+
+    # Also check a lit world (cave, level 6) and major UI/story/duel states
+    g_cave = Game(fullscreen=False, level=6)
+    g_cave.screen = wide
+    r.render(g_cave, wide)
+    for st in (MenuState(), LevelsState(), ArmoryState(), StoryState("opening", lambda: None)):
+        st.render(wide)
+    DuelGameState(profile=SCRIPTED_PROFILE, arena_id=0, showcase=False).render(wide)

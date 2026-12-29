@@ -205,8 +205,123 @@ def test_a_phone_held_upright_shows_the_page_in_landscape():
 
 def test_the_page_turns_before_anything_measures_it():
     tmpl = (ROOT / "packaging" / "web.tmpl").read_text(encoding="utf-8")
+    viewport = 'name="viewport"'
     first, *others = ('src="landscape.js"', 'src="touch_controls.js"', 'addEventListener("resize"')
+    # Viewport meta must be parsed before landscape.js reads innerWidth/innerHeight on iPhone
+    assert tmpl.index(viewport) < tmpl.index(first)
     assert all(tmpl.index(first) < tmpl.index(other) for other in others)
+    assert "user_canvas_managed : 1" in tmpl
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_landscape_never_stays_stale_when_viewport_shrinks_without_resize():
+    source = json.dumps((ROOT / "packaging" / "landscape.js").read_text(encoding="utf-8"))
+    script = f"""
+    const style = {{}}, on = {{}};
+    let size = [980, 453];
+    const window = {{
+        addEventListener: (name, hear) => {{ on[name] = hear; }},
+        get innerWidth() {{ return size[0]; }},
+        get innerHeight() {{ return size[1]; }},
+    }};
+    const document = {{ head: {{ appendChild: (el) => el }}, createElement: () => style }};
+    const Element = {{ prototype: {{ getBoundingClientRect() {{ return {{}}; }} }} }};
+    const matchMedia = () => ({{ matches: true }});
+    const setTimeout = () => {{}};
+    eval({source});
+    // Viewport meta shrinks the page from 980x453 to iPhone 852x393 without firing resize
+    size = [852, 393];
+    console.log(JSON.stringify([window.innerWidth, window.innerHeight]));
+    """
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout.strip()
+    assert json.loads(out) == [852, 393]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_touch_controls_stay_clear_of_notch_and_home_bar():
+    script = f"""
+    const on = {{}};
+    const element = () => ({{
+        style: {{}},
+        classList: {{ toggle() {{}} }},
+        children: [],
+        addEventListener() {{}},
+        remove() {{}},
+        getContext: () => ({{ fillRect() {{}} }}),
+        appendChild(el) {{ this.children.push(el); }},
+    }});
+    const W = 852, H = 393;
+    const canvas = {{
+        getBoundingClientRect: () => ({{ left: 0, top: 0, width: W, height: H, right: W, bottom: H }}),
+    }};
+    const window = {{
+        innerWidth: W, innerHeight: H, matchMedia: true, top: null,
+        addEventListener(n, f) {{ on[n] = f; }},
+    }};
+    const matchMedia = (q) => ({{ matches: q.includes("coarse") }});
+    const location = {{ href: "" }};
+    let pad = {{}};
+    const getComputedStyle = () => pad;
+    const document = {{
+        fullscreenEnabled: false,
+        head: element(),
+        body: element(),
+        createElement: element,
+        getElementById: (id) => (id === "canvas" ? canvas : null),
+        addEventListener: (n, f) => {{ on[n] = f; }},
+    }};
+    Object.defineProperty(globalThis, "navigator", {{ value: {{ userAgent: "iPhone" }}, configurable: true }});
+    class ResizeObserver {{ observe() {{}} }}
+    eval({json.dumps(PAGE)});
+    on.DOMContentLoaded();
+    const icon = Array(11).fill("...........");
+    window.__ninjaTouch.show(JSON.stringify({{
+        stick: true,
+        buttons: [
+            {{ id: "jump", button: 0, icon }},
+            {{ id: "dash", button: 1, icon }},
+            {{ id: "pause_toggle", button: 9, icon }},
+        ],
+    }}));
+    const layer = document.body.children[0];
+    const readBox = (el) => ({{
+        left: parseFloat(el.style.left),
+        top: parseFloat(el.style.top),
+        right: parseFloat(el.style.left) + parseFloat(el.style.width),
+        bottom: parseFloat(el.style.top) + parseFloat(el.style.height),
+    }});
+    const ring = layer.children.find((el) => el.className.includes("ring"));
+    const jump = layer.children[layer.children.length - 3];
+    const pause = layer.children[layer.children.length - 1];
+    for (const cfg of [
+        {{ paddingLeft: "59px", paddingRight: "0px", paddingBottom: "21px", paddingTop: "0px" }},
+        {{ paddingLeft: "0px", paddingRight: "59px", paddingBottom: "21px", paddingTop: "0px" }},
+        {{ paddingLeft: "59px", paddingRight: "34px", paddingBottom: "0px", paddingTop: "0px" }},
+    ]) {{
+        pad = cfg;
+        on.resize();
+        console.log(JSON.stringify({{
+            safe: window.__ninjaSafeArea(),
+            ring: readBox(ring),
+            jump: readBox(jump),
+            pause: readBox(pause),
+        }}));
+    }}
+    """
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    notch_left, notch_right, turned = [json.loads(line) for line in out.splitlines()]
+    # Notch on left (59px), home indicator on bottom (21px)
+    assert notch_left["safe"] == [0, 0, 21, 59, 852, 393]
+    assert notch_left["ring"]["left"] >= 59
+    assert notch_left["jump"]["right"] <= 852 and notch_left["jump"]["bottom"] <= 393 - 21
+    assert 0 <= notch_left["pause"]["left"] and notch_left["pause"]["right"] <= 852
+    # Notch on right (59px): BOTH Jump and Pause clear the 59px notch completely
+    assert notch_right["jump"]["right"] <= 852 - 59
+    assert notch_right["pause"]["right"] <= 852 - 59
+    # Portrait-turned (59px notch left, 34px home bar right): all controls stay inside safe area
+    assert turned["ring"]["left"] >= 59
+    assert turned["jump"]["right"] <= 852 - 34
+    assert turned["pause"]["right"] <= 852 - 34
 
 
 # --- the full screen button ---------------------------------------------------------
