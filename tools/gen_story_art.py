@@ -664,6 +664,36 @@ def deep_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -17.5 * FACE / side, -11.0 * FACE / side)
 
 
+_GUARDIAN_FACE_BG = {
+    "rock_warden": rgb("101834", "1c3462", "306896"),
+    "fire_warden": rgb("381016", "68201e", "a84224"),
+    "tide_warden": rgb("0a2234", "144860", "288296"),
+    "king_warden": rgb("3a2010", "6c401c", "b07432"),
+    "beacon_warden": rgb("2c121a", "58242a", "964838"),
+}
+
+
+_GUARDIAN_FACE_CROP = {
+    "rock_warden": (-36, -29),
+    "fire_warden": (-35, -24),
+    "tide_warden": (-35, -26),
+    "king_warden": (-35, -22),
+    "beacon_warden": (-35, -28),
+}
+
+
+def guardian_face(cv: Canvas, kind: str, sealed: bool = True) -> None:
+    from tools.gen_guardian_art import DRAWERS, H as GH, W as GW, _base_poses
+
+    cv.put(cv.y >= 0, _GUARDIAN_FACE_BG[kind], 0.9 - cv.y / FACE)
+    side = 28
+    part = Canvas(GW, GH, cv.scale * FACE / side)
+    pose = {**_base_poses()["idle"][0], "sealed": sealed}
+    DRAWERS[kind](part, pose, False)
+    ox, oy = _GUARDIAN_FACE_CROP[kind]
+    paste(cv, part, ox * FACE / side, oy * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -704,6 +734,9 @@ def main() -> None:
     save("story/face/boss_free.png", FACE, FACE, lambda cv: boss_face(cv, sealed=False))
     save("story/face/deep_warden.png", FACE, FACE, deep_warden_face)
     save("story/face/deep_warden_free.png", FACE, FACE, lambda cv: deep_warden_face(cv, calm=True))
+    for kind in _GUARDIAN_FACE_BG:
+        save(f"story/face/{kind}.png", FACE, FACE, lambda cv, k=kind: guardian_face(cv, k, sealed=True))
+        save(f"story/face/{kind}_free.png", FACE, FACE, lambda cv, k=kind: guardian_face(cv, k, sealed=False))
 
 
 if __name__ == "__main__":
