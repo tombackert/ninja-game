@@ -4,7 +4,13 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
-- **Full-screen play on phones:** On a smartphone, the game now fills the whole screen from edge to edge with the notch embedded in the sky, while keeping the HUD and on-screen controls clear of the notch and home bar. Also fixes a bug on iPhone where the picture could start shifted to the left or leave the Pause and Jump buttons out of reach. Desktop keeps its 16:9 view.
+## [v3.7.8](docs/release-notes/v3.7.8.md) — 2026-12-29
+
+- **Full-screen play on phones:** On a smartphone, the game now fills the whole screen from edge to edge with the notch embedded in the sky, while keeping the HUD, menus and on-screen controls clear of the notch and home bar. Desktop keeps its 16:9 view.
+- **Centered start on iPhone:** Fixes a startup timing bug where the game could start shifted to the left on iPhone with the top-left HUD cut off.
+- **Pause and Jump always in reach:** Keeps every on-screen button inside the safe area in every orientation, so the Pause and Jump buttons no longer end up under the notch or screen edges on iPhone.
+
+[Full release notes](docs/release-notes/v3.7.8.md) · [GitHub Release](https://github.com/tombackert/ninja-game/releases/tag/v3.7.8)
 
 ## [v3.7.7](docs/release-notes/v3.7.7.md) — 2026-12-28
 
