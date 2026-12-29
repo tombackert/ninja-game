@@ -217,8 +217,11 @@ def test_a_window_of_another_shape_shows_more_of_the_level_and_no_black_border()
 
 def test_a_preview_picture_shows_no_words_of_before(tmp_path, monkeypatch):
     """Every +1 since the start of the run hung in it."""
+    from scripts.settings import settings
     from tools import thumbnails
 
+    monkeypatch.setattr(settings, "_ghost_enabled", settings._ghost_enabled)
+    monkeypatch.setattr(settings, "flush", lambda: None)
     monkeypatch.setattr(thumbnails, "OUT_DIR", str(tmp_path))
     monkeypatch.setattr(thumbnails.os.path, "relpath", lambda path, *_: path)
     studio = thumbnails.tr.Studio()

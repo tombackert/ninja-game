@@ -35,8 +35,9 @@ from tools.worlds.mapfile import MapLevel
 
 @pytest.fixture(autouse=True)
 def _neutral_gear(monkeypatch):
-    """Keep input-buffer tests independent of local data/settings.json gear."""
+    """Keep input-buffer tests independent of local data/settings.json gear and ghosts."""
     monkeypatch.setattr(settings, "selected_gear", 0)
+    monkeypatch.setattr(settings, "_ghost_enabled", True)
 
 
 def _key_down(key: int) -> pygame.event.Event:
