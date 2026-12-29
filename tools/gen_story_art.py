@@ -653,6 +653,17 @@ def boss_face(cv: Canvas, sealed: bool = True) -> None:
     paste(cv, part, -37 * FACE / side, -23 * FACE / side)
 
 
+def deep_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_deep_boss_art import poses as dw_poses, warrior
+
+    cv.put(cv.y >= 0, rgb("0a1e38", "163a5c", "2a6a8c"), 0.9 - cv.y / FACE)
+    side = 15  # px of his picture that fill the frame
+    part = Canvas(48, 40, cv.scale * FACE / side)
+    pose = {**dw_poses()["idle"][0], "eyes": not calm}
+    warrior(part, pose, rage=False)
+    paste(cv, part, -17.5 * FACE / side, -11.0 * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -691,6 +702,8 @@ def main() -> None:
     save("story/face/ninja.png", FACE, FACE, ninja_face)
     save("story/face/boss.png", FACE, FACE, boss_face)
     save("story/face/boss_free.png", FACE, FACE, lambda cv: boss_face(cv, sealed=False))
+    save("story/face/deep_warden.png", FACE, FACE, deep_warden_face)
+    save("story/face/deep_warden_free.png", FACE, FACE, lambda cv: deep_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":
