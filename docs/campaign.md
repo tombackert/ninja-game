@@ -36,7 +36,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
 | 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
 | 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
-| 7 | 36-40 | The deep sea | From the tide pools down to the leviathan; the last level so far, and the open road behind it |
+| 7 | 36-40, 43 | The deep sea | From the tide pools down to the leviathan and the deepest gate; the open road lies beyond |
 
 <!-- /chapters -->
 
@@ -114,7 +114,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 34 | The Polar Layers | The ice cap, a million years of ice and dust sheets | Storey by storey up through offset cracks, each storey a new obstacle |
 | 35 | The Beacon | A lighthouse for ships nobody has seen (finale) | Up the tower, outside along its antenna mast, to the lamp |
 
-### Chapter 7: The Deep Sea (36-40)
+### Chapter 7: The Deep Sea (36-40, 43)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -122,6 +122,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 37 | The Whirlpool | Two tides meet and the sea never stops turning | Ride eddies, break out at the right moment |
 | 38 | Kelp Forest | Kelp on rock pillars under the cliffs | Current lanes up and down, gaps in the trunks, little air |
 | 39 | The Drowned City | A coastal town that sank into a cave under the sea | Air only in the attics; alleys with currents, up the bell tower |
-| 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench (finale) | Through the ribcage, air under the spine, out through the skull's teeth |
+| 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench | Through the ribcage, air under the spine, out through the skull's teeth |
+| 43 | The Deepest Gate | A warrior of the Red Clan waits before the deepest gate (finale) | Along quiet trench stones to the sanctum before the deepest gate, then the Red Shadow (`scripts/deep_warden.py`): a neural RL warrior driven by the Shadow Duel policy across three escalating phases. Single player only (`solo` in `data/levels.json`) |
 
 <!-- /levels -->

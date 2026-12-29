@@ -945,11 +945,15 @@ def _turned(img: pygame.Surface, quarters: int) -> pygame.Surface:
     return _TURNED[quarters][1]
 
 
-def make_boss(game) -> Optional[Boss]:
+def make_boss(game) -> Optional[Any]:
     """The boss of the loaded map, or None."""
     spec: Any = getattr(game.tilemap, "boss", None)
     if not spec:
         return None
+    if spec.get("kind") == "deep_warden":
+        from scripts.deep_warden import make_deep_warden
+
+        return make_deep_warden(game, spec)
     # Read his pictures and sounds now, not in the middle of the fight
     for look in LOOKS:
         for pose in POSES:

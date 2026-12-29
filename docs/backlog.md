@@ -30,12 +30,12 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 - Done when a downloaded Mac build opens with a double-click
 
 ### 3. Boss fights at the chapter finales
-The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). The other finales are long levels without a boss.
-- Let testers play him: how many tries, what kills them (`boss` and `shockwave` in the death log), whether the hint is enough. Tune `PHASES`
-- Then one per chapter, if the trial is fun; who guards which gate is in `docs/story.md`. RL-trained bosses later
+The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). Chapter 7 now ends with the first neural RL boss: **The Red Shadow**, level 43 (`scripts/deep_warden.py`), driven by the pure-NumPy Shadow Duel PPO checkpoints across three escalating phases before the open Dragon Road. Chapters 2-6 finales are still long levels without a boss.
+- Let testers play both bosses: how many tries, what kills them (`boss`, `shockwave` and `deep_warden` in the death log), whether the hints are enough. Tune `PHASES` / `DEEP_PHASES`
+- Then one per chapter for chapters 2-6, if the bosses are fun; who guards which gate is in `docs/story.md`
 - No boss ends the story: the road stays open after the last world (`docs/story.md`)
-- Online he is left out (`list_online_levels`); the server would have to run him
-- Done when the trial boss is beaten by testers and asked for again
+- Online they are left out (`list_online_levels`); the server would have to run them
+- Done when the bosses are beaten by testers and asked for again
 
 ### 4. One consistent look
 - Richer colours and contrast, sharp scaling without blur, fewer hitches
@@ -81,7 +81,7 @@ A page collects wishlists long before a release. Steam charges a fee per game ([
 - Profiling panel in the game
 
 ## Open Experiments
-- **2x art, the rest**: HD graphics (`docs/experiments/hd-graphics.md`) shows art drawn at twice the pixel density nearly everywhere. Still old: the Shadow Duel arenas
+- All world art and all three Shadow Duel arenas now ship at true 2x pixel density (`docs/experiments/hd-graphics.md`).
 
 ## Profiling Tools
 - `py-spy` for gameplay frames (external sampling, zero instrumentation overhead): `sudo py-spy record -o profile.svg --subprocesses -- python -m tools.bench`

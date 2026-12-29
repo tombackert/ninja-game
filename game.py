@@ -105,14 +105,22 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
                 loaders[f"enemy/{kind}/{action}"] = partial(
                     am.get_animation, rel_dir, img_dur=img_dur, loop=loop and not once
                 )
-    # The bosses, the gates of their halls and their effects (tools/gen_boss_art.py)
+    # The bosses, the gates of their halls and their effects (tools/gen_boss_art.py, tools/gen_deep_boss_art.py)
+    from scripts.deep_warden import DEEP_LOOKS, DEEP_POSES
+
     for look in LOOKS:
         for pose in POSES:
             loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
+    for look in DEEP_LOOKS:
+        for pose in DEEP_POSES:
+            loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
     for name in EFFECTS:
+        loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
+    for name in ("deep_gate", "deep_lantern"):
         loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
     for name in ("back", "front"):
         loaders[f"boss/hall/{name}"] = partial(am.get_image, f"entities/boss/hall/{name}.png")
+        loaders[f"boss/deep_hall/{name}"] = partial(am.get_image, f"entities/boss/deep_hall/{name}.png")
     # Register every store skin's animation set lazily (only equipped / used skins decode)
     for skin_path in CollectableManager.SKIN_PATHS:
         base = f"entities/player/{skin_path}"
