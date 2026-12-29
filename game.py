@@ -22,6 +22,7 @@ from scripts.constants import (
     CAMERA_EASE_FRAMES,
     CAMERA_ROOM_Y,
     LEAF_SPAWNER_CLOUD_COUNT,
+    QUICK_RESTART_TRANSITION,
     TRANSITION_START,
 )
 from scripts.displayManager import DisplayManager
@@ -269,7 +270,13 @@ class Game:
             with frozen_heap():
                 self._load_level(map_id, lives, respawn)
 
-    def _load_level(self, map_id, lives, respawn):
+    def quick_restart(self) -> None:
+        """Start the current level over from tick 0 without reloading the map or
+        rebuilding its atmosphere: full lives, reset clock, reset ghost."""
+        self.cm.save_collectables()
+        self._load_level(self.level, lives=3, respawn=False, quick=True)
+
+    def _load_level(self, map_id, lives, respawn, quick=False):
         """Within a run the player keeps his coins, so what gave them pays only
         once: taken coins and hearts stay gone. A respawn at the banner
         (`midway`) also leaves enemies and item blocks as they are; at the
@@ -286,11 +293,13 @@ class Game:
         if hasattr(self, "popups"):
             self.popups.clear()
         path = "data/maps/" + str(map_id) + ".json"
-        same_tiles = respawn and self.tilemap.loaded_path == path
+        same_tiles = (respawn or quick) and self.tilemap.loaded_path == path
         if same_tiles:
-            # Tiles only change by extraction (spawners, pickups) and by
-            # crumbling blocks: put those back instead of parsing the map
+            # Tiles only change by extraction (spawners, pickups), boss barriers
+            # and crumbling blocks: put those back instead of parsing the map
             # file again (up to ~45 ms)
+            if getattr(self.tilemap, "barriers", None):
+                self.tilemap.set_barrier(list(self.tilemap.barriers), False)
             if getattr(self, "hazards", None) is not None:
                 self.hazards.restore()
             if getattr(self, "item_blocks", None) is not None and not midway:
@@ -424,6 +433,7 @@ class Game:
 
         self.dead = 0
         self.hitstop = 0
+        self.screenshake = 0
         if self.players:
             # Set using canonical name; alias still supports legacy code.
             self.player.lives = lives
@@ -431,13 +441,13 @@ class Game:
         self.scroll = [0, 0]
         if getattr(self, "player", None) is not None:
             self.snap_camera()
-        self.transition = TRANSITION_START
+        self.transition = QUICK_RESTART_TRANSITION if quick else TRANSITION_START
         self.endpoint = False
         # The level end (GameState starts it at the flag) and the level card,
-        # which a respawn does not show again
+        # which a respawn or quick restart does not show again
         self.outro = None
         self.flag_raised = False  # multiplayer: somebody of the team is there
-        if not respawn:
+        if not respawn and not quick:
             self.level_card = 0
             self._card_text = None
         else:

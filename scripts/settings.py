@@ -18,6 +18,10 @@ CAMERA_STYLES = ("classic", "calm")
 CAMERA_ZOOMS = ("classic", "close", "closer")
 CAMERA_ZOOM_SIZES = {"classic": (640, 360), "close": (480, 270), "closer": (352, 198)}
 
+# Ghost modes: "best" (companion gold ghost until gold is won, then personal best),
+# "gold" (always the world's companion at gold pace), "last" (previous run).
+GHOST_MODES = ("best", "gold", "last")
+
 # Defaults that never matched the keys the game reacts to (Space was listed as
 # a jump key, X as dash and C as shoot, while Space dashed and X shot): a saved
 # binding still equal to one of them was never chosen, so loading replaces it
@@ -59,7 +63,7 @@ class Settings:
         self.selected_skin = 0
         self.show_perf_overlay = True
         self._ghost_enabled = True
-        self._ghost_mode = "best"  # "best" or "last"
+        self._ghost_mode = "best"  # "best", "gold", or "last"
         self._camera_style = "classic"  # one of CAMERA_STYLES
         self._camera_zoom = "close"  # one of CAMERA_ZOOMS
         self._hd_graphics = True  # the world at twice the pixel density (scripts/hd.py)
@@ -206,7 +210,7 @@ class Settings:
 
     @ghost_mode.setter
     def ghost_mode(self, value: str) -> None:
-        if value in ("best", "last") and value != self._ghost_mode:
+        if value in GHOST_MODES and value != self._ghost_mode:
             self._ghost_mode = value
             self._dirty = True
             self.flush()
@@ -376,7 +380,7 @@ class Settings:
             pass
         self.show_perf_overlay = bool(data.get("show_perf_overlay", self.show_perf_overlay))
         self._ghost_enabled = bool(data.get("ghost_enabled", self._ghost_enabled))
-        if data.get("ghost_mode") in ("best", "last"):
+        if data.get("ghost_mode") in GHOST_MODES:
             self._ghost_mode = data["ghost_mode"]
         if data.get("camera_style") in CAMERA_STYLES:
             self._camera_style = data["camera_style"]

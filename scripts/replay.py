@@ -26,6 +26,26 @@ from scripts.entities import Player
 # presses out against the snapshots (tools/trailer.py Run, tools/worlds/calibrate).
 REPLAY_VERSION = 3
 EXACT_ACTIONS_VERSION = 3
+GOLD_GHOSTS_FILE = Path("data/gold_ghosts.json")
+_GOLD_CACHE: Dict[str, dict] = {}
+
+
+def _load_gold_tracks(path: Path) -> dict:
+    """Load and cache precomputed gold-pace companion tracks from disk."""
+    key = str(path)
+    cached = _GOLD_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("levels"), dict):
+            _GOLD_CACHE[key] = data
+            return data
+    except Exception:
+        pass
+    return {}
 
 
 def exact_actions(data: dict) -> bool:
@@ -325,16 +345,176 @@ class ReplayGhost:
         self.tick = 0
 
 
+class CompanionGhost:
+    """The world's companion running ahead at exact gold-medal pace.
+
+    Before all gold medals of the world are won (`revealed=False`), the
+    companion appears as a dark silhouette with a crisp warm-gold rim,
+    matching the mystery outline in the level select (docs/story.md). Once
+    the companion has joined the ninja, they appear in full warm-gold tint.
+
+    Purely visual: O(1) keyframe interpolation, zero RNG or physics mutation.
+    """
+
+    _SILHOUETTE_FILL = (22, 30, 52, 180)
+    _SILHOUETTE_RIM = (255, 216, 102, 235)
+    _REVEALED_RIM = (255, 216, 102, 165)
+    _REVEALED_ALPHA = 190
+
+    def __init__(
+        self,
+        game_instance,
+        track: Dict[str, Any],
+        actions: List[str],
+        skin_path: str,
+        *,
+        gold_ms: int = 0,
+        revealed: bool = False,
+    ) -> None:
+        from scripts.collectableManager import CollectableManager as CM
+
+        self.game = game_instance
+        self.skin_path = skin_path
+        self.gold_ms = int(gold_ms)
+        self.revealed = bool(revealed)
+        self.gold_frames = max(1, int(track.get("gold_frames", 1)))
+        self.src_frames = max(1, int(track.get("src_frames", 1)))
+        self._actions = actions
+
+        # Decode flat delta-encoded stream: start=[x0, y0, flags0], d=[dt, dx, dy, flags, ...]
+        start = track.get("start", [0, 0, 0])
+        x0, y0, f0 = int(start[0]), int(start[1]), int(start[2])
+        times: List[int] = [0]
+        xs: List[float] = [float(x0)]
+        ys: List[float] = [float(y0)]
+        flags: List[int] = [f0]
+        d = track.get("d", ())
+        t_cur, x_cur, y_cur = 0, x0, y0
+        for i in range(0, len(d) - 3, 4):
+            t_cur += int(d[i])
+            x_cur += int(d[i + 1])
+            y_cur += int(d[i + 2])
+            times.append(t_cur)
+            xs.append(float(x_cur))
+            ys.append(float(y_cur))
+            flags.append(int(d[i + 3]))
+
+        self._times = times
+        self._xs = xs
+        self._ys = ys
+        self._flags = flags
+        self._cursor = 0
+        self.tick = 0
+
+        skin_idx = CM.skin_index(skin_path)
+        self.entity = GhostPlayer(self.game, (xs[0], ys[0]), (8, 15), 998, skin_idx)
+        self._sprite_cache: Dict[tuple, pygame.Surface] = {}
+        self.reset()
+
+    def _apply_flags(self, flag_bits: int) -> None:
+        self.entity.flip = bool(flag_bits & 1)
+        idx = flag_bits >> 1
+        action = self._actions[idx] if 0 <= idx < len(self._actions) else "idle"
+        if self.entity.action != action:
+            self.entity.set_action(action)
+
+    def reset(self) -> None:
+        self.tick = 0
+        self._cursor = 0
+        self.entity.pos = [self._xs[0], self._ys[0]]
+        self._apply_flags(self._flags[0])
+
+    def step(self) -> None:
+        """Advance the companion one game tick along the gold-paced trajectory."""
+        if self.tick >= self.gold_frames:
+            self.entity.pos = [self._xs[-1], self._ys[-1]]
+            if self.entity.action != "idle":
+                self.entity.set_action("idle")
+            if self.entity.animation:
+                self.entity.animation.update()
+            return
+
+        self.tick += 1
+        src_t = self.tick * self.src_frames / self.gold_frames
+        times = self._times
+        last = len(times) - 1
+
+        if last <= 0 or src_t >= times[last]:
+            self.entity.pos = [self._xs[last], self._ys[last]]
+            self._apply_flags(self._flags[last])
+        else:
+            c = self._cursor
+            while c + 1 < last and times[c + 1] < src_t:
+                c += 1
+            self._cursor = c
+            t0, t1 = times[c], times[c + 1]
+            u = (src_t - t0) / (t1 - t0) if t1 > t0 else 0.0
+            self.entity.pos = [
+                self._xs[c] + (self._xs[c + 1] - self._xs[c]) * u,
+                self._ys[c] + (self._ys[c + 1] - self._ys[c]) * u,
+            ]
+            self._apply_flags(self._flags[c])
+
+        if self.entity.animation:
+            self.entity.animation.update()
+
+    def step_and_render(self, surface: pygame.Surface, offset: tuple[int, int]) -> None:
+        self.step()
+        self.render(surface, offset)
+
+    def render(self, surface: pygame.Surface, offset: tuple[int, int]) -> None:
+        if not self.entity.animation:
+            return
+        base_img = self.entity.animation.img()
+        if not base_img:
+            return
+
+        anim_key = (self.entity.action, int(self.entity.animation.frame), self.entity.flip, self.revealed)
+        sprite = self._sprite_cache.get(anim_key)
+        if sprite is None:
+            flip = self.entity.flip
+            revealed = self.revealed
+
+            def paint(picture: pygame.Surface) -> pygame.Surface:
+                src = pygame.transform.flip(picture, True, False) if flip else picture.copy()
+                mask = pygame.mask.from_surface(src)
+                out = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+                rim_col = self._REVEALED_RIM if revealed else self._SILHOUETTE_RIM
+                rim = mask.to_surface(setcolor=rim_col, unsetcolor=(0, 0, 0, 0))
+                for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    out.blit(rim, (ox, oy))
+                # Clear the interior so the rim stays strictly on the 1-px outer
+                # edge and never bleeds into the translucent body fill.
+                cutout = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
+                out.blit(cutout, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+                if revealed:
+                    # True companion colors at ghost translucency inside the golden rim
+                    fade = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+                    fade.fill((255, 248, 225, self._REVEALED_ALPHA))
+                    src.blit(fade, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+                    out.blit(src, (0, 0))
+                    return out
+                body = mask.to_surface(setcolor=self._SILHOUETTE_FILL, unsetcolor=(0, 0, 0, 0))
+                out.blit(body, (0, 0))
+                return out
+
+            sprite = hd.derive(paint(base_img), base_img, paint)
+            self._sprite_cache[anim_key] = sprite
+
+        self.entity.blit_sprite(surface, sprite, offset, flip=False, scale=(1.0, 1.0))
+
+
 class ReplayManager:
-    def __init__(self, game, storage_dir=None):
+    def __init__(self, game, storage_dir=None, gold_ghosts_path=None):
         self.game = game
         self.storage_dir = Path(storage_dir) if storage_dir else Path("data/replays")
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.last_runs_dir = self.storage_dir / "last_runs"
         self.last_runs_dir.mkdir(parents=True, exist_ok=True)
+        self.gold_ghosts_path = Path(gold_ghosts_path) if gold_ghosts_path is not None else GOLD_GHOSTS_FILE
 
         self.recording: Optional[ReplayRecording] = None
-        self.ghost: Optional[ReplayGhost] = None
+        self.ghost: Optional[Any] = None
         self.best_data: Optional[ReplayData] = None
         self.last_data: Optional[ReplayData] = None
         # Level that best_data / last_data belong to and which of the two are
@@ -344,31 +524,96 @@ class ReplayManager:
         self._ghost_tick: Optional[int] = None  # game tick the ghost last advanced on
         self.tick_counter = 0
 
+    def _has_gold(self, level: int | str) -> bool:
+        """Whether the player has already won gold on `level`."""
+        try:
+            from scripts import companions
+
+            timer = getattr(self.game, "timer", None)
+            best_times = getattr(timer, "best_times", None) if timer is not None else None
+            if not isinstance(best_times, dict):
+                return False
+            return companions.is_gold(level, best_times.get(str(level)))
+        except Exception:
+            return False
+
+    def _has_cleared(self, level: int | str) -> bool:
+        timer = getattr(self.game, "timer", None)
+        best_times = getattr(timer, "best_times", None) if timer is not None else None
+        return isinstance(best_times, dict) and str(level) in best_times
+
+    def _companion_ghost(self, level: int | str) -> Optional[CompanionGhost]:
+        """Build the world's companion gold ghost for `level`, if available."""
+        from scripts import companions
+        from scripts.level_info import level_info
+
+        info = level_info(level)
+        if not info.chapter or info.solo or info.gold_ms <= 0:
+            return None
+        skin = companions.ahead_in(info.chapter_name)
+        if skin is None:
+            return None
+        assets = getattr(self.game, "assets", None)
+        if not assets or f"player/{skin.path}/idle" not in assets:
+            return None
+        bundle = _load_gold_tracks(self.gold_ghosts_path)
+        track = bundle.get("levels", {}).get(str(info.id))
+        if not track:
+            return None
+        actions = list(bundle.get("actions", ()))
+        cm = getattr(self.game, "cm", None)
+        revealed = bool(cm is not None and cm.get_amount(skin.name) > 0)
+        return CompanionGhost(self.game, track, actions, skin.path, gold_ms=info.gold_ms, revealed=revealed)
+
     def on_level_load(self, level: int | str, player: Any):
         level_str = str(level)
         seed = 0
-        try:
-            pass
-
-            # Capture seed if possible
-        except Exception:
-            pass
-
         skin = self._get_skin(player)
+        self.ghost = None
+        self._ghost_tick = None
 
-        if self._ghosts_enabled():
-            self.recording = ReplayRecording(level_str, skin, seed)
-            self.tick_counter = 0
+        if not self._ghosts_enabled():
+            self.recording = None
+            return
 
-            # Prioritize based on mode; the other replay is only read as a fallback
-            mode = getattr(global_settings, "ghost_mode", "best")
-            first, second = ("best", "last") if mode == "best" else ("last", "best")
-            source = self._replay(level_str, first) or self._replay(level_str, second)
+        self.recording = ReplayRecording(level_str, skin, seed)
+        self.tick_counter = 0
 
-            # (against a boss a ghost would fight one who is not there)
-            if source and getattr(self.game, "boss", None) is None:
+        # (against a boss a ghost would fight one who is not there)
+        if getattr(self.game, "boss", None) is not None:
+            return
+
+        mode = getattr(global_settings, "ghost_mode", "best")
+        if mode == "gold":
+            companion = self._companion_ghost(level)
+            if companion is not None:
+                self.ghost = companion
+            else:
+                source = self._replay(level_str, "best") or self._replay(level_str, "last")
+                if source:
+                    self.ghost = ReplayGhost(self.game, source)
+        elif mode == "last":
+            source = self._replay(level_str, "last") or self._replay(level_str, "best")
+            if source:
                 self.ghost = ReplayGhost(self.game, source)
-                self.ghost.reset()
+        else:
+            # Default ("best"): while gold is not yet won, the world's companion
+            # runs ahead as a silhouette to catch up to (skipping a first-time
+            # tutorial walkthrough on level 0 so learning stays unhurried).
+            # Once gold is won (or if no companion track applies), race your own
+            # personal best replay.
+            tutorial_first = str(level) == "0" and not self._has_cleared(level)
+            if not self._has_gold(level) and not tutorial_first:
+                self.ghost = self._companion_ghost(level)
+            if self.ghost is None:
+                source = self._replay(level_str, "best") or self._replay(level_str, "last")
+                if source:
+                    self.ghost = ReplayGhost(self.game, source)
+                elif not tutorial_first:
+                    self.ghost = self._companion_ghost(level)
+
+        if self.ghost is not None:
+            self.ghost.reset()
 
     def on_midway_respawn(self):
         """The run goes on from a checkpoint after a death: the ghost runs on with
@@ -470,4 +715,4 @@ class ReplayManager:
             return "default"
 
 
-__all__ = ["ReplayManager", "ReplayRecording", "ReplayGhost", "ReplayData", "FrameSample"]
+__all__ = ["CompanionGhost", "ReplayManager", "ReplayRecording", "ReplayGhost", "ReplayData", "FrameSample"]

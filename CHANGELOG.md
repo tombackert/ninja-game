@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Chase the shadow ahead for gold:** Until you win a level's gold medal, the world's companion now runs ahead of you at gold pace as a dark silhouette with a golden rim, and the timer shows the gold target alongside your split. Beat them to the flag to win gold, and once they join your clan they run in full golden tint. Options → Ghost Mode also lets you race the gold companion anytime (`GOLD`), your own best (`BEST`) or your previous run (`LAST`).
+- **One-key instant restart:** Pressing `R` in single player now starts the level over right away from the beginning with full lives, a fresh clock and the ghost back at the start — no lost life, no death fade and no trip through the pause menu. It also works mid-fall to skip the death animation.
 - **The Red Shadow at the deepest gate:** Chapter 7 (*The Deep Sea*) now ends with a new single-player boss level, *The Deepest Gate* (level 43). One of the Red Clan stands before the deepest gate of his own will — with no seal — driven live by the game's pure-NumPy Shadow Duel RL checkpoints across three escalating phases (Apprentice → Shadow Rival → sharpened final phase) with readable telegraphs, dash clashes, blade parries, a still silhouette finale before the gate orb, and a seamless transition into the open Dragon Road.
 - **Shadow Duel arenas in true 2x HD:** *Moonlit Dojo*, *Twin Pillars* and *Sky Pagoda* are redrawn at true 2x pixel density (`tools/gen_duel_art.py`) with calm dominant light sources, shrine-level architectural detail, 2x tile layers, clouds and animated props (lanterns, flames and banners), keeping 1x fallback for HD off and software rendering.
 

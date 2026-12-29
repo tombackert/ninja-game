@@ -112,6 +112,7 @@ DEAD_ANIM_FADE_START = 10  # frame at which transition fade begins after death
 RESPAWN_DEAD_THRESHOLD = 40  # frames until respawn when dead animation
 TRANSITION_MAX = 30  # max positive transition value
 TRANSITION_START = -30  # starting negative transition value
+QUICK_RESTART_TRANSITION = -8  # snappy ~133 ms iris open for one-key instant restart
 AIR_TIME_FATAL = 420  # frames in air before considered 'dead'
 FALL_KILL_DEPTH = 4  # a fall kills once the player is this many tiles below the level's lowest solid tile
 

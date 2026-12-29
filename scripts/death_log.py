@@ -151,6 +151,14 @@ def record_quit(game) -> None:
         log.record_end("quit", dead=bool(getattr(game, "dead", 0)))
 
 
+def record_restart(game) -> None:
+    """Instant level restart (the R key): logs any pending fatal death first,
+    otherwise records a restart event and advances to the next attempt."""
+    log = _of(game)
+    if log is not None:
+        log.record_restart()
+
+
 def _lives(player) -> int:
     return int(getattr(player, "lives", getattr(player, "lifes", 0)))
 
@@ -214,6 +222,21 @@ class DeathLog:
         line["run_ms"] = int(getattr(timer, "elapsed_time", 0) or 0)
         self._write(line)
         self._ended = True
+        self._next_attempt()
+
+    def record_restart(self) -> None:
+        """Instant restart mid-run or during a death fade: flush a pending fatal
+        death if one was already underway, else log a clean restart event."""
+        if self._pending is not None:
+            self.record_death(restart=True)
+            self._ended = False
+            return
+        g = self.game
+        timer = getattr(g, "timer", None)
+        line = self._line("restart")
+        line["run_ms"] = int(getattr(timer, "elapsed_time", 0) or 0)
+        self._write(line)
+        self._ended = False
         self._next_attempt()
 
     # --- helpers -----------------------------------------------------------
@@ -317,6 +340,7 @@ __all__ = [
     "record_death",
     "record_hit",
     "record_quit",
+    "record_restart",
     "record_save",
     "set_cause",
 ]
