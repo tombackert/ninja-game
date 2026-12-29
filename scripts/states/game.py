@@ -893,12 +893,15 @@ class PauseState(State):
         self.widget.render(surface, cx, options_y)
 
         # Clean bottom-left footer hint
+        from scripts import web_runtime
+
+        _, _, safe_bottom, safe_left = web_runtime.safe_area_insets(w, h)
         hint = self.loc.translate("menu.enter_hint")
         if not DEVICES.touch:
             hint += f"  /  {prompt('back')} {self.loc.translate('menu.resume')}"
         if self.can_restart and DEVICES.active is None:
             hint += "  /  R " + self.loc.translate("menu.restart")
-        UI.render_menu_ui_element(surface, hint, 20, h - 40)
+        UI.render_menu_ui_element(surface, hint, 20 + safe_left, h - 40 - safe_bottom)
 
     def _render_backdrop(self, surface: pygame.Surface) -> None:
         """The darkened game frame. A paused level does not change, so it is

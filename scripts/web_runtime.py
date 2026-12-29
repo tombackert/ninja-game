@@ -199,15 +199,53 @@ def _browser_window():
         return None
 
 
-def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[int, int]]:
-    """Size the page's canvas to the largest box of `size`'s aspect that fits
-    the browser viewport, once the page flagged a resize (or when `force`).
+# Widest aspect ratio filled edge-to-edge on smartphones (covers 19.5:9 iPhones,
+# 20:9 Androids, and Safari landscape toolbars while keeping gameplay sightlines sane).
+MAX_FILL_ASPECT = 2.6
 
-    Returns how many pixels to draw, or None when there was nothing to do
-    (not in a browser, no resize pending, or a viewport too small to read).
-    That is the box's CSS size, but the whole `size` on a phone: its screen has
-    two or three pixels per CSS pixel, and half a picture is hard to read. The
-    browser scales it to the box smoothly.
+
+def _fills_screen(win: Any) -> bool:
+    """Phones fill the whole screen (notch embedded); desktops keep cinematic 16:9."""
+    try:
+        mm = getattr(win, "matchMedia", None)
+        return bool(callable(mm) and mm("(pointer: coarse)").matches)
+    except Exception:
+        return False
+
+
+def _canvas_geometry(
+    win: Any, base_size: tuple[int, int]
+) -> Optional[tuple[tuple[int, int], tuple[int, int], tuple[int, int]]]:
+    """Compute ``((cw, ch), (lw, lh), (vw, vh))`` for the browser viewport."""
+    vw = int(getattr(win, "innerWidth", 0) or 0)
+    vh = int(getattr(win, "innerHeight", 0) or 0)
+    if vw < 64 or vh < 64:
+        return None
+    bw, bh = base_size
+    if _fills_screen(win) and vw * bh > vh * bw:
+        ar = min(vw / vh, MAX_FILL_ASPECT)
+        lw = max(bw, int(round(bh * ar / 2)) * 2)
+        lh = bh
+        if vw / vh <= MAX_FILL_ASPECT:
+            return (vw, vh), (lw, lh), (vw, vh)
+    else:
+        lw, lh = bw, bh
+    scale = min(vw / lw, vh / lh)
+    cw = max(64, int(round(lw * scale)))
+    ch = max(64, int(round(lh * scale)))
+    return (cw, ch), (lw, lh), (vw, vh)
+
+
+def canvas_layout(
+    base_size: tuple[int, int], *, force: bool = False
+) -> Optional[tuple[tuple[int, int], tuple[int, int]]]:
+    """Size the page's canvas to the browser viewport once flagged dirty (or when ``force``).
+
+    On smartphones (coarse pointer) wider than 16:9, expands logical width (keeping
+    height 720) so the game fills the entire screen edge-to-edge with the notch embedded.
+    On desktops (and 4:3/narrower viewports), keeps canonical 16:9 with cinematic bars.
+
+    Returns ``(pixels, logical_size)`` or ``None`` when nothing changed.
     """
     win = _browser_window()
     if win is None:
@@ -215,23 +253,69 @@ def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[
     if not force and not getattr(win, "__ninjaCanvasDirty", False):
         return None
     try:
-        vw = int(getattr(win, "innerWidth", 0) or 0)
-        vh = int(getattr(win, "innerHeight", 0) or 0)
-        if vw < 64 or vh < 64:
+        geom = _canvas_geometry(win, base_size)
+        if geom is None:
             return None
-        lw, lh = size
-        scale = min(vw / lw, vh / lh)
-        cw = max(64, int(round(lw * scale)))
-        ch = max(64, int(round(lh * scale)))
+        (cw, ch), (lw, lh), _ = geom
         win.__ninjaCanvasDirty = False
         canvas = win.document.getElementById("canvas")
         if canvas is not None:
             canvas.style.width = f"{cw}px"
             canvas.style.height = f"{ch}px"
         dense = float(getattr(win, "devicePixelRatio", 1) or 1) > 1
-        return size if dense and cw < lw else (cw, ch)
+        pixels = (lw, lh) if dense and cw < lw else (cw, ch)
+        return pixels, (lw, lh)
     except Exception:
         return None
+
+
+def fit_canvas(size: tuple[int, int], *, force: bool = False) -> Optional[tuple[int, int]]:
+    """Size the page's canvas and return how many pixels to draw, or None."""
+    layout = canvas_layout(size, force=force)
+    return None if layout is None else layout[0]
+
+
+def safe_area_insets(w: int, h: int) -> tuple[int, int, int, int]:
+    """Return ``(top, right, bottom, left)`` safe-area insets in pixels of a ``(w, h)``
+    surface so HUD and menu edges stay clear of a phone's notch / Dynamic Island and
+    home indicator. Always ``(0, 0, 0, 0)`` on desktop or where black bars already clear them.
+    """
+    if w <= 0 or h <= 0:
+        return (0, 0, 0, 0)
+    win = _browser_window()
+    if win is None or not _fills_screen(win):
+        return (0, 0, 0, 0)
+    reader = getattr(win, "__ninjaSafeArea", None)
+    if not callable(reader):
+        return (0, 0, 0, 0)
+    try:
+        raw = reader()
+        st, sr, sb, sl, vw, vh = (float(raw[i]) for i in range(6))
+        if vw <= 0 or vh <= 0:
+            return (0, 0, 0, 0)
+        canvas = win.document.getElementById("canvas")
+        if canvas is not None and callable(getattr(canvas, "getBoundingClientRect", None)):
+            box = canvas.getBoundingClientRect()
+            cw, ch = float(box.width), float(box.height)
+            bar_left = max(0.0, float(box.left))
+            bar_right = max(0.0, vw - float(box.right))
+            bar_top = max(0.0, float(box.top))
+            bar_bottom = max(0.0, vh - float(box.bottom))
+        else:
+            cw, ch = vw, vh
+            bar_left = bar_right = bar_top = bar_bottom = 0.0
+        if cw <= 0 or ch <= 0:
+            return (0, 0, 0, 0)
+        sx, sy = w / cw, h / ch
+        max_x, max_y = w // 4, h // 4
+        return (
+            min(max_y, max(0, round(max(0.0, st - bar_top) * sy))),
+            min(max_x, max(0, round(max(0.0, sr - bar_right) * sx))),
+            min(max_y, max(0, round(max(0.0, sb - bar_bottom) * sy))),
+            min(max_x, max(0, round(max(0.0, sl - bar_left) * sx))),
+        )
+    except Exception:
+        return (0, 0, 0, 0)
 
 
 def is_page_hidden() -> bool:
@@ -674,12 +758,14 @@ __all__ = [
     "CRASH_FILE",
     "GITHUB_URL",
     "ITCH_URL",
+    "MAX_FILL_ASPECT",
     "PERSISTED_FILES",
     "RELEASES_URL",
     "RuntimeCapabilities",
     "STORAGE_PREFIX",
     "WEB_DEFAULT_MUSIC_VOLUME",
     "WEB_DEFAULT_SOUND_VOLUME",
+    "canvas_layout",
     "capabilities",
     "desktop_download_url",
     "feedback_url",
@@ -695,6 +781,7 @@ __all__ = [
     "poll_web_gamepads",
     "refresh_page",
     "restore_web_storage",
+    "safe_area_insets",
     "show_crash_screen",
     "show_touch_controls",
     "sync_web_file",

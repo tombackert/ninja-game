@@ -560,12 +560,21 @@ class Game:
         """Target world viewport size in game pixels.
 
         When ``camera_zoom`` is ``"classic"`` (or ``allow_camera_zoom`` is False),
-        returns ``(self.BASE_W, self.BASE_H)`` so external callers overriding
+        starts from ``(self.BASE_W, self.BASE_H)`` so external callers overriding
         ``BASE_W`` / ``BASE_H`` directly (e.g. ``tools/trailer.py``) still work.
+        On wider screens (full-screen smartphones), expands ``view_w`` to match
+        the screen's aspect ratio while keeping vertical view height unchanged.
         """
         if self.allow_camera_zoom and settings.camera_zoom != "classic":
-            return CAMERA_ZOOM_SIZES.get(settings.camera_zoom, (self.BASE_W, self.BASE_H))
-        return (self.BASE_W, self.BASE_H)
+            w, h = CAMERA_ZOOM_SIZES.get(settings.camera_zoom, (self.BASE_W, self.BASE_H))
+        else:
+            w, h = self.BASE_W, self.BASE_H
+        screen = getattr(self, "screen", None)
+        if screen is not None:
+            sw, sh = screen.get_size()
+            if sw > 0 and sh > 0 and sw * 9 > sh * 16 and sw * h > sh * w:
+                w = round(h * sw / sh)
+        return (w, h)
 
     def sync_camera_zoom(self) -> bool:
         """Keep world viewport and buffers aligned with ``settings.camera_zoom``.

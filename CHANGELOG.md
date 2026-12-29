@@ -4,6 +4,8 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **Full-screen play on phones:** On a smartphone, the game now fills the whole screen from edge to edge with the notch embedded in the sky, while keeping the HUD and on-screen controls clear of the notch and home bar. Also fixes a bug on iPhone where the picture could start shifted to the left or leave the Pause and Jump buttons out of reach. Desktop keeps its 16:9 view.
+
 ## [v3.7.7](docs/release-notes/v3.7.7.md) — 2026-12-28
 
 - **Traps and helpers that belong to a ninja:** The sawblade is now a giant shuriken, the spikes are spearheads, and the flames leap out of a fire lantern. You bounce off a war drum instead of a steel spring, and it sounds like one. Moving platforms are wooden planks that travel along a rope. They all have few details and clear shapes, so you see them at once in every world. How they work and where they hurt you is the same as before.

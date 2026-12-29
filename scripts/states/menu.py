@@ -290,31 +290,32 @@ class MenuState(State):
         if intro is not None:
             intro.draw_dark(surface)
 
-        column_x = round(w * self.COLUMN_X)
-        px = max(1, round(w / self.BASE_W))  # window pixels per game pixel
-        logo = self._logo(px * self.LOGO_SCALE)
-        if logo is not None:
-            bob = round(math.sin(pygame.time.get_ticks() / 700)) * px * self.LOGO_SCALE
-            logo_y = round(h * 0.06) + bob
-            logo_pos = (column_x - logo.get_width() // 2, logo_y)
-            if intro is not None:
-                intro.draw_logo(surface, logo, logo_pos, px)
-            else:
-                surface.blit(logo, logo_pos)
-            card_top = round(h * 0.06) + logo.get_height() + round(h * 0.04)
-        else:
-            UI.render_menu_title(surface, self.loc.translate("menu.title"), column_x, round(h * 0.14))
-            card_top = round(h * 0.24)
-
-        # Menu Card in left column
+        safe_top, safe_right, safe_bottom, safe_left = web_runtime.safe_area_insets(w, h)
         spacing = self.list_widget.spacing
         n_opts = len(self.options)
         header_h = 46
         card_w = min(370, max(220, round(w * 0.30)))
         card_h = header_h + spacing * n_opts + 18
-        card_top = min(card_top, max(20, h - card_h - 52))
+        column_x = max(safe_left + card_w // 2 + 16, min(round(w * self.COLUMN_X), w // 2 - card_w // 2 - 12))
+        px = max(1, round(min(w / self.BASE_W, h / self.BASE_H)))  # window pixels per game pixel
+        logo = self._logo(px * self.LOGO_SCALE)
+        if logo is not None:
+            bob = round(math.sin(pygame.time.get_ticks() / 700)) * px * self.LOGO_SCALE
+            logo_y = round(h * 0.06) + safe_top + bob
+            logo_pos = (column_x - logo.get_width() // 2, logo_y)
+            if intro is not None:
+                intro.draw_logo(surface, logo, logo_pos, px)
+            else:
+                surface.blit(logo, logo_pos)
+            card_top = round(h * 0.06) + safe_top + logo.get_height() + round(h * 0.04)
+        else:
+            UI.render_menu_title(surface, self.loc.translate("menu.title"), column_x, round(h * 0.14) + safe_top)
+            card_top = round(h * 0.24) + safe_top
+
+        # Menu Card in left column
+        card_top = min(card_top, max(20 + safe_top, h - card_h - 52 - safe_bottom))
         card = pygame.Rect(0, card_top, card_w, card_h)
-        card.centerx = max(card_w // 2 + 16, min(column_x, w // 2 - card_w // 2 - 12))
+        card.centerx = column_x
         edge = 0  # how far outside their places the strips at the top and bottom are
         if intro is not None:
             card.x -= intro.menu_shift(card.right + 16)
@@ -369,7 +370,7 @@ class MenuState(State):
 
         # Top-right compact HUD-style player profile strip (Coins + Campaign progress)
         if w >= 640:
-            coin_rect = draw_coin_pill(surface, self.cm.coins, w - 20, 18 - edge, align="right")
+            coin_rect = draw_coin_pill(surface, self.cm.coins, w - 20 - safe_right, 18 + safe_top - edge, align="right")
             all_levels = self.progress.levels or []
             total_lvls = max(1, len(all_levels))
             cleared_lvls = sum(1 for lid in all_levels if str(lid) in self._best_times)
@@ -377,7 +378,7 @@ class MenuState(State):
             gold_count = len(self._golds.intersection(all_levels))
             prog_w = 228
             prog_h = 34
-            prog_rect = pygame.Rect(coin_rect.left - 10 - prog_w, 18 - edge, prog_w, prog_h)
+            prog_rect = pygame.Rect(coin_rect.left - 10 - prog_w, 18 + safe_top - edge, prog_w, prog_h)
             draw_pill(surface, prog_rect, bg=PANEL_BG_DEEP, border=ACCENT_RIM, radius=4)
             p_font = UI.get_font(12)
             UI.draw_text_with_outline(
@@ -420,7 +421,7 @@ class MenuState(State):
             font=hint_font,
             text=hint,
             x=card.centerx,
-            y=h - 26 + edge,
+            y=h - 26 - safe_bottom + edge,
             text_color=TEXT_MUTED,
             center=True,
             scale=2,
@@ -428,7 +429,12 @@ class MenuState(State):
         # Which version this is, small in the corner and in line with the hint
         version_font = UI.get_font(12)
         UI.draw_text_with_outline(
-            surface, version_font, f"v{VERSION}", 20, h - 26 - version_font.get_height() // 2 + edge, TEXT_MUTED
+            surface,
+            version_font,
+            f"v{VERSION}",
+            20 + safe_left,
+            h - 26 - safe_bottom - version_font.get_height() // 2 + edge,
+            TEXT_MUTED,
         )
         if w >= 640:
             # "What's new" opens the changelog at this version; a dot marks an update not yet looked at
@@ -438,17 +444,17 @@ class MenuState(State):
             self._link_hits = draw_link_pills(
                 surface,
                 links if self.card is not None and card_open and self.card.has_news else [whats_new, *links],
-                right=w - 56 if web_runtime.is_web() else w - 20,
-                bottom=h - 14 + edge,
+                right=(w - 56 if web_runtime.is_web() else w - 20) - safe_right,
+                bottom=h - 14 - safe_bottom + edge,
                 hover_pos=self._hover_pos,
                 dot_urls=(WHATS_NEW_URL,) if settings.whats_new_unseen else (),
             )
             if self.card is not None and intro is None:
                 left, top = self._link_hits[0][0].topleft
                 if card_open:
-                    self.card.render(surface, w - 20, top - 14)
+                    self.card.render(surface, w - 20 - safe_right, top - 14)
                 else:
-                    self.card.render_pill(surface, left - 8, h - 14)
+                    self.card.render_pill(surface, left - 8, h - 14 - safe_bottom)
         else:
             self._link_hits = []
         if intro is not None and logo is not None:

@@ -134,7 +134,8 @@ class GPUContext:
         self.window = window
         self.renderer = renderer
         self._sdl2v = sdl2_video
-        self.size = (int(size[0]), int(size[1]))
+        self.base_size = (int(size[0]), int(size[1]))
+        self.size = self.base_size
         self.vsync = bool(vsync)
         self.fullscreen = bool(fullscreen)
         self._current_target: Any = None
@@ -245,20 +246,26 @@ class GPUContext:
         return tuple(self.window.size) == self.size
 
     def sync_canvas_size(self, *, force: bool = False) -> bool:
-        """Fit SDL window and canvas CSS to the browser viewport at native 16:9.
+        """Fit SDL window and canvas CSS to the browser viewport.
 
-        ``window.size`` is the canvas CSS size, or the whole picture's on a phone
-        (``web_runtime.fit_canvas``). With ``renderer.logical_size`` at
-        ``(1280, 720)`` SDL2 handles upscaling and mouse coordinates natively in C
-        without Emscripten's CSS double-scaling bug.
+        On desktop, keeps canonical 16:9 ``base_size`` with cinematic bars. On
+        smartphones, expands logical width to fill the full screen edge-to-edge
+        while keeping ``renderer.logical_size`` aligned so SDL2 handles scaling
+        and pointer mapping natively in C.
         """
         from scripts import web_runtime
 
-        pixels = web_runtime.fit_canvas(self.size, force=force)
-        if pixels is None or tuple(self.window.size) == pixels:
+        layout = web_runtime.canvas_layout(self.base_size, force=force)
+        if layout is None:
+            return False
+        pixels, logical = layout
+        if tuple(self.window.size) == pixels and self.size == logical:
             return False
         try:
-            self.window.size = pixels
+            self.size = logical
+            self.screen._size = logical
+            if tuple(self.window.size) != pixels:
+                self.window.size = pixels
             self._apply_logical_size()
         except Exception:
             return False

@@ -39,7 +39,7 @@
     let active = only;
     let shown = { stick: false, buttons: [] };
     let unit = 1;
-    let margins = { left: 0, right: 0 }; // kept clear for the bars of a phone held upright
+    let margins = { left: 0, right: 0, bottom: 0 }; // kept clear of notch, round corners and home bar
     let layer, stickZone, buttonZone, ring, knob, full;
     let buttons = []; // {id, index, el, x, y, r}
     const fingers = new Map(); // touch id -> {stick: {x, y}} or {button, loose}
@@ -49,8 +49,8 @@
     const css = `
         #touch, #touch * { touch-action: none; user-select: none; -webkit-user-select: none;
             -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-        #touch { position: fixed; inset: 0; z-index: 1000; pointer-events: none;
-            /* (moves nothing: layout() reads the notch and the round corners from it) */
+        #touch { position: absolute; inset: 0; z-index: 1000; pointer-events: none; overflow: hidden;
+            /* (moves nothing: layout() and the game read the notch and the round corners from it) */
             padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
         #touch .zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; }
         #touch .round { position: absolute; box-sizing: border-box; border-radius: 50%;
@@ -199,9 +199,30 @@
         knob.style.transform = `translate(${axes[0] * reach}px, ${axes[1] * reach}px)`;
     }
 
+    function safeInsets() {
+        if (!layer) return { top: 0, right: 0, bottom: 0, left: 0 };
+        const safe = getComputedStyle(layer);
+        return {
+            top: parseFloat(safe.paddingTop) || 0,
+            right: parseFloat(safe.paddingRight) || 0,
+            bottom: parseFloat(safe.paddingBottom) || 0,
+            left: parseFloat(safe.paddingLeft) || 0,
+        };
+    }
+
+    // Safe-area insets (top, right, bottom, left) plus viewport size in CSS px,
+    // so the game's HUD stays clear of the notch and home bar when filling a phone screen.
+    window.__ninjaSafeArea = () => {
+        const s = safeInsets();
+        return [s.top, s.right, s.bottom, s.left, window.innerWidth, window.innerHeight];
+    };
+
     function restRing() {
         const size = STICK.size * unit;
-        placeRing(Math.max(STICK.left * unit, margins.left) + size / 2, window.innerHeight - STICK.bottom * unit - size / 2);
+        placeRing(
+            Math.max(STICK.left * unit, margins.left) + size / 2,
+            window.innerHeight - margins.bottom - STICK.bottom * unit - size / 2
+        );
     }
 
     function layout() {
@@ -212,15 +233,15 @@
         const bar = Math.max(0, w - box.right); // beside the picture
         const above = Math.max(0, box.top);
         const corner = CORNER * unit;
-        const safe = getComputedStyle(layer);
-        const [top, left, right] = [safe.paddingTop, safe.paddingLeft, safe.paddingRight].map((v) => parseFloat(v) || 0);
+        const { top, right, bottom, left } = safeInsets();
         const side = left || right ? 18 : 6; // clear of the round corners of a phone without bars
+        const leftPad = Math.max(side, left + 6);
+        const rightPad = Math.max(side, right + 6);
         const up = Math.max(side, top + 6);
+        const bottomPad = Math.max(0, bottom - 4); // clear of the iPhone home indicator
         const room = corner + side + 6;
-        // Held upright (landscape.js), a phone has its clock under the left thumb, and a
-        // swipe from the edge under the right one leaves the game. (?.: a browser can still
-        // have the page from before landscape.js in its cache, but this file anew)
-        margins = window.__ninjaTurned?.() ? { left, right } : { left: 0, right: 0 };
+        // Keep thumb controls clear of the notch / Dynamic Island and the home bar in every orientation
+        margins = { left: leftPad, right: rightPad, bottom: bottomPad };
         const inward = Math.max(0, margins.right - PLACES.jump.right * unit);
         for (const b of buttons) {
             const place = PLACES[b.id];
@@ -228,16 +249,17 @@
             b.r = size / 2;
             if (place) {
                 b.x = w - inward - place.right * unit - b.r;
-                b.y = h - place.bottom * unit - b.r;
-            } else { // top right: in the bar, else under the clock
-                b.x = w - side - b.r;
-                b.y = b.r + up + (bar >= room || above >= room ? 0 : box.top + box.height * 0.11);
+                b.y = h - margins.bottom - place.bottom * unit - b.r;
+            } else { // top right: in the bar, else under the clock, always clear of the notch
+                b.x = w - rightPad - b.r;
+                const clearOfHud = bar >= corner + rightPad + 6 || above >= room;
+                b.y = b.r + up + (clearOfHud ? 0 : Math.max(0, box.top) + box.height * 0.14);
             }
             put(b.el, b.x, b.y, size);
         }
         if (![...fingers.values()].some((f) => f.stick)) restRing();
         full.hidden = !(document.fullscreenEnabled || viaHomeScreen) || !(bar >= room || above >= room);
-        put(full, side + corner / 2, up + corner / 2, corner);
+        put(full, leftPad + corner / 2, up + corner / 2, corner);
     }
 
     function refresh() {
@@ -393,7 +415,13 @@
     }, { capture: true, passive: true });
     window.addEventListener("touchstart", () => setActive(true), { capture: true, passive: true });
     window.addEventListener("keydown", (ev) => { if (ev.isTrusted) setActive(false); }, { capture: true, passive: true });
-    window.addEventListener("resize", () => { layout(); setTimeout(layout, 300); }, { passive: true });
+    const relayout = () => { layout(); setTimeout(layout, 300); };
+    window.addEventListener("resize", relayout, { passive: true });
+    window.addEventListener("orientationchange", relayout, { passive: true });
+    window.addEventListener("pageshow", relayout, { passive: true });
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+        window.visualViewport.addEventListener("resize", layout, { passive: true });
+    }
     window.addEventListener("blur", letGo);
     document.addEventListener("visibilitychange", letGo);
     document.addEventListener("DOMContentLoaded", () => {

@@ -310,6 +310,7 @@ class LevelsState(State):
                 self.manager.set(story_first(GameState))
 
     def render(self, surface: pygame.Surface) -> None:
+        from scripts import web_runtime
         from scripts.menu_theme import (
             TEXT_LOCKED,
             TEXT_MUTED,
@@ -320,18 +321,21 @@ class LevelsState(State):
 
         UI = self._ui
         W, H = surface.get_size()
+        safe_top, safe_right, safe_bottom, safe_left = web_runtime.safe_area_insets(W, H)
         UI.render_menu_bg(surface, self.display, self.bg)
         self._buttons.clear()
 
         # The world, and all gold medals on the road
         pad_x = max(16, min(28, W // 40))
+        left_x = max(pad_x, safe_left + 12)
+        right_x = W - max(pad_x, safe_right + 12)
         world = self.chapters[self.chapter_index]
-        UI.draw_text_with_outline(surface, UI.get_font(34), world.name, pad_x, 18, TEXT_PRIMARY, scale=3)
+        UI.draw_text_with_outline(surface, UI.get_font(34), world.name, left_x, 18 + safe_top, TEXT_PRIMARY, scale=3)
         won = f"{len(self.golds.intersection(self._golden))}/{len(self._golden)}"
-        draw_count_pill(surface, self._icon("gold"), won, W - pad_x, 18)
+        draw_count_pill(surface, self._icon("gold"), won, right_x, 18 + safe_top)
 
         # The worlds by number; whatever is no world of the campaign by name
-        tab = pygame.Rect(pad_x, 68, 0, 34)
+        tab = pygame.Rect(left_x, 68 + safe_top, 0, 34)
         for i, ch in enumerate(self.chapters):
             text = str(ch.number or ch.name)
             tab.w = max(64, UI.get_font(16).size(text)[0] + 32)
@@ -347,7 +351,8 @@ class LevelsState(State):
             self._buttons[i] = tab.copy()
             tab.x = tab.right + 10
 
-        body = pygame.Rect(pad_x, 116, W - pad_x * 2, max(120, H - 56 - 116))
+        body_top = 116 + safe_top
+        body = pygame.Rect(left_x, body_top, max(320, right_x - left_x), max(120, H - 56 - safe_bottom - body_top))
         col_gap = 18
         left_w = max(250, min(560, round((body.w - col_gap) * 0.46)))
         self._render_list(surface, pygame.Rect(body.left, body.top, left_w, body.h))
@@ -359,7 +364,9 @@ class LevelsState(State):
         self.back.render(surface)
         hint = self.loc.translate("levels.hint")
         font = UI.get_font(14)
-        UI.draw_text_with_outline(surface, font, hint, W - pad_x - font.size(hint)[0], H - 36, TEXT_MUTED, scale=2)
+        UI.draw_text_with_outline(
+            surface, font, hint, right_x - font.size(hint)[0], H - 36 - safe_bottom, TEXT_MUTED, scale=2
+        )
 
         # Fade to black as the picked level starts
         if self._leaving is not None:

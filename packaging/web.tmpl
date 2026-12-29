@@ -52,7 +52,7 @@ async def custom_site():
     await shell.source(main)
 
     platform.window.config.gui_divider = 1
-    platform.window.window_resize()
+    platform.window.__ninjaCanvasDirty = True
     if hasattr(platform.window, "__ninjaFocusCanvas"):
         platform.window.__ninjaFocusCanvas()
 
@@ -62,7 +62,22 @@ asyncio.run(custom_site())
 
 # BEGIN BLOCK
 # =============================================================================
-# --></script><head><!--
+# --></script><head>
+    <title>{{cookiecutter.title}}</title>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <!-- cover: on a phone the page goes on beside the notch (landscape.js / touch_controls.js read it, so it must come before them) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
+    <meta name="apple-mobile-web-app-title" content="Ninja Game">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+    <link rel="icon" type="image/png" href="favicon.png" sizes="64x64">
+    <link rel="apple-touch-icon" href="app_icon.png">
+    <link rel="manifest" href="manifest.json">
+    <link rel="preload" href="loading_font.ttf" as="font" type="font/ttf" crossorigin>
+<!--
     {%- if cookiecutter.comment != "" -%}
 {{cookiecutter.comment}}
     {% endif %}
@@ -72,8 +87,8 @@ asyncio.run(custom_site())
 config = {
     xtermjs : "{{cookiecutter.xtermjs}}",
     _sdl2 : "canvas",
-    user_canvas : 0,
-    user_canvas_managed : 0,
+    user_canvas : 1,
+    user_canvas_managed : 1,
     gui_divider : 1,
     ume_block : {{cookiecutter.ume_block}},
     can_close : {{cookiecutter.can_close}},
@@ -599,21 +614,6 @@ window.__ninjaVersion = "@VERSION@";
 <script src="landscape.js"></script>
 <script src="touch_controls.js"></script>
 
-    <title>{{cookiecutter.title}}</title>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <!-- cover: on a phone the page goes on beside the notch (touch_controls.js keeps clear of it) -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes"/>
-    <meta name="apple-mobile-web-app-title" content="Ninja Game">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-
-    <link rel="icon" type="image/png" href="favicon.png" sizes="64x64">
-    <link rel="apple-touch-icon" href="app_icon.png">
-    <link rel="manifest" href="manifest.json">
-    <link rel="preload" href="loading_font.ttf" as="font" type="font/ttf" crossorigin>
-
     <style>
         html, body {
             margin: 0;
@@ -625,6 +625,11 @@ window.__ninjaVersion = "@VERSION@";
             background-color: #0a0f1c;
             color: #f4f6fc;
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        body {
+            position: fixed;
+            inset: 0;
         }
 
         [hidden] {
@@ -776,7 +781,7 @@ window.__ninjaVersion = "@VERSION@";
             height: 100%;
             z-index: 5;
             padding: 0;
-            margin: 0 auto;
+            margin: auto;
             position: absolute;
             top: 0;
             bottom: 0;
@@ -866,10 +871,17 @@ window.__ninjaVersion = "@VERSION@";
     globalThis.__canvas_resized = (self, ecw, ech) => {
         window.__ninjaCanvasDirty = true;
     };
-    window.addEventListener("resize", () => {
+    const markCanvasDirty = () => {
         window.__ninjaCanvasDirty = true;
         setTimeout(() => { window.__ninjaCanvasDirty = true; }, 150);
-    }, { passive: true });
+        setTimeout(() => { window.__ninjaCanvasDirty = true; }, 400);
+    };
+    window.addEventListener("resize", markCanvasDirty, { passive: true });
+    window.addEventListener("orientationchange", markCanvasDirty, { passive: true });
+    window.addEventListener("pageshow", markCanvasDirty, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", markCanvasDirty, { passive: true });
+    }
 
     async function custom_onload(debug_hidden) {
         pyconsole.hidden = debug_hidden;
