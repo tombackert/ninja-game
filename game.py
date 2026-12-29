@@ -104,8 +104,10 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
                 loaders[f"enemy/{kind}/{action}"] = partial(
                     am.get_animation, rel_dir, img_dur=img_dur, loop=loop and not once
                 )
-    # The bosses, the gates of their halls and their effects (tools/gen_boss_art.py, tools/gen_deep_boss_art.py)
+    # The bosses, their halls and effects (tools/gen_boss_art.py, gen_deep_boss_art.py, gen_guardian_art.py)
     from scripts.deep_warden import DEEP_LOOKS, DEEP_POSES
+    from scripts.guardian_base import GUARDIAN_POSES
+    from scripts.guardians import GUARDIAN_KINDS, guardian_hall_assets, guardian_looks
 
     for look in LOOKS:
         for pose in POSES:
@@ -113,13 +115,18 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
     for look in DEEP_LOOKS:
         for pose in DEEP_POSES:
             loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
+    for look in guardian_looks():
+        for pose in GUARDIAN_POSES:
+            loaders[f"boss/{look}/{pose}"] = partial(am.get_image_frames, f"entities/boss/{look}/{pose}")
     for name in EFFECTS:
         loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
-    for name in ("deep_gate", "deep_lantern"):
+    for name in ("deep_gate", "deep_lantern", *guardian_hall_assets()):
         loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
     for name in ("back", "front"):
         loaders[f"boss/hall/{name}"] = partial(am.get_image, f"entities/boss/hall/{name}.png")
         loaders[f"boss/deep_hall/{name}"] = partial(am.get_image, f"entities/boss/deep_hall/{name}.png")
+        for gkind in GUARDIAN_KINDS:
+            loaders[f"boss/{gkind}_hall/{name}"] = partial(am.get_image, f"entities/boss/{gkind}_hall/{name}.png")
     # Register every store skin's animation set lazily (only equipped / used skins decode)
     for skin_path in CollectableManager.SKIN_PATHS:
         base = f"entities/player/{skin_path}"

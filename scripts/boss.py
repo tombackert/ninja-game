@@ -950,10 +950,15 @@ def make_boss(game) -> Optional[Any]:
     spec: Any = getattr(game.tilemap, "boss", None)
     if not spec:
         return None
-    if spec.get("kind") == "deep_warden":
+    kind = spec.get("kind")
+    if kind == "deep_warden":
         from scripts.deep_warden import make_deep_warden
 
         return make_deep_warden(game, spec)
+    from scripts.guardians import GUARDIAN_CLASSES, make_guardian
+
+    if kind in GUARDIAN_CLASSES:
+        return make_guardian(game, spec)
     # Read his pictures and sounds now, not in the middle of the fight
     for look in LOOKS:
         for pose in POSES:

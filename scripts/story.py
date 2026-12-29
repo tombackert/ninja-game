@@ -29,6 +29,16 @@ from scripts import hd
 SCENES = {
     "boss_before": ("boss", "ninja", "boss", "boss"),
     "boss_after": ("boss", "boss", "ninja", "boss"),
+    "rock_warden_before": ("rock_warden", "ninja", "rock_warden", "rock_warden"),
+    "rock_warden_after": ("rock_warden", "ninja", "rock_warden"),
+    "fire_warden_before": ("fire_warden", "ninja", "fire_warden", "fire_warden"),
+    "fire_warden_after": ("fire_warden", "ninja", "fire_warden"),
+    "tide_warden_before": ("tide_warden", "ninja", "tide_warden", "tide_warden"),
+    "tide_warden_after": ("tide_warden", "ninja", "tide_warden"),
+    "king_warden_before": ("king_warden", "ninja", "king_warden", "king_warden"),
+    "king_warden_after": ("king_warden", "ninja", "king_warden"),
+    "beacon_warden_before": ("beacon_warden", "ninja", "beacon_warden", "beacon_warden"),
+    "beacon_warden_after": ("beacon_warden", "ninja", "beacon_warden"),
     "deep_warden_before": ("deep_warden", "ninja", "deep_warden", "deep_warden"),
     "deep_warden_after": ("deep_warden", "ninja", "deep_warden"),
 }

@@ -52,12 +52,12 @@ The road starts in the light and leads down, out and back in time: the farther i
 | World | What it means on the road | Who joins here | Its guardian |
 | --- | --- | --- | --- |
 | Sky Islands | Home, and the first trail | The white fox is seen for the first time | **The Gatekeeper**, an oni with an iron club (in the game) |
-| Underground | The first time without wind | Crystal | *Idea:* the rock itself, grown around its gate |
-| Journey Across the World | The road winds through every land | Homura, Oni | *Idea:* the keeper of the fire in the volcano. The Red Clan's fire was once stolen here |
-| The Sea | The road goes under | Shadow | *Idea:* the tide, with a will of its own |
-| The Desert of Kings | Older than any clan | Shogun | *Idea:* the king of stone gets up from his throne |
-| Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
-| The Deep Sea | Where the road began, and where they say it ends | Kitsune | *Idea:* no seal. One of the Red Clan who stands there of their own will, and falls back through the gate |
+| Underground | The first time without wind | Crystal | **The Stonebound**, living crystal-veined rock grown around its gate (in the game) |
+| Journey Across the World | The road winds through every land | Homura, Oni | **The Ember Keeper**, keeper of the fire in the volcano where the Red Clan's fire was once stolen (in the game) |
+| The Sea | The road goes under | Shadow | **The Tidebound**, the tide with a will of its own (in the game) |
+| The Desert of Kings | Older than any clan | Shogun | **The Stone King**, the stone monarch risen from his throne (in the game) |
+| Ancient Mars | Someone was here before everybody | Chrome | **The Lamplighter**, a stone-and-brass machine atop the Beacon still waiting for its ships (in the game) |
+| The Deep Sea | Where the road began, and where they say it ends | Kitsune | **The Red Shadow**, no seal — one of the Red Clan who stands there of their own will and falls back through the gate (in the game) |
 
 Built, but without a place on the road yet, so no level of the campaign plays there and no line speaks of it. It can be chosen in the [level editor](level-editor.md) for drafts:
 
@@ -131,4 +131,4 @@ Some are not for sale (`won` in `SKIN_DEFS`), they have to be won: all gold meda
 - **The shop:** every skin's text
 - **The level select:** who walks ahead in a world, until all its gold medals are won
 
-Not in the game yet: the other guardians.
+All seven campaign worlds now have their chapter guardians. Not in the game yet: a guardian for the draft Jungle world once it joins the road.

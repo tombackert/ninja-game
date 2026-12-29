@@ -31,11 +31,11 @@ The road starts on the floating islands over the clouds and leads down into the 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
 | 1 | 0, 41, 1-8, 42 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses; ends with the oni who guards the way underground |
-| 2 | 9-10 | Underground | The islands' roots: two great cave labyrinths |
-| 3 | 11-20 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons |
-| 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
-| 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
-| 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
+| 2 | 9-10, 44 | Underground | The islands' roots: two great cave labyrinths and the rock grown around their gate |
+| 3 | 11-20, 45 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends at the caldera gate on Olympus Mons |
+| 4 | 21-25, 46 | The sea | Learn to swim, breathe and ride currents; ends with the tide that guards the gate |
+| 5 | 26-30, 47 | The desert of kings | A buried civilisation; ends before the stone king who rises from his throne |
+| 6 | 31-35, 48 | Ancient Mars | Structures nobody can explain; ends with the lamplighter waiting atop the Beacon |
 | 7 | 36-40, 43 | The deep sea | From the tide pools down to the leviathan and the deepest gate; the open road lies beyond |
 
 <!-- /chapters -->
@@ -62,14 +62,15 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 8 | Sky Labyrinths | The largest island course | Two labyrinths and a long drop to the END island |
 | 42 | The Last Shrine | An oni guards the way underground (finale) | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 2: Underground (9-10)
+### Chapter 2: Underground (9-10, 44)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
 | 9 | Root Caves | Under the islands, earth and stone hold hollow caves | A large cave labyrinth with chambers and tunnels |
 | 10 | Deep Labyrinth | The heart of the rock | The largest labyrinth in the game, with many enemies |
+| 44 | The Heart of Stone | The rock itself grew around the gate underground (finale) | Along cavern shelves to a crystal-veined basalt vault, then the Stonebound (`scripts/guardians.py`): seismic crystal spires, ceiling rain, crag leaps and a rolling stone wheel. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 3: Journey Across the World (11-20)
+### Chapter 3: Journey Across the World (11-20, 45)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -82,9 +83,10 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 17 | Sky Fortress | A castle on an island in the sky | Moat, murder holes, battlements, a sky bridge to the floating keep |
 | 18 | Mars Caverns | Lava caverns under the Martian crust | Stalagmites, a free-standing chimney, a tube labyrinth, lava pits |
 | 19 | Jungle Temple | A temple in the swamp | Vine pillars, a stepped temple, a gorge, a wall-bounce ladder |
-| 20 | Olympus Mons | The highest volcano in the solar system (finale) | A vertical climb inside the volcano to the caldera |
+| 20 | Olympus Mons | The highest volcano in the solar system | A vertical climb inside the volcano to the caldera |
+| 45 | The Caldera Gate | The keeper of the volcano's fire guards the gate (finale) | Across volcanic crags at dusk to the obsidian forge shrine, then the Ember Keeper (`scripts/guardians.py`): marching magma pillars, volcanic volleys, cinder dashes and a caldera plunge. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 4: The Sea (21-25)
+### Chapter 4: The Sea (21-25, 46)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -92,9 +94,10 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 22 | Kelp Currents | A kelp sea under rock islands | Currents that carry, geysers, a drain into a flooded cave |
 | 23 | Sunken Galleon | A shipwreck on the sea floor | Down through the holds, air behind the bulkheads, up the stern tower |
 | 24 | Undertow Caves | Flooded caves | Breath management in a flooded labyrinth, drains, a geyser shaft |
-| 25 | The Abyss | The deepest trench of the sea (finale) | A drain to the bottom, a current along the floor, a geyser up the whole depth |
+| 25 | The Abyss | The deepest trench of the sea | A drain to the bottom, a current along the floor, a geyser up the whole depth |
+| 46 | The Sunken Arch | The tide itself holds the gate of the sea (finale) | Across reef stacks to an open coral pavilion above the surf, then the Tidebound (`scripts/guardians.py`): sweeping tidal surges, abyssal geysers, bouncing sea pearls and a riptide rush. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 5: The Desert of Kings (26-30)
+### Chapter 5: The Desert of Kings (26-30, 47)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -102,9 +105,10 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 27 | Hoodoo Valley | A valley of mushroom rocks over quicksand | Climbs between stems, out past the overhanging caps |
 | 28 | The Sinkhole | One night the desert floor fell in | The first level going down: ledges tucked under overhangs, into the dark |
 | 29 | The Hourglass | A monument of the old kings in the shape of an hourglass | Wide chamber, narrow waist, wide chamber, out on to its crown |
-| 30 | The Colossus | A king carved out of a mountain, sitting on his throne (finale) | Climb him: foot, knee overhang, arm and scepter, shoulder, crown |
+| 30 | The Colossus | A king carved out of a mountain, sitting on his throne | Climb him: foot, knee overhang, arm and scepter, shoulder, crown |
+| 47 | The Throne of Sand | The king of stone rises from his throne (finale) | Across sunlit sandstone piers to the desert throne court, then the Stone King (`scripts/guardians.py`): solar scepter beams, sandstone obelisks, gilded sun-discs and a heavy royal cleave. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 6: Ancient Mars (31-35)
+### Chapter 6: Ancient Mars (31-35, 48)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -112,7 +116,8 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 32 | The Geode | A lava bubble lined with crystal under the red plain | Round and round up the inside wall to the hole at the top |
 | 33 | The Monolith Field | Black slabs, some hovering; nobody knows who set them up | Climbs between monoliths, through a window, over drifting fragments |
 | 34 | The Polar Layers | The ice cap, a million years of ice and dust sheets | Storey by storey up through offset cracks, each storey a new obstacle |
-| 35 | The Beacon | A lighthouse for ships nobody has seen (finale) | Up the tower, outside along its antenna mast, to the lamp |
+| 35 | The Beacon | A lighthouse for ships nobody has seen | Up the tower, outside along its antenna mast, to the lamp |
+| 48 | The Beacon Lamp | The lamplighter still tends the gate at the top of the Beacon (finale) | Across weathered Martian stone piers to the observatory dome, then the Lamplighter (`scripts/guardians.py`): sweeping lighthouse beams, hovering flare drops, signal orb lanes and an overdrive surge. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 7: The Deep Sea (36-40, 43)
 
