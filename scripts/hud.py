@@ -768,26 +768,36 @@ class GameHUD:
     def _render_timer_card(
         self, game, surface: pygame.Surface, *, safe_right: int = 0, safe_top: int = 0
     ) -> Optional[pygame.Rect]:
-        """Top-right speedrun timer card with best time and live ahead/behind delta."""
+        """Top-right speedrun timer card with best (or gold companion) target and live delta."""
         timer = getattr(game, "timer", None)
         if timer is None:
             return None
 
+        from scripts.replay import CompanionGhost
+        from scripts.timer import Timer
+
         run_text = getattr(timer, "text", "00:00.00")
-        best_text = getattr(timer, "best_time_text", "--:--.--")
-        delta_ms = getattr(timer, "delta_ms", None)
-        has_best = delta_ms is not None
+        ghost = getattr(getattr(game, "replay", None), "ghost", None)
+
+        if isinstance(ghost, CompanionGhost) and ghost.gold_ms > 0:
+            target_lbl = _cached_label("GOLD", 8, COIN_GOLD)
+            target_text = timer.format_time(ghost.gold_ms)
+            target_col = COIN_GOLD
+            elapsed = getattr(timer, "elapsed_time", None)
+            delta_ms = int(elapsed - ghost.gold_ms) if isinstance(elapsed, (int, float)) else None
+        else:
+            target_lbl = _cached_label("BEST", 8, TEXT_MUTED)
+            target_text = getattr(timer, "best_time_text", "--:--.--")
+            target_col = TEXT_MUTED
+            delta_ms = getattr(timer, "delta_ms", None)
 
         run_w, _ = measure_glyph_text(run_text, 8)
-        best_lbl = _cached_label("BEST", 8, TEXT_MUTED)
-        best_w, _ = measure_glyph_text(best_text, 8)
+        target_w, _ = measure_glyph_text(target_text, 8)
 
         delta_str = ""
         delta_col = DELTA_AHEAD
         delta_w = 0
-        if has_best and delta_ms is not None:
-            from scripts.timer import Timer
-
+        if delta_ms is not None:
             delta_str = Timer.format_delta(delta_ms)
             if delta_ms > 0:
                 delta_col = DELTA_BEHIND
@@ -799,7 +809,7 @@ class GameHUD:
 
         pad_x = 7
         row1_w = run_w + (6 + delta_w if delta_str else 0)
-        row2_w = best_lbl.get_width() + 3 + best_w
+        row2_w = target_lbl.get_width() + 3 + target_w
         card_w = max(row1_w, row2_w) + pad_x * 2
         card_h = 27
         card = pygame.Rect(
@@ -813,11 +823,11 @@ class GameHUD:
             draw_glyph_text(surface, delta_str, card.x + pad_x, r1_y, delta_col, size=8)
         draw_glyph_text(surface, run_text, card.right - pad_x, r1_y, TEXT_PRIMARY, size=8, align="right")
 
-        # Row 2: BEST + best time (right-aligned)
+        # Row 2: GOLD / BEST + target time (right-aligned)
         r2_y = card.y + 14
-        best_x = card.right - pad_x - best_w
-        surface.blit(best_lbl, (best_x - best_lbl.get_width() - 3, r2_y))
-        draw_glyph_text(surface, best_text, card.right - pad_x, r2_y, TEXT_MUTED, size=8, align="right")
+        target_x = card.right - pad_x - target_w
+        surface.blit(target_lbl, (target_x - target_lbl.get_width() - 3, r2_y))
+        draw_glyph_text(surface, target_text, card.right - pad_x, r2_y, target_col, size=8, align="right")
         return card
 
 

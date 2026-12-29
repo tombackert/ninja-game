@@ -86,7 +86,7 @@ class OptionsState(State):
         self.handle_actions(["options_right" if button == 1 else "options_left"])
 
     def handle_actions(self, actions: Sequence[str]) -> None:
-        from scripts.settings import CAMERA_STYLES, CAMERA_ZOOMS
+        from scripts.settings import CAMERA_STYLES, CAMERA_ZOOMS, GHOST_MODES
 
         for a in actions:
             if a == "menu_up":
@@ -112,9 +112,9 @@ class OptionsState(State):
                 elif idx == 2:
                     self.settings.ghost_enabled = not self.settings.ghost_enabled
                 elif idx == 3:
-                    # Toggle mode
-                    current = self.settings.ghost_mode
-                    self.settings.ghost_mode = "last" if current == "best" else "best"
+                    step = -1 if a == "options_left" else 1
+                    i = GHOST_MODES.index(self.settings.ghost_mode)
+                    self.settings.ghost_mode = GHOST_MODES[(i + step) % len(GHOST_MODES)]
                 elif idx == 4:
                     step = -1 if a == "options_left" else 1
                     i = CAMERA_STYLES.index(self.settings.camera_style)
