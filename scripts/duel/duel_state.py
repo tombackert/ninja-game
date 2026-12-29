@@ -30,7 +30,7 @@ from scripts.duel.actions import (
     ACT_IDLE,
 )
 from scripts.duel.arena import ARENAS, ARENA_H_PX, ARENA_W_PX, TILE_SIZE, build_tilemap_dict, get_arena
-from scripts.duel.arena_art import ArenaStage, get_arena_thumbnail
+from scripts.duel.arena_art import ArenaStage, build_tile_layer, get_arena_thumbnail
 from scripts.duel.bots import DuelBot, make_bot
 from scripts.duel.intent import DuelIntent
 from scripts.duel.match import DuelMatch
@@ -591,11 +591,7 @@ class DuelGameState(State):
         self.tilemap.invalidate_spatial_cache()
 
         self.stage = ArenaStage(arena_id, self.am)
-        self._tile_layer = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
-        ox0 = (ARENA_W_PX - VIEW_W) // 2
-        oy0 = (ARENA_H_PX - VIEW_H) // 2
-        self.tilemap.render(self._tile_layer, offset=(ox0, oy0))
-        self.stage.grade_tiles(self._tile_layer, self.arena)
+        self._tile_layer = build_tile_layer(self.stage, self.tilemap, self.arena, (VIEW_W, VIEW_H))
 
     def _set_skins(self, skin0: int, skin1: int) -> None:
         """Dress the fighters (the animations start over)."""

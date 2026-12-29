@@ -4,6 +4,9 @@ All notable releases of **Ninja Game**. Detailed release notes live in [`docs/re
 
 ## [Unreleased]
 
+- **The Red Shadow at the deepest gate:** Chapter 7 (*The Deep Sea*) now ends with a new single-player boss level, *The Deepest Gate* (level 43). One of the Red Clan stands before the deepest gate of his own will — with no seal — driven live by the game's pure-NumPy Shadow Duel RL checkpoints across three escalating phases (Apprentice → Shadow Rival → sharpened final phase) with readable telegraphs, dash clashes, blade parries, a still silhouette finale before the gate orb, and a seamless transition into the open Dragon Road.
+- **Shadow Duel arenas in true 2x HD:** *Moonlit Dojo*, *Twin Pillars* and *Sky Pagoda* are redrawn at true 2x pixel density (`tools/gen_duel_art.py`) with calm dominant light sources, shrine-level architectural detail, 2x tile layers, clouds and animated props (lanterns, flames and banners), keeping 1x fallback for HD off and software rendering.
+
 ## [v3.7.8](docs/release-notes/v3.7.8.md) — 2026-12-29
 
 - **Full-screen play on phones:** On a smartphone, the game now fills the whole screen from edge to edge with the notch embedded in the sky, while keeping the HUD, menus and on-screen controls clear of the notch and home bar. Desktop keeps its 16:9 view.

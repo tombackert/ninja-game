@@ -29,6 +29,8 @@ from scripts import hd
 SCENES = {
     "boss_before": ("boss", "ninja", "boss", "boss"),
     "boss_after": ("boss", "boss", "ninja", "boss"),
+    "deep_warden_before": ("deep_warden", "ninja", "deep_warden", "deep_warden"),
+    "deep_warden_after": ("deep_warden", "ninja", "deep_warden"),
 }
 LETTERS = 0.9  # letters a frame
 OPEN = 10  # frames the box slides in
@@ -121,8 +123,10 @@ def _face(game, speaker: str) -> pygame.Surface:
     shows the head of the picture they have in the level. `FACE` px."""
     from scripts.asset_manager import AssetManager
 
-    if speaker == "boss":
-        look = "boss" if game.boss.fighting else "boss_free"
+    if speaker != "ninja":
+        active = getattr(game.boss, "face_active", "boss")
+        after = getattr(game.boss, "face_after", "boss_free")
+        look = active if game.boss.fighting else after
     elif not getattr(game.player, "skin", 0):
         look = "ninja"
     else:
@@ -188,7 +192,7 @@ def render_talk(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
     surface.fill((*INK, 236), box)
     pygame.draw.rect(surface, RED, box, 1)
     pygame.draw.rect(surface, (*PAPER, 90), box.inflate(-4, -4), 1)
-    boss = talk.speaker == "boss"
+    boss = talk.speaker != "ninja"
     face = _face(game, talk.speaker)
     left = box.x + 9 if not boss else box.right - 9 - FACE
     surface.blit(face, (left, box.y + 9))
@@ -236,7 +240,7 @@ def render_title(surface: pygame.Surface, game) -> Optional[pygame.Rect]:
     band.set_alpha(alpha)
     surface.blit(band, area)
     assets = AssetManager.get()
-    for i, sign in enumerate(("gate", "guard")):  # MON-BAN, read from the left
+    for i, sign in enumerate(getattr(boss, "title_signs", ("gate", "guard"))):
         start = i * 7
         k = ease_out_cubic(min(1.0, max(0.0, (age - start) / TITLE_IN)))
         if k <= 0:

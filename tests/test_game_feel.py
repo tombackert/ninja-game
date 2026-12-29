@@ -217,7 +217,7 @@ def test_world_music():
     assert music_for({"background": "background-lagoon.png"}).endswith("music_sea.ogg")
     assert music_for({"background": "background-deep.png"}).endswith("music_deep.ogg")
     assert music_for({"background": "background-mars.png", "map": 20}) == FINALE_MUSIC
-    assert music_for({"background": "background-deep.png"}, level=40) == FINALE_MUSIC
+    assert music_for({"background": "background-deep.png"}, level=43) == FINALE_MUSIC
     assert music_for({"music": "data/music/mine.wav", "background": "background-mars.png"}) == "data/music/mine.wav"
     assert MENU_MUSIC.endswith("music_menu.ogg")
     assert underwater_track_for(DEFAULT_MUSIC) == "data/music/music_sky_underwater.ogg"
