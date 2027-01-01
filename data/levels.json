@@ -19,7 +19,7 @@
    {"id": 10, "name": "Deep Labyrinth", "setting": "The heart of the rock", "gameplay": "The largest labyrinth in the game, with many enemies", "targets": [95, 140, 195]},
    {"id": 44, "name": "The Heart of Stone", "setting": "The rock itself grew around the gate underground (finale)", "gameplay": "Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
-  {"name": "Journey Across the World", "world": "Journey across the world", "arc": "Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons", "levels": [
+  {"name": "Journey Across the World", "world": "Journey across the world", "arc": "Sky ruins, caverns, desert, Mars, jungle; ends at the smithy over the caldera of Olympus Mons", "levels": [
    {"id": 11, "name": "Sky Ruins", "setting": "The ruins of a city on the islands", "gameplay": "Pillar run, a dash chasm, a chimney up a ruined tower, crumbling crates, a ruin labyrinth with flame traps (first flame jets), a fortress under ceiling spikes (first spikes)", "targets": [55, 85, 120]},
    {"id": 12, "name": "Deep Caverns", "setting": "Caves under the mountains", "gameplay": "A drop shaft, a low crawlway over pits with spikes, a zigzag chimney, a labyrinth, a gauntlet under ceiling spikes", "targets": [65, 100, 140]},
    {"id": 13, "name": "Crate Tower", "setting": "A storehouse tower full of crates", "gameplay": "Six storeys, each a different climb up to the hole in the floor above", "targets": [75, 115, 160]},
@@ -29,7 +29,8 @@
    {"id": 17, "name": "Sky Fortress", "setting": "A castle on an island in the sky", "gameplay": "Moat, murder holes, battlements, a sky bridge to the floating keep", "targets": [60, 90, 130]},
    {"id": 18, "name": "Mars Caverns", "setting": "Lava caverns under the Martian crust", "gameplay": "Stalagmites, a free-standing chimney, a tube labyrinth, lava pits", "targets": [45, 70, 105]},
    {"id": 19, "name": "Jungle Temple", "setting": "A temple in the swamp", "gameplay": "Vine pillars, a stepped temple, a gorge, a wall-bounce ladder", "targets": [65, 95, 135]},
-   {"id": 20, "name": "Olympus Mons", "setting": "The highest volcano in the solar system (finale)", "gameplay": "A vertical climb inside the volcano to the caldera", "targets": [60, 95, 135]}
+   {"id": 20, "name": "Olympus Mons", "setting": "The highest volcano in the solar system", "gameplay": "A vertical climb inside the volcano to the caldera", "targets": [60, 95, 135]},
+   {"id": 45, "name": "The Caldera Gate", "setting": "The smith of the mountain's fire guards the gate (finale)", "gameplay": "Across crags at dusk to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
   {"name": "The Sea", "world": "The sea", "arc": "Learn to swim, breathe and ride currents; ends in the abyss", "levels": [
    {"id": 21, "name": "Coral Lagoon", "setting": "A shallow lagoon behind a lighthouse", "gameplay": "Learn to swim: wading, diving, a reef tunnel with one breathing hole", "targets": [35, 55, 85]},
