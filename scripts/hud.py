@@ -767,47 +767,49 @@ class GameHUD:
     def _render_timer_card(
         self, game, surface: pygame.Surface, *, safe_right: int = 0, safe_top: int = 0
     ) -> Optional[pygame.Rect]:
-        """Top-right speedrun timer card with best (or gold companion) target and live delta."""
+        """Top-right speedrun timer card with the time to beat and the live split."""
         timer = getattr(game, "timer", None)
         if timer is None:
             return None
 
-        from scripts.replay import CompanionGhost
         from scripts.timer import Timer
 
         run_text = getattr(timer, "text", "00:00.00")
+        # Row 2 names the time to beat: of the ghost ahead, or the best one
         ghost = getattr(getattr(game, "replay", None), "ghost", None)
-
-        if isinstance(ghost, CompanionGhost) and ghost.gold_ms > 0:
-            target_lbl = _cached_label("GOLD", 8, COIN_GOLD)
-            target_text = timer.format_time(ghost.gold_ms)
-            target_col = COIN_GOLD
-            elapsed = getattr(timer, "elapsed_time", None)
-            delta_ms = int(elapsed - ghost.gold_ms) if isinstance(elapsed, (int, float)) else None
+        target = getattr(ghost, "target", None)
+        if target is not None:
+            label, target_ms = target
+            target_text = timer.format_time(target_ms)
         else:
-            target_lbl = _cached_label("BEST", 8, TEXT_MUTED)
+            label = "BEST"
             target_text = getattr(timer, "best_time_text", "--:--.--")
-            target_col = TEXT_MUTED
-            delta_ms = getattr(timer, "delta_ms", None)
+        target_col = COIN_GOLD if label == "GOLD" else TEXT_MUTED
+        target_lbl = _cached_label(label, 8, target_col)
 
         run_w, _ = measure_glyph_text(run_text, 8)
         target_w, _ = measure_glyph_text(target_text, 8)
 
-        delta_str = ""
-        delta_col = DELTA_AHEAD
-        delta_w = 0
-        if delta_ms is not None:
-            delta_str = Timer.format_delta(delta_ms)
-            if delta_ms > 0:
-                delta_col = DELTA_BEHIND
-            elif delta_ms > -3000:
-                delta_col = DELTA_CLOSE
-            else:
-                delta_col = DELTA_AHEAD
-            delta_w, _ = measure_glyph_text(delta_str, 8)
+        # Before the time: how far ahead of the ghost (-) or behind it (+) the
+        # player is where he is now; without a ghost, what is left of the best time
+        pace = getattr(ghost, "pace", None)
+        if pace is not None:
+            delta_ms = pace.ms
+            delta_str = Timer.format_pace(delta_ms) if delta_ms is not None else ""
+            delta_col = DELTA_BEHIND if delta_str.startswith("+") else DELTA_AHEAD
+            delta_w = measure_glyph_text("+00.0", 8)[0]  # (the card keeps its width as the split changes)
+        else:
+            delta_ms = getattr(timer, "delta_ms", None)
+            delta_w = 0
+            delta_str = Timer.format_delta(delta_ms) if delta_ms is not None else ""
+            delta_col = DELTA_AHEAD
+            if delta_ms is not None and delta_ms > -3000:
+                delta_col = DELTA_BEHIND if delta_ms > 0 else DELTA_CLOSE
+        if delta_str:
+            delta_w = max(delta_w, measure_glyph_text(delta_str, 8)[0])
 
         pad_x = 7
-        row1_w = run_w + (6 + delta_w if delta_str else 0)
+        row1_w = run_w + (6 + delta_w if delta_w else 0)
         row2_w = target_lbl.get_width() + 3 + target_w
         card_w = max(row1_w, row2_w) + pad_x * 2
         card_h = 27
@@ -816,13 +818,13 @@ class GameHUD:
         )
         _draw_card(surface, card)
 
-        # Row 1: live delta (left) + current time (right)
+        # Row 1: live split (left) + current time (right)
         r1_y = card.y + 4
         if delta_str:
             draw_glyph_text(surface, delta_str, card.x + pad_x, r1_y, delta_col, size=8)
         draw_glyph_text(surface, run_text, card.right - pad_x, r1_y, TEXT_PRIMARY, size=8, align="right")
 
-        # Row 2: GOLD / BEST + target time (right-aligned)
+        # Row 2: GOLD / BEST / LAST + target time (right-aligned)
         r2_y = card.y + 14
         target_x = card.right - pad_x - target_w
         surface.blit(target_lbl, (target_x - target_lbl.get_width() - 3, r2_y))

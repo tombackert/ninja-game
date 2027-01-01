@@ -34,12 +34,14 @@ dash               Circle, L1 L2 R1 B, LB LT         B, L ZL          X, SL
 shoot / katana     Square Tri., R2  X Y, RB RT       Y X, R ZR        B Y, SR
 block (duel)       L1               LB               L                SL
 shuriken (duel)    Triangle, R2     Y, RT            X, ZR            Y
-save point [2]     Create, touchpad View             -                -
+start over [2]     Create           View             -                -
+save point         touchpad         [3]              [3]              [3]
 pause              Options          Menu             +                +
 =================  ===============  ===============  ===============  ===============
 
 [1] held sideways; macOS Safari / SDL2 report its printed labels as A=south,
-B=east, X=west, Y=north.   [2] restarts in the duel.
+B=east, X=west, Y=north.   [2] the duel too, and the pause menu and the screens
+after a run.   [3] to be set in Options -> Controls.
 
 The left stick and D-pad left / right always move, the stick down rolls and
 Start / Options always pauses. A button presses the key bound to its action, so
@@ -206,6 +208,8 @@ WebPoller = Callable[[], List[Dict[str, Any]]]
 
 # D-pad buttons that move, whatever the binding tables say: action, menu key
 _MOVES = {"dpad_left": ("left", pygame.K_LEFT), "dpad_right": ("right", pygame.K_RIGHT)}
+# Where the button that starts the level over works outside of it
+RETRY_STATES = frozenset({"PauseState", "LevelCompleteState", "GameOverState"})
 # What the left face button does in the menus that have a third action
 WEST_KEYS = {
     "ArmoryState": pygame.K_u,  # upgrade
@@ -251,6 +255,8 @@ def button_key(button: str, state: str, family: str) -> Optional[int]:
         return WEST_KEYS.get(state)
     if button == "start":
         return pygame.K_ESCAPE if state == "PauseState" else pygame.K_RETURN
+    if state in RETRY_STATES and bindings.pad_action(family, button) == "restart":
+        return bindings.key_for("restart")
     return {"dpad_up": pygame.K_UP, "dpad_down": pygame.K_DOWN, "l1": pygame.K_TAB, "r1": pygame.K_TAB}.get(button)
 
 

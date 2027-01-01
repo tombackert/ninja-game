@@ -233,13 +233,18 @@ def test_a_preview_picture_shows_no_words_of_before(tmp_path, monkeypatch):
 
 
 def test_a_level_is_made_ready(tmp_path, monkeypatch, capsys):
-    from tools import campaign, thumbnails
+    from tools import campaign, gen_gold_ghosts, gold_runs, thumbnails
 
     monkeypatch.setattr(route, "PLANS_DIR", str(tmp_path))
+    monkeypatch.setattr(gold_runs, "RUNS_PATH", tmp_path / "gold_runs.json")
+    monkeypatch.setattr(gen_gold_ghosts, "OUTPUT_PATH", tmp_path / "gold_ghosts.json")
     monkeypatch.setattr(thumbnails, "render_level", lambda *a: capsys.readouterr() and None)
     monkeypatch.setattr(thumbnails.tr, "Studio", lambda: None)
     monkeypatch.setattr(campaign, "write_docs", lambda data: False)
     assert jobs.ready("41") == 0  # without a plan it plans first
     assert (tmp_path / "41.json").exists()
     out = capsys.readouterr().out
-    assert "= Ready" in out and "@ 4 4" in out
+    assert "= Ready" in out and "@ 5 5" in out
+    # Its companion got a run to gold, and the game the track of it
+    assert gold_runs.problems(41, gold_runs.load_runs()["41"]) == []
+    assert '"41"' in (tmp_path / "gold_ghosts.json").read_text()

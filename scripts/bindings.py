@@ -50,7 +50,7 @@ DUEL_ONLY = ("block", "star")
 CAMPAIGN = tuple(a for a in ACTIONS if a not in DUEL_ONLY)
 # Only multiplayer co-op has it (scripts/bubble.py)
 COOP_ONLY = ("bubble",)
-# Campaign actions the duel does without (the save point's controller button restarts it)
+# Campaign actions the duel does without (the save point's controller button restarts it, too)
 NOT_IN_DUEL = ("checkpoint", *COOP_ONLY)
 
 KEY_SLOTS = 3
@@ -132,9 +132,7 @@ PAD_BUTTONS = (
 )
 
 
-def _pad(
-    jump: str, dash: List[str], shoot: List[str], checkpoint: Sequence[str] = ("back",), bubble: str = "r3"
-) -> Table:
+def _pad(jump: str, dash: List[str], shoot: List[str], checkpoint: Sequence[str] = (), bubble: str = "r3") -> Table:
     return {
         "jump": [jump, "dpad_up"],
         "roll": ["dpad_down"],
@@ -143,7 +141,7 @@ def _pad(
         "block": ["l1"],
         "star": ["north", "r2"],
         "checkpoint": list(checkpoint),
-        "restart": [],
+        "restart": ["back"],
         "bubble": [bubble],
         "pause_toggle": ["start"],
     }
@@ -152,9 +150,9 @@ def _pad(
 _XBOX_MOVES = ("south", ["east", "l1", "l2"], ["west", "north", "r1", "r2"])
 DEFAULT_PADS: Dict[str, Table] = {
     # Shooter layout: R1 dashes, R2 shoots
-    "playstation": _pad("south", ["east", "l1", "l2", "r1"], ["west", "north", "r2"], ("back", "touchpad")),
+    "playstation": _pad("south", ["east", "l1", "l2", "r1"], ["west", "north", "r2"], ("touchpad",)),
     "xbox": _pad(*_XBOX_MOVES),
-    "generic": _pad(*_XBOX_MOVES, ("back", "touchpad")),
+    "generic": _pad(*_XBOX_MOVES, ("touchpad",)),
     # Switch: the right button (A) jumps, the bottom one (B) dashes
     "switch": _pad("east", ["south", "l1", "l2"], ["west", "north", "r1", "r2"]),
     # A single right Joy-Con held sideways: bottom (A) jumps, right (X) dashes

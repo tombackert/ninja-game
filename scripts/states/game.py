@@ -7,24 +7,31 @@ from typing import Sequence
 import pygame
 
 from scripts import gpu_renderer
-from scripts.input_devices import DEVICES, prompt
+from scripts.constants import QUICK_RESTART_TRANSITION
+from scripts.input_devices import DEVICES, action_label, prompt
 from scripts.states.base import State, draw_veil, opaque_surface, soft_backdrop
 from scripts.states.level_complete import LevelCompleteState
 from scripts.states.results import GameOverState
 
 
-def fresh_game_state(level) -> "GameState":
+def fresh_game_state(level, again: bool = False) -> "GameState":
     """A new run of `level` from its start, with full lives and a fresh timer.
 
     A named map (str, app.py --map) is loaded by name; a campaign level is
-    selected in the settings first, as the menu's Play does.
+    selected in the settings first, as the menu's Play does. `again`: one more
+    try right away (R on the screens after a run), without the level card.
     """
     if isinstance(level, str):
-        return GameState(level=level)
-    from scripts.settings import settings
+        state = GameState(level=level)
+    else:
+        from scripts.settings import settings
 
-    settings.selected_level = level
-    return GameState()
+        settings.selected_level = level
+        state = GameState()
+    if again:
+        state.game.level_card = None
+        state.game.transition = QUICK_RESTART_TRANSITION
+    return state
 
 
 class GameState(State):
@@ -146,18 +153,18 @@ class GameState(State):
         except Exception:  # pragma: no cover
             pass
 
-    def quick_restart(self) -> None:
+    def quick_restart(self) -> bool:
         """One-key instant restart (R): back at the start with full lives,
-        clock at zero, fresh ghost, and a snappy ~133 ms transition."""
+        clock at zero, fresh ghost, and a snappy ~133 ms transition.
+        Returns whether it did: not at the flag, in a conversation or after a game over."""
         g = self._game
         if g.endpoint or g.talk is not None or self.game_over:
-            return
+            return False
         from scripts import death_log
 
         death_log.record_restart(g)
         g.quick_restart()
-        self._deaths_in_run = 0
-        self._coins_at_start = g.cm.coins
+        self._deaths_in_run = 0  # (the coins found stay found: _coins_at_start goes on)
         self._hold_ticks = None
         self._held_actions, self._held_events = [], []
         self._input_buffer.reset()
@@ -180,6 +187,7 @@ class GameState(State):
         except Exception:
             pass
         self._boss_playing = False
+        return True
 
     def continue_run(self) -> None:
         """Go on from the last checkpoint after a game over, with full lives.
@@ -723,7 +731,7 @@ class PauseState(State):
         self._ticks = 0
         self.closed = False
         self.return_to_menu = False
-        self.restart_requested = False  # app.py starts the level over (fresh_game_state)
+        self.restart_requested = False  # app.py starts the level over (GameState.quick_restart)
         self.quit_requested = False
         self._underlying: State | None = None  # set in on_enter
         self._set_options(["menu.resume", "menu.restart", "level_complete.menu"])
@@ -939,8 +947,9 @@ class PauseState(State):
         hint = self.loc.translate("menu.enter_hint")
         if not DEVICES.touch:
             hint += f"  /  {prompt('back')} {self.loc.translate('menu.resume')}"
-        if self.can_restart and DEVICES.active is None:
-            hint += "  /  R " + self.loc.translate("menu.restart")
+        restart = action_label("restart")
+        if self.can_restart and restart != "-":
+            hint += f"  /  {restart} {self.loc.translate('menu.restart')}"
         UI.render_menu_ui_element(surface, hint, 20 + safe_left, h - 40 - safe_bottom)
 
     def _render_backdrop(self, surface: pygame.Surface) -> None:

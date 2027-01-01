@@ -6,8 +6,8 @@ on, and can be stopped at any time.
 
     plan  <level> <map> <out>   plan the route of a map file; the plan goes to <out>
     ready <level>               all a changed level needs before a commit: its plan, a run of
-                                the plan in the real game, its preview picture, the tables of
-                                docs/campaign.md, the checks
+                                the plan in the real game, its preview picture, its companion's
+                                run to gold, the tables of docs/campaign.md, the checks
 
 A worker writes lines: `@ done all text` is how far it is, `= text` what came of it;
 the last of these is the outcome (of a worker that broke, its error).
@@ -139,7 +139,7 @@ def save(ml, result: dict) -> str:
 
 def ready(level) -> int:
     """Bring everything that follows from a level's map file in step with it."""
-    from tools import campaign, thumbnails
+    from tools import campaign, gen_gold_ghosts, gold_runs, thumbnails
     from tools.worlds import lint
     from tools.worlds.mapfile import MapLevel
 
@@ -148,7 +148,7 @@ def ready(level) -> int:
     if not ml.route:
         _say("The level has no route from the start to the flag: R, then N drafts one")
         return NOT_READY
-    steps = 4
+    steps = 5
     _far(0, steps, "Looking at the route")
     if any(f.rule == "plan" for f in lint.lint_level(level)) or not _has_plan(level):
         result = plan(level, ml.path, lambda i, n: _far(0, steps, f"Planning the route: stop {i + 1} of {n}"))
@@ -165,10 +165,18 @@ def ready(level) -> int:
     _far(2, steps, "Taking the preview picture")
     if isinstance(level, int):
         thumbnails.render_level(thumbnails.tr.Studio(), level, False)
-    _far(3, steps, "Checking the level")
+    _far(3, steps, "Finding the companion's run to gold")
+    if level in gold_runs.levels() and gold_runs.problems(level, gold_runs.load_runs().get(str(level))):
+        _level, run, text = gold_runs.solve(level)
+        if run is None:
+            _say(f"The companion has {text}: is the medal time too short?")
+            return NOT_READY
+        gold_runs.save_runs({**gold_runs.load_runs(), str(level): run})
+        gen_gold_ghosts.main([])
+    _far(4, steps, "Checking the level")
     campaign.write_docs(campaign.load())
     wrong = lint.errors(lint.lint_level(level))
-    _far(4, steps)
+    _far(5, steps)
     _say(f"{len(wrong)} errors in the checks" if wrong else "Ready: planned, played, pictured, checked")
     return NOT_READY if wrong else 0
 
