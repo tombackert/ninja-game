@@ -27,6 +27,8 @@ NAMED = {
     "PgDn": pygame.K_PAGEDOWN,
     **{f"F{n}": getattr(pygame, f"K_F{n}") for n in range(1, 13)},
 }
+PUT_BACK = "Take a change back"
+DURING_A_STROKE = ("Undo", "Close, then save and quit", "Brush smaller", "Brush larger", "Square brush")
 KEYPAD = {"0": pygame.K_KP0, "1": pygame.K_KP1, "+": pygame.K_KP_PLUS, "-": pygame.K_KP_MINUS}
 
 
@@ -40,6 +42,11 @@ class Command:
     when: Callable[[Any], bool] = field(default=lambda ed: True)
     repeats: bool = False  # goes on while the key is held
     shown: bool = True  # in the Keys panel
+
+    @property
+    def always(self) -> bool:
+        """Also while a mouse button is down in the level: what only looks at it, and what ends that."""
+        return self.group == "View" and self.name != PUT_BACK or self.name in DURING_A_STROKE
 
 
 def table(ed) -> list[Command]:
@@ -123,7 +130,7 @@ def table(ed) -> list[Command]:
         c("Hints, notes, parts", ("Q",), lambda: ed.toggle("marks", "Hints, notes and parts"), "View", "", tiles),
         c("How far a jump goes", ("J",), lambda: ed.toggle_reach(), "View", "orange: with a dash", tiles),
         c("What is new", ("C",), lambda: ed.toggle_changes(), "View", "since the last commit", tiles),
-        c("Take a change back", ("Shift C",), lambda: ed.take_back(), "View", "the one under the mouse", tiles),
+        c(PUT_BACK, ("Shift C",), lambda: ed.take_back(), "View", "the one under the mouse", tiles),
         c("Go to the start", ("Home",), lambda: ed.center_on_start(), "View", shown=False),
         c("Right panel", ("H",), lambda: ed.show_panel() if ed.wide else ed.toggle("panel"), "View"),
         c("Only the level", ("Shift H",), lambda: ed.toggle_wide(), "View", "the bars come at the edges"),

@@ -101,6 +101,61 @@ def test_a_playtest_is_not_stretched_in_any_window(window, camera, monkeypatch):
     assert (area.w / game.view_w) / (area.h / game.view_h) == pytest.approx(1, abs=0.01)
 
 
+def test_only_what_the_game_shows_makes_it_take_the_level_again():
+    look = GameLook(Document(41))
+    doc = look.doc
+    look.sync()
+    loads = look.game.loads
+    with doc.step("A note"):
+        doc.set("notes", [{"at": [1, 1, 2, 2], "text": "rest"}])
+    assert look.sync() and look.version == doc.version and look.game.loads == loads
+    with doc.step("A coin"):
+        doc.put(doc.start[:1] + (doc.start[1] - 3,), {"type": "coin", "variant": 0})
+    assert look.sync() and look.game.loads == loads + 1
+
+
+def test_an_object_between_the_tiles_is_drawn_again_where_it_is_and_nowhere_else():
+    look = GameLook(Document(41))
+    doc = look.doc
+    surf = pygame.Surface((700, 500))
+    x, y = doc.start
+    cam = (x * 16 - 700, y * 16 - 500)
+    for _ in range(60):
+        look.draw(surf, cam, 0.5)
+    place = pygame.Rect((x * 16 + 5 - cam[0]) // 2 + 2, (y * 16 - 60 - cam[1]) // 2 + 2, 4, 4)
+    sky, kept = pygame.transform.average_color(surf, place), dict(look.pieces)
+    with doc.step("A coin"):
+        doc.set("offgrid", [*doc.offgrid, {"type": "coin", "variant": 0, "pos": [x * 16 + 5, y * 16 - 60]}])
+    assert len(look.pieces) >= len(kept) - 4
+    for _ in range(10):
+        look.draw(surf, cam, 0.5)
+    assert pygame.transform.average_color(surf, place) != sky
+    doc.undo()
+    for _ in range(10):
+        look.draw(surf, cam, 0.5)
+    assert pygame.transform.average_color(surf, place) == sky
+
+
+@pytest.mark.parametrize("part", ["idle", "render"])
+def test_a_game_that_breaks_on_a_level_leaves_the_editor_its_tiles(part, monkeypatch, capsys):
+    look = GameLook(Document(41))
+    look.sync()
+    look.running = True
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("half a boss")
+
+    monkeypatch.setattr(look.game if part == "idle" else look.renderer, part, broken)
+    look.update()
+    assert not look.draw(pygame.Surface((300, 200)), (0, 0), 2)
+    assert "half a boss" in look.error and "Traceback" in capsys.readouterr().err
+    monkeypatch.undo()
+    assert not look.draw(pygame.Surface((300, 200)), (0, 0), 2)  # not again and again
+    with look.doc.step("A tile"):
+        look.doc.put((0, 0), {"type": "stone", "variant": 0})
+    assert look.draw(pygame.Surface((300, 200)), (0, 0), 2) and not look.error
+
+
 def test_the_background_is_never_stretched():
     look = GameLook(Document(41))
     look.sync()

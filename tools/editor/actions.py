@@ -55,7 +55,7 @@ class Actions:
 
     def offgrid_rect(self, tile: dict) -> pygame.Rect | None:
         if tile["type"] == "spawners":
-            img, off = self.pics.sprites[tile["variant"] if tile["variant"] < len(self.pics.sprites) else 1]
+            img, off = self.pics.character(tile.get("variant", 0))
             return pygame.Rect(int(tile["pos"][0]) + off[0], int(tile["pos"][1]) + off[1], *img.get_size())
         return self.level.tiles.offgrid_rect(tile)
 
@@ -134,6 +134,9 @@ class Actions:
 
     def selection_text(self) -> str:
         """ "12 tiles, 2 hints, 1 stop"."""
+        return self.level.once("selection", self._count_selection)
+
+    def _count_selection(self) -> str:
         sel = self.sel
         ground = sum(1 for c in sel.tiles if (self.doc.at(c) or {}).get("type") in KINDS)
         counts = [(ground, "tile"), (len(sel.tiles) - ground + len(sel.offgrid), "object"), (len(sel.water), "water")]
@@ -485,10 +488,11 @@ class Actions:
         return out
 
     def level_facts(self) -> str:
-        """Size and content of the level in words, counted once for each state of it."""
+        """Size and content of the level in words."""
+        return self.level.once("facts", self._count_level)
+
+    def _count_level(self) -> str:
         doc = self.doc
-        if self.level.facts[0] == doc.version:
-            return self.level.facts[1]
         b = ui.map_bounds(doc.map)
         counts: dict = {}
         for tile in [*doc.tiles.values(), *doc.offgrid]:
@@ -499,8 +503,7 @@ class Actions:
         rows = [f"{n} {name}{'s' if n != 1 else ''}" for name, n in sorted(counts.items(), key=lambda kv: -kv[1])]
         if doc.water:
             rows.append(f"{len(doc.water)} tiles of water")
-        self.level.facts = (doc.version, ", ".join([size, *rows]) + ".")
-        return self.level.facts[1]
+        return ", ".join([size, *rows]) + "."
 
     # --- checks, plans, "ready" ---------------------------------------------------------------------------
     def take_back(self) -> None:

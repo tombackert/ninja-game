@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import time
+import traceback
 from collections import OrderedDict
 from typing import Callable
 
@@ -37,7 +38,7 @@ PIECE_MARGIN = 32  # drawn around a piece and cut off: plants and pillars reach 
 PIECE_SECONDS = 0.02  # per frame, for drawing pieces
 ROCK = (38, 40, 52)  # what stands for the ground of a piece until it is drawn
 SCALED_BUDGET = 40_000_000  # pixels of scaled pieces kept
-REST = 1.2  # a slow picture is drawn again after this times what it cost
+REST = 1.2  # a slow picture rests for this times what it cost: the editor moves on meanwhile
 GAME = (640, 360)  # what the game shows of a level
 
 
@@ -57,10 +58,11 @@ class StudioGame(Game):
         return window if window is not None else pygame.display.set_mode((self.WIN_W, self.WIN_H))
 
     def take(self) -> None:
-        """Go on with the level as it is now."""
+        """Go on with the level as it is now. This happens after every stroke, so the heap is not
+        tidied for it as for a level that is going to be played (scripts/heap.py)."""
         clock = self.hazards.clock
         sky, looks = self.tilemap.meta_data.get("background"), self.atmosphere
-        self.load_level(self.level)
+        self._load_level(self.level, lives=3, respawn=False)
         if self.tilemap.meta_data.get("background") == sky:
             self.atmosphere = looks  # (its layers and motes stay where they are)
         self.hazards.clock = clock
@@ -105,6 +107,10 @@ class StudioGame(Game):
         self.particle_system.update()
 
 
+class NotYet(Exception):
+    """The level lacks something the game cannot do without."""
+
+
 def _nothing(*_args, **_kwargs):
     return None
 
@@ -115,6 +121,7 @@ class GameLook:
         self.game: StudioGame | None = None
         self.renderer = Renderer(show_perf=False)
         self.version = -1  # of the level the game has
+        self._stale = True  # something the game shows has changed since it took the level
         self.error = ""  # why the game cannot show the level
         self.running = False  # P: enemies, platforms and flames move
         self.changed: set | None = None  # cells changed since the game took the level (None: many)
@@ -132,14 +139,16 @@ class GameLook:
         doc.listeners.append(self._touched)
 
     # --- keeping up with the level -----------------------------------------------
-    def _touched(self, cells: set | None) -> None:
+    def _touched(self, cells: set | None, tiles: bool = True) -> None:
+        self._stale = True
         if cells is None:
             self._cells = set()
             self.pieces.clear()
             self._drop_small()
             self.version = -1
             return
-        self._cells |= cells
+        if tiles:
+            self._cells |= cells
         # what stands and hangs on a tile reaches over to its neighbors
         reach = {
             ((x * TS + dx) // PIECE, (y * TS + dy) // PIECE)
@@ -158,10 +167,13 @@ class GameLook:
 
     def sync(self) -> bool:
         """Take the level over if it has changed; False while the game cannot show it."""
-        if self.version == self.doc.version and self.game is not None:
-            return True
+        if self.version == self.doc.version:
+            return self.ready
         if self.doc.in_step and self.game is not None:
             return True  # (in the middle of a brush stroke the tiles are drawn on top)
+        if not self._stale and self.ready:  # words, the route, a note: nothing the game shows
+            self.version = self.doc.version
+            return True
         try:
             if self.game is None:
                 self.game = StudioGame(self.doc.copy, self.doc.map_id)
@@ -169,26 +181,58 @@ class GameLook:
                 self.game.take()
             self.game.work_light()
             if not self.game.players:
-                raise ValueError("the level has no start: put a player spawner on it")
+                raise NotYet("the level has no start: put a player spawner on it")
         except Exception as e:  # whatever a half drawn level does to the game: the tiles still show
-            self.error = f"{type(e).__name__}: {e}" if not isinstance(e, ValueError) else str(e)
-            self.version = self.doc.version
-            self._cells = set()
-            self._frame = None
+            self._broke(e)
             return False
         self.error = ""
-        self.version = self.doc.version
-        self._cells = set()
+        self._taken()
         self._next = 0.0
         return True
+
+    def _taken(self) -> None:
+        self.version = self.doc.version
+        self._stale = False
+        self._cells = set()
+
+    def _broke(self, e: Exception) -> None:
+        """The game cannot show the level as it is: the editor says why and draws its tiles,
+        until the level changes."""
+        if isinstance(e, NotYet):
+            self.error = str(e)
+        else:
+            self.error = f"{type(e).__name__}: {e}"
+            traceback.print_exc()
+        self._taken()
+        self._stale = True  # (the next change, whatever it is, tries again)
+        self._frame = None
 
     @property
     def ready(self) -> bool:
         return self.game is not None and not self.error
 
+    def restart(self) -> None:
+        """Everything that moves goes back to where it starts."""
+        self.version = -1
+        self._stale = True
+
+    def let_go(self) -> None:
+        """Give back the memory: nobody looks at this level now. It is all drawn again when
+        somebody does."""
+        self.game = None
+        self._frame = self._scaled = None
+        self._sky = ()
+        self.pieces.clear()
+        self._drop_small()
+        self.restart()
+
     def update(self) -> None:
         if self.running and self.ready:
-            self.game.idle()
+            assert self.game is not None
+            try:
+                self.game.idle()
+            except Exception as e:  # as in `sync`
+                self._broke(e)
 
     # --- the live picture -----------------------------------------------------------
     def draw(self, surf: pygame.Surface, cam, zoom: float) -> bool:
@@ -197,10 +241,14 @@ class GameLook:
         self.sync()
         if not self.ready:
             return False
-        if zoom >= LIVE_ZOOM:
-            self._draw_live(surf, cam, zoom)
-        else:
-            self._draw_still(surf, cam, zoom)
+        try:
+            if zoom >= LIVE_ZOOM:
+                self._draw_live(surf, cam, zoom)
+            else:
+                self._draw_still(surf, cam, zoom)
+        except Exception as e:  # as in `sync`
+            self._broke(e)
+            return False
         return True
 
     def _draw_live(self, surf, cam, zoom: float) -> None:
@@ -220,7 +268,7 @@ class GameLook:
             self._frame_at = (at, zoom, size)
             self._scaled = None
             self._cost = time.perf_counter() - started
-            self._next = now + (self._cost * REST if self._cost > 0.012 else 0.0)
+            self._next = time.monotonic() + (self._cost * REST if self._cost > 0.012 else 0.0)
         frame = self._frame
         assert frame is not None
         if zoom != 1:
