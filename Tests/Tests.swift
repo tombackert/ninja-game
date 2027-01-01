@@ -64,6 +64,12 @@ final class Tests: XCTestCase {
         }
         dump(board, v + "_icon"); return false
     }
+    /// until the page in the Home Screen app says its first numbers
+    func shown(_ v: String) {
+        let lines = { ((try? String(contentsOfFile: "/tmp/probe/log.txt", encoding: .utf8)) ?? "").components(separatedBy: "== \(v) launch").last! }
+        for _ in 0..<60 where !lines().contains("\"app\":true") { usleep(500_000) }
+        sleep(4)
+    }
     func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(3) }
 
     func testAll() {
@@ -75,15 +81,15 @@ final class Tests: XCTestCase {
             guard install(v) else { XCUIDevice.shared.press(.home); continue }
             XCUIDevice.shared.press(.home); sleep(1)
             note(v + " launch upright"); guard launch(v) else { continue }
-            sleep(4); shot(v + "_a_start")
+            shown(v); shot(v + "_a_start")
             turn(.landscapeLeft); shot(v + "_b_left")
             turn(.portrait); shot(v + "_c_up")
             turn(.landscapeRight); shot(v + "_d_right")
             turn(.portrait); shot(v + "_e_up")
-            XCUIDevice.shared.press(.home); sleep(2); note(v + " back"); _ = launch(v); sleep(3); shot(v + "_f_back")
-            XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
+            XCUIDevice.shared.press(.home); sleep(2); note(v + " back"); web.activate(); sleep(3); shot(v + "_f_back")
+            XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(2); XCUIDevice.shared.press(.home); sleep(1)
             XCUIDevice.shared.orientation = .landscapeLeft; sleep(1)
-            note(v + " launch on its side"); _ = launch(v); sleep(4); shot(v + "_g_start_side")
+            note(v + " launch on its side"); _ = launch(v); shown(v); shot(v + "_g_start_side")
             turn(.portrait); shot(v + "_h_up")
             XCUIDevice.shared.press(.home); sleep(1); web.terminate()
         }

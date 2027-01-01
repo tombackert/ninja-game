@@ -3,7 +3,9 @@ on: { push: { branches: [test/iphone-window] } }
 permissions: { contents: read }
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { include: [ { os: xcode-27, xcode: "27.2", runtime: "27.2" }, { os: macos-26, xcode: "26.5", runtime: "26.5" } ] } }
+    strategy: { fail-fast: false, matrix: { include: [
+      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 V1 V2" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V4 V3 V5" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "G0 G1" },
+      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "V1 V0 V2" }, { os: macos-26, xcode: "26.5", runtime: "26.5", names: "G1 G0 V3" } ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -21,10 +23,10 @@ jobs:
       - name: Probe
         timeout-minutes: 15
         run: |
-          mkdir -p /tmp/probe/shots; touch /tmp/probe/log.txt; cp names.txt /tmp/probe/names.txt
+          mkdir -p /tmp/probe/shots; touch /tmp/probe/log.txt; echo "${{ matrix.names }}" > /tmp/probe/names.txt
           python3 web/make.py /tmp/probe/site
           python3 web/serve.py /tmp/probe/site /tmp/probe/log.txt &
-          xcodebuild test-without-building -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd 2>&1 | tail -25
+          xcodebuild test-without-building -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd 2>&1 | grep -v "^    t = " | tail -60
       - name: Numbers
         if: always()
         run: cat /tmp/probe/log.txt; xcrun simctl listapps $ID | grep -i "bundleidentifier.*web" || true; for f in /tmp/probe/shots/*.txt; do [ -f "$f" ] && echo "## $f" && grep -i "button\|cell\|icon" "$f" | head -60; done; true
