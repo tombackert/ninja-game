@@ -48,13 +48,13 @@ _chapters_cache: Optional[List[ChapterInfo]] = None
 def _load() -> Dict[int, LevelInfo]:
     global _cache, _chapters_cache
     if _cache is None:
-        _cache = {}
-        _chapters_cache = []
         try:
             with open(LEVELS_FILE, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
-            data = {}
+            return {}  # not kept: the next one to ask may find it
+        _cache = {}
+        _chapters_cache = []
         for number, chapter in enumerate(data.get("chapters", []), start=1):
             ch_ids: List[int] = []
             ch_name = chapter.get("name", "")

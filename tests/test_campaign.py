@@ -154,3 +154,11 @@ def test_a_level_comes_with_a_card_and_medal_times():
     for seconds in (1, 5, 14, 16, 300):
         gold, silver, bronze = campaign.medal_times(seconds)
         assert 0 < gold < silver < bronze
+
+
+def test_a_campaign_that_could_not_be_read_is_read_again(monkeypatch, tmp_path):
+    level_info.reload()
+    with monkeypatch.context() as elsewhere:
+        elsewhere.chdir(tmp_path)
+        assert level_info.campaign_order() == []
+    assert level_info.campaign_order()
