@@ -654,14 +654,13 @@ def boss_face(cv: Canvas, sealed: bool = True) -> None:
 
 
 def deep_warden_face(cv: Canvas, calm: bool = False) -> None:
-    from tools.gen_deep_boss_art import poses as dw_poses, warrior
+    from tools.gen_shadow_art import LOOKS, H as HIS_H, W as HIS_W, poses as his, warrior
 
     cv.put(cv.y >= 0, rgb("0a1e38", "163a5c", "2a6a8c"), 0.9 - cv.y / FACE)
-    side = 15  # px of his picture that fill the frame
-    part = Canvas(48, 40, cv.scale * FACE / side)
-    pose = {**dw_poses()["idle"][0], "eyes": not calm}
-    warrior(part, pose, rage=False)
-    paste(cv, part, -17.5 * FACE / side, -11.0 * FACE / side)
+    side = 23  # px of his picture that fill the frame
+    part = Canvas(HIS_W, HIS_H, cv.scale * FACE / side)
+    warrior(part, his()["guard" if calm else "idle"][0], LOOKS["deep_warden"])
+    paste(cv, part, -50 * FACE / side, -(24 if calm else 27) * FACE / side)
 
 
 SCENES = {

@@ -1,0 +1,41 @@
+# Guardians Led by a Net
+
+**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43)
+
+## What the trial showed
+Could the next guardian be trained instead of scripted? The Gatekeeper's hall, pictures and hits stayed; only who decides changed. Fights that scripted ninjas with human flaws won on three lives (1000 a cell):
+
+| Who decides | Average | Good |
+| :--- | ---: | ---: |
+| the script on `main` | 52 % | 98 % |
+| a net picks the next attack, under rules | 50 % | 97 % |
+| the same without rules | 29 % | 91 % |
+| a net moves him, 15 times a second | 2 % | 5 % |
+
+1. **Too strong is the default, and it is dull.** Without rules he keeps away and repeats the one attack that is safest for him.
+2. **With rules he is as fair as a script, but nobody knows what comes next.** So the attacks, their warnings and the breaks after them are written by hand, and the net only picks the next one.
+
+## The Red Shadow
+Until then Shadow Duel's nets steered him move by move: every fight looked alike, and he was too easy. Now he follows the second row of the table, with two additions:
+
+- **He remembers.** He keeps count of what caught this ninja, also over a respawn, and is trained against ninjas who are each bad at something else, up to three fights in a row.
+- **He shows all he can.** In a first training he fell back to two attacks (a cut and the stars, four of five times). The rules of `Guardian.allowed` now ask for two other attacks in between, and let none stay away for long.
+
+![His attacks](../media/guardians/red-shadow-attacks.webp)
+
+Fights won by the scripted ninjas (`tools/rl/boss/measure.py`, 200 players a line, up to three tries each against the Red Shadow; ±7 points at most). **No person has played him yet:** the numbers rank the two bosses, they do not predict how often a player wins.
+
+| Boss | Beginner | Average | Good | Only dashes at him | Length (average) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Gatekeeper | 0 % | 44 % | 98 % | 0 % | 39 s |
+| Red Shadow | 2 % | 40 % | 89 % | 1 % | 61 s |
+
+- The net earns its place: with attacks drawn at random under the same rules the average ninja won 42 % and the good one 92 %, against 32 % and 89 % with the net (the last drop's wave was slowed after that, for both).
+- A net that trained six minutes as the ninja beats an earlier version of him in 98 % of its fights, in 35 seconds and through every one of his openings. So he can be learned, and there was no cheap trick to find.
+
+## Try it
+```bash
+python -m tools.rl.boss.train deep_warden --minutes 2 --entropy 0.02     # needs torch
+python -m tools.rl.boss.measure --bosses gatekeeper,deep_warden --fights 200
+python -m tools.rl.boss.watch deep_warden --ninja good --out out/boss/fight.mp4   # needs ffmpeg
+```
