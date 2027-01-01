@@ -19,7 +19,7 @@ jobs:
           xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd -quiet 2>&1 | tail -30
           xcrun simctl bootstatus $ID | tail -1
       - name: Probe
-        timeout-minutes: 25
+        timeout-minutes: 15
         run: |
           mkdir -p /tmp/probe/shots; touch /tmp/probe/log.txt; cp names.txt /tmp/probe/names.txt
           python3 web/make.py /tmp/probe/site
