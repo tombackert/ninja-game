@@ -34,7 +34,8 @@ Behind the numbers are a few habits:
 4. **Try it** (`craft try`). It checks the rules, plans the way, plays it in the real game and measures it. Where the planner gets stuck, look at `stuck.png`: mostly a wall is in the way, a ledge is a tile too high or a climb needs a hold.
 5. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
 6. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
-7. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+7. **Cut the title screen's clips anew** if the level has one (`python tools/gen_menu_clips.py --stale`). The menu only plays clips of a level as it is today, without a hit; a test says when one is out of date.
+8. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
 
 ## The Commands
 
