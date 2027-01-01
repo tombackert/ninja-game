@@ -78,9 +78,13 @@ final class Tests: XCTestCase {
         XCUIDevice.shared.system.open(URL(string: "http://127.0.0.1:8123/V0/")!); sleep(20); shot("warm")
         for v in names {
             note("install " + v)
-            guard install(v) else { XCUIDevice.shared.press(.home); continue }
-            XCUIDevice.shared.press(.home); sleep(1)
-            note(v + " launch upright"); guard launch(v) else { continue }
+            var open = false
+            for _ in 0..<3 where !open {
+                let added = install(v)
+                XCUIDevice.shared.press(.home); sleep(2); XCUIDevice.shared.press(.home); sleep(1)
+                if added { note(v + " launch upright"); open = launch(v) }
+            }
+            guard open else { continue }
             shown(v); shot(v + "_a_start")
             turn(.landscapeLeft); shot(v + "_b_left")
             turn(.portrait); shot(v + "_c_up")
@@ -91,6 +95,12 @@ final class Tests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft; sleep(1)
             note(v + " launch on its side"); _ = launch(v); shown(v); shot(v + "_g_start_side")
             turn(.portrait); shot(v + "_h_up")
+            for n in 1...3 {
+                XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(2); XCUIDevice.shared.press(.home); sleep(1)
+                XCUIDevice.shared.orientation = n == 2 ? .landscapeRight : .landscapeLeft; sleep(1)
+                note(v + " launch on its side \(n)"); guard launch(v) else { break }; shown(v); shot(v + "_side\(n)")
+                XCUIDevice.shared.orientation = .portrait; sleep(1)
+            }
             XCUIDevice.shared.press(.home); sleep(1); web.terminate()
         }
     }

@@ -4,8 +4,8 @@ permissions: { contents: read }
 jobs:
   probe:
     strategy: { fail-fast: false, matrix: { include: [
-      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 OLD NEW" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 OLD NEW", solid: "yes" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 V4 V5", solid: "yes" },
-      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "V0 NEW" } ] } }
+      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "NEW" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "NEW", solid: "yes" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "OLD", solid: "yes" },
+      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "NEW" } ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
