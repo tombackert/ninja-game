@@ -141,6 +141,8 @@ Every boss after the Gatekeeper is a `Guardian` (`base.py`), a `Boss` whose atta
 
 `tools/rl/boss` trains and measures them in the real game without picture and sound: `train.py` (PPO against scripted ninjas with human flaws, minutes on a CPU), `measure.py` (how often which ninja wins), `watch.py` (a film). After every change of an attack: train again, measure, and let a net train as the ninja (`--side ninja`) to look for a hole. What was learned on the way is in `docs/experiments/rl-boss.md`. Art of the Red Shadow: `tools/gen_shadow_art.py`, `tools/gen_shadow_hall.py`.
 
+A hall's window opens into a land of its own: strips painted by `tools/gen_hall_views.py`, which `Hall.VIEW` moves at a share of the camera's speed, lets drift or sway, and cuts to the window. Behind the Gatekeeper's window the level's own backdrop does the same.
+
 ### Story (`scripts/story.py`, `scripts/states/story.py`)
 Three ways to tell it, all with their words in `data/strings.json`:
 

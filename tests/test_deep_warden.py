@@ -328,6 +328,32 @@ def test_drawing_him_changes_nothing(game):
                 assert (b.x, b.y, b.hp, b.state, b.t, b.move, len(b.mirrors)) == before
 
 
+def test_the_land_behind_his_window_moves_less_than_the_hall(game):
+    """Each strip follows the camera by its own share, is cut to the window and repeats to its sides."""
+
+    class Strips:
+        def __init__(self):
+            self.cuts = []
+
+        def blit(self, image, at, area):
+            self.cuts.append((at, area))
+
+    hall = _start(game).hall
+    home = hall.x + hall.WINDOW[0] + hall.WINDOW[2] / 2 - game.view_w / 2
+    for layer in hall.VIEW:
+        still = layer._replace(drift=0.0, sway=0.0)
+        wide = hall.game.assets[f"boss/{hall.PICTURE}/view_{layer.name}"].get_width()
+        starts = []
+        for away in (0, -100, -wide):
+            out = Strips()
+            hall._render_layer(out, (home + away, 0), still, hall.game.assets[f"boss/{hall.PICTURE}/view_{layer.name}"])
+            assert sum(area[2] for _, area in out.cuts) == hall.WINDOW[2]
+            assert all(area[0] + area[2] <= wide for _, area in out.cuts)
+            starts.append(out.cuts[0][1][0])
+        assert starts[0] == wide // 2 - hall.WINDOW[2] // 2
+        assert abs(starts[1] - starts[0] - 100 * (1 - layer.depth)) <= 1
+
+
 def test_every_picture_and_sound_of_every_guardian_exists():
     from scripts.audio_service import BASE_VOLUME, SFX_NAMES
 
@@ -335,7 +361,9 @@ def test_every_picture_and_sound_of_every_guardian_exists():
         for root in ("data/images", "data/images_hd"):
             for name in guardian.frames():
                 assert os.path.isdir(f"{root}/entities/boss/{name}"), name
-            for name in ("back", "front"):
+            hall = guardian.HALL
+            strips = [f"view_{layer.name}{light}" for layer in hall.VIEW for light in ("", "_red")[: 1 + hall.TURNS]]
+            for name in ("back", "front", *strips):
                 assert os.path.isfile(f"{root}/entities/boss/{guardian.HALL.PICTURE}/{name}.png")
             for sign in guardian.title_signs:
                 assert os.path.isfile(f"{root}/brush/{sign}.png")

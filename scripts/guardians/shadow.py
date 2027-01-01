@@ -47,7 +47,7 @@ from scripts.combat_fx import silhouette, white_silhouette
 from scripts.constants import DASH_MIN_ACTIVE_ABS, STOMP_BOUNCE_VELOCITY, STOMP_MARGIN
 from scripts.entities import afterimage, flip_x
 from scripts.guardians.base import Guardian
-from scripts.shrine_hall import DARK, GHOST, WARM, Hall
+from scripts.shrine_hall import DARK, GHOST, WARM, Hall, Layer
 from scripts.world_feedback import GOLD, emit_popup
 
 LOW, HIGH = 0, 1
@@ -107,44 +107,25 @@ LEAVE = 76  # frames from his thanks until he is through the gate
 
 
 class Sanctum(Hall):
-    """The shrine that sank with the deepest gate: glass floats for lanterns."""
+    """The shrine that sank with the deepest gate: glass floats for lanterns, and a
+    drowned city behind the round gate. For the last third the water turns red."""
 
     PICTURE = "shadow_hall"
     LAMP = "float"
     LAMPS = (22, 46, 70, 250, 274, 298)
     LAMP_Y = 9
     LIGHT = {WARM: (120, 226, 232), GHOST: (255, 84, 72)}
+    WINDOW = (102, 4, 116, 112)
+    VIEW = (
+        Layer("sky", 0.03),
+        Layer("far", 0.12),
+        Layer("whale", 0.18, 0.09),
+        Layer("fish", 0.24, 0.17),
+        Layer("near", 0.3),
+        Layer("kelp", 0.45, sway=3.0),
+    )
+    TURNS = True  # for the last third of the fight
     SUN = (160, 62, 58)  # the gate's round opening in the hall's air: x, y, radius
-
-    def __init__(self, game, arena: tuple) -> None:
-        super().__init__(game, arena)
-        self.red = 0.0  # how far the red light has come up in the gate
-        self.turning = False
-        self.age = 0
-
-    def update(self) -> None:
-        super().update()
-        self.age += 1
-        self.red = min(1.0, max(0.0, self.red + (0.012 if self.turning else -0.02)))
-
-    def render_back(self, surf, offset) -> None:
-        """The sun of the sea, a school of fish before it, the red one that rises, and the wall around them."""
-        cx, cy, r = self.x + self.SUN[0] - offset[0], self.y + self.SUN[1] - offset[1], self.SUN[2]
-        for color, size in (((52, 142, 184), 50), ((84, 176, 206), 44), ((168, 228, 234), 34), ((226, 250, 248), 30)):
-            gpu_renderer.draw_circle(surf, color, (cx, cy + 4), size)
-        for k in range(9):  # (they swim behind the wall: its ring cuts them off)
-            x = (self.age * 0.22 + k * 9 + k % 3 * 5) % 190 - 95
-            y = -18.0 + (k * 7) % 19 + 3 * math.sin(self.age * 0.03 + k)
-            if abs(x) < r:
-                surf.fill((24, 66, 92), (round(cx + x), round(cy + y), 4, 1))
-                surf.fill((24, 66, 92), (round(cx + x) - 1, round(cy + y) - 1 + self.age // 8 % 2, 1, 2))
-        if self.red > 0:
-            up = 1 - (1 - self.red) ** 2
-            gpu_renderer.draw_circle(surf, (116, 18, 40), (cx, cy), r)
-            sun = cy + (1 - up) * 2 * r
-            for color, size in (((206, 44, 48), 42), ((246, 92, 62), 38), ((255, 148, 92), 30)):
-                gpu_renderer.draw_circle(surf, color, (cx, round(min(sun, cy + 2 * r))), round(size * up))
-        super().render_back(surf, offset)
 
     def lights(self, tick: int) -> list[tuple]:
         x, y, r = self.SUN

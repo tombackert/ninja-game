@@ -116,6 +116,10 @@ def _build_game_assets(am: AssetManager) -> LazyAssetMap:
             loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
         for name in (f"{guardian.HALL.PICTURE}/back", f"{guardian.HALL.PICTURE}/front"):
             loaders[f"boss/{name}"] = partial(am.get_image, f"entities/boss/{name}.png")
+        for layer in guardian.HALL.VIEW:
+            for light in ("", "_red") if guardian.HALL.TURNS else ("",):
+                name = f"{guardian.HALL.PICTURE}/view_{layer.name}{light}"
+                loaders[f"boss/{name}"] = partial(am.get_image, f"entities/boss/{name}.png")
     for name in EFFECTS:
         loaders[f"boss/{name}"] = partial(am.get_image_frames, f"entities/boss/{name}")
     for name in ("back", "front"):

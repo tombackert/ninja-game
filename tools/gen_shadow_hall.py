@@ -3,8 +3,9 @@
     front   the bones of something huge over a roof full of coral, walls of
             sea-worn stone, a floor of slabs (544x288; the hall's air is left clear)
     back    the wall behind the fight: a stone dragon that bites its tail around
-            the round opening to the sea, the blades of those who came before,
-            an armor nobody came back for, a torn banner (320x160)
+            the round opening to the sea (what it opens to: tools/gen_hall_views.py),
+            an armor nobody came back for, a torn banner, and below them a wall of
+            smooth slabs (320x160)
     float   a glass float in its net: 0 dark, 1 with the light of the sea, 2 red
     shadow_gate   one leaf of the hall's gates
 
@@ -25,7 +26,6 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools.art_canvas import HIGH, NIGHT, Canvas, mix, noise, rgb, save  # noqa: E402
-from tools.gen_boss_art import bar  # noqa: E402
 
 AIR_W, AIR_H = 320, 160
 LEFT, TOP = 112, 112
@@ -33,7 +33,6 @@ HALL_W, HALL_H = LEFT * 2 + AIR_W, TOP + AIR_H + 16
 FLOOR = TOP + AIR_H
 GATE = (160, 62, 58)  # the round opening: x, y, radius (Sanctum.SUN)
 SEA = (14, 40, 66)
-HAZE = (74, 124, 142)
 
 STONE = rgb("16283e", "21405a", "32607a", "4c8698", "7cb4ba", "b4dcd6")
 DEEP = rgb("101c30", "182c44", "22405a", "305670", "447288")
@@ -179,26 +178,6 @@ def dragon_head(cv: Canvas) -> None:
     limb(((5, 2), (6, 5), (3.5, 8)), (1.5, 1.6, 0.3), bias=0.12)
 
 
-def stuck_blade(cv: Canvas, x: float, y: float, lean: float, length: float, seed: int) -> None:
-    """An old katana in the sand, hilt up."""
-    a = math.radians(-90 + lean)
-    ux, uy = math.cos(a), math.sin(a)
-    guard = (x + ux * length, y + uy * length)
-    steel = far(IRON, 0.08)
-    bar(cv, (x, y), guard, 0.95, 1.05, steel, 0.5, 0.1)
-    for k in range(3):
-        if noise(np.array(seed), np.array(k), 4) > 0.4:
-            p = (x + ux * length * (0.2 + 0.25 * k), y + uy * length * (0.2 + 0.25 * k))
-            cv.blend(cv.disc(p[0], p[1], 1.3), (150, 92, 74), 0.5)
-    bar(cv, guard, (guard[0] + ux * 1.2, guard[1] + uy * 1.2), 2.5, 2.5, far(GOLD, 0.14), 0.4)
-    end = (guard[0] + ux * 8, guard[1] + uy * 8)
-    bar(cv, (guard[0] + ux, guard[1] + uy), end, 1.1, 1.1, far((CLOTH, LACQUER, KELP)[seed % 3], 0.14), 0.4)
-    if seed % 2:  # a rag on it
-        cv.limb(
-            (guard, (guard[0] + 3, guard[1] + 3), (guard[0] + 4, guard[1] + 9)), (0.8, 1.2, 0.2), far(CLOTH, 0.16), 0.4
-        )
-
-
 def armor(cv: Canvas, x: float, y: float) -> None:
     """A warrior's armor on its stand, empty, grown over."""
     iron, red, gold, wood = far(IRON, 0.16), far(CLOTH, 0.2), far(GOLD, 0.18), far(LACQUER, 0.3)
@@ -275,24 +254,9 @@ def back(cv: Canvas) -> None:
         ring = (cv.box(x - 3, 30, 58, 130) | cv.disc(x + 26, 30, 29, 17)) & ~m
         cv.put(ring, far(STONE, 0.3), 0.62 - 0.002 * cv.y, 0.4)
         cv.blend(ring & ((cv.y + np.abs(cv.x - x - 26) * 0.4) % 11 < 0.8), NIGHT, 0.45)
-    armor(cv, 46, 158)
-    banner(cv, 262, 52, 28, 74, 3)
-    for k, (x, lean) in enumerate(((256, -7), (270, 5), (284, -3), (295, 9))):
-        stuck_blade(cv, x, 160, lean, 15 + (k * 5) % 8, k + 1)
-    # The step before the opening and the blades of those who came before
-    stone = far(STONE, 0.22)
-    for x, y, w, h in ((84, 148, 152, 12), (94, 138, 132, 10)):
-        m = cv.put(cv.box(x, y, w, h), stone, 0.72 - 0.05 * (cv.y - y), 0.5)
-        cv.blend(m & ((cv.x - x + y) % 22 < 0.8), NIGHT, 0.45)
-        cv.put(cv.box(x - 1, y, w + 2, 1.6), stone, 0.95)
+    armor(cv, 44, 113)
+    banner(cv, 262, 48, 28, 58, 3)
     dragon(cv)
-    for k, (x, lean) in enumerate(
-        ((103, -9), (114, 4), (126, -4), (139, 8), (182, -7), (194, 3), (205, -3), (217, 10))
-    ):
-        stuck_blade(cv, x, 139, lean, 11 + (k * 7) % 9, k)
-    cv.blend(cv.box(96, 108, 128, 30) & (np.hypot(cv.x - GATE[0], cv.y - GATE[1]) > GATE[2] + 13), (22, 56, 82), 0.36)
-    sand = (cv.y > 155.5 - 2.4 * np.sin(cv.x * 0.045 + 1) - 1.6 * np.sin(cv.x * 0.11)) & wall
-    cv.put(sand, far(rgb("3a5664", "587a80", "7c9c98", "a4bcac"), 0.22), 0.8 - 0.08 * (cv.y - 152))
     # Pillars of old lacquer, scraped and grown over
     lac = far(LACQUER, 0.22)
     for x in (4, 74, 236, 306):
@@ -303,13 +267,16 @@ def back(cv: Canvas) -> None:
         cv.put(cv.box(x - 2, AIR_H - 9, 14, 9), far(STONE, 0.2), 0.8 - (cv.y - AIR_H + 9) * 0.06, 0.45)
         for y in (15, 104):
             cv.post(x - 1, y, 12, 3.6, far(GOLD, 0.3), 0.02, 0.4)
-    barnacles(cv, 9, 146, 12, 1, far(BONE, 0.16))
-    barnacles(cv, 79, 138, 9, 2, far(BONE, 0.16))
-    barnacles(cv, 241, 144, 13, 4, far(BONE, 0.16))
-    barnacles(cv, 311, 128, 8, 6, far(BONE, 0.16))
-    coral(cv, 84, 158, 17, far(CORAL2, 0.12), 1)
-    coral(cv, 236, 158, 20, far(CORAL, 0.1), 4)
-    coral(cv, 304, 159, 14, far(CORAL2, 0.12), 3)
+    # A low wall of smooth slabs across the hall. The two fight in front of it, and nothing
+    # on it draws the eye: the dark warrior stands out from it at once
+    dado = far(rgb("35586c", "4a7486", "5f8e9c", "78a6b0", "a4ccd0"), 0.12)
+    low = cv.box(0, 116, AIR_W, 44)
+    n = np.floor((cv.x + 20) / 40)
+    cv.put(low, dado, 0.56 + 0.05 * (noise(n, n * 0, 3) - 0.5) - 0.0012 * (cv.y - 116), 0.4)
+    cv.blend(low & ((cv.x + 20) % 40 < 0.8), NIGHT, 0.2)
+    cv.beam(0, 112, AIR_W, 5, dado, 0.2, 0.4)
+    cv.blend(cv.box(0, 117, AIR_W, 1.6), NIGHT, 0.3)
+    cv.put(cv.box(0, 156, AIR_W, 4), dado, 0.3)
     # A beam with a net over it
     cv.beam(0, 0, AIR_W, 10, lac, 0.0, 0.6)
     for x in range(8, AIR_W, 16):
@@ -330,16 +297,9 @@ def back(cv: Canvas) -> None:
     # The light of the sea falls in and along the wall
     cx, cy, r = GATE
     d = np.hypot(cv.x - cx, cv.y - cy)
-    cv.blend(wall & (d > r), (150, 232, 232), np.clip(0.26 - (d - r) / 220, 0, 0.26))
+    cv.blend(wall & ((d > r) | (cv.y >= 112)), (150, 232, 232), np.clip(0.26 - (d - r) / 220, 0, 0.26))
     hole = (d < r) & (cv.y > 10)
-    # Where the two fight the wall stays calm: a haze of the sea's light lies over it, so
-    # that the dark warrior stands out and nothing behind him looks like a blade
-    haze = np.clip((cv.y - 84) / 34, 0, 1)
-    grey = cv.rgb.astype(float).mean(axis=2, keepdims=True)
-    k = (0.55 * haze)[..., None]
-    cv.rgb[...] = np.where((wall & ~hole)[..., None], cv.rgb * (1 - k) + grey * k, cv.rgb).astype(cv.rgb.dtype)
-    cv.blend(wall & ~hole, HAZE, 0.62 * haze)
-    cv.alpha[hole] = 0
+    cv.alpha[hole & (cv.y < 112)] = 0
     dragon_head(cv)
 
 
