@@ -8,12 +8,13 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
-from scripts import menu_demo  # noqa: E402
+from scripts import level_info, map_format, menu_demo  # noqa: E402
 from scripts.entity_id import EntityIDGenerator  # noqa: E402
 from scripts.rng_service import RNGService  # noqa: E402
 
 SIZE = (1280, 720)
 CLIP_FRAMES = 420  # tools/gen_menu_clips.py
+UPDATE = "python tools/gen_menu_clips.py --update"
 
 
 @pytest.fixture(autouse=True)
@@ -30,8 +31,14 @@ def _clips():
     return list(menu_demo.load_clips())
 
 
-def _clip(level, world="sky", score=1.0):
-    return {"id": f"{level}-x", "level": level, "world": world, "score": score, "seed": 0, "inputs": []}
+def _clip(level, score=1.0):
+    return {"id": f"{level}-x", "level": level, "score": score, "seed": 0, "inputs": []}
+
+
+def _today(level, **clip):
+    """A clip of the level as it is now."""
+    name = map_format.play_hash(f"data/maps/{level}.json")
+    return {"id": f"{level}-x", "level": level, "map": name, "seed": 0, "inputs": [], **clip}
 
 
 def test_inputs_round_trip_through_their_compact_form():
@@ -50,18 +57,28 @@ def test_a_levels_world_comes_from_its_sky():
 
 
 def test_the_menu_shows_every_world_as_often_as_the_next():
-    clips = [_clip(3, score=1), _clip(7, score=5), _clip(8, score=3), _clip(14, "desert"), _clip(20, "mars")]
+    clips = [_clip(3, score=1), _clip(7, score=5), _clip(8, score=3), _clip(9), _clip(24)]
     pool = menu_demo.clip_pool(clips=clips)
-    # One world after the other, each world's best clip first; the desert
-    # and mars play their one clip again while the sky shows its next
-    assert [c["level"] for c in pool] == [7, 14, 20, 8, 14, 20, 3, 14, 20]
-    assert [c["world"] for c in menu_demo.clip_pool(clips=clips, first=1)][:3] == ["desert", "mars", "sky"]
+    # One world after the other, each world's best clip first; the caves and
+    # the sea play their one clip again while the islands show their next
+    assert [c["level"] for c in pool] == [7, 9, 24, 8, 9, 24, 3, 9, 24]
+    assert [c["level"] for c in menu_demo.clip_pool(clips=clips, first=1)][:3] == [9, 24, 7]
     assert menu_demo.clip_pool(clips=[]) == []
 
 
+def test_a_new_world_joins_by_itself_and_a_level_outside_the_campaign_does_not(monkeypatch):
+    worlds = {3: 1, 50: 8}
+    monkeypatch.setattr(menu_demo, "chapter_of", lambda level: worlds.get(level, 0))
+    pool = menu_demo.clip_pool(clips=[_clip(3), _clip(50), _clip(99)])
+    assert [c["level"] for c in pool] == [3, 50]
+
+
 def test_the_shipped_clips_show_every_world():
-    clips = _clips()
-    assert {c["world"] for c in clips} == set(menu_demo.WORLDS)
+    """Every chapter of the campaign, so a new one cannot be forgotten."""
+    shown = {level_info.chapter_of(c["level"]) for c in _clips()}
+    for world in level_info.chapters():
+        if any(not level_info.level_info(level).solo for level in world.level_ids):
+            assert world.number in shown, f"no clip of {world.name}: {UPDATE}"
 
 
 def test_the_shipped_clips_are_short_and_a_level_gives_away_little():
@@ -69,43 +86,55 @@ def test_the_shipped_clips_are_short_and_a_level_gives_away_little():
     by_level: dict = {}
     for c in clips:
         assert len(menu_demo.expand(c["inputs"])) <= CLIP_FRAMES  # 7 s
-        assert c["world"] == menu_demo.world_of(c["level"])
+        assert not level_info.level_info(c["level"]).solo  # a guardian is for its player
         by_level.setdefault(c["level"], []).append(c["start"])
     for starts in by_level.values():
         assert len(starts) <= 2
         assert len(starts) < 2 or abs(starts[0] - starts[1]) >= CLIP_FRAMES  # they do not overlap
 
 
-def test_every_shipped_clip_plays_without_a_fall():
-    """The clips are checked when they are cut; the game has to play them the same."""
+def test_the_shipped_clips_are_cut_from_todays_levels():
+    stale = [c["id"] for c in _clips() if not menu_demo.on_newest_map(c)]
+    assert not stale, f"levels changed since {stale} were cut: {UPDATE}"
+
+
+def test_the_ninja_is_never_hit_in_a_shipped_clip():
+    """Played by today's game, with nothing to protect the ninja."""
     clips = _clips()
-    demo = menu_demo.MenuDemo(clips[:1])
+    demo = menu_demo.MenuDemo(clips)
     for clip in clips:
         with demo._own_randomness():
             demo._start(clip)
             while demo.frame < len(demo.frames):
                 demo.simulate()
-                assert not demo.game.dead, f"clip {clip['id']} falls at frame {demo.frame}"
-                assert not demo.game.endpoint, f"clip {clip['id']} shows the flag"
+                assert not demo.spoiled, f"clip {clip['id']}: hit or fell at frame {demo.frame}: {UPDATE}"
+                assert not demo.game.endpoint, f"clip {clip['id']} shows the flag: {UPDATE}"
 
 
-def test_on_a_floor_the_ninja_runs_and_stands_it_does_not_fall():
-    """Put back on the recorded path every frame, the game would never feel
-    the floor: the ninja would walk in its falling pose, arms up. A landing
-    may show it for the one frame before the game lands it."""
-    clips = _clips()
-    demo = menu_demo.MenuDemo(clips[:1])
-    for clip in clips:
-        with demo._own_randomness():
-            demo._start(clip)
-            in_air_pose = 0
-            while demo.frame < len(demo.frames):
-                demo.simulate()
-                if demo.standing and demo.game.player.action in ("fall", "jump"):
-                    in_air_pose += 1
-                    assert in_air_pose < 2, f"clip {clip['id']} falls on a floor at frame {demo.frame}"
-                else:
-                    in_air_pose = 0
+def test_a_clip_of_an_older_level_is_left_out():
+    first, old, third = _today(3), {**_today(4), "map": "0123456789ab"}, _today(7)
+    demo = menu_demo.MenuDemo([old, first, old, third])
+    assert demo.clip is first
+    with demo._own_randomness():
+        demo._next()
+    assert demo.clip is third
+    with pytest.raises(ValueError):
+        menu_demo.MenuDemo([old])
+
+
+def test_a_clip_that_hits_the_ninja_is_cut_at_once_and_not_shown_again(monkeypatch):
+    first, second = _clips()[:2]
+    demo = menu_demo.MenuDemo([first, second, first])
+    for _ in range(menu_demo.FADE_FRAMES + 5):
+        demo.update()
+    assert demo.clip is first
+    with monkeypatch.context() as m:
+        m.setattr(demo.game, "step", lambda: demo.game.player.take_hit("bullet", 0))  # nothing protects it
+        demo.update()
+    assert demo.clip is second and demo.frame == 0 and demo.fade_alpha() == 255
+    with demo._own_randomness():
+        demo._next()
+    assert demo.clip is second
 
 
 def test_each_clip_shows_the_skin_picked_since_the_demo_began(monkeypatch):
@@ -133,7 +162,7 @@ def test_the_demo_leaves_the_shared_rng_and_ids_where_they_were():
     assert (rng.get_state(), ids.get_state()) == before
 
 
-def test_the_demo_is_silent_unhittable_and_keeps_nothing(tmp_path, monkeypatch):
+def test_the_demo_is_silent_and_keeps_nothing(tmp_path, monkeypatch):
     from scripts import collectableManager
 
     demo = menu_demo.MenuDemo(_clips()[:1])
@@ -141,8 +170,6 @@ def test_the_demo_is_silent_unhittable_and_keeps_nothing(tmp_path, monkeypatch):
     assert isinstance(g.audio, menu_demo.Silent)
     assert isinstance(g.replay, menu_demo.NoReplay)
     demo.update()
-    # Invulnerable, but never long enough to blink
-    assert g.player.invulnerable > 0 and not g.player.blink_hidden()
     # Coins the demo picks up never reach the player's save
     save = tmp_path / "collectables.json"
     monkeypatch.setattr(collectableManager, "DATA_FILE", str(save))
@@ -186,36 +213,6 @@ def test_every_other_jump_gets_a_flip():
         p.velocity = [1.0, -1.5]
         flips.before_step(p)
     assert p.rolls == 2
-
-
-def test_the_recorded_path_is_a_smooth_curve_through_its_snapshots():
-    track = {
-        0: {"pos": [0.0, 0.0], "velocity": [0.0, -3.0]},
-        10: {"pos": [20.0, -15.0], "velocity": [0.0, 0.0]},
-        20: {"pos": [40.0, 0.0], "velocity": [0.0, 3.0]},
-    }
-    times = sorted(track)
-    # Through every snapshot ...
-    for t in times[:-1]:
-        assert menu_demo.path_at(times, track, t)[0] == pytest.approx(track[t]["pos"])
-    # ... rising to the apex and back: up and down as recorded (velocity),
-    # sideways at the pace of the snapshots (walking is not in the velocity)
-    pos, vel = menu_demo.path_at(times, track, 5)
-    assert -15 < pos[1] < 0 and vel[1] < 0
-    assert vel[0] == pytest.approx(2.0, abs=0.3)
-    assert menu_demo.path_at(times, track, 25) is None  # past the recording
-
-
-def test_the_ninja_is_never_put_inside_a_wall_and_stands_on_a_floor_below():
-    demo = menu_demo.MenuDemo(_clips()[:1])
-    g, p = demo.game, demo.game.player
-    tile = g.tilemap.tile_size
-    floor = next(r for r in g.tilemap.physics_rects_around(p.pos) if r.top >= p.rect().bottom - 1)
-    above = [float(floor.left), float(floor.top - p.size[1] - 1)]  # hovering 1 px over it
-    assert menu_demo.free_spot(g, p, above) == ([above[0], float(floor.top - p.size[1])], True)
-    assert menu_demo.free_spot(g, p, above, rising=True) == (above, False)  # a jump leaves it
-    inside = [float(floor.left), float(floor.top + tile // 2)]
-    assert menu_demo.free_spot(g, p, inside)[0] != inside
 
 
 def test_the_menu_shows_its_sky_when_the_demo_cannot_be_built(monkeypatch):
