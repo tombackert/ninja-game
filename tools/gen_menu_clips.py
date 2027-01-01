@@ -2,7 +2,7 @@
 
     python tools/gen_menu_clips.py            # every level
     python tools/gen_menu_clips.py 11 14      # only these (the others are kept)
-    python tools/gen_menu_clips.py --stale    # only levels that changed since their clips were cut
+    python tools/gen_menu_clips.py --update   # only what today's levels and game ask for
 
 The main menu plays a few seconds of a real level behind its rows
 (scripts/menu_demo.py). This tool finds those seconds in runs through each
@@ -12,12 +12,20 @@ level as it is today:
   one. Most are older than the level, so a moment counts only if its inputs
   alone take the ninja where the recording went. A level without a recording
   here keeps the clips it has as long as they are clean;
-- in a world where your runs give fewer than CLIPS_PER_WORLD clips, the best
-  moments of its levels' planned routes (tools/worlds/plans), which the level
-  tools keep passing on the newest version of every level.
+- in a world of the campaign (a chapter of data/levels.json) where your runs
+  give fewer than CLIPS_PER_WORLD clips, the best moments of its levels'
+  planned routes (tools/worlds/plans), which the level tools keep passing on
+  the newest version of every level. A world that gets none this way takes
+  the best there is (LENIENT): none is left out.
 
-Every moment of CLIP_FRAMES frames that is fit to look at (no more than
-MAX_TURNS turns, no standing about, nothing of the last part of a level: the
+--update is what keeps the menu right as the game changes. It drops every clip
+whose level changed or that is no longer clean, cuts those levels anew and
+fills the worlds that lost a clip or have none, a new one too. The commit hook
+runs it when levels change (.pre-commit-config.yaml), and the tests fail if it
+was needed and not run.
+
+Every moment of CLIP_FRAMES frames that is fit to look at (few turns, no
+standing about: STRICT; nothing of the last part of a level: the
 menu should not show how it ends) is played the way the menu plays it: the
 level fresh, the RNG seeded, every enemy, bullet and trap live and the ninja
 as easy to hurt as in play. It is out if the ninja is hit or falls, leaves
@@ -26,7 +34,7 @@ the run's path (MAX_OFF_PATH), reaches the flag or opens an item block
 action: enemies killed, jumps and air time, ground covered. Each level keeps
 its best CLIPS_PER_LEVEL clips that do not overlap, with the name of the map
 they were cut from (map_format.play_hash): once the level changes, the menu
-leaves them out and tests/test_menu_demo.py asks to cut new ones.
+leaves them out. Guardians' levels are not shown: a fight is for its player.
 """
 
 from __future__ import annotations
@@ -35,7 +43,6 @@ import argparse
 import json
 import os
 import sys
-from collections import Counter
 from multiprocessing import Pool
 from typing import Iterable, Iterator, NamedTuple
 
@@ -63,9 +70,18 @@ SEEDS = 4  # what the enemies do: tries per candidate
 MAX_OFF_PATH = 8.0  # px the ninja may be off the run's path: farther, it is another run
 CLIPS_PER_LEVEL = 2  # a few seconds each: enough to tease a level, too little to give it away
 CLIPS_PER_WORLD = 3  # with fewer, planned routes fill up: the menu shows every world as often as the next
-MAX_TURNS = 4  # direction changes a clip may have: clean scenes, not back and forth
-MAX_IDLE = 45  # frames standing about
-MIN_SCORE = 5.0  # less happens in it: not worth the title screen
+
+
+class Taste(NamedTuple):
+    """What a clip must be like to be worth the title screen."""
+
+    turns: int  # direction changes it may have: clean scenes, not back and forth
+    idle: int  # frames standing about
+    score: float  # how much has to happen in it (rate)
+
+
+STRICT = Taste(turns=4, idle=45, score=5.0)
+LENIENT = Taste(turns=99, idle=CLIP_FRAMES, score=-999.0)  # for a world that has nothing else
 
 
 class Run(NamedTuple):
@@ -144,7 +160,7 @@ def blocks_opened(g) -> int:
     return sum(b["spent"] for b in g.item_blocks.blocks.values())
 
 
-def rate(demo, level, clip: dict, frames: list, path: dict) -> float | None:
+def rate(demo, level, clip: dict, frames: list, path: dict, taste: Taste = STRICT) -> float | None:
     """Play a clip as the menu does; how much happens in it, None if it is not
     clean. `path`: where the ninja has to be before some of its frames."""
     from scripts.menu_demo import FADE_FRAMES
@@ -168,10 +184,11 @@ def rate(demo, level, clip: dict, frames: list, path: dict) -> float | None:
         jumps += ground and not p.collisions["down"] and p.velocity[1] < 0
         air += not ground
         idle += ground and frames[f][0] == 0
-    if idle > MAX_IDLE or blocks_opened(g) != opened:
+    if idle > taste.idle or blocks_opened(g) != opened:
         return None
     kills = enemies - len(g.enemies)
-    return 4 * kills + 1.5 * jumps + air / 60 + abs(g.player.pos[0] - x0) / 60 - 3 * turns(frames) - idle / 10
+    score = 4 * kills + 1.5 * jumps + air / 60 + abs(g.player.pos[0] - x0) / 60 - 3 * turns(frames) - idle / 10
+    return score if score >= taste.score else None
 
 
 def turns(frames: list) -> int:
@@ -179,7 +196,7 @@ def turns(frames: list) -> int:
     return sum(a != b for a, b in zip(moves, moves[1:]))
 
 
-def moments(run: Run) -> Iterator[int]:
+def moments(run: Run, taste: Taste) -> Iterator[int]:
     """Where a clip of `run` could start: on the ground or in the water, not mid-dash."""
     usable = int(len(run.frames) * (1 - SPOILER_TAIL)) - CLIP_FRAMES
     last = -START_EVERY
@@ -189,36 +206,31 @@ def moments(run: Run) -> Iterator[int]:
             break
         if s - last < START_EVERY or st.get("dashing") or st.get("air_time", 0) > 4:
             continue
-        if turns(run.frames[s : s + CLIP_FRAMES]) <= MAX_TURNS:
+        if turns(run.frames[s : s + CLIP_FRAMES]) <= taste.turns:
             last = s
             yield s
 
 
-def best_clips(demo, level, source: str, runs: Iterable[Run]) -> list:
+def best_clips(demo, level, source: str, runs: Iterable[Run], taste: Taste = STRICT) -> list:
     """The best clips of a level's runs that do not overlap."""
-    from scripts import menu_demo as md
+    from scripts.menu_demo import compress
 
     rated = []
     for run in runs:
-        for s in moments(run):
+        for s in moments(run, taste):
             frames = run.frames[s : s + CLIP_FRAMES]
             path = {t - s: st for t, st in run.states.items() if s <= t < s + CLIP_FRAMES}
             for k in range(SEEDS):
                 clip = {"start": s, "seed": level * 1000000 + s * 10 + k, "state": run.states[s]}
-                v = rate(demo, level, clip, frames, path)
-                if v is not None and v >= MIN_SCORE:
-                    rated.append((v, clip, frames))
+                v = rate(demo, level, clip, frames, path, taste)
+                if v is not None:
+                    rated.append((v, {**clip, "end": list(demo.game.player.pos)}, frames))
     rated.sort(key=lambda r: -r[0])
     kept: list = []
     for v, clip, frames in rated:
         if len(kept) < CLIPS_PER_LEVEL and all(abs(clip["start"] - c["start"]) >= CLIP_FRAMES for c in kept):
-            cut = {
-                "id": f"{level}-{clip['start']}",
-                "level": level,
-                "map": map_name(level),
-                "world": md.world_of(level),
-            }
-            kept.append({**cut, "source": source, **clip, "inputs": md.compress(frames), "score": round(v, 2)})
+            cut = {"id": f"{level}-{clip['start']}", "level": level, "map": map_name(level), "source": source}
+            kept.append({**cut, **clip, "inputs": compress(frames), "score": round(v, 2)})
     return kept
 
 
@@ -226,64 +238,101 @@ def map_name(level) -> str:
     return map_format.play_hash(os.path.join("data", "maps", f"{level}.json"))
 
 
-def clips_for(job: tuple) -> list:
-    """A level's clips from `source`: "player" (your runs) or "plan"."""
-    from scripts import menu_demo as md
+def boot(level):
+    """The menu's demo on `level`, without a clip."""
+    from scripts.menu_demo import MenuDemo
 
-    level, source = job
     pygame.init()
     if pygame.display.get_surface() is None:
         pygame.display.set_mode((1280, 720))
-    demo = md.MenuDemo([{"level": level, "map": map_name(level), "seed": 0, "inputs": []}])
+    return MenuDemo([{"level": level, "map": map_name(level), "seed": 0, "inputs": []}])
+
+
+def still_clean(clip: dict) -> dict | None:
+    """A shipped clip for today's level and game: as it is, or named after the
+    new map if its inputs still lead through it without a hit to the same place
+    (most changes to a level are elsewhere in it). None if they do not."""
+    from scripts.menu_demo import expand
+
+    level = clip["level"]
+    try:
+        name, demo = map_name(level), boot(level)
+    except (OSError, ValueError):
+        return None  # the level is gone
+    frames = expand(clip["inputs"])
     with demo._own_randomness():
-        if source == "plan":
-            return best_clips(demo, level, source, planned_run(demo, level))
-        runs = list(player_runs(level))
-        if runs:
-            return best_clips(demo, level, source, runs)
-        shipped = [c for c in md.load_clips() if c["level"] == level and c.get("source") == source]
-        return [
-            c for c in shipped if md.on_newest_map(c) and rate(demo, level, c, md.expand(c["inputs"]), {}) is not None
-        ]
+        for k in range(1 if clip["map"] == name else SEEDS):
+            now = {**clip, "map": name, "seed": clip["seed"] + k}
+            # (what was good enough when it was cut is not judged again)
+            clean = rate(demo, level, now, frames, {}, LENIENT) is not None
+            if clean and max(abs(a - b) for a, b in zip(demo.game.player.pos, clip["end"])) <= MAX_OFF_PATH:
+                return now
+    return None
+
+
+def clips_for(job: tuple) -> list:
+    """A level's clips from `source`, "player" (your runs) or "plan"."""
+    level, source, taste = job
+    runs = list(player_runs(level)) if source == "player" else None
+    if runs == []:
+        return []
+    demo = boot(level)
+    with demo._own_randomness():
+        return best_clips(demo, level, source, runs or planned_run(demo, level), taste)
 
 
 def main(argv: list) -> int:
-    from scripts import menu_demo as md
-    from scripts.level_cache import list_levels
+    from scripts.level_info import chapter_of, chapters, level_info
+    from scripts.menu_demo import CLIPS_FILE, load_clips
 
     ap = argparse.ArgumentParser(description="Cut the title screen's clips.")
-    ap.add_argument("levels", nargs="*", type=int, help="only these levels (the others' clips are kept)")
-    ap.add_argument("--stale", action="store_true", help="only levels that changed since their clips were cut")
+    ap.add_argument("levels", nargs="*", type=int, help="cut these levels anew (the others' clips are kept)")
+    ap.add_argument("--update", action="store_true", help="keep what is clean on today's levels, cut only the rest")
     args = ap.parse_args(argv)
-    shipped = list(md.load_clips())
-    levels = args.levels or list_levels()
-    if args.stale:
-        levels = sorted({c["level"] for c in shipped if not md.on_newest_map(c)})
-    clips = [c for c in shipped if c["level"] not in levels]
+    worlds = {ch.number: [lv for lv in ch.level_ids if not level_info(lv).solo] for ch in chapters()}
+    shown = [lv for levels in worlds.values() for lv in levels]
+    shipped = [c for c in load_clips() if c["level"] in shown]
+    anew = set(args.levels or ([] if args.update else shown))
 
-    def cut(jobs: list) -> list:
+    def cut(levels: Iterable[int], source: str, taste: Taste = STRICT) -> list:
         found = []
-        for (level, source), new in zip(jobs, pool.imap(clips_for, jobs)):
+        jobs = [(level, source, taste) for level in levels]
+        for (level, *_), new in zip(jobs, pool.imap(clips_for, jobs)):
             found.extend(new)
             starts = ", ".join(f"frame {c['start']} ({c['score']})" for c in new) or "no clip"
-            print(f"level {level:2d} ({md.world_of(level)}, {source}): {starts}", flush=True)
+            print(f"level {level:2d} ({source}): {starts}", flush=True)
         return found
 
     with Pool() as pool:
-        clips += cut([(level, "player") for level in levels])
-        missing = Counter(dict.fromkeys(md.WORLDS, CLIPS_PER_WORLD))
-        missing.subtract(c["world"] for c in clips)
-        shown = {c["level"] for c in clips}
-        bare = [level for level in list_levels() if missing[md.world_of(level)] > 0 and level not in shown]
-        for c in sorted(cut([(level, "plan") for level in bare]), key=lambda c: -c["score"]):
-            if missing[c["world"]] > 0:
-                missing[c["world"]] -= 1
-                clips.append(c)
+        # Your clips stay as long as they are clean: their recordings are not in git
+        old = [c for c in shipped if c["source"] == "player" or c["level"] not in anew]
+        clips = [c for c in pool.map(still_clean, old, chunksize=1) if c is not None]
+        anew |= {c["level"] for c in shipped} - {c["level"] for c in clips}
+        anew |= {c["level"] for c in old if c["id"] not in {k["id"] for k in clips}}
+        new = cut(sorted(anew), "player")
+        clips = [c for c in clips if c["level"] not in {n["level"] for n in new}] + new
+
+        for world, levels in worlds.items():
+            have = [c["level"] for c in clips if chapter_of(c["level"]) == world]
+            if not levels or len(have) >= CLIPS_PER_WORLD or (have and not anew & set(levels)):
+                continue
+            bare = [level for level in levels if level not in have]
+            found = cut(bare, "plan")
+            if not have and not found:
+                found = cut(bare, "plan", LENIENT)
+            if not have and not found:
+                print(f"world {world}: no clean run, the menu cannot show it", flush=True)
+            # The best first, but another level before a second clip of the same one
+            found.sort(key=lambda c: -c["score"])
+            best = {c["level"]: c["id"] for c in reversed(found)}
+            found.sort(key=lambda c: c["id"] != best[c["level"]])
+            clips += found[: CLIPS_PER_WORLD - len(have)]
     clips.sort(key=lambda c: (c["level"], c["start"]))
-    os.makedirs(os.path.dirname(md.CLIPS_FILE), exist_ok=True)
-    with open(md.CLIPS_FILE, "w") as f:
-        json.dump({"clip_frames": CLIP_FRAMES, "clips": clips}, f, separators=(",", ":"))
-    print(f"{md.CLIPS_FILE}: {len(clips)} clips")
+    text = json.dumps({"clip_frames": CLIP_FRAMES, "clips": clips}, separators=(",", ":"))
+    os.makedirs(os.path.dirname(CLIPS_FILE), exist_ok=True)
+    with open(CLIPS_FILE, "w") as f:
+        f.write(text)
+    print(f"{CLIPS_FILE}: {len(clips)} clips")
     return 0
 
 

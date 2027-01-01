@@ -12,13 +12,14 @@ pressed from there; enemies, bullets and traps are as real as in play, and
 nothing protects the ninja or holds it on a path. Two rules keep it clean:
 - a clip belongs to one version of its level (`map`, map_format.play_hash).
   Once the level changed, the menu leaves the clip out (`on_newest_map`) and
-  tests/test_menu_demo.py asks for new ones;
+  tests/test_menu_demo.py asks for new ones (the commit hook cuts them);
 - the ninja is never hit. Every clip was played to its end before it was
   kept, and the tests play all of them again with today's game. Should one
   go wrong all the same, the menu cuts to the next clip at once and does not
   show it again (`MenuDemo.spoiled`).
 
-The menu shows every world, one after the other and each as often as the
+The menu shows every world of the campaign (the chapters of data/levels.json,
+so a new one joins by itself), one after the other and each as often as the
 next. So that it gives little away, a clip is a few seconds long, a level
 has at most two that do not overlap, and none comes from the end of a
 level.
@@ -54,6 +55,7 @@ import pygame
 from game import Game
 from scripts import gpu_renderer, map_format, web_runtime
 from scripts.entity_id import EntityIDGenerator
+from scripts.level_info import chapter_of
 from scripts.logger import get_logger
 from scripts.rng_service import RNGService
 from scripts.settings import settings
@@ -74,7 +76,7 @@ SHADE_ALPHA = 165
 
 Frame = Tuple[int, bool, bool, bool]  # (move -1/0/1, jump, dash, roll)
 
-# The world of a level, by its sky
+# The sky a level is set under (AssetManager loads it ahead)
 WORLD_OF_SKY = {
     None: "sky",
     "background-big.png": "sky",
@@ -140,24 +142,21 @@ def on_newest_map(clip: dict) -> bool:
         return False
 
 
-WORLDS = ("sky", "cave", "desert", "mars", "sea")  # the campaign's order
-
-
 def clip_pool(clips: Optional[Sequence[dict]] = None, first: int = 0) -> List[dict]:
-    """The clips in the order the menu plays them: one world after the other,
-    each as often as the next (a world with fewer clips plays them again
-    sooner), each world's best clip first. `first` picks the world to begin
-    with."""
+    """The clips in the order the menu plays them: one world of the campaign
+    after the other, each as often as the next (a world with fewer clips plays
+    them again sooner), each world's best clip first. `first` picks the world
+    to begin with. A level outside the campaign is not shown."""
     if clips is None:
         clips = load_clips()
     by_world: dict = {}
     for c in sorted(clips, key=lambda c: -c.get("score", 0)):
-        by_world.setdefault(c.get("world", "sky"), []).append(c)
-    worlds = [w for w in WORLDS if w in by_world] + sorted(w for w in by_world if w not in WORLDS)
+        by_world.setdefault(chapter_of(c["level"]), []).append(c)
+    worlds = sorted(w for w in by_world if w)
     if not worlds:
         return []
     worlds = worlds[first % len(worlds) :] + worlds[: first % len(worlds)]
-    rounds = max(len(v) for v in by_world.values())
+    rounds = max(len(by_world[w]) for w in worlds)
     return [by_world[w][i % len(by_world[w])] for i in range(rounds) for w in worlds]
 
 
@@ -498,7 +497,7 @@ def menu_demo() -> Optional[MenuDemo]:
     if _DEMO is not None:
         return _DEMO
     try:
-        clips = clip_pool(first=random.Random().randrange(len(WORLDS)))
+        clips = clip_pool(first=random.Random().randrange(1000))
         if not clips:
             return None
         _DEMO = MenuDemo(clips)
@@ -572,7 +571,6 @@ __all__ = [
     "menu_demo",
     "clip_pool",
     "on_newest_map",
-    "WORLDS",
     "world_of",
     "expand",
     "compress",

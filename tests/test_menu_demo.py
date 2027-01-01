@@ -8,12 +8,13 @@ os.environ["NINJA_GAME_TESTING"] = "1"
 import pygame  # noqa: E402
 import pytest  # noqa: E402
 
-from scripts import map_format, menu_demo  # noqa: E402
+from scripts import level_info, map_format, menu_demo  # noqa: E402
 from scripts.entity_id import EntityIDGenerator  # noqa: E402
 from scripts.rng_service import RNGService  # noqa: E402
 
 SIZE = (1280, 720)
 CLIP_FRAMES = 420  # tools/gen_menu_clips.py
+UPDATE = "python tools/gen_menu_clips.py --update"
 
 
 @pytest.fixture(autouse=True)
@@ -30,8 +31,8 @@ def _clips():
     return list(menu_demo.load_clips())
 
 
-def _clip(level, world="sky", score=1.0):
-    return {"id": f"{level}-x", "level": level, "world": world, "score": score, "seed": 0, "inputs": []}
+def _clip(level, score=1.0):
+    return {"id": f"{level}-x", "level": level, "score": score, "seed": 0, "inputs": []}
 
 
 def _today(level, **clip):
@@ -56,18 +57,28 @@ def test_a_levels_world_comes_from_its_sky():
 
 
 def test_the_menu_shows_every_world_as_often_as_the_next():
-    clips = [_clip(3, score=1), _clip(7, score=5), _clip(8, score=3), _clip(14, "desert"), _clip(20, "mars")]
+    clips = [_clip(3, score=1), _clip(7, score=5), _clip(8, score=3), _clip(9), _clip(24)]
     pool = menu_demo.clip_pool(clips=clips)
-    # One world after the other, each world's best clip first; the desert
-    # and mars play their one clip again while the sky shows its next
-    assert [c["level"] for c in pool] == [7, 14, 20, 8, 14, 20, 3, 14, 20]
-    assert [c["world"] for c in menu_demo.clip_pool(clips=clips, first=1)][:3] == ["desert", "mars", "sky"]
+    # One world after the other, each world's best clip first; the caves and
+    # the sea play their one clip again while the islands show their next
+    assert [c["level"] for c in pool] == [7, 9, 24, 8, 9, 24, 3, 9, 24]
+    assert [c["level"] for c in menu_demo.clip_pool(clips=clips, first=1)][:3] == [9, 24, 7]
     assert menu_demo.clip_pool(clips=[]) == []
 
 
+def test_a_new_world_joins_by_itself_and_a_level_outside_the_campaign_does_not(monkeypatch):
+    worlds = {3: 1, 50: 8}
+    monkeypatch.setattr(menu_demo, "chapter_of", lambda level: worlds.get(level, 0))
+    pool = menu_demo.clip_pool(clips=[_clip(3), _clip(50), _clip(99)])
+    assert [c["level"] for c in pool] == [3, 50]
+
+
 def test_the_shipped_clips_show_every_world():
-    clips = _clips()
-    assert {c["world"] for c in clips} == set(menu_demo.WORLDS)
+    """Every chapter of the campaign, so a new one cannot be forgotten."""
+    shown = {level_info.chapter_of(c["level"]) for c in _clips()}
+    for world in level_info.chapters():
+        if any(not level_info.level_info(level).solo for level in world.level_ids):
+            assert world.number in shown, f"no clip of {world.name}: {UPDATE}"
 
 
 def test_the_shipped_clips_are_short_and_a_level_gives_away_little():
@@ -75,7 +86,7 @@ def test_the_shipped_clips_are_short_and_a_level_gives_away_little():
     by_level: dict = {}
     for c in clips:
         assert len(menu_demo.expand(c["inputs"])) <= CLIP_FRAMES  # 7 s
-        assert c["world"] == menu_demo.world_of(c["level"])
+        assert not level_info.level_info(c["level"]).solo  # a guardian is for its player
         by_level.setdefault(c["level"], []).append(c["start"])
     for starts in by_level.values():
         assert len(starts) <= 2
@@ -84,7 +95,7 @@ def test_the_shipped_clips_are_short_and_a_level_gives_away_little():
 
 def test_the_shipped_clips_are_cut_from_todays_levels():
     stale = [c["id"] for c in _clips() if not menu_demo.on_newest_map(c)]
-    assert not stale, f"levels changed since {stale} were cut: python tools/gen_menu_clips.py --stale"
+    assert not stale, f"levels changed since {stale} were cut: {UPDATE}"
 
 
 def test_the_ninja_is_never_hit_in_a_shipped_clip():
@@ -96,9 +107,8 @@ def test_the_ninja_is_never_hit_in_a_shipped_clip():
             demo._start(clip)
             while demo.frame < len(demo.frames):
                 demo.simulate()
-                again = f"python tools/gen_menu_clips.py {clip['level']}"
-                assert not demo.spoiled, f"clip {clip['id']}: hit or fell at frame {demo.frame}: {again}"
-                assert not demo.game.endpoint, f"clip {clip['id']} shows the flag: {again}"
+                assert not demo.spoiled, f"clip {clip['id']}: hit or fell at frame {demo.frame}: {UPDATE}"
+                assert not demo.game.endpoint, f"clip {clip['id']} shows the flag: {UPDATE}"
 
 
 def test_a_clip_of_an_older_level_is_left_out():
