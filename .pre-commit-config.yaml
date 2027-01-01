@@ -31,6 +31,17 @@ repos:
         pass_filenames: false
         files: ^(data/maps/\d+\.json|data/levels\.json|data/menu/clips\.json|tools/worlds/plans/\d+\.json)$
 
+  # The gold companions run on today's levels: a level or medal time that changes
+  # needs a new run. Finding one takes minutes, so this only says which (seconds).
+  - repo: local
+    hooks:
+      - id: gold-runs
+        name: companions' runs to gold on today's levels
+        entry: python -m tools.gold_runs --check
+        language: system
+        pass_filenames: false
+        files: ^(data/maps/\d+\.json|data/levels\.json|data/gold_ghosts\.json|tools/worlds/gold_runs\.json)$
+
   # The commit rules of AGENTS.md; CI checks them again for the whole pull request
   - repo: local
     hooks:

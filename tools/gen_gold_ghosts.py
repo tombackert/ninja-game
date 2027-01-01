@@ -1,10 +1,10 @@
-"""Generate gold-pace companion ghost tracks for the campaign.
+"""Make the gold-pace companion ghosts the game shows from their runs.
 
-Each non-boss campaign level with a gold medal target gets a compact,
-keyframed trajectory in ``data/gold_ghosts.json`` simulated from its verified
-route plan (``tools/worlds/plans/<id>.json``) using ``tools/worlds/physics.py``.
-At runtime ``CompanionGhost`` (``scripts/replay.py``) paces the track so the
-world's companion silhouette reaches the flag at the exact gold target time.
+Each campaign level with a gold medal and no boss has a run that touches the
+flag at exactly the gold time (tools/worlds/gold_runs.json, found by
+tools/gold_runs.py). This plays it in ``tools/worlds/physics.py`` and keeps its
+places and poses, one tick of the run per tick of the game, as keyframes in
+``data/gold_ghosts.json`` for ``CompanionGhost`` (``scripts/replay.py``).
 
 Usage:
     python -m tools.gen_gold_ghosts
@@ -20,13 +20,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from scripts.constants import DASH_MIN_ACTIVE_ABS
-from scripts.level_info import chapters, level_info
+from tools import gold_runs
 from tools.worlds import physics as ph
-from tools.worlds.mapfile import MapLevel
-from tools.worlds.route import load_plan
 
 OUTPUT_PATH = Path("data/gold_ghosts.json")
-VERSION = 1
+VERSION = 2
+LOOK_BACK = 24  # ticks it has to stand still for to look back at the player
+TURN = 10  # ticks after it stops and before it goes on that it still looks ahead
 MAX_GAP = 30  # at most 0.5 s between samples even on straight flat runs
 MAX_ERR_PX = 0.6  # max linear-interpolation error between keyframes (px)
 ACTIONS: Tuple[str, ...] = ("idle", "run", "jump", "fall", "dash", "wall_slide", "swim")
@@ -52,24 +52,43 @@ def _pack_flags(action: str, flip: bool) -> int:
     return (_ACTION_INDEX[action] << 1) | (1 if flip else 0)
 
 
-def build_level_track(level_id: int) -> Dict[str, Any]:
-    """Simulate ``level_id``'s planned route and return its compact ghost track."""
-    info = level_info(level_id)
-    ml = MapLevel.load(level_id)
-    solids = ml.solids()
-    plan = load_plan(level_id)
-    frames = plan["frame_list"]
+def _looks_back(frames: List[Tuple[int, bool, bool]], grounded: List[bool]) -> List[bool]:
+    """Where the companion, standing for a while, turns round to whoever follows."""
+    back = [False] * len(frames)
+    start = 0
+    for k in range(len(frames) + 1):
+        if k < len(frames) and frames[k] == (0, False, False) and grounded[k]:
+            continue
+        if start > 0 and k - start >= LOOK_BACK:  # (at the start nobody is behind it)
+            for i in range(start + TURN, k - TURN):
+                back[i] = True
+        start = k + 1
+    return back
 
-    state = ph.spawn_state(*plan["spawn"], solids)
-    raw: List[Tuple[int, float, float, int]] = []
+
+def build_level_track(level_id: int, run: Dict[str, Any]) -> Dict[str, Any]:
+    """Play ``run`` in ``level_id`` and return its compact ghost track."""
+    course = gold_runs.Course(level_id)
+    frames = gold_runs.unpack(run["inputs"])
+    solids = course.solids
+    state = course.start
     water = solids.water
-
-    # Frame 0: standing at spawn
-    raw.append((0, float(state[ph.X]), float(state[ph.Y]), _pack_flags("idle", bool(state[ph.FLIP]))))
-    for tick, (m, j, d) in enumerate(frames, start=1):
+    states, grounded = [], []
+    for m, j, d in frames:
         state, _down, _dead = ph.apply_frame(state, m, j, d, solids)
-        act = _infer_action(state, m, water)
-        raw.append((tick, float(state[ph.X]), float(state[ph.Y]), _pack_flags(act, bool(state[ph.FLIP]))))
+        states.append(state)
+        grounded.append(gold_runs.standing(state))
+    back = _looks_back(frames, grounded)
+
+    # Tick 0: standing at the start
+    start = course.start
+    raw: List[Tuple[int, float, float, int]] = [
+        (0, float(start[ph.X]), float(start[ph.Y]), _pack_flags("idle", bool(start[ph.FLIP])))
+    ]
+    for k, state in enumerate(states):
+        act = _infer_action(state, frames[k][0], water)
+        flags = _pack_flags(act, bool(state[ph.FLIP]) != back[k])
+        raw.append((k + 1, float(state[ph.X]), float(state[ph.Y]), flags))
 
     # Downsample to keyframes while keeping every action/flip transition exact
     # and bounding linear-interpolation position error to MAX_ERR_PX.
@@ -117,24 +136,17 @@ def build_level_track(level_id: int) -> Dict[str, Any]:
         deltas.extend((t - t_prev, x - x_prev, y - y_prev, flags))
         t_prev, x_prev, y_prev = t, x, y
 
-    gold_frames = max(1, round(info.gold_ms * 60 / 1000))
     return {
-        "gold_frames": gold_frames,
-        "src_frames": max(1, len(frames)),
+        "gold_frames": len(frames),
         "start": [keyframes[0][1], keyframes[0][2], f0],
         "d": deltas,
     }
 
 
 def build_all() -> Dict[str, Any]:
-    """Build gold ghost tracks for every non-solo campaign level with a gold target."""
-    levels: Dict[str, Any] = {}
-    for ch in chapters():
-        for lid in ch.level_ids:
-            info = level_info(lid)
-            if info.solo or info.gold_ms <= 0:
-                continue
-            levels[str(lid)] = build_level_track(lid)
+    """Build the ghost track of every level that has a run to gold."""
+    runs = gold_runs.load_runs()
+    levels = {str(i): build_level_track(i, runs[str(i)]) for i in gold_runs.levels() if str(i) in runs}
     return {
         "version": VERSION,
         "actions": list(ACTIONS),
@@ -147,7 +159,7 @@ def serialize(payload: Dict[str, Any]) -> str:
 
 
 def main(argv: List[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate data/gold_ghosts.json from verified route plans.")
+    parser = argparse.ArgumentParser(description="Generate data/gold_ghosts.json from the runs to gold.")
     parser.add_argument("--check", action="store_true", help="Exit non-zero if data/gold_ghosts.json is out of date.")
     args = parser.parse_args(argv)
 

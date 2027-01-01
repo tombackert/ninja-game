@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 import app  # noqa: E402
 from scripts import collectableManager, death_log  # noqa: E402
 from scripts.collectableManager import CollectableManager  # noqa: E402
-from scripts.constants import AIR_TIME_FATAL, RESPAWN_DEAD_THRESHOLD  # noqa: E402
+from scripts.constants import AIR_TIME_FATAL, QUICK_RESTART_TRANSITION, RESPAWN_DEAD_THRESHOLD  # noqa: E402
 from scripts.input_router import InputRouter  # noqa: E402
 from scripts.settings import settings  # noqa: E402
 from scripts.state_manager import (  # noqa: E402
@@ -176,6 +176,35 @@ def test_r_restarts_from_the_pause_menu(maps):
     assert sm.current.closed and sm.current.restart_requested
 
 
+def test_a_restart_from_the_pause_menu_is_as_quick_as_the_key(maps):
+    sm = StateManager()
+    gs = _running(sm)
+    g = gs.game
+    for _ in range(30):
+        gs.update(1 / 60)
+    g.movement = [False, True]  # held when the game was paused, let go in the menu
+    loads = g.loads
+    sm.push(PauseState())
+    _press(sm, InputRouter(), pygame.K_r)
+    app._dispatch_state_transitions(sm, None, None)
+    assert sm.current is gs and g.loads == loads + 1
+    assert list(g.player.pos) == list(g.level_start) and g.movement == [False, False]
+    assert g.level_card is None and g.transition == QUICK_RESTART_TRANSITION
+
+
+def test_r_on_the_game_over_screen_is_one_more_try_at_once(maps, deaths):
+    sm = StateManager()
+    gs = _running(sm)
+    _lose_last_life(sm, gs)
+    over = sm.current
+    over._age = GameOverState.INPUT_DELAY
+    _press(sm, InputRouter(), pygame.K_r)
+    fresh = sm.current
+    assert isinstance(fresh, GameState) and fresh is not gs and fresh.game.level == MAP_ID
+    assert fresh.game.level_card is None
+    assert QUICK_RESTART_TRANSITION <= fresh.game.transition <= 0  # (not the long one of a new level)
+
+
 def test_a_multiplayer_pause_offers_no_restart():
     class _Multiplayer:
         def network_idle_update(self):
@@ -335,7 +364,8 @@ def test_the_coins_found_are_kept_without_reaching_the_flag(maps, deaths, wallet
         sm.push(PauseState())
         sm.current.handle_actions(["pause_menu" if way == "menu" else "pause_restart"])
         app._dispatch_state_transitions(sm, None, None)
-        assert isinstance(sm.current, MenuState if way == "menu" else GameState) and sm.current is not gs
+        # (a restart keeps the level as it is loaded: GameState.quick_restart)
+        assert isinstance(sm.current, MenuState) if way == "menu" else sm.current is gs
         assert (sm.current.cm if way == "menu" else sm.current.game.cm).coins == 7
     assert wallet() == 7
     sm.set(MenuState())  # a restarted level is left as well
