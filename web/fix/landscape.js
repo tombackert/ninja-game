@@ -17,6 +17,11 @@
     const innerWidth = getter(window, "innerWidth"), innerHeight = getter(window, "innerHeight");
     const style = document.head.appendChild(document.createElement("style"));
 
+    // An iPhone gives an app on the Home Screen a window too short by the status bar, upright and
+    // when it starts on its side (https://bugs.webkit.org/show_bug.cgi?id=313800, 336512), and
+    // a strip of the screen stays empty. Only a page taller than that window gets the whole screen.
+    if (window.navigator?.standalone) document.documentElement.style.minHeight = "100lvh";
+
     let turn = 0; // degrees clockwise: 0, 90 or -90
     let w = 0, h = 0; // the window as it is
     // Which way: 90 for the upper end of the phone on the left, -90 on the right. As the player

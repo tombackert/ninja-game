@@ -4,8 +4,8 @@ permissions: { contents: read }
 jobs:
   probe:
     strategy: { fail-fast: false, matrix: { include: [
-      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "OLD NEW" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "CSS" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "OLD NEW", solid: "yes" },
-      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "NEW OLD" } ] } }
+      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 OLD NEW" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 OLD NEW", solid: "yes" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 V4 V5", solid: "yes" },
+      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "V0 NEW" } ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -34,4 +34,4 @@ jobs:
       - name: Pictures
         if: always()
         run: |
-          cd /tmp/probe/shots; for f in *.png; do [ -f "$f" ] || continue; sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" >/dev/null; echo "@@${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
+          cd /tmp/probe/shots; for f in *.png; do [ -f "$f" ] || continue; sips -Z 1400 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null; echo "@@${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
