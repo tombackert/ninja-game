@@ -254,6 +254,7 @@ class Boss:
     CRY = "boss_roar"  # when he wakes, and when a phase begins
     step_sfx = "step_wood"  # the ninja's feet on the hall's boards
     GATE = "gate"  # the picture of his gates
+    BROW = (8, 30)  # the seal on it: px before him, and over the floor
     SUN = ((108, 14, 34), (226, 58, 48), (255, 132, 78))  # the picture of the last blow: sky, sun, its heart
 
     def __init__(self, game, spec: dict):
@@ -799,7 +800,8 @@ class Boss:
     def _ashes(self) -> None:
         """The seal on his brow burns away."""
         side = -1 if self.flip else 1
-        spot = (self.x + side * 8 + _rand.uniform(-3, 3), self.y - 30 + _rand.uniform(-3, 5))
+        ahead, high = self.BROW
+        spot = (self.x + side * ahead + _rand.uniform(-3, 3), self.y - high + _rand.uniform(-3, 5))
         color = _rand.choice(((255, 236, 200), (255, 206, 110), (255, 150, 60), (90, 70, 80)))
         speed = (_rand.uniform(-0.8, 0.8), _rand.uniform(-2.6, -1.2))
         self._scatter([dust.Debris(spot, speed, color, _rand.choice((1, 2, 2)), _rand.randint(24, 44))])

@@ -663,6 +663,16 @@ def deep_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -50 * FACE / side, -(24 if calm else 27) * FACE / side)
 
 
+def rock_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_stone_art import LOOKS, H as ITS_H, W as ITS_W, golem, poses as its
+
+    cv.put(cv.y >= 0, rgb("241848", "4a3486", "7c5cc0"), 0.9 - cv.y / FACE)
+    side = 30  # px of its picture that fill the frame
+    part = Canvas(ITS_W, ITS_H, cv.scale * FACE / side)
+    golem(part, its()["idle"][0], LOOKS["rock_warden_free" if calm else "rock_warden"])
+    paste(cv, part, -49 * FACE / side, -35 * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -703,6 +713,8 @@ def main() -> None:
     save("story/face/boss_free.png", FACE, FACE, lambda cv: boss_face(cv, sealed=False))
     save("story/face/deep_warden.png", FACE, FACE, deep_warden_face)
     save("story/face/deep_warden_free.png", FACE, FACE, lambda cv: deep_warden_face(cv, calm=True))
+    save("story/face/rock_warden.png", FACE, FACE, rock_warden_face)
+    save("story/face/rock_warden_free.png", FACE, FACE, lambda cv: rock_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":

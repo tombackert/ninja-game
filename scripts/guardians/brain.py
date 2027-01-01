@@ -74,7 +74,7 @@ def observe(boss) -> np.ndarray:
     ]
     for last in boss.history:
         out += [float(last == k) for k in range(len(boss.MOVES))]
-    return np.asarray(out + boss.memory.seen(), dtype=np.float32)
+    return np.asarray(out + boss.memory.seen() + boss.sights(s), dtype=np.float32)
 
 
 @lru_cache(maxsize=None)

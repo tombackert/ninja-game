@@ -14,9 +14,10 @@
    {"id": 8, "name": "Sky Labyrinths", "setting": "The largest island course", "gameplay": "Two labyrinths and a long drop to the END island", "targets": [110, 155, 205]},
    {"id": 42, "name": "The Last Shrine", "setting": "An oni guards the way underground (finale)", "gameplay": "At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`)", "targets": [120, 150, 195], "solo": true}
   ]},
-  {"name": "Underground", "world": "Underground", "arc": "The islands' roots: two great cave labyrinths", "levels": [
+  {"name": "Underground", "world": "Underground", "arc": "The islands' roots: two great cave labyrinths and the rock grown around their gate", "levels": [
    {"id": 9, "name": "Root Caves", "setting": "Under the islands, earth and stone hold hollow caves", "gameplay": "A large cave labyrinth with chambers and tunnels", "targets": [80, 125, 170]},
-   {"id": 10, "name": "Deep Labyrinth", "setting": "The heart of the rock", "gameplay": "The largest labyrinth in the game, with many enemies", "targets": [95, 140, 195]}
+   {"id": 10, "name": "Deep Labyrinth", "setting": "The heart of the rock", "gameplay": "The largest labyrinth in the game, with many enemies", "targets": [95, 140, 195]},
+   {"id": 44, "name": "The Heart of Stone", "setting": "The rock itself grew around the gate underground (finale)", "gameplay": "Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
   {"name": "Journey Across the World", "world": "Journey across the world", "arc": "Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons", "levels": [
    {"id": 11, "name": "Sky Ruins", "setting": "The ruins of a city on the islands", "gameplay": "Pillar run, a dash chasm, a chimney up a ruined tower, crumbling crates, a ruin labyrinth with flame traps (first flame jets), a fortress under ceiling spikes (first spikes)", "targets": [55, 85, 120]},

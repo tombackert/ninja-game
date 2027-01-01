@@ -52,7 +52,7 @@ The road starts in the light and leads down, out and back in time: the farther i
 | World | What it means on the road | Who joins here | Its guardian |
 | --- | --- | --- | --- |
 | Sky Islands | Home, and the first trail | The white fox is seen for the first time | **The Gatekeeper**, an oni with an iron club (in the game) |
-| Underground | The first time without wind | Crystal | *Idea:* the rock itself, grown around its gate |
+| Underground | The first time without wind | Crystal | **The Stonebound**, the rock itself, grown around its gate (in the game) |
 | Journey Across the World | The road winds through every land | Homura, Oni | *Idea:* the keeper of the fire in the volcano. The Red Clan's fire was once stolen here |
 | The Sea | The road goes under | Shadow | *Idea:* the tide, with a will of its own |
 | The Desert of Kings | Older than any clan | Shogun | *Idea:* the king of stone gets up from his throne |
