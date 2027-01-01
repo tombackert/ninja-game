@@ -89,6 +89,15 @@ class Timer:
             return f"{sign}{mins}:{sec:02}.{cs:02}"
         return f"{sign}{sec:02}.{cs:02}"
 
+    @staticmethod
+    def format_pace(delta_ms: int) -> str:
+        """The split to a ghost in tenths, '-0.4' or '+1.8': it changes all the
+        time, and hundredths would only flicker."""
+        tenths = round(abs(delta_ms) / 100)
+        sign = "+" if delta_ms > 0 and tenths else "-" if tenths else ""
+        mins, tenths = divmod(tenths, 600)
+        return f"{sign}{mins}:{tenths / 10:04.1f}" if mins else f"{sign}{tenths / 10:.1f}"
+
     def reset(self, level=None):
         if level is not None:
             self.current_level = str(level)

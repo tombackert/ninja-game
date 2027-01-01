@@ -91,6 +91,9 @@ A critical pillar of the architecture is **Determinism**, enabling Ghosts, Repla
 - **Recording:** Captures a stream of **Inputs** (per frame) and **Sparse Snapshots** (every 10 frames / 6Hz).
 - **Playback (Ghost):** Instead of playing back a video of positions, the system **re-simulates** a `GhostPlayer` entity by feeding it the recorded inputs.
 - **Drift Correction:** To prevent divergence (butterfly effect), the Ghost's state is hard-synced to the recorded snapshots at 6Hz intervals. This ensures smooth movement (via local physics) with absolute correctness (via snapshots).
+- **Map:** A replay keeps the `play_hash` of its map. On a map that plays differently since, its ghost no longer runs.
+- **Gold companion (`CompanionGhost`):** The world's companion runs every level with a gold medal (but no boss) in exactly the gold time. It is a real run: `tools/gold_runs.py` searches the ninja's inputs in the physics replica (`tools/worlds/gold_runs.json`), `tools/gen_gold_ghosts.py` turns them into the places and poses the game shows (`data/gold_ghosts.json`), tick by tick. A level or medal time that changes needs both again (the editor's "ready" does it); `tests/test_companion_ghost.py` plays every run.
+- **Split (`Pace`):** The timer card shows how far the player is ahead of the ghost or behind it, measured where he is on its path, not against the finish.
 
 ### 4.5 Entity ID System
 `scripts/entity_id.py`: Centralized, deterministic unique ID generation for all game entities.

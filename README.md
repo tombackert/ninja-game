@@ -76,7 +76,8 @@ Every action can be remapped in **Options → Controls**, for keyboard and mouse
 | Dash | `Space` / Right Click | `○` / `B`, `L1` / `L2` / `R1` *(Xbox: `LB`/`LT`; Switch: `B`, `L`/`ZL`)* |
 | Shoot / Katana | `X` / Left Click | `□` / `△`, `R2` *(Xbox: `X`/`Y`, `RB`/`RT`; Switch: `R`/`ZR`)* |
 | Block / Shuriken *(Duel)* | `Shift` / `C` | `L1` (Block) / `△` or `R2` (Shuriken) |
-| Checkpoint / Restart | `P` / `R` | `Create` / Touchpad *(Xbox: `View`; Switch: `-`)* (Checkpoint) |
+| Start over | `R` | `Create` *(Xbox: `View`; Switch: `-`)* |
+| Checkpoint | `P` | Touchpad *(PS5; choose a button for the others)* |
 | Bubble *(Co-op)* | `B` | `R3` (press the right stick) |
 | Pause / Perf HUD / Net HUD | `Esc` / `F1` / `F2` | `Options` / `+` (Pause) |
 

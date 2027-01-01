@@ -106,6 +106,10 @@ class InputRouter:
         # The key that paused resumes, unless it moves or chooses in the pause menu (as the mouse does)
         pause_keys = [key for key in game_binds.get("pause_toggle", []) if key not in MOUSE.values()]
         pause_rules.extend(bind(pause_keys, "pause_close"))
+        # The key that starts the level over does so here and on the screens after a run, too
+        restart_keys = [key for key in game_binds.get("restart", []) if key not in MOUSE.values()]
+        pause_rules.extend(bind(restart_keys, "pause_restart"))
+        result_rules = menu_rules + bind(restart_keys, "retry")
 
         # JoinGameState types free text; only Enter (confirm) and Escape
         # (back) act as menu actions — Backspace etc. edit the text field.
@@ -129,8 +133,8 @@ class InputRouter:
                 "AccessoriesState": menu_rules,
                 "OptionsState": menu_rules,
                 "ControlsState": menu_rules,
-                "LevelCompleteState": menu_rules,
-                "GameOverState": menu_rules,
+                "LevelCompleteState": result_rules,
+                "GameOverState": result_rules,
                 "MultiplayerGameState": mp_game_rules,
                 "MultiplayerMenuState": menu_rules,
                 "WebMultiplayerInfoState": menu_rules,

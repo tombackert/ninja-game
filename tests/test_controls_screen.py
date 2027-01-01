@@ -348,12 +348,12 @@ def test_a_controller_rebinds_itself(game, family):
 def test_menu_buttons_can_be_bound_without_choosing_anything(game):
     game.plug(PADS["xbox"])
     game.press("l1")
-    game.go_to("checkpoint")
+    game.go_to("restart")
     game.press("south", "east")
     assert game.state.dialog == "clash"  # B dashes: asked, the screen was not left
     game.press("south")
     table = settings.pad_table("xbox")
-    assert (table["checkpoint"], table["dash"][0]) == (["east"], "back")
+    assert (table["restart"], table["dash"][0]) == (["east"], "back")
 
 
 def test_start_cancels_and_cannot_be_bound(game):

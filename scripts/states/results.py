@@ -95,7 +95,9 @@ class ResultScreen(State):
         if not self.accepts_input:
             return
         for act in actions:
-            if act == "menu_up":
+            if act == "retry":
+                self._retry()
+            elif act == "menu_up":
                 self.widget.move_up()
             elif act == "menu_down":
                 self.widget.move_down()
@@ -104,6 +106,16 @@ class ResultScreen(State):
             elif act in ("menu_quit", "menu_back") and "level_complete.menu" in self.options_keys:
                 self.widget.selected_index = self.options_keys.index("level_complete.menu")
                 self.enter = True
+
+    AGAIN: tuple[str, ...] = ()  # the options that start the level over
+
+    def _retry(self) -> None:
+        """R: one more try at once, without waiting for the screen or its fade."""
+        again = next((key for key in self.options_keys if key in self.AGAIN), None)
+        if again is not None and self.manager:
+            from scripts.states.game import fresh_game_state
+
+            self.manager.set(fresh_game_state(self.level, again=True))
 
     # Sound ------------------------------------------------------------
     @staticmethod
@@ -438,6 +450,7 @@ class GameOverState(ResultScreen):
     LETTER_GAP = 3  # frames between letters
     LETTER_FALL = 18
     PANEL_TOP = -96  # (room for the subtitle)
+    AGAIN = ("game_over.retry", "game_over.start_over")
     CLOSE = 0.8  # this far to the flag is "so close"
     HALFWAY = 0.5
     CHEERS = ("game_over.subtitle", "game_over.cheer_1", "game_over.cheer_2", "game_over.cheer_3")
@@ -506,7 +519,7 @@ class GameOverState(ResultScreen):
         if choice == "game_over.continue" and self.run is not None:
             self.run.continue_run()
             manager.set(self.run)
-        elif choice in ("game_over.retry", "game_over.start_over"):
+        elif choice in self.AGAIN:
             manager.set(fresh_game_state(self.level))
         else:
             manager.set(MenuState())
