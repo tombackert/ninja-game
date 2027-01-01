@@ -6,6 +6,7 @@ window opens into a land and not onto a picture. What the camera shows during th
 fight is their middle (x = 320).
 
     shadow_hall   the deep sea: a sun of light, a drowned city, a whale, gates, kelp
+    stone_hall    the heart of the mountain: a cave as wide as a land, a crystal in its light
 
 Usage:
     python tools/gen_hall_views.py [--preview PATH]
@@ -26,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools import art_air as air  # noqa: E402
 from tools.art_canvas import HIGH, LOW, rgb  # noqa: E402
-from tools.gen_backdrops import W, Scene, fan, kelp, noise, whale  # noqa: E402
+from tools.gen_backdrops import W, Scene, crystals, fan, kelp, mushroom, noise, spike, whale  # noqa: E402
 
 HIGH_PX = 112  # height of a strip
 MID = W / 2
@@ -152,6 +153,90 @@ def shadow_kelp(s: Scene) -> None:
         kelp(s, x, 113, high, leaf, i, 0.8)
 
 
+# --- the heart of the mountain ------------------------------------------------------------
+def stone_sky(s: Scene) -> None:
+    """A cave as wide as a land, and the light at its heart."""
+    air.gradient(s, ((0, (62, 40, 112)), (56, (96, 66, 164)), (112, (70, 46, 124))), 3)
+    for color, size in (((112, 80, 186), 60), ((140, 104, 212), 50), ((178, 142, 236), 40), ((214, 186, 252), 31)):
+        s.put(np.hypot(s.x - MID, s.y - 54) < size, [color])
+    for k in range(13):  # its rays
+        a = k / 13 * math.tau + 0.2
+        u = (s.x - MID) * math.cos(a) + (s.y - 54) * math.sin(a)
+        v = -(s.x - MID) * math.sin(a) + (s.y - 54) * math.cos(a)
+        air.blend(s, (u > 24) & (np.abs(v) < u * 0.045), (232, 214, 255), 0.22 * np.clip(1 - u / 150, 0, 1))
+    tones = rgb("3c2874", "4e3890", "664cac")
+    for i, (x, long, half) in enumerate(((40, 64, 11), (120, 48, 9), (182, 74, 12), (250, 44, 8), (392, 50, 9),
+                                         (452, 78, 12), (530, 52, 9), (600, 70, 11))):  # fmt: skip
+        spike(s, x, 0, long, half, tones, i, 1.2)
+        spike(s, x + 34, 116, -long * 0.7, half, tones, i + 5, 1.2)
+
+
+def stone_heart(s: Scene) -> None:
+    """The crystal the mountain is named for."""
+    for turn, high, half, tone in ((-62, 24, 4.4, 0.0), (58, 26, 4.6, 0.0), (-38, 37, 5.6, 0.0), (35, 34, 5.4, 0.0),
+                                   (-14, 47, 6.6, 0.0), (15, 43, 6.2, 0.0), (0, 54, 7.4, 0.06)):  # fmt: skip
+        a = math.radians(turn)
+        ux, uy = math.sin(a), -math.cos(a)
+        px, py = s.x - MID - turn * 0.07, s.y - 88
+        along, across = px * ux + py * uy, -px * uy + py * ux
+        w = half * np.where(along < high * 0.7, 1.0, np.clip((high - along) / (high * 0.3), 0, 1))
+        m = (along > -6) & (along < high) & (np.abs(across) < w)
+        face = np.where(across > w * 0.25, 0.95, np.where(across > -w * 0.4, 0.55, 0.15))
+        s.put(m, rgb("7c48d8", "a874f8", "d4acff", "fbf0ff"), face * 0.9 + tone)
+
+
+def stone_far(s: Scene) -> None:
+    tones = rgb("32215e", "412c78", "553c94", "8462c4")
+    top = 95 - 8 * noise(s.x, 58, 21) - 3 * noise(s.x, 14, 22)
+    for i, (x, high, half) in enumerate(((286, 40, 7), (272, 24, 6), (364, 50, 8), (352, 26, 5), (30, 54, 9),
+                                         (96, 36, 7), (160, 60, 10), (214, 32, 7), (430, 44, 8), (486, 62, 10),
+                                         (548, 38, 7), (612, 30, 6))):  # fmt: skip
+        spike(s, x, 100, -high, half, tones, i + 2, 1.2)
+    for x, size, floors in ((330, 9, 2), (510, 11, 3), (130, 12, 3)):  # an old pagoda of stone
+        pagoda(s, x, 96, size, floors, tones)
+    s.put(s.y >= top, [tones[1]])
+    s.put((s.y >= top) & (s.y < top + 1.2), [tones[3]])
+    air.haze(s, 70, 108, (104, 74, 172), 0.5, s.on)
+
+
+def stone_bats(s: Scene) -> None:
+    rng = np.random.default_rng(8)
+    for cx, cy, count in ((60, 34, 5), (230, 62, 4), (410, 26, 6), (560, 52, 4)):
+        for k in range(count):
+            x, y, w = cx + rng.uniform(-20, 20), cy + rng.uniform(-12, 12), rng.uniform(2.2, 3.4)
+            d, up = np.abs(s.dx(x)) / w, s.y - y
+            wing = -0.9 * np.sin(np.clip(d, 0, 1) * math.pi) * (1.3 if k % 2 else -0.9)
+            s.put((d < 1) & (np.abs(up - wing) < 0.75 - 0.35 * d), rgb("2a1a52"))
+
+
+def stone_near(s: Scene) -> None:
+    dark = rgb("1c1238", "281a4c", "382662", "6a4aa0")
+    top = 105 - 8 * noise(s.x, 49, 31) - 3 * noise(s.x, 12, 32)
+    for i, (x, high, half) in enumerate(((268, 30, 8), (394, 52, 11), (36, 44, 10), (212, 50, 11), (470, 34, 9),
+                                         (590, 48, 10))):  # fmt: skip
+        spike(s, x, 110, -high, half, dark, i + 9, 1.15)
+    stem, cap = rgb("3c5878", "5c84a0"), rgb("1c6c84", "30a8ac", "8cf0d8")
+    for x, size in ((292, 27), (304, 16), (281, 13), (358, 20), (370, 12), (120, 26), (134, 15), (438, 22), (530, 28),
+                    (544, 16), (74, 14)):  # fmt: skip
+        mushroom(s, x, 107, size, stem, cap)
+    for x, size in ((340, 15), (176, 20), (498, 17), (620, 18)):
+        crystals(s, x, 106, size, rgb("5a34ac", "8a5ce0", "d0a8ff"))
+    s.put(s.y >= top, [dark[1]])
+    s.put((s.y >= top) & (s.y < top + 1.2), [dark[3]])
+
+
+def stone_vines(s: Scene) -> None:
+    """Roots and glowing threads from the roof."""
+    dark, glow = rgb("1a1034", "2e1e54"), rgb("58d0c8", "b8fff0")
+    for i, (x, long) in enumerate(((270, 52), (279, 30), (301, 22), (346, 26), (363, 60), (372, 36), (24, 50), (60, 34),
+                                   (110, 64), (150, 28), (200, 56), (232, 38), (420, 52), (460, 30), (512, 62),
+                                   (566, 40), (610, 54))):  # fmt: skip
+        s.line([(x + 1.6 * math.sin(t * 5 + i), long * t) for t in np.linspace(0, 1, 9)], 0.8, 0.4, dark, 0.9 * (i % 2))
+        for k in range(3):
+            y = long * (0.42 + 0.28 * k)
+            s.put(np.hypot(s.x - x - 1.6 * math.sin(y / long * 5 + i), s.y - y) < (1.5 if k == 2 else 1.0), glow, k / 3)
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -161,11 +246,22 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "near": shadow_near,
         "kelp": shadow_kelp,
     },
+    "stone_hall": {
+        "sky": stone_sky,
+        "heart": stone_heart,
+        "far": stone_far,
+        "bats": stone_bats,
+        "near": stone_near,
+        "vines": stone_vines,
+    },
 }
 
 
 # Views that change their light in the fight: a second picture of every strip, `view_<name>_red`
-RED = {"shadow_hall": rgb("14040f", "3a0c24", "7a1a30", "b42e36", "ee6844", "ffb47c", "ffdca8")}
+RED = {
+    "shadow_hall": rgb("14040f", "3a0c24", "7a1a30", "b42e36", "ee6844", "ffb47c", "ffdca8"),
+    "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
+}
 
 
 def main() -> None:

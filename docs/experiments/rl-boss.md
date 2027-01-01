@@ -1,6 +1,6 @@
 # Guardians Led by a Net
 
-**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43)
+**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43), then the Stonebound (level 44)
 
 ## What the trial showed
 Could the next guardian be trained instead of scripted? The Gatekeeper's hall, pictures and hits stayed; only who decides changed. Fights that scripted ninjas with human flaws won on three lives (1000 a cell):
@@ -32,6 +32,22 @@ Fights won by the scripted ninjas (`tools/rl/boss/measure.py`, 200 players a lin
 
 - The net earns its place: with attacks drawn at random under the same rules the average ninja won 42 % and the good one 92 %, against 32 % and 89 % with the net (the last drop's wave was slowed after that, for both).
 - A net that trained six minutes as the ninja beats an earlier version of him in 98 % of its fights, in 35 seconds and through every one of his openings. So he can be learned, and there was no cheap trick to find.
+
+## The Stonebound
+Same rules, new kind of fight: its crystals are walls, so the net also sees how many stand, whether one is between the two, and where the nearest is (`Guardian.sights`).
+
+![Its attacks](../media/guardians/stonebound-attacks.webp)
+
+| Boss | Beginner | Average | Good | Only dashes at him | Length (average) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Gatekeeper | 0 % | 44 % | 98 % | 0 % | 39 s |
+| **Stonebound** | 3 % | 40 % | 92 % | 1 % | 56 s |
+| Red Shadow | 2 % | 40 % | 89 % | 1 % | 61 s |
+
+With attacks drawn at random under the same rules the average ninja won 47 % and the good one 94 %, and who only dashes at it 63 %: there the net earns its place.
+
+- **The hole the scripted ninjas never found:** a net that trained seven minutes as the ninja won every fight in 14 seconds. Each time it struck as the Stonebound called its crystals, none came, and without crystals it could only call again. It now curls up for that attack, and curled up it is armored. Trained anew, the ninja still wins every fight, but now it takes 23 seconds and uses six different openings.
+- Nine hits were too many: an average ninja won 16 % and the fight dragged on. Six hits, two to a phase, keep every attack and lose only repetition.
 
 ## Try it
 ```bash

@@ -21,7 +21,7 @@ def test_tracker_scans_and_unlocks(tmp_path, monkeypatch):
     # Monkeypatch list_levels to scan our temp directory directly
     from scripts import level_cache as lc
 
-    lc.MAPS_DIR = str(maps_dir)
+    monkeypatch.setattr(lc, "MAPS_DIR", str(maps_dir))
     lc.invalidate_level_cache()
 
     tracker = ProgressTracker()

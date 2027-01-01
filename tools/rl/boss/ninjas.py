@@ -19,6 +19,7 @@ import numpy as np
 from scripts.boss import FLAME_W, HARMLESS, W
 from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
+from scripts.guardians.stone import DROP_WARN
 
 EVERY = 4  # frames between two decisions of the trained ninja
 LAG = 3  # decisions it sees late: 12 frames, 200 ms
@@ -149,6 +150,7 @@ class ShadowNinja:
     his shadow, dashes through his rush, and strikes when he stands open."""
 
     OPEN = {"sheathe": 1.0, "stumble": 1.0, "stuck": 0.85, "breath": 0.6, "rest": 0.35, "draw": 0.25, "mirror": 0.5}
+    DANGERS: tuple = ("low", "high", "stars", "drop", "rush", "wave")
 
     def __init__(self, skill: Skill, seed: int):
         self.skill, self.rng = skill, random.Random(seed)
@@ -156,7 +158,7 @@ class ShadowNinja:
         self.entries, self.last = 0, ("", 0)
         self.rolls: dict = {}
         level = 2.0 if skill.name == "someone" else 1.4
-        self.weak = {k: level ** self.rng.uniform(-1, 1) for k in ("low", "high", "stars", "drop", "rush", "wave")}
+        self.weak = {k: level ** self.rng.uniform(-1, 1) for k in self.DANGERS}
 
     def _roll(self, key, kind: str) -> tuple[bool, float, float]:
         """Once per danger: is it missed, how far off is the timing, how brave is the ninja?"""
@@ -276,6 +278,104 @@ class ShadowNinja:
         game.movement = [go < 0, go > 0]
 
 
+class StoneNinja(ShadowNinja):
+    """Knows the Stonebound: leaves cracked floor, jumps waves, stands between the marks,
+    dashes through the ball, and strikes while it is stuck."""
+
+    OPEN = {"dazed": 1.0, "spent": 1.0, "recover": 0.8, "call": 0.5, "burst": 0.35, "quake": 0.25,
+            "rest": 0.35, "curl": 0.2, "crouch": 0.2}  # fmt: skip
+    DANGERS = ("grow", "roll", "wave", "rain", "leap")
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        # An icicle needs about 42 frames from the roof to the floor
+        marks = [((b.step, i.x), i.x, DROP_WARN + 42 - i.age) for i in b.icicles if i.age >= 0]
+        crystals = [((b.tick - c.age, c.column), c.x, c.warn - c.age, c.cracked, c.solid) for c in b.crystals]
+        return (
+            b.state, self.entries, b.x, b.y, b.flip, b.t, b.blinking, b.jump[1:3], crystals, marks,
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        state, entry, bx, by, flip, since, blinking, (to, flight), crystals, marks, waves = self.seen[0]
+        late = len(self.seen) - 1
+        x, ground, ready = p.rect().centerx, p.collisions["down"], not p.dashing
+        left, right = b.arena.left, b.arena.right
+        phase = b.PHASES[b.phase - 1]
+        go = 0
+        jump = False
+
+        def dash(way: int) -> None:
+            p.flip = way < 0
+            p.dash()
+
+        gap = bx - x
+        toward = 1 if gap > 0 else -1
+        inward = 1 if x < b.arena.centerx else -1
+        walls = [c[1] for c in crystals if c[4] and not (state == "roll" and c[3])]  # (the cracked ones do not hold)
+        clear = not any(min(x, bx) < w < max(x, bx) for w in walls)
+        if state in self.OPEN and abs(by - b.floor) < 24 and not blinking:
+            _, slip, brave = self._roll((entry, "open"), "")
+            if brave < self.OPEN[state] * (0.35 + 0.65 * self.skill.nerve):
+                if abs(gap) > 62 + slip or not clear:
+                    go = toward
+                elif ready:
+                    dash(toward)
+            elif abs(gap) < 46 and state not in b.HARMLESS:
+                go = -toward
+        elif state == "roll":
+            miss, slip, _ = self._roll((b.step, "roll"), "roll")
+            way = -1 if flip else 1
+            near = (x - (bx + way * phase.roll * late)) * way
+            if not miss and clear and -8 < near < 52 + slip:
+                if ready:
+                    dash(-way)
+                elif ground:
+                    jump = True
+        elif state == "leap":
+            miss, slip, _ = self._roll((entry, "leap"), "leap")
+            if not miss and abs(to - x) < 46 + slip:
+                go = -1 if x < to else 1
+                if (go < 0 and x < left + 30) or (go > 0 and x > right - 30):
+                    go = -go
+                if flight - since - late < 14 and abs(to - x) < 24 and ready:
+                    dash(go)
+        elif abs(x - b.arena.centerx) > 70 and state != "call":
+            go = inward
+        for key, cx, frames, _, _ in crystals:
+            miss, slip, _ = self._roll(key, "grow")
+            if not miss and -8 < frames - late and abs(cx - x) < 15 + slip / 4:
+                go = -1 if x < cx else 1
+                if (go < 0 and x < left + 20) or (go > 0 and x > right - 20):
+                    go = -go
+                if frames - late < 12 and ready:
+                    dash(go)
+        coming = [m[1] for m in marks if m[2] - late < 62 and not self._roll(m[0], "rain")[0]]
+        if coming and any(abs(m - x) < 11 for m in coming):
+            free = [s for s in range(left + 8, right - 8, 4) if all(abs(s - m) > 13 for m in coming)]
+            spot = min(free, key=lambda s: abs(s - x), default=x)
+            go = 0 if abs(spot - x) < 2 else (1 if spot > x else -1)
+        elif coming and go and any(0 < (m - x) * go < 24 for m in coming):
+            go = 0  # waits for it to fall
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "wave")
+            now = wx + direction * speed * late
+            near = (x - now) * direction + slip
+            hidden = any(min(x, now) < w < max(x, now) for w in walls)
+            jump = jump or (not miss and not hidden and 0 < near < 30)
+        if go and any(0 < (w - x) * go < 22 for w in walls):
+            jump = True  # over the crystal
+        if jump and ground:
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -296,6 +396,8 @@ class Masher:
             return
         if abs(gap) > self.REACH:
             game.movement = [toward < 0, toward > 0]
+            if p.collisions["left"] or p.collisions["right"]:
+                p.jump()
         elif not p.dashing:
             p.flip = toward < 0
             p.dash()
@@ -338,8 +440,40 @@ def side(game) -> int:
     return 1 if game.boss.x >= game.player.rect().centerx else -1
 
 
+STONE = ("rest", "grow", "curl", "roll", "dazed", "quake", "recover", "call", "crouch", "leap", "burst", "spent", "hop",
+         "hurt", "roar")  # fmt: skip
+
+
+def sees_stone(game) -> np.ndarray:
+    """A fight against the Stonebound as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 120) / 60, (-1 if b.flip else 1) * s, float(b.blinking),
+        (b.jump[1] - r.centerx) / 80 * s if b.state == "leap" else 0.0,
+        *(float(b.state == name) for name in STONE),
+    ]  # fmt: skip
+
+    def nearest(things: list, count: int, numbers: Any, size: int) -> None:
+        for thing in sorted(things, key=lambda t: abs(t.x - r.centerx))[:count]:
+            out.extend([1.0, (thing.x - r.centerx) / 80 * s, *numbers(thing)])
+        out.extend([0.0] * (size + 2) * max(0, count - len(things)))
+
+    nearest(b.crystals, 4, lambda c: [(c.warn - c.age) / 60 if not c.up else 0.0, float(c.solid)], 2)
+    nearest([i for i in b.icicles if i.age >= 0], 3, lambda i: [(b.floor - i.y) / 160, float(i.age > DROP_WARN)], 2)
+    nearest(b.waves, 2, lambda w: [w.direction * s], 1)
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
-    """A fight against the Red Shadow as numbers, for a net at the ninja's controls."""
+    """A fight as numbers, for a net at the ninja's controls."""
+    return (sees_stone if game.boss.kind == "rock_warden" else sees_shadow)(game)
+
+
+def sees_shadow(game) -> np.ndarray:
+    """A fight against the Red Shadow as numbers."""
     b, p, s = game.boss, game.player, side(game)
     r, half = p.rect(), b.arena.w / 2
     out = [
@@ -370,7 +504,7 @@ def sees(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
-SCRIPTED = {"gatekeeper": HumanNinja, "deep_warden": ShadowNinja}
+SCRIPTED = {"gatekeeper": HumanNinja, "deep_warden": ShadowNinja, "rock_warden": StoneNinja}
 
 
 def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekeeper"):
@@ -383,4 +517,5 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "TrainedNinja", "make", "sees", "side"]
+__all__ = ["HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TrainedNinja", "make",
+           "sees", "side"]  # fmt: skip

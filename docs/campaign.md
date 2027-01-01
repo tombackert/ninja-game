@@ -31,7 +31,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
 | 1 | 0, 41, 1-8, 42 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses; ends with the oni who guards the way underground |
-| 2 | 9-10 | Underground | The islands' roots: two great cave labyrinths |
+| 2 | 9-10, 44 | Underground | The islands' roots: two great cave labyrinths and the rock grown around their gate |
 | 3 | 11-20 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons |
 | 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
 | 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
@@ -62,12 +62,13 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 8 | Sky Labyrinths | The largest island course | Two labyrinths and a long drop to the END island |
 | 42 | The Last Shrine | An oni guards the way underground (finale) | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 2: Underground (9-10)
+### Chapter 2: Underground (9-10, 44)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
 | 9 | Root Caves | Under the islands, earth and stone hold hollow caves | A large cave labyrinth with chambers and tunnels |
 | 10 | Deep Labyrinth | The heart of the rock | The largest labyrinth in the game, with many enemies |
+| 44 | The Heart of Stone | The rock itself grew around the gate underground (finale) | Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 3: Journey Across the World (11-20)
 

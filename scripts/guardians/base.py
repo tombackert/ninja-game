@@ -60,6 +60,10 @@ class Guardian(Boss):
         long_gone = mask & (self.since >= LONGEST)
         return long_gone if long_gone.any() else mask
 
+    def sights(self, side: int) -> list:
+        """What else the net sees of his own fight, as numbers; `side`: where the ninja is."""
+        return []
+
     def _rest(self, player, phase) -> None:
         self._face(player)
         if self.t < phase.rest:
