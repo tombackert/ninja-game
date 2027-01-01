@@ -673,6 +673,16 @@ def rock_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -49 * FACE / side, -35 * FACE / side)
 
 
+def fire_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_ember_art import LOOKS, H as HIS_H, W as HIS_W, poses as his, smith
+
+    cv.put(cv.y >= 0, rgb("3a1428", "7a2c30", "c8583a"), 0.9 - cv.y / FACE)
+    side = 30  # px of his picture that fill the frame
+    part = Canvas(HIS_W, HIS_H, cv.scale * FACE / side)
+    smith(part, his()["bow" if calm else "empty"][0], LOOKS["fire_warden_free" if calm else "fire_warden"])
+    paste(cv, part, -(64 if calm else 62) * FACE / side, -(64 if calm else 55) * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -715,6 +725,9 @@ def main() -> None:
     save("story/face/deep_warden_free.png", FACE, FACE, lambda cv: deep_warden_face(cv, calm=True))
     save("story/face/rock_warden.png", FACE, FACE, rock_warden_face)
     save("story/face/rock_warden_free.png", FACE, FACE, lambda cv: rock_warden_face(cv, calm=True))
+
+    save("story/face/fire_warden.png", FACE, FACE, fire_warden_face)
+    save("story/face/fire_warden_free.png", FACE, FACE, lambda cv: fire_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":

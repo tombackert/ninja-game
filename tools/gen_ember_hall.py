@@ -217,7 +217,7 @@ def front(cv: Canvas) -> None:
     cv.put(cv.box(mid - 17.5, 76.5, 35, 25), WALL, 0.2, 0.4)
     from tools.gen_hall_art import write
 
-    write(cv, "gate", mid - 10.5, 78.6, 21, EMBER[3], 0.66)
+    write(cv, "fire", mid - 10.5, 78.6, 21, EMBER[3], 0.66)
     for cx, cy in ((mid - 20, 74), (mid + 20, 74), (mid - 20, 104), (mid + 20, 104)):
         cv.ball(cx, cy, 2, 2, BRASS, 0.4)
     # Ridge: a hammer on each end, a flame in the middle
