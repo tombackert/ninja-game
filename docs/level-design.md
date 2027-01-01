@@ -129,12 +129,20 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 - Water is held by rock on both sides and below. Spikes and springs are fixed to rock. What moves has a free track.
 - A saw or a flame in a narrow place leaves time to stand somewhere and watch it once.
 
-## Three Examples
+## Examples
 
 They are drafts and not part of the packed game. Open them with `ninja-editor <name>`.
 
 | | |
 | --- | --- |
-| ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. The way goes over a hand that rises from the water, up to the ear, past an eye that follows you, through a crack in the forehead, over a horn into a long fall, and back through the other eye and the nose. |
-| ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
-| ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
+| ![An anchor hanging on three links of a chain in the sky](media/level-design/anchor.jpg) | **`anchor`**, the Sky Islands. The flag is behind the wall you start at. You jump off the edge, fall the whole length of a chain, walk once through the anchor and climb back up link by link. |
+| ![A tree that grows down from the roof of a cave](media/level-design/tree.jpg) | **`tree`**, the Underground. A hollow tree grows downwards. The flag lies in a nest right under its trunk, and the way leads around the whole crown before you may fall through it. |
+| ![A tortoise with a temple on its back at dusk](media/level-design/tortoise.jpg) | **`tortoise`**, the journey across the world. In at the tail, hall by hall under the shell, out at the mouth, back over the head and up the temple. |
+| ![A breaking wave of stone over a lagoon](media/level-design/wave.jpg) | **`wave`**, the sea. The flag is on an island in the curl of a wave that stands still. The way goes under the wave, up inside it and down its claws. |
+| ![A pair of scales with a heart and a feather in the desert](media/level-design/scales.jpg) | **`scales`**, the desert of kings. A heart of stone weighs more than a feather. You climb the heart, run up the beam, fall through the hollow column and come back over the lighter side. |
+| ![A moon broken in two halves over Mars](media/level-design/moon.jpg) | **`moon`**, Mars. The flag is on the core between the halves, under a hood of rock that is open only from below. Up through one half, down through the other. |
+| ![A jellyfish as large as a cathedral](media/level-design/jelly.jpg) | **`jelly`**, the deep sea. The flag is a few strokes above you behind a closed floor. You swim around the whole animal from breath to breath and in through its crown. |
+| ![A stone butterfly in the jungle](media/level-design/butterfly.jpg) | **`butterfly`**, the jungle. Four wings full of chambers, one after the other, and the flag on the head between the feelers. |
+| ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. Over a hand that rises from the water to the ear, past an eye that follows you, through the brow, over a horn into a long fall, and up through the long ear ring that stands in the pool. |
+| ![Three wheels of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross the first, ride the second up, pass the third and come down inside the case of the clock. |
+| ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
