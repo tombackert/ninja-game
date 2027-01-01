@@ -53,16 +53,23 @@ final class Tests: XCTestCase {
         return true
     }
     func launch(_ v: String) -> Bool {
-        let icon = board.icons[v].firstMatch
-        for _ in 0..<4 where !(icon.exists && icon.isHittable) { board.swipeLeft(); sleep(1) }
-        guard icon.exists, icon.isHittable else { dump(board, v + "_icon"); return false }
-        icon.tap(); return true
+        for n in 0..<4 {
+            let all = board.icons.matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", v, v)).allElementsBoundByIndex
+            note("icon \(v) page \(n): " + all.map { "\($0.label) \($0.frame) \($0.isHittable)" }.joined(separator: "; "))
+            if let icon = all.last(where: { $0.frame.minX >= 0 && $0.frame.maxX <= board.frame.maxX && $0.frame.width > 0 }) {
+                icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); return true
+            }
+            if n == 0 { dump(board, v + "_icons") }
+            board.swipeLeft(); sleep(2)
+        }
+        dump(board, v + "_icon"); return false
     }
     func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(3) }
 
     func testAll() {
         continueAfterFailure = true
         let names = (try! String(contentsOfFile: "/tmp/probe/names.txt", encoding: .utf8)).split(whereSeparator: \.isWhitespace).map(String.init)
+        XCUIDevice.shared.system.open(URL(string: "http://127.0.0.1:8123/V0/")!); sleep(20); shot("warm")
         for v in names {
             note("install " + v)
             guard install(v) else { XCUIDevice.shared.press(.home); continue }

@@ -27,7 +27,7 @@ jobs:
           xcodebuild test-without-building -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd 2>&1 | tail -25
       - name: Numbers
         if: always()
-        run: cat /tmp/probe/log.txt; xcrun simctl listapps $ID | grep -i "bundleidentifier.*web" || true; for f in /tmp/probe/shots/*.txt; do [ -f "$f" ] && echo "## $f" && grep -i "button\|cell" "$f" | head -60; done; true
+        run: cat /tmp/probe/log.txt; xcrun simctl listapps $ID | grep -i "bundleidentifier.*web" || true; for f in /tmp/probe/shots/*.txt; do [ -f "$f" ] && echo "## $f" && grep -i "button\|cell\|icon" "$f" | head -60; done; true
       - name: Pictures
         if: always()
         run: |
