@@ -213,7 +213,7 @@ def test_a_playtest_shows_the_same_picture_on_a_mac(level, monkeypatch):
     def picture(kind):
         with monkeypatch.context() as m:
             m.setattr(pygame, "Surface", kind)
-            m.setattr(renderer, "_FRAMES", {})
+            m.setattr(renderer, "_FRAMES", renderer.SizeCache())
             test.state._renderer = renderer.Renderer(show_perf=False)
             surf = plain((640, 360))
             surf.fill((255, 0, 255))
