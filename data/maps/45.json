@@ -1,6 +1,6 @@
 {
  "format": 3,
- "meta": {"background": "background-dusk.png", "clouds": false},
+ "meta": {"background": "background-mars.png", "clouds": false},
  "about": [
   "At the rim of Olympus Mons, over the caldera, worn crags step up to the smithy where the fire of the Red Clan was once stolen. Past the item block and the clan banner the gate falls shut behind the ninja. Inside waits the Ember Keeper (scripts/guardians/ember.py): his hammer heats the floor under the ninja, and two plates on chains are the only cool place."
  ],
@@ -11,13 +11,17 @@
    ".........................mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
    "....................mm...mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
    "...............mm...mm...mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
-   "..mmmmmmmmmmm..mm...mm...mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
-   "..mmmmmmmmmmm..mm...mm....mmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmm",
-   "..mmmmmmmmmmm..mm...mm.....mmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmm",
-   "...mmmmmmmmmm..mm...mm......mmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmm",
-   "....mmmmmmmmm..................mmmmmmmmmmsssssssssssssssssssssssssssssss",
-   ".....mmmmmmm......................mmmmmmmsssssssssssssssssssssssssss",
-   ".......mmmm..........................mmmmsssssssssssssssssssssss"
+   "mmmmmmmmmmmmm..mm...mm...mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmm..mm...mm...mmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmm..mm...mm..mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmm..mmm..mm..mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmm.mmm.mmm..mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmm.mmm.mmm..mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmmmmmm.mmm..mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmmmmmm.mmmm.mmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm",
+   "mmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmsssssssssssssssssssssssssssssssmmmmmmm"
   ]
  },
  "objects": [
@@ -49,7 +53,7 @@
   {"box": [36, 31, 43, 40], "text": "hint.fire_warden"}
  ],
  "parts": [
-  {"at": [2, 40, 22, 49], "name": "The caldera crags under dusk"},
+  {"at": [2, 40, 22, 49], "name": "The crags on the crater's rim"},
   {"at": [25, 31, 79, 49], "name": "The forge shrine of the Ember Keeper"}
  ],
  "notes": [
