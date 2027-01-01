@@ -4,7 +4,7 @@ What makes a level of this game good, and how to build one without a window. It 
 
 ## What Makes One Good
 
-The author drew levels 1 to 10 by hand. Most of the later ones were written by programs, and they are worse: they are long strips on which one test follows the other. The difference can be measured (`craft measure`, medians, taken on 27 December 2026):
+The author drew levels 1 to 10 by hand. Most of the later ones were written by programs, and many of them are weaker: long strips on which one test follows the other, and often the same one again. The strip is not the fault, the repetition is. The difference can be measured (`craft measure`, medians, taken on 27 December 2026):
 
 | | Drawn by hand | Written by programs |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ The author drew levels 1 to 10 by hand. Most of the later ones were written by p
 
 Behind the numbers are a few habits:
 
-1. **One thing to remember.** The whole level is one shape that can be said in a word: a wheel, a face, a shell. The shape is the way, not a decoration around it.
+1. **One thing to remember.** Something that no other level has, and that you could tell a friend about in one sentence. It can be a shape: a wheel, a face, a shell, where the shape is the way and not a decoration around it. It can just as well be a mood, such as the light in a cave, a move, such as a ride from eddy to eddy, or one great moment. Not every level needs a silhouette. Caves and labyrinths have none and are among the best, and a strip can be great when something new keeps happening on it.
 2. **You see places before you get there.** The way folds back over itself, so the flag, a coin or the next climb is in the picture long before you know how to reach it. In a strip there is nothing to look forward to.
 3. **No two places alike.** Every stretch asks for another verb: hop, ride, squeeze, climb, fall, swim. A test that comes back comes back changed.
 4. **Large and small.** A narrow crack, then the open sky. A long calm ride, then one leap. The scale changes as often as the verb.
@@ -29,7 +29,7 @@ Behind the numbers are a few habits:
 ## How to Go About It
 
 1. **Say the idea in one sentence** before you place a tile. "The flag lies in the mouth of a stone face, right above your head, and the way there leads once around the whole head." If the sentence could describe another level, look for a better one.
-2. **Draw the silhouette** with formulas, not with rows of rectangles: `Level.fill(box, inside)` takes any function of x and y. A circle, a spiral or two mirrored eyes are one line each. Then look at it with `craft see --plain`. If the picture does not make you want to go there, start again. This is the cheapest moment to do so.
+2. **Draw the large forms**, a silhouette if the level has one, with formulas, not with rows of rectangles: `Level.fill(box, inside)` takes any function of x and y. A circle, a spiral or two mirrored eyes are one line each. Then look at it with `craft see --plain`. If the picture does not make you want to go there, start again. This is the cheapest moment to do so.
 3. **Lay the way through it** as a list of stops (`Level.wp`), each with another verb. Aim for 25 to 40 stops and the [target time](#how-long).
 4. **Try it** (`craft try`). It checks the rules, plans the way, plays it in the real game and measures it. Where the planner gets stuck, look at `stuck.png`: mostly a wall is in the way, a ledge is a tile too high or a climb needs a hold.
 5. **Look for the way past it** (`craft review`, then `craft doubt`). `try` proves that the planned way works. It does not prove that anybody would take it. See [The Way a Player Takes](#the-way-a-player-takes).
@@ -38,6 +38,8 @@ Behind the numbers are a few habits:
 8. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
 9. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to some minutes each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
 10. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+
+**When is a level boring?** When its second half brings nothing that the first did not have, or when another level does the same thing better. Watch the film of the run and ask of every picture what is new in it. The numbers of `craft measure` only say where to look: a level can miss half of them and be great. Whether it is boring is decided by playing it, and in the end by the author.
 
 ## How Long
 
