@@ -1,0 +1,34 @@
+name: iPhone window probe
+on: { push: { branches: [test/iphone-window] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { include: [ { os: xcode-27, xcode: "27.2", runtime: "27.2" }, { os: macos-26, xcode: "26.5", runtime: "26.5" } ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo xcode-select -s /Applications/Xcode_${{ matrix.xcode }}.app
+          which xcodegen || brew install -q xcodegen
+          xcodegen -q
+          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['platform']=='iOS' and r['version'].startswith('${{ matrix.runtime }}')][0])")
+          ID=$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$RT"); echo "ID=$ID" >> $GITHUB_ENV
+          xcrun simctl boot $ID
+          xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd -quiet 2>&1 | tail -30
+          xcrun simctl bootstatus $ID | tail -1
+      - name: Probe
+        timeout-minutes: 25
+        run: |
+          mkdir -p /tmp/probe/shots; touch /tmp/probe/log.txt; cp names.txt /tmp/probe/names.txt
+          python3 web/make.py /tmp/probe/site
+          python3 web/serve.py /tmp/probe/site /tmp/probe/log.txt &
+          xcodebuild test-without-building -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd 2>&1 | tail -25
+      - name: Numbers
+        if: always()
+        run: cat /tmp/probe/log.txt; xcrun simctl listapps $ID | grep -i "bundleidentifier.*web" || true; for f in /tmp/probe/shots/*.txt; do [ -f "$f" ] && echo "## $f" && grep -i "button\|cell" "$f" | head -60; done; true
+      - name: Pictures
+        if: always()
+        run: |
+          cd /tmp/probe/shots; for f in *.png; do [ -f "$f" ] || continue; sips -Z 850 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" >/dev/null; echo "@@${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done

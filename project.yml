@@ -1,0 +1,8 @@
+name: Probe
+options: { bundleIdPrefix: dev.probe, deploymentTarget: { iOS: "18.0" } }
+settings: { CODE_SIGNING_ALLOWED: "NO", SWIFT_VERSION: "5.0" }
+targets:
+  App: { type: application, platform: iOS, sources: [App], settings: { GENERATE_INFOPLIST_FILE: "YES" } }
+  Tests: { type: bundle.ui-testing, platform: iOS, sources: [Tests], dependencies: [{ target: App }], settings: { GENERATE_INFOPLIST_FILE: "YES" } }
+schemes:
+  Probe: { build: { targets: { App: all, Tests: [test] } }, test: { targets: [Tests] } }

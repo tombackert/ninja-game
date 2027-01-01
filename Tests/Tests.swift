@@ -1,0 +1,84 @@
+import XCTest
+
+final class Tests: XCTestCase {
+    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    let web = XCUIApplication(bundleIdentifier: "com.apple.webapp")
+    let out = "/tmp/probe/shots/"
+
+    func note(_ s: String) {
+        let line = String(format: "%.1f ", Date().timeIntervalSince1970) + "== " + s + "\n"
+        if let f = FileHandle(forWritingAtPath: "/tmp/probe/log.txt") { f.seekToEndOfFile(); f.write(line.data(using: .utf8)!); f.closeFile() }
+    }
+    func shot(_ name: String) {
+        note("shot " + name)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out + name + ".png"))
+    }
+    func first(_ app: XCUIApplication, _ names: [String], wait: TimeInterval = 4) -> XCUIElement? {
+        let end = Date().addingTimeInterval(wait)
+        repeat {
+            for n in names {
+                let found = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", n, n)).allElementsBoundByIndex
+                if let e = found.last(where: { $0.isHittable }) { return e }
+            }
+            usleep(300_000)
+        } while Date() < end
+        return nil
+    }
+    func dump(_ app: XCUIApplication, _ name: String) {
+        shot("fail_" + name)
+        try? app.debugDescription.write(toFile: out + name + ".txt", atomically: true, encoding: .utf8)
+    }
+    func install(_ v: String) -> Bool {
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.system.open(URL(string: "http://127.0.0.1:8123/\(v)/")!)
+        _ = safari.wait(for: .runningForeground, timeout: 20)
+        if let open = first(board, ["Open"], wait: 1) { open.tap() }
+        sleep(4)
+        for b in ["Continue", "Not Now", "Close"] { first(safari, [b], wait: 0.5)?.tap() }
+        if first(safari, ["Share", "ShareButton"], wait: 2) == nil {
+            guard let more = first(safari, ["MoreMenuButton", "More", "PageFormatMenuButton", "Page Menu"]) else { dump(safari, v + "_more"); return false }
+            more.tap(); sleep(1)
+        }
+        guard let share = first(safari, ["Share", "ShareButton"]) else { dump(safari, v + "_share"); return false }
+        share.tap(); sleep(2)
+        var add = first(safari, ["Add to Home Screen"], wait: 2)
+        if add == nil { first(safari, ["View More", "More", "Edit Actions…"], wait: 1)?.tap(); sleep(1); add = first(safari, ["Add to Home Screen"], wait: 2) }
+        for _ in 0..<3 where add == nil { safari.swipeUp(); sleep(1); add = first(safari, ["Add to Home Screen"], wait: 1) }
+        guard let a = add else { dump(safari, v + "_add"); return false }
+        a.tap(); sleep(2)
+        if v == "V0" { shot("adding") }
+        guard let ok = first(safari, ["Add"]) ?? first(board, ["Add"]) else { dump(safari, v + "_ok"); return false }
+        ok.tap(); sleep(3)
+        return true
+    }
+    func launch(_ v: String) -> Bool {
+        let icon = board.icons[v].firstMatch
+        for _ in 0..<4 where !(icon.exists && icon.isHittable) { board.swipeLeft(); sleep(1) }
+        guard icon.exists, icon.isHittable else { dump(board, v + "_icon"); return false }
+        icon.tap(); return true
+    }
+    func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(3) }
+
+    func testAll() {
+        continueAfterFailure = true
+        let names = (try! String(contentsOfFile: "/tmp/probe/names.txt", encoding: .utf8)).split(whereSeparator: \.isWhitespace).map(String.init)
+        for v in names {
+            note("install " + v)
+            guard install(v) else { XCUIDevice.shared.press(.home); continue }
+            XCUIDevice.shared.press(.home); sleep(1)
+            note(v + " launch upright"); guard launch(v) else { continue }
+            sleep(4); shot(v + "_a_start")
+            turn(.landscapeLeft); shot(v + "_b_left")
+            turn(.portrait); shot(v + "_c_up")
+            turn(.landscapeRight); shot(v + "_d_right")
+            turn(.portrait); shot(v + "_e_up")
+            XCUIDevice.shared.press(.home); sleep(2); note(v + " back"); _ = launch(v); sleep(3); shot(v + "_f_back")
+            XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(1)
+            note(v + " launch on its side"); _ = launch(v); sleep(4); shot(v + "_g_start_side")
+            turn(.portrait); shot(v + "_h_up")
+            XCUIDevice.shared.press(.home); sleep(1); web.terminate()
+        }
+    }
+}
