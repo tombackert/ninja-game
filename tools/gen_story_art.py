@@ -683,6 +683,19 @@ def fire_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -(64 if calm else 62) * FACE / side, -(64 if calm else 55) * FACE / side)
 
 
+def tide_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_tide_art import LOOKS, H as HER_H, W as HER_W, crab, poses as hers
+
+    cv.put(cv.y >= 0, rgb("123a52", "2c7c90", "84ccc8"), 0.9 - cv.y / FACE)
+    side = 44  # px of her picture that fill the frame
+    part = Canvas(HER_W, HER_H, cv.scale * FACE / side)
+    pose = hers()["idle"][0]
+    if calm:  # the anchor is off her back
+        pose = {**pose, "mood": "calm", "anchor": None}
+    crab(part, pose, LOOKS["tide_warden_free" if calm else "tide_warden"])
+    paste(cv, part, -47 * FACE / side, -44 * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -728,6 +741,9 @@ def main() -> None:
 
     save("story/face/fire_warden.png", FACE, FACE, fire_warden_face)
     save("story/face/fire_warden_free.png", FACE, FACE, lambda cv: fire_warden_face(cv, calm=True))
+
+    save("story/face/tide_warden.png", FACE, FACE, tide_warden_face)
+    save("story/face/tide_warden_free.png", FACE, FACE, lambda cv: tide_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":
