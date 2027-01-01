@@ -19,7 +19,7 @@ final class Tests: XCTestCase {
         repeat {
             for n in names {
                 let found = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", n, n)).allElementsBoundByIndex
-                if let e = found.last(where: { $0.isHittable }) { return e }
+                if let e = found.last(where: { $0.exists && $0.isHittable }) { return e }
             }
             usleep(300_000)
         } while Date() < end
@@ -35,7 +35,7 @@ final class Tests: XCTestCase {
         _ = safari.wait(for: .runningForeground, timeout: 20)
         if let open = first(board, ["Open"], wait: 1) { open.tap() }
         sleep(4)
-        for b in ["Continue", "Not Now", "Close"] { first(safari, [b], wait: 0.5)?.tap() }
+        for b in ["Continue"] { first(safari, [b], wait: 0.5)?.tap() }
         if first(safari, ["Share", "ShareButton"], wait: 2) == nil {
             guard let more = first(safari, ["MoreMenuButton", "More", "PageFormatMenuButton", "Page Menu"]) else { dump(safari, v + "_more"); return false }
             more.tap(); sleep(1)
@@ -47,7 +47,7 @@ final class Tests: XCTestCase {
         for _ in 0..<3 where add == nil { safari.swipeUp(); sleep(1); add = first(safari, ["Add to Home Screen"], wait: 1) }
         guard let a = add else { dump(safari, v + "_add"); return false }
         a.tap(); sleep(2)
-        if v == "V0" { shot("adding") }
+        
         guard let ok = first(safari, ["Add"]) ?? first(board, ["Add"]) else { dump(safari, v + "_ok"); return false }
         ok.tap(); sleep(3)
         return true
@@ -67,7 +67,7 @@ final class Tests: XCTestCase {
     /// until the page in the Home Screen app says its first numbers
     func shown(_ v: String) {
         let lines = { ((try? String(contentsOfFile: "/tmp/probe/log.txt", encoding: .utf8)) ?? "").components(separatedBy: "== \(v) launch").last! }
-        for _ in 0..<60 where !lines().contains("\"app\":true") { usleep(500_000) }
+        for _ in 0..<360 where !lines().contains("\"app\":true") { usleep(500_000) }
         sleep(4)
     }
     func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(3) }
@@ -86,7 +86,7 @@ final class Tests: XCTestCase {
             turn(.portrait); shot(v + "_c_up")
             turn(.landscapeRight); shot(v + "_d_right")
             turn(.portrait); shot(v + "_e_up")
-            XCUIDevice.shared.press(.home); sleep(2); note(v + " back"); web.activate(); sleep(3); shot(v + "_f_back")
+            XCUIDevice.shared.press(.home); sleep(2); note(v + " back"); if ProcessInfo.processInfo.operatingSystemVersion.majorVersion > 26 { web.activate() } else { _ = launch(v) }; sleep(3); shot(v + "_f_back")
             XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(2); XCUIDevice.shared.press(.home); sleep(1)
             XCUIDevice.shared.orientation = .landscapeLeft; sleep(1)
             note(v + " launch on its side"); _ = launch(v); shown(v); shot(v + "_g_start_side")

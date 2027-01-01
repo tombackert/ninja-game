@@ -4,8 +4,8 @@ permissions: { contents: read }
 jobs:
   probe:
     strategy: { fail-fast: false, matrix: { include: [
-      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V0 V1 V2" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "V4 V3 V5" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "G0 G1" },
-      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "V1 V0 V2" }, { os: macos-26, xcode: "26.5", runtime: "26.5", names: "G1 G0 V3" } ] } }
+      { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "OLD NEW" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "CSS" }, { os: xcode-27, xcode: "27.2", runtime: "27.2", names: "OLD NEW", solid: "yes" },
+      { os: macos-26, xcode: "26.5", runtime: "26.5", names: "NEW OLD" } ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -20,11 +20,12 @@ jobs:
           xcrun simctl boot $ID
           xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd -quiet 2>&1 | tail -30
           xcrun simctl bootstatus $ID | tail -1
+          if [ -n "${{ matrix.solid }}" ]; then xcrun simctl spawn $ID defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -bool true; xcrun simctl shutdown $ID; xcrun simctl boot $ID; xcrun simctl bootstatus $ID | tail -1; fi
       - name: Probe
-        timeout-minutes: 15
+        timeout-minutes: 22
         run: |
           mkdir -p /tmp/probe/shots; touch /tmp/probe/log.txt; echo "${{ matrix.names }}" > /tmp/probe/names.txt
-          python3 web/make.py /tmp/probe/site
+          python3 web/make.py /tmp/probe/site; python3 web/game.py /tmp/probe/site
           python3 web/serve.py /tmp/probe/site /tmp/probe/log.txt &
           xcodebuild test-without-building -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd 2>&1 | grep -v "^    t = " | tail -60
       - name: Numbers
@@ -33,4 +34,4 @@ jobs:
       - name: Pictures
         if: always()
         run: |
-          cd /tmp/probe/shots; for f in *.png; do [ -f "$f" ] || continue; sips -Z 850 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" >/dev/null; echo "@@${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
+          cd /tmp/probe/shots; for f in *.png; do [ -f "$f" ] || continue; sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" >/dev/null; echo "@@${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
