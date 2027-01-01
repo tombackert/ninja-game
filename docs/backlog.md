@@ -30,8 +30,8 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 - Done when a downloaded Mac build opens with a double-click
 
 ### 3. Boss fights at the chapter finales
-The trial boss stands at the end of chapter 1: the Gatekeeper, level 42 (`scripts/boss.py`, `docs/architecture.md`). Chapter 7 now ends with the first neural RL boss: **The Red Shadow**, level 43 (`scripts/deep_warden.py`), driven by the pure-NumPy Shadow Duel PPO checkpoints across three escalating phases before the open Dragon Road. Chapters 2-6 finales are still long levels without a boss.
-- Let testers play both bosses: how many tries, what kills them (`boss`, `shockwave` and `deep_warden` in the death log), whether the hints are enough. Tune `PHASES` / `DEEP_PHASES`
+Two bosses stand: the Gatekeeper at the end of chapter 1, level 42 (`scripts/boss.py`), and the Red Shadow at the end of chapter 7, level 43 (`scripts/guardians/shadow.py`), whose next attack a trained net picks (`docs/experiments/rl-boss.md`). The finales of chapters 2-6 are still long levels without a boss.
+- Let testers play both bosses: how many tries, what kills them (`boss`, `shockwave` and `deep_warden` in the death log), whether the hints are enough. Tune their `PHASES`
 - Then one per chapter for chapters 2-6, if the bosses are fun; who guards which gate is in `docs/story.md`
 - No boss ends the story: the road stays open after the last world (`docs/story.md`)
 - Online they are left out (`list_online_levels`); the server would have to run them

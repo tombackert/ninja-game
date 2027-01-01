@@ -241,6 +241,21 @@ def draw_cut(surf, color, x: float, y: float, angle: float, length: float, width
 
 
 class Boss:
+    """The Gatekeeper, and what every boss after him shares (scripts/guardians)."""
+
+    SIZE = (W, H)
+    HITS = HITS
+    HITS_PER_PHASE = HITS_PER_PHASE
+    PHASES: tuple = PHASES
+    HARMLESS = HARMLESS
+    UNHURT = UNHURT
+    HALL: type = Hall
+    TALKS = ("boss_before", "boss_after")
+    CRY = "boss_roar"  # when he wakes, and when a phase begins
+    step_sfx = "step_wood"  # the ninja's feet on the hall's boards
+    GATE = "gate"  # the picture of his gates
+    SUN = ((108, 14, 34), (226, 58, 48), (255, 132, 78))  # the picture of the last blow: sky, sun, its heart
+
     def __init__(self, game, spec: dict):
         self.game = game
         self.kind = spec["kind"]
@@ -250,16 +265,17 @@ class Boss:
         way_in, way_out = spec["gates"]
         self.way_in = Gate(game.tilemap, way_in, False)
         self.way_out = Gate(game.tilemap, way_out, not self.beaten)
-        self.hall = Hall(game, spec["arena"])
+        self.hall = self.HALL(game, spec["arena"])
         self.floor = self.arena.bottom
         self.x = float(self.arena.right - 72)  # his middle ...
         self.y = float(self.floor)  # ... and his feet
         self.flip = True  # he looks at the way in
-        self.hp = HITS
+        self.hp = self.HITS
         self.state = "gone" if self.beaten else "wait"
         self.t = 0  # frames in this state
         self.tick = 0
         self.step = 0  # place in the phase's cycle
+        self.attack = ""  # the attack he began last
         self.waves: List[Shockwave] = []
         self.flames: List[GhostFire] = []
         self.slow = 0  # frames of slow motion left
@@ -284,8 +300,13 @@ class Boss:
     # --- what others ask -----------------------------------------------------
     @property
     def phase(self) -> int:
-        """1 to LAST, by the hits he has left."""
-        return LAST - (max(1, self.hp) - 1) // HITS_PER_PHASE
+        """1 to the last, by the hits he has left."""
+        return len(self.PHASES) - (max(1, self.hp) - 1) // self.HITS_PER_PHASE
+
+    @property
+    def raging(self) -> bool:
+        """He is in his last phase."""
+        return self.phase == len(self.PHASES)
 
     @property
     def fighting(self) -> bool:
@@ -315,14 +336,15 @@ class Boss:
         return self.arena.center if self.fighting or self.state == "defeat" or thanks else None
 
     def rect(self) -> pygame.Rect:
-        return pygame.Rect(round(self.x) - W // 2, round(self.y) - H, W, H)
+        w, h = self.SIZE
+        return pygame.Rect(round(self.x) - w // 2, round(self.y) - h, w, h)
 
     # --- the fight -----------------------------------------------------------
     def update(self, players) -> None:
         """One tick, after the players moved (Game.step)."""
         self.tick += 1
         self.flash = max(0, self.flash - 1)
-        if self.state in HARMLESS:
+        if self.state in self.HARMLESS:
             self.grace = GRACE
         else:
             self.grace = 0 if self.state in ("leap", "charge") else max(0, self.grace - 1)
@@ -335,7 +357,7 @@ class Boss:
         if self.state == "gone":
             self.t += 1
             if self.t == THANKS:
-                story.say(self.game, "boss_after")
+                story.say(self.game, self.TALKS[1])
             elif self.t == THANKS + 1:
                 self.way_in.set(False)
                 self.way_out.set(False)
@@ -343,7 +365,7 @@ class Boss:
             return
         player = self.game.player
         if not self.game.dead:
-            getattr(self, "_" + self.state)(player, PHASES[self.phase - 1])
+            getattr(self, "_" + self.state)(player, self.PHASES[self.phase - 1])
             self.t += 1
         self.waves = [w for w in self.waves if not w.update(self.arena.left, self.arena.right)]
         self.flames = [f for f in self.flames if not f.update()]
@@ -381,7 +403,8 @@ class Boss:
         self.flip = player.rect().centerx < self.x
 
     def _bounds(self, x: float) -> float:
-        return min(max(x, self.arena.left + W / 2 + 1), self.arena.right - W / 2 - 1)
+        half = self.SIZE[0] / 2 + 1
+        return min(max(x, self.arena.left + half), self.arena.right - half)
 
     def _wait(self, player, phase) -> None:
         r = player.rect()
@@ -395,7 +418,7 @@ class Boss:
     def _intro(self, player, phase) -> None:
         seen = getattr(self.game, "boss_met", False)
         if self.t == (0 if seen else WAKE):
-            self._sound("boss_roar")
+            self._sound(self.CRY)
             self._shake(26)
             self.hall.shake()
             self.title = 0 if seen else 1
@@ -406,7 +429,7 @@ class Boss:
                 self.hall.light((0, 5, 1, 4, 2, 3)[lamp], WARM)
                 self._sound("taiko")
             if self.t == TALK_AT:
-                story.say(self.game, "boss_before")
+                story.say(self.game, self.TALKS[0])
         if self.t >= (INTRO_AGAIN if seen else INTRO):
             self.game.boss_met = True
             self._enter("rest")
@@ -422,9 +445,13 @@ class Boss:
         self._face(player)
         if self.t < phase.rest:
             return
-        attack = phase.cycle[self.step % len(phase.cycle)]
+        self._attack(phase.cycle[self.step % len(phase.cycle)], player)
+
+    def _attack(self, attack: str, player) -> None:
+        """Begin an attack with its warning."""
         self.step += 1
-        self.again = 1 if self.phase == LAST and attack in ("slam", "charge") else 0
+        self.attack = attack
+        self.again = 1 if self.raging and attack in ("slam", "charge") else 0
         if attack == "slam":
             self._enter("crouch")
         elif attack == "throw":
@@ -468,7 +495,7 @@ class Boss:
 
     def _recover(self, player, phase) -> None:
         if self.t >= phase.recover:
-            if self.again and phase.cycle[(self.step - 1) % len(phase.cycle)] == "slam":
+            if self.again and self.attack == "slam":
                 self.again -= 1
                 self._enter("crouch")
             else:
@@ -584,7 +611,7 @@ class Boss:
     # Hits
     def strike(self) -> bool:
         """A blow lands on him; True if it counts."""
-        if self.state in UNHURT or self.blinking:
+        if self.state in self.UNHURT or self.blinking:
             return False
         self.shaken = True
         self.hp -= 1
@@ -628,13 +655,13 @@ class Boss:
         self._fall()
         if self.t < HURT:
             return
-        if self.hp % HITS_PER_PHASE == 0:  # his next phase
+        if self.hp % self.HITS_PER_PHASE == 0:  # his next phase
             self.step = 0
-            self._sound("boss_roar")
+            self._sound(self.CRY)
             self._shake(24)
             self._enter("roar")
             self.hall.shake()
-            if self.phase == LAST:
+            if self.raging:
                 self.hall.light_all(DARK)
                 self._drop_heart()
         else:
@@ -642,7 +669,7 @@ class Boss:
 
     def _roar(self, player, phase) -> None:
         lamp, rest = divmod(self.t - 10, 7)
-        if self.phase == LAST and rest == 0 and 0 <= lamp < len(LANTERNS):  # the lanterns turn
+        if self.raging and rest == 0 and 0 <= lamp < len(LANTERNS):  # the lanterns turn
             self.hall.light(lamp, GHOST)
             self._sound("taiko", 0.8)
         if self.t >= ROAR:
@@ -804,7 +831,7 @@ class Boss:
         if s == "hop":
             return "rise", 0
         if s == "recover":
-            if PHASES[self.phase - 1].cycle[(self.step - 1) % len(PHASES[self.phase - 1].cycle)] == "throw":
+            if self.attack == "throw":
                 return "throw", t // 8 if t < 16 else 1
             return "slam", 0 if t < 5 else 1
         speed = {
@@ -824,7 +851,7 @@ class Boss:
     def _sprite(self) -> tuple[pygame.Surface, tuple]:
         """His picture this frame and its top left in the world."""
         action, frame = self._pose()
-        look = f"{self.kind}_rage" if self.phase == LAST and self.fighting else self.kind
+        look = f"{self.kind}_rage" if self.raging and self.fighting else self.kind
         images = self.game.assets[f"boss/{look}/{action}"]
         img = images[max(0, frame) % len(images)]
         if self.flip:
@@ -842,14 +869,14 @@ class Boss:
         for fire in self.flames:
             k = 1.0 if fire.burning else 0.4
             out.append((fire.x, self.floor - 26 * k, 30 + 42 * k, (110, 190, 255), 0.8 * k, 0.34 * k))
-        color = (120, 200, 255) if self.phase == LAST else (255, 170, 80)
+        color = (120, 200, 255) if self.raging else (255, 170, 80)
         out += [(w.x, self.floor - 10, 44, color, 0.7, 0.3) for w in self.waves]
         return out
 
     def render_back(self, surf, offset=(0, 0)) -> None:
         """Before the tiles: the hall's back wall; a raised gate is hidden behind the walls."""
         self.hall.render_back(surf, offset)
-        image = self.game.assets["boss/gate"][0]
+        image = self.game.assets[f"boss/{self.GATE}"][0]
         self.way_in.render(surf, image, offset)
         self.way_out.render(surf, image, offset)
 
@@ -867,9 +894,10 @@ class Boss:
         k = 1 - self.game.hitstop / FINISH
         w, h = surf.get_size()
         middle, ground = w // 2, h * 2 // 3
-        surf.fill((108, 14, 34))
-        gpu_renderer.draw_circle(surf, (226, 58, 48), (middle, ground - 62), h * 0.36 + 10 * k)
-        gpu_renderer.draw_circle(surf, (255, 132, 78), (middle, ground - 62), h * 0.32 + 10 * k)
+        sky, sun, heart = self.SUN
+        surf.fill(sky)
+        gpu_renderer.draw_circle(surf, sun, (middle, ground - 62), h * 0.36 + 10 * k)
+        gpu_renderer.draw_circle(surf, heart, (middle, ground - 62), h * 0.32 + 10 * k)
         surf.fill(INK, (0, ground, w, h - ground))
         images = self.game.assets[f"boss/{self.kind}/hurt"]
         img = silhouette(flip_x(images[0]) if self.flip else images[0], INK)
@@ -922,7 +950,7 @@ class Boss:
             turned = _turned(assets["boss/log"][0], self.log[4] // 7 % 4 if self.log[4] < 40 else 1)
             at = (round(self.log[0]) - turned.get_width() // 2, round(self.log[1]) - turned.get_height())
             surf.blit(turned, (at[0] - offset[0], at[1] - offset[1]))
-        crests = assets["boss/wave_rage" if self.phase == LAST else "boss/wave"]
+        crests = assets["boss/wave_rage" if self.raging else "boss/wave"]
         for wave in self.waves:
             crest = crests[wave.age // 4 % len(crests)]
             if wave.direction < 0:
@@ -950,10 +978,10 @@ def make_boss(game) -> Optional[Any]:
     spec: Any = getattr(game.tilemap, "boss", None)
     if not spec:
         return None
-    if spec.get("kind") == "deep_warden":
-        from scripts.deep_warden import make_deep_warden
+    from scripts.guardians import GUARDIANS
 
-        return make_deep_warden(game, spec)
+    if spec["kind"] in GUARDIANS:
+        return GUARDIANS[spec["kind"]].make(game, spec)
     # Read his pictures and sounds now, not in the middle of the fight
     for look in LOOKS:
         for pose in POSES:

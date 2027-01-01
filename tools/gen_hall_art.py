@@ -69,7 +69,7 @@ STROKES = {
         [(2.5, 7.8), (7.5, 7.75)],
         [(2.5, 9.5), (7.5, 9.45)],
     ],
-    # 赤 (red) and 影 (shadow) for The Red Shadow (scripts/deep_warden.py)
+    # 赤 (red) and 影 (shadow) for The Red Shadow (scripts/guardians/shadow.py)
     "red": [
         [(2.0, 2.2), (8.0, 2.0)],
         [(5.0, 0.7), (5.0, 4.2)],
