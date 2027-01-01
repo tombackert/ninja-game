@@ -67,6 +67,40 @@ def test_what_a_picture_shows_of_the_ground_is_kept_for_the_next(monkeypatch):
     assert len(built) < 5
 
 
+WINDOWS = [(1280, 720), (1760, 910), (2560, 1080), (1000, 1000)]
+
+
+@pytest.mark.parametrize("window", WINDOWS)
+@pytest.mark.parametrize("zoom", [3, 1, 0.75, 0.5, 0.0625])
+def test_the_picture_does_not_depend_on_the_shape_of_the_window(window, zoom):
+    """In one wider than 16:9 the game showed more at the sides, as on a phone. Zoomed out the editor
+    stopped there, nearer the picture was squeezed: a tile was not where the mouse painted it."""
+    pygame.display.set_mode(window)
+    look = GameLook(Document(41))
+    surf = pygame.Surface((700, 500))
+    x, y = look.doc.start
+    for _ in range(3):
+        assert look.draw(surf, (x * 16 - 350 / zoom, y * 16 - 250 / zoom), zoom), look.error
+        game = look.game
+        assert (game.view_w, game.view_h) == (game.BASE_W, game.BASE_H)
+    if zoom < 0.75:
+        assert any(img is not None and img.get_size() == (256, 256) for img in look.pieces.values())
+
+
+@pytest.mark.parametrize("window", WINDOWS)
+@pytest.mark.parametrize("camera", ["classic", "close", "closer"])
+def test_a_playtest_is_not_stretched_in_any_window(window, camera, monkeypatch):
+    from scripts.settings import settings
+
+    monkeypatch.setattr(settings, "_camera_zoom", camera)
+    surf = pygame.display.set_mode(window)
+    test = Playtest(Document(41))
+    test.update()
+    area = test.draw(surf)
+    game = test.game
+    assert (area.w / game.view_w) / (area.h / game.view_h) == pytest.approx(1, abs=0.01)
+
+
 def test_the_background_is_never_stretched():
     look = GameLook(Document(41))
     look.sync()

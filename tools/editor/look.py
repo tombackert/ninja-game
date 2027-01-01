@@ -26,6 +26,7 @@ from game import Game
 from scripts.ground import KINDS
 from scripts.menu_demo import NoReplay, Silent
 from scripts.renderer import Renderer
+from scripts.settings import CAMERA_ZOOM_SIZES, settings
 from tools.editor import ui
 from tools.editor.document import Document
 
@@ -79,10 +80,12 @@ class StudioGame(Game):
         self.sync_camera_zoom()
 
     def _target_view_size(self) -> tuple[int, int]:
-        """(In a frame of another shape the player's camera is as near as in his own.)"""
-        w, h = super()._target_view_size()
-        if (w, h) == (self.BASE_W, self.BASE_H):
-            return w, h
+        """What `frame` asked for, and nothing else: in the editor the picture has the shape of a
+        view or a piece of the map, never that of the window the game would fill. While it is
+        played, the player's camera is as near as in the game: more shows only at the sides."""
+        if not self.allow_camera_zoom:
+            return self.BASE_W, self.BASE_H
+        w, h = CAMERA_ZOOM_SIZES.get(settings.camera_zoom, GAME)
         return round(w * self.BASE_W / GAME[0]), round(h * self.BASE_H / GAME[1])
 
     def work_light(self) -> None:
