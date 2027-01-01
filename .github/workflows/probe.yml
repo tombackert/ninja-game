@@ -14,7 +14,7 @@ jobs:
           which xcodegen || brew install -q xcodegen
           xcodegen -q
           RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['platform']=='iOS' and r['version'].startswith('${{ matrix.runtime }}')][0])")
-          ID=$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$RT"); echo "ID=$ID" >> $GITHUB_ENV
+          ID=$(xcrun simctl create probe com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$RT"); echo "ID=$ID" >> $GITHUB_ENV
           xcrun simctl boot $ID
           xcodebuild build-for-testing -project Probe.xcodeproj -scheme Probe -destination id=$ID -derivedDataPath /tmp/dd -quiet 2>&1 | tail -30
           xcrun simctl bootstatus $ID | tail -1
