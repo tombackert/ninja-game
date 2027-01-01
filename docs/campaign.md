@@ -84,7 +84,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 18 | Mars Caverns | Lava caverns under the Martian crust | Stalagmites, a free-standing chimney, a tube labyrinth, lava pits |
 | 19 | Jungle Temple | A temple in the swamp | Vine pillars, a stepped temple, a gorge, a wall-bounce ladder |
 | 20 | Olympus Mons | The highest volcano in the solar system | A vertical climb inside the volcano to the caldera |
-| 45 | The Caldera Gate | The smith of the mountain's fire guards the gate (finale) | Across crags at dusk to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
+| 45 | The Caldera Gate | The smith of the mountain's fire guards the gate (finale) | Over crags on the crater's rim to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 4: The Sea (21-25)
 
