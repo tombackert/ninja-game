@@ -69,7 +69,7 @@ class StudioGame(Game):
         self.cm.save_collectables = _nothing  # coins picked up here are not the player's
         super().load_level(map_id, lives, respawn)
 
-    def _apply_start_pass(self, map_id) -> None:
+    def _apply_start_pass(self, map_id, again=False) -> None:
         """A start pass is for real runs."""
 
     def frame(self, size: tuple) -> None:

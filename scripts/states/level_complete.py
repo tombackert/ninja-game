@@ -98,6 +98,7 @@ class LevelCompleteState(ResultScreen):
     OPTIONS = (44, 62)
     INTRO = 112
     FADE_OUT = 24
+    AGAIN = (REPLAY,)
     NINJA_IN = 48  # the ninja drops onto the right card
     JOIN, JOIN_GAP, JOIN_IN = 118, 80, 30  # whoever the gold medals won joins, one by one
     # The picture's parts, on 1280x720
@@ -222,6 +223,12 @@ class LevelCompleteState(ResultScreen):
             self._thumb_age = 0 if self._shown_thumb is not None else 99
             self._shown_thumb = wanted
         self._thumb_age += 1
+
+    def _retry(self) -> None:
+        if self.joined and not self.intro_done:
+            self.enter = True  # who joins is not skipped unseen: it all shows at once first
+        else:
+            super()._retry()
 
     def _leave(self, choice) -> None:
         from scripts.settings import settings

@@ -282,9 +282,9 @@ def action_inputs(action: str, duel: bool = False, device: Optional[str] = None)
     if family != KEYBOARD:
         if action in ("left", "right"):
             return [f"dpad_{action}"], family
-        if duel and action == "restart":
-            action = "checkpoint"  # the save point button restarts a duel
         table = settings.pad_table(family)
+        if duel and action == "restart" and not table.get(action):
+            action = "checkpoint"  # the save point button restarts a duel, too
     else:
         table = settings.key_bindings["GameState"]
     inputs: List[bindings.Input] = [i for i in table.get(action, ()) if bindings.owner(table, i, duel) == action]

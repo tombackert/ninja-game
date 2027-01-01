@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Any
 
 import pygame
 
-from scripts import hd
+from scripts import hd, map_format
 from scripts.rng_service import RNGService
 from scripts.settings import settings as global_settings
 from scripts.snapshot import SnapshotService
@@ -91,6 +91,7 @@ class ReplayData:
     skin: str
     seed: int
     duration_frames: int
+    map: str = ""  # how the level played then (map_format.play_hash); "" in runs from before it was kept
     inputs: List[Dict[str, Any]] = field(default_factory=list)  # [{"tick": N, "inputs": ["left", ...]}, ...]
     snapshots: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # tick -> serialized snapshot
 
@@ -104,6 +105,7 @@ class ReplayData:
             "skin": self.skin,
             "seed": self.seed,
             "duration_frames": self.duration_frames,
+            "map": self.map,
             "inputs": self.inputs,
             "snapshots": self.snapshots,
         }
@@ -115,6 +117,7 @@ class ReplayData:
             skin=str(data.get("skin", "default")),
             seed=int(data.get("seed", 0)),
             duration_frames=int(data.get("duration_frames", 0)),
+            map=str(data.get("map", "")),
             inputs=data.get("inputs", []),
             snapshots=data.get("snapshots", {}),
             visual_frames=data.get("visual_frames", []),
@@ -124,8 +127,8 @@ class ReplayData:
 class ReplayRecording:
     """Active recording session."""
 
-    def __init__(self, level: str, skin: str, seed: int):
-        self.data = ReplayData(level=level, skin=skin, seed=seed, duration_frames=0)
+    def __init__(self, level: str, skin: str, seed: int, map_hash: str = ""):
+        self.data = ReplayData(level=level, skin=skin, seed=seed, duration_frames=0, map=map_hash)
 
     def capture_frame(
         self, tick: int, player: Any, inputs: List[str], snapshot: Optional[Any] = None, optimized: bool = True
@@ -202,10 +205,89 @@ class GhostPlayer(Player):
         super().render(surf, offset)
 
 
+class Pace:
+    """How far the player is ahead of a ghost, or behind it, measured on its path:
+    the time the ghost was where the player is now, against the time it is now.
+
+    The place on the path only moves on, never back: after a fall the player has
+    to get there again before the split changes.
+    """
+
+    REACH = (10, 22)  # px around the player within which the ghost came by the same way
+    AHEAD = 120  # ticks of the path looked at from the last place on
+    LOST = 45  # ticks off the path after which the rest of it is searched, too
+
+    def __init__(self, xs: List[float], ys: List[float]) -> None:
+        self.xs, self.ys = xs, ys
+        self.at = 0
+        self.lost = 0
+        self.ticks: Optional[int] = None  # behind the ghost (negative: ahead), None before the first meeting
+
+    def _first(self, x: float, y: float, until: int) -> Optional[int]:
+        rx, ry = self.REACH
+        xs, ys = self.xs, self.ys
+        for i in range(self.at, until):
+            if abs(xs[i] - x) <= rx and abs(ys[i] - y) <= ry:
+                return i
+        return None
+
+    def update(self, x: float, y: float, tick: int) -> None:
+        end = len(self.xs)
+        i = self._first(x, y, min(end, self.at + self.AHEAD))
+        if i is None:
+            self.lost += 1
+            if self.lost < self.LOST or self.lost % 15:
+                return
+            i = self._first(x, y, end)  # another way round
+            if i is None:
+                return
+        self.lost = 0
+        # Where it came closest; its last moment there, as it may stop and wait:
+        # until it goes on, the player is ahead
+        rx, ry = self.REACH
+        near: float = rx + ry
+        while i < end:
+            dx, dy = abs(self.xs[i] - x), abs(self.ys[i] - y)
+            if dx > rx or dy > ry:
+                break
+            if dx + dy <= near:
+                near, self.at = dx + dy, i
+            i += 1
+        self.ticks = tick - self.at
+
+    @property
+    def ms(self) -> Optional[int]:
+        return None if self.ticks is None else round(self.ticks * 1000 / 60)
+
+
+def _path_of(snapshots: Dict[str, Dict[str, Any]], frames: int) -> tuple[List[float], List[float]]:
+    """Where a recorded run was at every tick, from its snapshots (one in ten ticks)."""
+    marks = []
+    for tick, snap in snapshots.items():
+        players = snap.get("players") or ()
+        if players:
+            marks.append((int(tick), players[0]["pos"]))
+    marks.sort()
+    xs: List[float] = []
+    ys: List[float] = []
+    for (t0, a), (t1, b) in zip(marks, marks[1:]):
+        for k in range(t1 - t0):
+            u = k / (t1 - t0)
+            xs.append(a[0] + (b[0] - a[0]) * u)
+            ys.append(a[1] + (b[1] - a[1]) * u)
+    if marks:
+        rest = max(1, frames - len(xs))
+        xs += [marks[-1][1][0]] * rest
+        ys += [marks[-1][1][1]] * rest
+    return xs, ys
+
+
 class ReplayGhost:
     """Renders a ghost by re-simulating inputs."""
 
     _TINT_COLOR = (100, 220, 255, 180)
+    # What the timer card names as the time to beat: (label, ms), None for the best time
+    target: Optional[tuple[str, int]] = None
 
     def __init__(self, game_instance, data: ReplayData):
         self.game = game_instance
@@ -226,6 +308,7 @@ class ReplayGhost:
         self.entity = GhostPlayer(self.game, start_pos, (8, 15), 999, skin_idx)
         self.input_map = {entry["tick"]: entry["inputs"] for entry in self.data.inputs}
         self._tint_cache: Dict[tuple, pygame.Surface] = {}
+        self.pace = Pace(*_path_of(data.snapshots, data.duration_frames))
 
     def step_and_render(self, surface: pygame.Surface, offset: tuple[int, int]):
         self.step()
@@ -346,20 +429,28 @@ class ReplayGhost:
 
 
 class CompanionGhost:
-    """The world's companion running ahead at exact gold-medal pace.
+    """The world's companion, who walks ahead (docs/story.md): a run of this level
+    that reaches the flag at exactly the gold medal's time.
 
-    Before all gold medals of the world are won (`revealed=False`), the
-    companion appears as a dark silhouette with a crisp warm-gold rim,
-    matching the mystery outline in the level select (docs/story.md). Once
-    the companion has joined the ninja, they appear in full warm-gold tint.
+    The run is a real one (tools/gold_runs.py): the ninja's own moves at their own
+    speed, tick by tick on the level's clock, so whoever does the same wins gold.
+    Where gold leaves time to spare, the companion stands and looks back. At the
+    flag it waits a moment for the player, then it is gone down the road.
 
-    Purely visual: O(1) keyframe interpolation, zero RNG or physics mutation.
+    Before all gold medals of the world are won (`revealed=False`) it is a dark
+    figure against the light, as in the level select; once it has joined the
+    ninja it wears its own colours.
+
+    Purely visual: it reads positions, with no RNG or physics.
     """
 
-    _SILHOUETTE_FILL = (22, 30, 52, 180)
-    _SILHOUETTE_RIM = (255, 216, 102, 235)
-    _REVEALED_RIM = (255, 216, 102, 165)
-    _REVEALED_ALPHA = 190
+    BODY = (16, 20, 38, 236)
+    LIGHT = (255, 214, 110, 255)  # the gold on the edge that the light falls on
+    OWN_ALPHA = 205  # of its own colours, once it has joined
+    AT_FLAG = 75  # ticks it waits at the flag
+    LEAVE = 24  # ticks it takes to be gone
+    TRAIL_TICKS = 8  # a dash leaves golden afterimages that fade out over this many ticks
+    TRAIL_ALPHA = 215
 
     def __init__(
         self,
@@ -376,132 +467,132 @@ class CompanionGhost:
         self.game = game_instance
         self.skin_path = skin_path
         self.gold_ms = int(gold_ms)
+        self.target = ("GOLD", self.gold_ms) if gold_ms > 0 else None
         self.revealed = bool(revealed)
-        self.gold_frames = max(1, int(track.get("gold_frames", 1)))
-        self.src_frames = max(1, int(track.get("src_frames", 1)))
         self._actions = actions
-
-        # Decode flat delta-encoded stream: start=[x0, y0, flags0], d=[dt, dx, dy, flags, ...]
-        start = track.get("start", [0, 0, 0])
-        x0, y0, f0 = int(start[0]), int(start[1]), int(start[2])
-        times: List[int] = [0]
-        xs: List[float] = [float(x0)]
-        ys: List[float] = [float(y0)]
-        flags: List[int] = [f0]
-        d = track.get("d", ())
-        t_cur, x_cur, y_cur = 0, x0, y0
-        for i in range(0, len(d) - 3, 4):
-            t_cur += int(d[i])
-            x_cur += int(d[i + 1])
-            y_cur += int(d[i + 2])
-            times.append(t_cur)
-            xs.append(float(x_cur))
-            ys.append(float(y_cur))
-            flags.append(int(d[i + 3]))
-
-        self._times = times
-        self._xs = xs
-        self._ys = ys
-        self._flags = flags
-        self._cursor = 0
-        self.tick = 0
-
-        skin_idx = CM.skin_index(skin_path)
-        self.entity = GhostPlayer(self.game, (xs[0], ys[0]), (8, 15), 998, skin_idx)
-        self._sprite_cache: Dict[tuple, pygame.Surface] = {}
+        self._decode(track)
+        self.gold_frames = len(self._xs) - 1  # the tick it touches the flag
+        self.pace = Pace(self._xs, self._ys)
+        self.entity = GhostPlayer(self.game, self._place(0), (8, 15), 998, CM.skin_index(skin_path))
+        self._sprites: Dict[tuple, pygame.Surface] = {}
+        self._trail: List[tuple] = []  # (tick, x, y, picture, flip) of the last dash
         self.reset()
 
-    def _apply_flags(self, flag_bits: int) -> None:
-        self.entity.flip = bool(flag_bits & 1)
-        idx = flag_bits >> 1
-        action = self._actions[idx] if 0 <= idx < len(self._actions) else "idle"
+    def _decode(self, track: Dict[str, Any]) -> None:
+        """Place and flags at every tick from the track's keyframes: start=[x, y, flags],
+        d=[ticks, dx, dy, flags, ...], each relative to the one before."""
+        x, y, flags = (int(v) for v in track.get("start", (0, 0, 0)))
+        xs, ys, fl = [float(x)], [float(y)], [flags]
+        d = track.get("d", ())
+        for i in range(0, len(d) - 3, 4):
+            n, dx, dy = int(d[i]), int(d[i + 1]), int(d[i + 2])
+            for k in range(1, n):
+                xs.append(x + dx * k / n)
+                ys.append(y + dy * k / n)
+            fl += [fl[-1]] * (n - 1)
+            x, y = x + dx, y + dy
+            xs.append(float(x))
+            ys.append(float(y))
+            fl.append(int(d[i + 3]))
+        self._xs, self._ys, self._flags = xs, ys, fl
+
+    def _place(self, tick: int) -> tuple[float, float]:
+        return self._xs[tick], self._ys[tick]
+
+    def _pose(self, flags: int) -> None:
+        self.entity.flip = bool(flags & 1)
+        idx = flags >> 1
+        action = self._actions[idx] if idx < len(self._actions) else "idle"
         if self.entity.action != action:
             self.entity.set_action(action)
 
     def reset(self) -> None:
         self.tick = 0
-        self._cursor = 0
-        self.entity.pos = [self._xs[0], self._ys[0]]
-        self._apply_flags(self._flags[0])
+        self._trail = []
+        self.entity.pos = list(self._place(0))
+        self._pose(self._flags[0])
+
+    @property
+    def presence(self) -> float:
+        """1 while it runs and waits at the flag, then down to 0 as it goes on ahead."""
+        gone = self.tick - self.gold_frames - self.AT_FLAG
+        return 1.0 if gone <= 0 else max(0.0, 1.0 - gone / self.LEAVE)
 
     def step(self) -> None:
-        """Advance the companion one game tick along the gold-paced trajectory."""
-        if self.tick >= self.gold_frames:
-            self.entity.pos = [self._xs[-1], self._ys[-1]]
-            if self.entity.action != "idle":
-                self.entity.set_action("idle")
-            if self.entity.animation:
-                self.entity.animation.update()
-            return
-
+        """Advance the companion one game tick."""
         self.tick += 1
-        src_t = self.tick * self.src_frames / self.gold_frames
-        times = self._times
-        last = len(times) - 1
+        entity = self.entity
+        last = self.gold_frames
+        entity.pos = list(self._place(min(self.tick, last)))
+        if self.tick <= last:
+            self._pose(self._flags[self.tick])
+        else:  # it turns round to whoever comes after it
+            if entity.action != "idle":
+                entity.set_action("idle")
+                entity.flip = not entity.flip
+        if entity.animation:
+            entity.animation.update()
+            if entity.action == "dash" and self.tick % 2 == 0:
+                self._trail.append((self.tick, *entity.pos, entity.animation.img(), entity.flip))
+        if self._trail:
+            self._trail = [e for e in self._trail if self.tick - e[0] < self.TRAIL_TICKS]
 
-        if last <= 0 or src_t >= times[last]:
-            self.entity.pos = [self._xs[last], self._ys[last]]
-            self._apply_flags(self._flags[last])
-        else:
-            c = self._cursor
-            while c + 1 < last and times[c + 1] < src_t:
-                c += 1
-            self._cursor = c
-            t0, t1 = times[c], times[c + 1]
-            u = (src_t - t0) / (t1 - t0) if t1 > t0 else 0.0
-            self.entity.pos = [
-                self._xs[c] + (self._xs[c + 1] - self._xs[c]) * u,
-                self._ys[c] + (self._ys[c + 1] - self._ys[c]) * u,
-            ]
-            self._apply_flags(self._flags[c])
+    def _sprite(self, img: pygame.Surface, flip: bool, kind: str) -> pygame.Surface:
+        """`img` as the companion ("body") or as what its dash leaves behind ("trail")."""
+        key = (id(img), flip, kind, self.revealed)
+        sprite = self._sprites.get(key)
+        if sprite is None:
 
-        if self.entity.animation:
-            self.entity.animation.update()
+            def paint(picture: pygame.Surface, fine: int = hd.DENSITY) -> pygame.Surface:
+                src = pygame.Surface(picture.get_size(), pygame.SRCALPHA)
+                src.blit(pygame.transform.flip(picture, True, False) if flip else picture, (0, 0))
+                if kind == "trail":
+                    return _filled(pygame.mask.from_surface(src), self.LIGHT)
+                # It falls from ahead and above onto its back, as it runs on
+                return _against_the_light(src, fine, -1 if flip else 1, self._body(src))
 
-    def step_and_render(self, surface: pygame.Surface, offset: tuple[int, int]) -> None:
-        self.step()
-        self.render(surface, offset)
+            sprite = self._sprites[key] = hd.derive(paint(img, 1), img, paint)
+        return sprite
+
+    def _body(self, src: pygame.Surface) -> pygame.Surface:
+        if not self.revealed:
+            return _filled(pygame.mask.from_surface(src), self.BODY)
+        src.fill((255, 248, 225, self.OWN_ALPHA), special_flags=pygame.BLEND_RGBA_MULT)
+        return src
 
     def render(self, surface: pygame.Surface, offset: tuple[int, int]) -> None:
-        if not self.entity.animation:
+        presence = self.presence
+        if not self.entity.animation or presence <= 0.0:
             return
-        base_img = self.entity.animation.img()
-        if not base_img:
-            return
-
-        anim_key = (self.entity.action, int(self.entity.animation.frame), self.entity.flip, self.revealed)
-        sprite = self._sprite_cache.get(anim_key)
-        if sprite is None:
-            flip = self.entity.flip
-            revealed = self.revealed
-
-            def paint(picture: pygame.Surface) -> pygame.Surface:
-                src = pygame.transform.flip(picture, True, False) if flip else picture.copy()
-                mask = pygame.mask.from_surface(src)
-                out = pygame.Surface(src.get_size(), pygame.SRCALPHA)
-                rim_col = self._REVEALED_RIM if revealed else self._SILHOUETTE_RIM
-                rim = mask.to_surface(setcolor=rim_col, unsetcolor=(0, 0, 0, 0))
-                for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                    out.blit(rim, (ox, oy))
-                # Clear the interior so the rim stays strictly on the 1-px outer
-                # edge and never bleeds into the translucent body fill.
-                cutout = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
-                out.blit(cutout, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
-                if revealed:
-                    # True companion colors at ghost translucency inside the golden rim
-                    fade = pygame.Surface(src.get_size(), pygame.SRCALPHA)
-                    fade.fill((255, 248, 225, self._REVEALED_ALPHA))
-                    src.blit(fade, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-                    out.blit(src, (0, 0))
-                    return out
-                body = mask.to_surface(setcolor=self._SILHOUETTE_FILL, unsetcolor=(0, 0, 0, 0))
-                out.blit(body, (0, 0))
-                return out
-
-            sprite = hd.derive(paint(base_img), base_img, paint)
-            self._sprite_cache[anim_key] = sprite
-
+        for tick, x, y, img, flip in self._trail:
+            age = self.tick - tick
+            if age > 0:
+                sprite = self._sprite(img, flip, "trail")
+                sprite.set_alpha(round(self.TRAIL_ALPHA * (1 - age / self.TRAIL_TICKS)))
+                self.entity.blit_sprite(surface, sprite, offset, pos=(x, y), flip=False, scale=(1.0, 1.0))
+        sprite = self._sprite(self.entity.animation.img(), self.entity.flip, "body")
+        sprite.set_alpha(round(255 * presence))
         self.entity.blit_sprite(surface, sprite, offset, flip=False, scale=(1.0, 1.0))
+
+
+def _filled(mask: pygame.mask.Mask, color: tuple[int, int, int, int]) -> pygame.Surface:
+    return mask.to_surface(setcolor=color, unsetcolor=(0, 0, 0, 0))
+
+
+def _against_the_light(src: pygame.Surface, fine: int, facing: int, body: pygame.Surface) -> pygame.Surface:
+    """`body` with light on the upper edge and the back of the figure `src` (one
+    game pixel wide, `fine` in the picture), the rest as it is."""
+    mask = pygame.mask.from_surface(src)
+    shade = mask.copy()
+    for k in range(1, fine + 1):
+        for shift in ((0, k), (facing * k, 0)):
+            moved = pygame.mask.Mask(mask.get_size())
+            moved.draw(mask, shift)
+            shade = shade.overlap_mask(moved, (0, 0))
+    edge = mask.copy()
+    edge.erase(shade, (0, 0))
+    body.blit(_filled(edge, CompanionGhost.LIGHT), (0, 0))
+    return body
 
 
 class ReplayManager:
@@ -523,6 +614,8 @@ class ReplayManager:
         self._data_known: set[str] = set()
         self._ghost_tick: Optional[int] = None  # game tick the ghost last advanced on
         self.tick_counter = 0
+        self._map_key: Optional[str] = None  # the map file _map_hash was read from
+        self._map_hash = ""
 
     def _has_gold(self, level: int | str) -> bool:
         """Whether the player has already won gold on `level`."""
@@ -576,7 +669,7 @@ class ReplayManager:
             self.recording = None
             return
 
-        self.recording = ReplayRecording(level_str, skin, seed)
+        self.recording = ReplayRecording(level_str, skin, seed, self._read_map_hash())
         self.tick_counter = 0
 
         # (against a boss a ghost would fight one who is not there)
@@ -584,36 +677,62 @@ class ReplayManager:
             return
 
         mode = getattr(global_settings, "ghost_mode", "best")
-        if mode == "gold":
-            companion = self._companion_ghost(level)
-            if companion is not None:
-                self.ghost = companion
-            else:
-                source = self._replay(level_str, "best") or self._replay(level_str, "last")
-                if source:
-                    self.ghost = ReplayGhost(self.game, source)
-        elif mode == "last":
-            source = self._replay(level_str, "last") or self._replay(level_str, "best")
-            if source:
-                self.ghost = ReplayGhost(self.game, source)
-        else:
-            # Default ("best"): while gold is not yet won, the world's companion
-            # runs ahead as a silhouette to catch up to (skipping a first-time
-            # tutorial walkthrough on level 0 so learning stays unhurried).
-            # Once gold is won (or if no companion track applies), race your own
-            # personal best replay.
-            tutorial_first = str(level) == "0" and not self._has_cleared(level)
-            if not self._has_gold(level) and not tutorial_first:
-                self.ghost = self._companion_ghost(level)
-            if self.ghost is None:
-                source = self._replay(level_str, "best") or self._replay(level_str, "last")
-                if source:
-                    self.ghost = ReplayGhost(self.game, source)
-                elif not tutorial_first:
-                    self.ghost = self._companion_ghost(level)
+        own = ("last", "best") if mode == "last" else ("best", "last")
+        # Default ("best"): until gold is won the world's companion runs ahead,
+        # to be caught up with; from then on your own best run. Not in the very
+        # first level until it is cleared once, so learning stays unhurried.
+        first_steps = level_str == "0" and not self._has_cleared(level)
+        chase = mode == "gold" or (mode == "best" and not self._has_gold(level) and not first_steps)
+        self.ghost = (
+            (self._companion_ghost(level) if chase else None)
+            or self._own_ghost(level_str, own)
+            or (self._companion_ghost(level) if mode == "best" and not first_steps else None)
+        )
 
-        if self.ghost is not None:
-            self.ghost.reset()
+    def _own_ghost(self, level: str, kinds: tuple[str, ...]) -> Optional[ReplayGhost]:
+        """The player's best or last run, the first of `kinds` there is on today's map."""
+        for kind in kinds:
+            source = self._replay(level, kind)
+            if source is not None and self._on_this_map(source):
+                ghost = ReplayGhost(self.game, source)
+                if kind == "last":
+                    ghost.target = ("LAST", round(source.duration_frames * 1000 / 60))
+                return ghost
+        return None
+
+    def _read_map_hash(self) -> str:
+        """map_format.play_hash of the level that is loaded, read once per map."""
+        path = getattr(getattr(self.game, "tilemap", None), "loaded_path", None)
+        if path != self._map_key:
+            try:
+                self._map_hash = map_format.play_hash(path) if path else ""
+            except (OSError, ValueError):
+                self._map_hash = ""
+            self._map_key = path
+        return self._map_hash
+
+    def _on_this_map(self, data: ReplayData) -> bool:
+        """Whether the run was made on the level as it is now: one from before a
+        change would run through walls and over gaps. A run that does not say
+        (from before `ReplayData.map`) has to start at the start, end at a flag and
+        keep out of the rock."""
+        now = self._read_map_hash()
+        if not now:
+            return True
+        if data.map:
+            return data.map == now
+        xs, ys = _path_of(data.snapshots, 0)
+        start = getattr(self.game, "level_start", None)
+        flags = getattr(self.game, "flags", None)
+        if not xs or not start or not flags:
+            return True
+        if abs(xs[0] - start[0]) > 2 or abs(ys[0] - start[1]) > 2:
+            return False
+        if min(max(abs(f.x - xs[-1]), abs(f.y - ys[-1])) for f in flags) > 112:  # (a dash of ten ticks away)
+            return False
+        solid = self.game.tilemap.solid_check
+        marks = (snap["players"][0]["pos"] for snap in data.snapshots.values() if snap.get("players"))
+        return not any(solid((x + 4, y + 7)) for x, y in marks)
 
     def on_midway_respawn(self):
         """The run goes on from a checkpoint after a death: the ghost runs on with
@@ -637,6 +756,11 @@ class ReplayManager:
             except Exception:
                 pass
 
+        if self.tick_counter == 0:
+            # Keys held since before the run began (a restart on the run) are
+            # part of it: only their press would be recorded otherwise
+            held = zip(("left", "right"), getattr(self.game, "movement", ()))
+            inputs = [side for side, down in held if down and side not in inputs] + list(inputs)
         self.recording.capture_frame(self.tick_counter, player, inputs, snap, optimized=True)
         self.tick_counter += 1
 
@@ -659,6 +783,9 @@ class ReplayManager:
             if tick is None or tick != self._ghost_tick:
                 self._ghost_tick = tick
                 self.ghost.step()
+                player = getattr(self.game, "player", None)
+                if player is not None and not getattr(self.game, "dead", 0):
+                    self.ghost.pace.update(player.pos[0], player.pos[1], self.ghost.tick)
 
     def render_ghost(self, surface, offset):
         if self.ghost and self._ghosts_enabled():
@@ -715,4 +842,4 @@ class ReplayManager:
             return "default"
 
 
-__all__ = ["CompanionGhost", "ReplayManager", "ReplayRecording", "ReplayGhost", "ReplayData", "FrameSample"]
+__all__ = ["CompanionGhost", "Pace", "ReplayManager", "ReplayRecording", "ReplayGhost", "ReplayData", "FrameSample"]

@@ -635,8 +635,8 @@ class ControlsState(State):
     def _is_missed(self, action: str) -> bool:
         """Whether an action with nothing set is worth a warning.
 
-        A controller restarts from the pause menu, and a duel with the save point's button."""
-        return self.page == KEYS or action != "restart"
+        A controller restarts from the pause menu, too, and has no button to spare for save points."""
+        return self.page == KEYS or action not in ("restart", "checkpoint")
 
     def _about(self, action: str) -> List[Tuple[str, Tuple[int, int, int]]]:
         """The description of an action and what is worth knowing about its bindings."""
