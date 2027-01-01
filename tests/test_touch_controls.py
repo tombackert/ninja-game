@@ -160,7 +160,7 @@ let size, fingers;
 const window = { Touch: Point, addEventListener: (name, hear) => { on[name] = hear; },
     get innerWidth() { return size[0]; }, get innerHeight() { return size[1]; } };
 const document = { head: { appendChild: (el) => el }, createElement: () => style };
-const matchMedia = () => ({ get matches() { return fingers; } }), setTimeout = () => {};
+const matchMedia = () => ({ get matches() { return fingers; } }), setInterval = () => {};
 [size, fingers] = [STEPS[0].size, STEPS[0].fingers];
 eval(SOURCE);
 for (const step of STEPS) {
@@ -227,7 +227,7 @@ def test_landscape_never_stays_stale_when_viewport_shrinks_without_resize():
     const document = {{ head: {{ appendChild: (el) => el }}, createElement: () => style }};
     const Element = {{ prototype: {{ getBoundingClientRect() {{ return {{}}; }} }} }};
     const matchMedia = () => ({{ matches: true }});
-    const setTimeout = () => {{}};
+    const setInterval = () => {{}};
     eval({source});
     // Viewport meta shrinks the page from 980x453 to iPhone 852x393 without firing resize
     size = [852, 393];
@@ -235,6 +235,45 @@ def test_landscape_never_stays_stale_when_viewport_shrinks_without_resize():
     """
     out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout.strip()
     assert json.loads(out) == [852, 393]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_size_the_phone_tells_late_reaches_the_game():
+    """Flipped over, an iPhone tells a square first and the right size later, without an event."""
+    source = json.dumps((ROOT / "packaging" / "landscape.js").read_text(encoding="utf-8"))
+    script = f"""
+    const on = {{}}, timers = [], measured = [];
+    let size = [852, 393];
+    const window = {{
+        addEventListener: (name, hear) => {{ (on[name] = on[name] || []).push(hear); }},
+        dispatchEvent: (event) => {{ for (const hear of on[event.type]) hear(event); }},
+        get innerWidth() {{ return size[0]; }},
+        get innerHeight() {{ return size[1]; }},
+    }};
+    const document = {{
+        head: {{ appendChild: (el) => el }}, createElement: () => ({{}}), addEventListener() {{}},
+    }};
+    const Element = {{ prototype: {{ getBoundingClientRect() {{ return {{}}; }} }} }};
+    const matchMedia = () => ({{ matches: true }});
+    const setTimeout = (run) => timers.push(run), setInterval = (run) => timers.push(run);
+    const tick = () => {{ for (const run of timers.slice()) run(); }};
+    eval({source});
+    // The game sizes its picture on "resize", and reads the window in every frame for its display
+    window.addEventListener("resize", () => measured.push([window.innerWidth, window.innerHeight]));
+    tick();
+    size = [393, 393];
+    window.orientation = -90;
+    window.dispatchEvent(new Event("orientationchange"));
+    window.dispatchEvent(new Event("resize"));
+    size = [852, 393];
+    const frame = [window.innerWidth, window.innerHeight];
+    tick();
+    const count = measured.length;
+    tick();
+    console.log(JSON.stringify([frame, measured[count - 1], measured.length - count]));
+    """
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [[852, 393], [852, 393], 0]  # told once, then it is quiet
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

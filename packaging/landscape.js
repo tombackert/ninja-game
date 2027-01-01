@@ -22,6 +22,7 @@
     // Which way: 90 for the upper end of the phone on the left, -90 on the right. As the player
     // held it last, so the picture stays where it is when the phone takes itself for upright.
     let side = 90;
+    let told = true; // whether the others know this size
     window.__ninjaTurned = () => turn !== 0;
 
     for (const { prototype } of [window.MouseEvent, window.Touch].filter(Boolean)) {
@@ -48,17 +49,18 @@
         return turn ? w : h;
     });
 
-    // Look at the window anew; whether anything changed
+    // Look at the window anew
     function fit() {
         const before = `${turn} ${w} ${h}`;
         const nw = Math.round(innerWidth.call(window));
         const nh = Math.round(innerHeight.call(window));
-        if (nw <= 0 || nh <= 0) return false;
+        if (nw <= 0 || nh <= 0) return;
         w = nw;
         h = nh;
         if (w > h && window.orientation) side = window.orientation;
         turn = phone.matches && h > w ? side : 0;
-        if (`${turn} ${w} ${h}` === before) return false;
+        if (`${turn} ${w} ${h}` === before) return;
+        told = false;
         const edges = turn > 0 ? ["right", "bottom", "left", "top"] : ["left", "top", "right", "bottom"];
         style.textContent = !turn ? "" : `
             html body { position: fixed; top: 0; left: 0; right: auto; bottom: auto; width: ${h}px; height: ${w}px; transform-origin: 0 0;
@@ -66,35 +68,22 @@
             body #touch { padding: ${edges.map((edge) => `env(safe-area-inset-${edge})`).join(" ")}; }
         `;
         if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
-        return true;
     }
 
-    function notify() {
-        if (fit() && typeof window.dispatchEvent === "function") {
-            window.dispatchEvent(new Event("resize"));
-        }
-    }
-
-    function settle() {
+    // Turned or started, an iPhone tells a size in between first, a square even, and the right
+    // one later without an event (https://bugs.webkit.org/show_bug.cgi?id=170595). So keep
+    // looking, and tell the others of a size that no "resize" has told them yet.
+    function look() {
         fit();
-        // (an iPhone can still tell the old size right after it was turned or launched)
-        setTimeout(notify, 100);
-        setTimeout(notify, 350);
+        if (!told) window.dispatchEvent(new Event("resize"));
     }
 
     fit();
-    window.addEventListener("orientationchange", () => {
-        notify();
-        setTimeout(notify, 100);
-        setTimeout(notify, 350);
+    told = true; // nobody has measured the page yet
+    window.addEventListener("resize", () => {
+        fit();
+        told = true;
     });
-    window.addEventListener("resize", settle);
-    window.addEventListener("pageshow", notify);
-    window.addEventListener("load", notify);
-    if (typeof document.addEventListener === "function") {
-        document.addEventListener("DOMContentLoaded", notify);
-    }
-    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
-        window.visualViewport.addEventListener("resize", notify);
-    }
+    window.addEventListener("orientationchange", look);
+    setInterval(look, 100);
 })();
