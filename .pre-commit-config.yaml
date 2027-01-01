@@ -19,6 +19,18 @@ repos:
     hooks:
       - id: black
 
+  # The runs behind the main menu follow the levels: when one changes or a world
+  # is added, their clips are cut anew (needs the game's packages). As with
+  # black, the commit stops when the file changed: add it and commit again.
+  - repo: local
+    hooks:
+      - id: menu-clips
+        name: title screen clips of today's levels
+        entry: python tools/gen_menu_clips.py --update
+        language: system
+        pass_filenames: false
+        files: ^(data/maps/\d+\.json|data/levels\.json|data/menu/clips\.json|tools/worlds/plans/\d+\.json)$
+
   # The commit rules of AGENTS.md; CI checks them again for the whole pull request
   - repo: local
     hooks:

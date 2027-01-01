@@ -70,6 +70,8 @@ def test_menu_renders_backdrop_cleanly_on_srcalpha_surface():
     pygame.init()
     apply_window_mode(False)
     menu_demo.reset()
+    # The islands, not a world picked at random: water moves between two draws
+    menu_demo._DEMO = menu_demo.MenuDemo(menu_demo.clip_pool())
     sm = StateManager()
     ms = MenuState()
     sm.set(ms)
