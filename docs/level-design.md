@@ -30,13 +30,44 @@ Behind the numbers are a few habits:
 
 1. **Say the idea in one sentence** before you place a tile. "The flag lies in the mouth of a stone face, right above your head, and the way there leads once around the whole head." If the sentence could describe another level, look for a better one.
 2. **Draw the silhouette** with formulas, not with rows of rectangles: `Level.fill(box, inside)` takes any function of x and y. A circle, a spiral or two mirrored eyes are one line each. Then look at it with `craft see --plain`. If the picture does not make you want to go there, start again. This is the cheapest moment to do so.
-3. **Lay the way through it** as a list of stops (`Level.wp`), each with another verb. Aim for 15 to 25 stops and 40 to 90 seconds.
+3. **Lay the way through it** as a list of stops (`Level.wp`), each with another verb. Aim for 25 to 40 stops and the [target time](#how-long).
 4. **Try it** (`craft try`). It checks the rules, plans the way, plays it in the real game and measures it. Where the planner gets stuck, look at `stuck.png`: mostly a wall is in the way, a ledge is a tile too high or a climb needs a hold.
-5. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
-6. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
-7. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
-8. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to some minutes each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
-9. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+5. **Look for the way past it** (`craft review`, then `craft doubt`). `try` proves that the planned way works. It does not prove that anybody would take it. See [The Way a Player Takes](#the-way-a-player-takes).
+6. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
+7. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
+8. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
+9. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to some minutes each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
+10. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+
+## How Long
+
+**Two minutes for the first clean run**, without a death and without hurrying. That is the time a player feels as the length of a level. Between 1:30 and 2:30 is fine; a world begins on the short side and ends on the long one. The first levels of the game are shorter, guardians have times of their own.
+
+| The same level, measured as | Target | In the frame |
+| --- | --- | --- |
+| First clean run | 2:00 | 1:30 to 2:30 |
+| Gold | about 1:15 | 0:55 to 1:35 |
+| The planned run of `craft try` | about 1:20 | 1:00 to 1:40 |
+
+The numbers come from the author's own play: a clean run took about 1.6 times as long as gold. Two minutes are enough to see the goal, come near it, be led away and arrive. With one banner halfway a fall costs a minute at most, and a run to gold is short enough to start again at once. Make a level longer with another place and another verb, never with more of the same.
+
+## The Way a Player Takes
+
+A planned run goes from stop to stop because it was told to. A player sees the flag and takes the shortest way that looks possible. The first versions of two examples below failed here, although every check was green:
+
+- In `wheel` the way crossed the whole wheel, went around its right side and came back under it, 22 seconds in all. From the first platform you could step onto the one that goes up, and be at the top after 2.
+- In `idol` the long fall from the horn led past the island at the height of the ear. The plan went on down to a lower island and climbed back up to it.
+
+An eye finds this in a moment, and no search is needed for it. So whoever builds a level, above all an agent that can look at pictures, does this before it shows the level to anybody, and again after every change of the way:
+
+1. `craft review <level>` draws the level with its numbered stops but without the planned way. Look at it before you look at the plan, and decide where you would go.
+2. Go from stop to stop and ask what else is in reach: up 3 tiles, across 3, with a dash 7, down any depth. Ask it above all of what moves, of springs and of long falls: a platform carries you wherever it goes, not only where the plan gets off.
+3. `craft doubt <level> <from> <to>` tries each suspicion with one short search, mostly in a few seconds. `--via X Y` names a tile to land on, if you see one. "No way found" is no proof: if the picture still says that it works, name the tile.
+4. Decide on each way that was found:
+   - **It leaves out what the level is about, or the banner:** close it. Best is a reason to go the long way that can be seen, such as a gate of rock, a platform that turns back earlier or an island that stands elsewhere. Do not put spikes in the way, that only looks like a punishment.
+   - **It is harder than the planned way and saves a few seconds:** keep it. That is how a gold run is found.
+   - **It is better than the plan:** make it the plan.
+5. Say in the pull request which ways you suspected, which ones were real and what became of them.
 
 ## The Commands
 
@@ -47,6 +78,8 @@ python -m tools.worlds.craft see ring --box 0 -10 42 24  # a part of it, larger
 python -m tools.worlds.craft rows ring --box 0 0 30 20   # the same as letters, to the tile
 python -m tools.worlds.craft try ring                    # check, plan, play and measure it
 python -m tools.worlds.craft film ring                   # what the player sees on the way
+python -m tools.worlds.craft review ring                 # the level without the planned way, and what to ask of it
+python -m tools.worlds.craft doubt ring 5 9              # can you get from stop 5 straight to stop 9?
 python -m tools.worlds.craft measure ring                # its numbers beside those of the hand-drawn levels
 ninja-editor ring                                        # by hand
 ```
