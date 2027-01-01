@@ -213,11 +213,23 @@ def test_the_page_turns_before_anything_measures_it():
     assert "user_canvas_managed : 1" in tmpl
 
 
-def test_the_page_asks_an_iphone_for_the_whole_screen():
-    # A Home Screen app held upright gets the strip below its window only for a page taller than that
-    css = (ROOT / "packaging" / "web.tmpl").read_text(encoding="utf-8").split("<style>")[1]
-    rule = re.search(r"\n        html \{([^}]*)\}", css)
-    assert rule and "min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));" in rule[1]
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize("standalone, height", [("true", "100lvh"), ("undefined", None)])
+def test_the_page_asks_an_iphone_for_the_whole_screen(standalone, height):
+    # Its window is too short for the screen, and it grows only for a page taller than that
+    source = json.dumps((ROOT / "packaging" / "landscape.js").read_text(encoding="utf-8"))
+    script = f"""
+    const root = {{ style: {{}} }};
+    const window = {{ navigator: {{ standalone: {standalone} }}, addEventListener() {{}},
+        get innerWidth() {{ return 393; }}, get innerHeight() {{ return 793; }} }};
+    const document = {{ head: {{ appendChild: (el) => el }}, createElement: () => ({{}}), documentElement: root }};
+    const matchMedia = () => ({{ matches: true }}), setInterval = () => {{}};
+    class Element {{ getBoundingClientRect() {{}} }}
+    eval({source});
+    console.log(JSON.stringify(root.style.minHeight ?? null));
+    """
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == height
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
