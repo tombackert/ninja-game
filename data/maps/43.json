@@ -2,7 +2,7 @@
  "format": 3,
  "meta": {"background": "background-deep.png", "clouds": false},
  "about": [
-  "Beyond the leviathan's bones, the trench floor rises to a quiet stone sanctum before the deepest gate. A few calm steps across worn basalt pillars lead past an item block and the clan banner to the doorway. Inside, the gate shuts and the Red Shadow steps forward of his own will (scripts/deep_warden.py), driven by the pure-NumPy Shadow Duel RL policy across three escalating phases. When beaten, the gate opens to warm light and he steps back through it toward the flag beyond."
+  "Beyond the leviathan's bones, the trench floor rises to a shrine that sank with the deepest gate. A few calm steps across worn basalt pillars lead past an item block and the clan banner to the doorway. Inside, the gate shuts and the Red Shadow steps forward of his own will (scripts/guardians/shadow.py): one line, one cut, over three phases. When beaten, he leaps back through the gate into the light, and the way to the flag is open."
  ],
  "ground": {
   "at": [0, 40],
@@ -56,7 +56,7 @@
  "parts": [
   {"at": [2, 41, 21, 50], "name": "The reef shelf: quiet steps over the trench toward the gate"},
   {"at": [25, 31, 80, 49], "name": "The sanctum forecourt: an item block, the banner before the door"},
-  {"at": [54, 39, 54, 39], "name": "The sanctum: its roof, pillars and gate orb come with the boss (scripts/deep_sanctum.py)"},
+  {"at": [54, 39, 54, 39], "name": "The sanctum: its walls, roof and lamps come with the boss (scripts/guardians/shadow.py)"},
   {"at": [75, 39, 75, 40], "name": "The terrace behind the gate, holding the flag"}
  ],
  "notes": [

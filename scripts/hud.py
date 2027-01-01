@@ -732,7 +732,6 @@ class GameHUD:
         if boss is None or not (boss.awake or boss.state == "defeat"):
             self._boss_hits = None
             return None
-        from scripts.boss import HITS, HITS_PER_PHASE
         from scripts.localization import LocalizationService
 
         if self._boss_hits is not None and boss.hp < self._boss_hits:
@@ -743,17 +742,17 @@ class GameHUD:
 
         name = _cached_label(LocalizationService.get().translate(f"boss.{boss.kind}").upper(), 8, TEXT_PRIMARY)
         pip_w, pip_h = self.BOSS_PIP
-        gaps = [6 if i % HITS_PER_PHASE == 0 else 2 for i in range(1, HITS)]
-        w = HITS * pip_w + sum(gaps) + 2 * 8
+        gaps = [6 if i % boss.HITS_PER_PHASE == 0 else 2 for i in range(1, boss.HITS)]
+        w = boss.HITS * pip_w + sum(gaps) + 2 * 8
         h = 9 + name.get_height() + pip_h
         shake = (self._boss_flash // 2 % 2) * 2 - 1 if self._boss_flash > 12 else 0
         card = pygame.Rect((surface.get_width() - w) // 2 + shake, surface.get_height() - h - 10 - safe_bottom, w, h)
-        rage = boss.hp <= HITS_PER_PHASE
+        rage = boss.hp <= boss.HITS_PER_PHASE
         _draw_card(surface, card, inner_border=(255, 120, 84, 220) if rage else PANEL_INNER)
         surface.blit(name, (card.centerx - name.get_width() // 2, card.y + 3))
-        filled = boss.bar_filled() * HITS  # he rises to full strength pip by pip
+        filled = boss.bar_filled() * boss.HITS  # he rises to full strength pip by pip
         x, y = card.x + 8, card.bottom - pip_h - 4
-        for i in range(HITS):
+        for i in range(boss.HITS):
             pip = pygame.Rect(x, y, pip_w, pip_h)
             if i == boss.hp and self._boss_flash and self._boss_flash // 4 % 2:
                 pygame.draw.rect(surface, (255, 255, 255), pip, border_radius=1)

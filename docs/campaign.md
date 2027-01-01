@@ -123,6 +123,6 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 38 | Kelp Forest | Kelp on rock pillars under the cliffs | Current lanes up and down, gaps in the trunks, little air |
 | 39 | The Drowned City | A coastal town that sank into a cave under the sea | Air only in the attics; alleys with currents, up the bell tower |
 | 40 | The Leviathan's Bones | The skeleton of a sea monster in the trench | Through the ribcage, air under the spine, out through the skull's teeth |
-| 43 | The Deepest Gate | A warrior of the Red Clan waits before the deepest gate (finale) | Along quiet trench stones to the sanctum before the deepest gate, then the Red Shadow (`scripts/deep_warden.py`): a neural RL warrior driven by the Shadow Duel policy across three escalating phases. Single player only (`solo` in `data/levels.json`) |
+| 43 | The Deepest Gate | A warrior of the Red Clan waits before the deepest gate (finale) | Along quiet trench stones to the sunken shrine before the deepest gate, then the Red Shadow (`scripts/guardians/shadow.py`): one line, one cut, three phases; a trained net picks his next attack. Single player only (`solo` in `data/levels.json`) |
 
 <!-- /levels -->
