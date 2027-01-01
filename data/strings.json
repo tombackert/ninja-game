@@ -83,7 +83,7 @@
   "controls.about.star": "Throw a shuriken. Only in Shadow Duel.",
   "controls.about.checkpoint": "Set a save point where you stand, if you have one to spend.",
   "controls.about.checkpoint_pad": "Set a save point where you stand, if you have one to spend. In Shadow Duel, start over.",
-  "controls.about.restart": "Start the level over right away. In Shadow Duel, start over.",
+  "controls.about.restart": "Start over right away: in a level, when paused, after a run and in Shadow Duel.",
   "controls.about.bubble": "Float to a teammate in a bubble. It costs no life. Only in multiplayer co-op.",
   "controls.about.pause_toggle": "Pause the game. {} always does, so there is always a way out.",
   "controls.about.reset": "Put everything on this page back to the way it was at first.",

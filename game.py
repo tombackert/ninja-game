@@ -272,7 +272,12 @@ class Game:
 
     def quick_restart(self) -> None:
         """Start the current level over from tick 0 without reloading the map or
-        rebuilding its atmosphere: full lives, reset clock, reset ghost."""
+        rebuilding its atmosphere: full lives, reset clock, reset ghost.
+
+        As after a fall back to the start, nothing pays twice: coins and hearts
+        taken stay gone and a defeated enemy gives no second coin. A Start Pass
+        spent on this level counts for every try at it. A boss stands again, and
+        his entrance stays short."""
         self.cm.save_collectables()
         self._load_level(self.level, lives=3, respawn=False, quick=True)
 
@@ -282,7 +287,9 @@ class Game:
         (`midway`) also leaves enemies and item blocks as they are; at the
         start, where the clock begins again, they are back, but a defeated
         enemy gives no second coin."""
-        if not respawn:
+        if quick:
+            self.boss_beaten = False
+        elif not respawn:
             self.forget_run()
         self.loads = getattr(self, "loads", 0) + 1  # (GameState.catch_up_key)
         # Back at a checkpoint the run goes on, and so do its clock and its ghost;
@@ -417,7 +424,7 @@ class Game:
                 if gear_name == "Lucky Charm" and self.cm.lucky_charm > 0:
                     self.player.grant_run_gear("Lucky Charm")
                 # Optional Start Pass: bring Armory-focused weapon/gear for this attempt (still lost on hit!)
-                self._apply_start_pass(map_id)
+                self._apply_start_pass(map_id, again=quick)
             # The start, the banner and the flag are safe from enemies (scripts/safe_start.py)
             spawns = [p.respawn_pos for p in self.players]
             self.safe_zones = safe_zones(self.tilemap, spawns, self.checkpoints, self.flags)
@@ -466,11 +473,17 @@ class Game:
             except Exception:
                 pass
 
-    def _apply_start_pass(self, map_id) -> None:
+    def _apply_start_pass(self, map_id, again=False) -> None:
         """Consume 1 Start Pass (if owned) on a fresh non-tutorial level start to
-        equip the player's Armory-focused Weapon & Gear (subject to lose-on-hit)."""
-        if map_id == 0 or getattr(self.cm, "start_token", 0) <= 0:
-            return
+        equip the player's Armory-focused Weapon & Gear (subject to lose-on-hit).
+        `again` (a quick restart): only the one this level began with, at no cost."""
+        if again:
+            if not self.start_pass:
+                return
+        else:
+            self.start_pass = False
+            if map_id == 0 or getattr(self.cm, "start_token", 0) <= 0:
+                return
         try:
             wname = CollectableManager.WEAPONS[settings.selected_weapon]
         except (IndexError, TypeError):
@@ -483,8 +496,10 @@ class Game:
         has_g = gname not in ("None", "Lucky Charm") and self.cm.get_amount(gname) > 0
         if not has_w and not has_g:
             return
-        self.cm.start_token -= 1
-        self.cm.save_collectables()
+        if not again:
+            self.start_pass = True
+            self.cm.start_token -= 1
+            self.cm.save_collectables()
         if has_w:
             self.player.grant_run_weapon(wname)
         if has_g:
@@ -615,6 +630,7 @@ class Game:
         self.display_2 = pygame.Surface(buf_size, pygame.SRCALPHA)
         return True
 
+    start_pass = False  # a Start Pass was spent on this level (_apply_start_pass)
     boss = None  # the level's boss fight (scripts/boss.py)
     talk = None  # a conversation that holds the game (scripts/story.py)
 

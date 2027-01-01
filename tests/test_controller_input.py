@@ -1,6 +1,7 @@
 import os
 
 import pygame
+import pytest
 
 from scripts.controller_input import (
     AXIS_MAX,
@@ -68,6 +69,7 @@ def test_switch_controller_connects():
 
 
 def test_game_buttons_press_the_game_keys():
+    """(the button left of start begins the level again, the save point has none)"""
     pads = make()
     back = pygame.CONTROLLER_BUTTON_BACK
     out = pads.translate([down(EAST), down(SOUTH), down(NORTH), down(back)], "GameState")
@@ -75,9 +77,26 @@ def test_game_buttons_press_the_game_keys():
         ("down", pygame.K_UP),
         ("down", pygame.K_SPACE),
         ("down", pygame.K_x),
-        ("down", pygame.K_p),
+        ("down", pygame.K_r),
     ]
     assert keys(pads.translate([up(EAST)], "GameState")) == [("up", pygame.K_UP)]
+
+
+@pytest.mark.parametrize("name", ["Nintendo Switch Pro Controller", "Xbox Wireless Controller", "DualSense"])
+def test_the_restart_button_starts_over_wherever_a_run_can(name):
+    router = InputRouter()
+    for state, action in (
+        ("GameState", "restart"),
+        ("PauseState", "pause_restart"),
+        ("LevelCompleteState", "retry"),
+        ("GameOverState", "retry"),
+    ):
+        pads = make(name)
+        events = pads.translate([down(pygame.CONTROLLER_BUTTON_BACK)], state)
+        if state == "GameState":  # (keyboardManager reads its key)
+            assert keys(events) == [("down", pygame.K_r)]
+        else:
+            assert router.process(events, state) == [action], state
 
 
 def test_sideways_joycon_layout_does_what_the_keys_do():
