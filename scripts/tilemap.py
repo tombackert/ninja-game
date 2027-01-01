@@ -91,6 +91,7 @@ class Tilemap:
         # Water layer (see scripts/water.py): (tx, ty) -> flow
         self.water = {}
         self._water_renderer = None
+        self.flood = None  # px that a boss has put under water (scripts/guardians/tide.py)
         # Intended route for the planner (map_data.route, tools/worlds/mapfile.py): rows
         # kept as loaded so a save in the editor writes them back unchanged
         self.route = []
@@ -550,6 +551,7 @@ class Tilemap:
             self.barriers = {}
             self._dress = None
             self._water_renderer = None
+            self.flood = None
             self._extracted = []
             self._offgrid_chunks = {}
             self._offgrid_cache_len = -1

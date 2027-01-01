@@ -16,7 +16,7 @@ from game import Game  # noqa: E402
 from scripts.guardians import GUARDIANS  # noqa: E402
 from scripts.training_env import _SilentAudio, _SilentReplay  # noqa: E402
 
-LEVELS = {"gatekeeper": 42, "deep_warden": 43, "rock_warden": 44, "fire_warden": 45}
+LEVELS = {"gatekeeper": 42, "deep_warden": 43, "rock_warden": 44, "fire_warden": 45, "tide_warden": 46}
 LIVES = 3
 LIMIT = 150 * 60  # frames
 TRIES = 3  # fights in a row in which a guardian keeps what he learned
@@ -70,6 +70,7 @@ def play(
         ninja.act(g)
         g.tick += 1
         g.screenshake = g.hitstop = 0
+        g.hazards.update(g.players)
         g.projectiles.update(g.tilemap, g.players, g.enemies)
         p.update(g.tilemap, (g.movement[1] - g.movement[0], 0))
         state = b.state
