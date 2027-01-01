@@ -722,7 +722,7 @@ class Player(PhysicsEntity):
         r = self.rect()
         boss = getattr(self.game, "boss", None)
         if boss is not None and boss.arena.collidepoint(r.center):
-            return "step_wood"  # the shrine hall's boards, painted over plain tiles
+            return boss.step_sfx  # his hall's floor, painted over plain tiles
         tile = tilemap.solid_check((r.centerx, r.bottom + 2))
         return surface_step_sfx(tile.get("type") if isinstance(tile, dict) else None)
 
