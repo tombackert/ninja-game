@@ -130,16 +130,21 @@ def tile_path(start, goal, solids, blocked_tiles=frozenset(), area=None) -> bool
     """Whether open tiles connect the start's tile to the goal box at all: steps
     to the four neighbours, and diagonal ones past a corner with one of the two
     tiles beside it open. The hitbox (8 x 15 px) is smaller than a tile, so every
-    way the player can take is such a path: none means no way (refuted)."""
+    way the player can take is such a path: none means no way (refuted). Looked for in
+    `area`, or as far as one tile round everything there is: beyond lies only open air."""
     from collections import deque
+
+    s0 = _center_tile(start)
+    goal_tiles = {(x, y) for x in range(int(goal.x0), int(goal.x1) + 1) for y in range(int(goal.y0), int(goal.y1) + 1)}
+    if area is None:
+        xs, ys = zip(s0, *goal_tiles, *solids, *blocked_tiles)
+        area = (min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1)
 
     def free(t):
         if t in solids or t in blocked_tiles:
             return False
-        return area is None or (area[0] <= t[0] <= area[2] and area[1] <= t[1] <= area[3])
+        return area[0] <= t[0] <= area[2] and area[1] <= t[1] <= area[3]
 
-    s0 = _center_tile(start)
-    goal_tiles = {(x, y) for x in range(int(goal.x0), int(goal.x1) + 1) for y in range(int(goal.y0), int(goal.y1) + 1)}
     seen, todo = {s0}, deque([s0])
     while todo:
         x, y = todo.popleft()
