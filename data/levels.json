@@ -13,9 +13,10 @@
    {"id": 7, "name": "The Arch", "setting": "A great arch of floating platforms", "gameplay": "Platform arcs, a first small labyrinth", "targets": [110, 150, 195]},
    {"id": 42, "name": "The Last Shrine", "setting": "An oni guards the way underground (finale)", "gameplay": "At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`)", "targets": [120, 150, 195], "solo": true}
   ]},
-  {"name": "Underground", "world": "Underground", "arc": "The islands' roots: three great caves and the rock grown around their gate", "levels": [
+  {"name": "Underground", "world": "Underground", "arc": "The islands' roots: three great caves, an open shaft of saws and fire and the rock grown around their gate", "levels": [
    {"id": 9, "name": "Root Caves", "setting": "Under the islands, earth and stone hold hollow caves", "gameplay": "A large cave labyrinth with chambers and tunnels", "targets": [80, 125, 170]},
    {"id": 12, "name": "Deep Caverns", "setting": "Caves under the mountains", "gameplay": "A drop shaft, a low crawlway over pits with spikes (first spikes), a zigzag chimney, a labyrinth, a gauntlet under ceiling spikes", "targets": [65, 100, 140]},
+   {"id": 49, "name": "Pauli Special", "setting": "A shaft of saws and fire, where hardly a floor is left", "gameplay": "Up over small stones and lifts, a spring, an open shaft to climb with wall-jumps, a run between flames, a fall past six saws along a trail of coins, a climb between hanging stones and a drop through a gate to the flag", "targets": [45, 70, 100]},
    {"id": 10, "name": "Deep Labyrinth", "setting": "The heart of the rock", "gameplay": "The largest labyrinth in the game, with many enemies", "targets": [95, 140, 195]},
    {"id": 44, "name": "The Heart of Stone", "setting": "The rock itself grew around the gate underground (finale)", "gameplay": "Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
