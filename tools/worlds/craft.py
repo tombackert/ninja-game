@@ -10,10 +10,15 @@ level good, and how to go about one.
     python -m tools.worlds.craft rows wheel --box 10 4 60 30        the same as letters, to the tile
     python -m tools.worlds.craft try wheel               check it, plan its route, play it, measure it
     python -m tools.worlds.craft film wheel              what a player sees on the way, as one sheet
+    python -m tools.worlds.craft review wheel            the level without the planned way, to look for ways past it
+    python -m tools.worlds.craft doubt wheel 5 15 --via -9 -5       can you get from stop 5 straight to 15?
     python -m tools.worlds.craft measure wheel           its numbers beside those of the levels drawn by hand
 
 `try` is the loop: after each change it says in a few lines what is wrong and where, how
-far the route gets and what the level is like. Pictures go to out/craft/<level>/.
+far the route gets and what the level is like. It proves that the way works, not that it
+is the way a player takes. That is what `review` and `doubt` are for: whoever builds looks
+at the picture as a player does, names the way past a stop that it shows, and one short
+search says whether the eye was right. Pictures go to out/craft/<level>/.
 """
 
 from __future__ import annotations
@@ -294,6 +299,118 @@ def film(level, frames: list, n: int = 12, cols: int = 3) -> str:
     return path
 
 
+# --- the way a player would take ------------------------------------------------------------
+
+QUESTIONS = """\
+Look at the picture as somebody who sees the level for the first time and wants the flag.
+  1. From the start, and then from every stop: which stop further on is in reach, or looks it?
+     Up is 3 tiles, across 3, with a dash 7, down any depth, and what moves carries you.
+  2. What is each platform that moves, each spring and each long fall good for besides its stop?
+  3. Which stretch would you leave out? What would have to stand there so that you want it or need it?
+Write down your way as stops before you look at the planned one (see.png). Then ask for every stop
+you left out:  craft doubt {level} FROM TO [--via X Y ...]   (0 is the start)"""
+
+
+def _arrivals(plan: dict) -> list:
+    """The frame of the arrival at every stop, the start first."""
+    return [0] + [start + n for start, n in plan["segments"]]
+
+
+def too_early(ml: MapLevel, plan: dict) -> list:
+    """(stop, later stop, seconds between) where the planned run itself is at a later stop
+    while it is still on its way to one before: nobody would go on to the one before."""
+    states, at = states_of(ml, plan["frame_list"]), _arrivals(plan)
+    out = []
+    for j in range(3, len(at)):
+        later = ml.route[j - 1]
+        box = type(later)(later.x0, later.y0, later.x1, later.y1)  # in the air counts: you see it under you
+        for f in range(at[1], at[j - 2]):
+            if box.contains(states[f], True):
+                out.append((next(i for i, a in enumerate(at) if a > f), j, (at[j] - f) / 60))
+                break
+    return out
+
+
+def doubt(ml: MapLevel, plan: dict, start: int, goal: int, via: tuple = (), thorough: bool = False) -> dict:
+    """Is there a way from stop `start` (0: the spawn) straight to stop `goal`, over the tiles
+    `via`? One search from place to place, not one of the whole level: the eye has found the way,
+    this says whether the ninja can do it."""
+    from tools.worlds.planner import Waypoint
+    from tools.worlds.route import QUICK, RIDES, plan_route, tries_for
+
+    if not 0 <= start < goal <= len(ml.route):
+        raise SystemExit(f"stops go from 0, the start, to {len(ml.route)}, and the second one lies further on")
+    at, solids = _arrivals(plan), ml.solids()
+    stops = [Waypoint(x - 1, y - 1, x + 1, y + 1, label=f"by way of {x}, {y}") for x, y in via]
+    before = None if start == 0 else plan["frame_list"][: at[start]]
+    res = plan_route(
+        solids,
+        ml.spawn_px,
+        [*stops, ml.route[goal - 1]],
+        ml.kill_y(),
+        verbose=False,
+        tries=tries_for(solids) if thorough else QUICK + (RIDES[::3] if solids.moves else ()),
+        tiles=ml.tilemap,
+        before=before,
+    )
+    ways = [(s[ph.X] + 4, s[ph.Y] + 8) for s in states_of(ml, res.frames)[at[start] :]]
+
+    def passed(w) -> bool:  # by it or over it
+        x0, y0, x1, y1 = (w.x0 - 2) * TS, (w.y0 - 2) * TS, (w.x1 + 3) * TS, (w.y1 + 3) * TS
+        return any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in ways)
+
+    return {
+        "ok": res.ok,
+        "frames": res.frames,
+        "planned": (at[goal] - at[start]) / 60,
+        "found": (len(res.frames) - at[start]) / 60,
+        "near": None if res.ok else lint._tile_of(res.end),
+        "left out": [i for i in range(start + 1, goal) if not passed(ml.route[i - 1])],
+    }
+
+
+def say_doubt(level, start: int, goal: int, via: tuple = (), thorough: bool = False) -> int:
+    from tools.worlds.route import load_plan
+
+    ml = MapLevel.load(level)
+    answer = doubt(ml, load_plan(level), start, goal, via, thorough)
+    way = f"from {start} to {goal} {ml.route[goal - 1].label!r}"
+    if not answer["ok"]:
+        print(f"no way {way} found, it ends at tile {answer['near']}. That is no proof: name a tile you would")
+        print("  land on with --via, or search longer with --hard")
+        return 0
+    saved = answer["planned"] - answer["found"]
+    if saved < 1.5:
+        print(f"there is a way {way}, but it saves no time: {answer['found']:.1f} s, planned {answer['planned']:.1f} s")
+        return 0
+    if not answer["left out"]:
+        print(f"the same way, only faster {way}: {answer['found']:.1f} s, planned {answer['planned']:.1f} s")
+        return 0
+    print(f"SHORTCUT {way}: {answer['found']:.1f} s instead of {answer['planned']:.1f} s")
+    print("  it leaves out " + ", ".join(f"{i} {ml.route[i - 1].label!r}" for i in answer["left out"]))
+    print(f"  {see(level, frames=answer['frames'], name=f'doubt-{start}-{goal}')}")
+    return 1
+
+
+def review(level) -> int:
+    """The level without its planned way, and what to ask of it."""
+    from tools.worlds.route import load_plan
+
+    ml = MapLevel.load(level)
+    print(see(level, frames=None, name="review"))
+    try:
+        plan = load_plan(level)
+    except (OSError, ValueError):
+        plan = None
+    for stop, later, seconds in too_early(ml, plan) if plan else ():
+        print(
+            f"! on its way to {stop} {ml.route[stop - 1].label!r} the planned run is already at "
+            f"{later} {ml.route[later - 1].label!r}, {seconds:.0f} s before its turn"
+        )
+    print(QUESTIONS.format(level=level))
+    return 0
+
+
 # --- the loop ------------------------------------------------------------------------------
 
 
@@ -375,18 +492,28 @@ def attempt(level, thorough: bool = False) -> int:
     print("\n".join(measure_lines(measure(ml, trail))))
     print(f"  {see(level, frames=trail)}")
     print(f"  {film(level, trail)}")
+    planned = {"frame_list": trail, "segments": [s[1:3] for s in result["segments"]]}
+    for stop, later, seconds in too_early(ml, planned):
+        print(f"  ! on its way to stop {stop} the run is already at {later}, {seconds:.0f} s before its turn")
+    print(f"this way works. Is it also the one a player takes? craft review {level}")
     return 0 if won and not lint.errors([*broken, *late]) else 1
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("see", "rows", "try", "film", "measure"))
-    ap.add_argument("levels", nargs="+", type=level_id)
+    ap.add_argument("what", choices=("see", "rows", "try", "film", "measure", "review", "doubt"))
+    ap.add_argument("levels", nargs="+", type=level_id, help="levels; after `doubt` one level and two stops")
     ap.add_argument("--box", nargs=4, type=int, metavar=("X0", "Y0", "X1", "Y1"), help="tiles")
     ap.add_argument("--plain", action="store_true", help="the picture without numbers, route and tracks")
     ap.add_argument("--n", type=int, default=12, help="pictures on the sheet of `film`")
-    ap.add_argument("--hard", action="store_true", help="try: search for minutes where a stop is hard to get to")
+    ap.add_argument("--hard", action="store_true", help="try, doubt: search for minutes where it is hard to get to")
+    ap.add_argument("--via", nargs="+", type=int, default=[], metavar="X Y", help="doubt: tiles on the way, in order")
     args = ap.parse_args(argv)
+    if args.what == "doubt":
+        if len(args.levels) != 3 or len(args.via) % 2:
+            ap.error("doubt takes a level, two stops and pairs of tiles: doubt wheel 5 15 --via -9 -5")
+        level, start, goal = args.levels
+        return say_doubt(level, int(start), int(goal), tuple(zip(args.via[::2], args.via[1::2])), args.hard)
     failed = 0
     hand = hand_made() if args.what == "measure" else None
     for level in args.levels:
@@ -397,6 +524,9 @@ def main(argv=None) -> int:
             continue
         if args.what == "try":
             failed += attempt(level, args.hard)
+            continue
+        if args.what == "review":
+            failed += review(level)
             continue
         frames = _saved(level)
         if args.what == "see":

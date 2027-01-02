@@ -128,6 +128,33 @@ def test_a_level_without_a_route_is_told_so(home, capsys):
     assert craft.main(["film", "bare"]) == 1
 
 
+def _there_and_back() -> Level:
+    """A hall whose route turns back for a stop that nobody needs."""
+    lv = _hall()
+    lv.route = []
+    for x, label in ((10, "a"), (25, "b"), (6, "back"), (14, "again")):
+        lv.wp(x, 4, x + 1, 4, ground=True, label=label)
+    lv.wp(31, 4, label="flag")
+    return lv
+
+
+def test_a_way_past_the_stops_is_found_and_told(home, capsys):
+    _there_and_back().save()
+    assert craft.main(["try", "hall"]) in (0, 1)  # the banner is not on this way: no matter here
+    said = capsys.readouterr().out
+    assert "on its way to stop 2 the run is already at 4" in said and "craft review hall" in said
+    assert craft.main(["review", "hall"]) == 0
+    assert "already at 4 'again'" in capsys.readouterr().out
+    assert (home / "out" / "craft" / "hall" / "review.png").exists()
+    assert craft.main(["doubt", "hall", "2", "5"]) == 1
+    said = capsys.readouterr().out
+    assert "SHORTCUT from 2 to 5 'flag'" in said and "3 'back'" in said
+    assert (home / "out" / "craft" / "hall" / "doubt-2-5.png").exists()
+    assert craft.main(["doubt", "hall", "0", "1", "--via", "6", "4"]) == 0  # the planned way itself
+    with pytest.raises(SystemExit):
+        craft.main(["doubt", "hall", "5", "2"])
+
+
 def test_a_strip_measures_as_one():
     """The numbers tell a corridor from a level that folds back over itself."""
     ml = MapLevel("hall", _hall().to_json())

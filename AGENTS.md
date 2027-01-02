@@ -28,7 +28,7 @@ Read [docs/vibe.md](docs/vibe.md) before you add or change anything a player see
 
 ## Levels
 
-Read [docs/level-design.md](docs/level-design.md) before you build or change a level. It says what makes one good, what the ninja can do and how to see, plan and play a level from the command line (`python -m tools.worlds.craft try <level>`). A new level starts as a draft with a name; only the author gives it a place in the campaign.
+Read [docs/level-design.md](docs/level-design.md) before you build or change a level. It says what makes one good, what the ninja can do and how to see, plan and play a level from the command line (`python -m tools.worlds.craft try <level>`). Look for ways past the planned route yourself, on the picture (`craft review`, `craft doubt`), before you show a level to anybody. A new level starts as a draft with a name; only the author gives it a place in the campaign.
 
 ## Sounds
 

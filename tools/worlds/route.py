@@ -307,6 +307,7 @@ def plan_route(
     tiles: dict | None = None,
     keep: dict | None = None,
     told: Callable[[int, int], None] | None = None,
+    before: list | None = None,
 ) -> RouteResult:
     """Inputs from the spawn through every waypoint of `route` in order. Each
     segment runs the `tries` (default: `tries_for`) until one reaches the waypoint; if the next segment
@@ -315,14 +316,13 @@ def plan_route(
     tools.worlds.cache.Store for the segments' first arrivals. `tiles`: the map's
     tiles, for a route that waits for flames and saws (which the search does not see).
     `keep`: a plan (load_plan) of this route before a change of the map: what of it still
-    gets there stays, only the rest is searched. `told(done, all)` hears of every stop."""
+    gets there stays, only the rest is searched. `told(done, all)` hears of every stop.
+    `before`: the keys already played since the spawn; the route goes on from there."""
     known = _known(keep)
     tries = tries or tries_for(solids)
     t0 = time.time()
-    s = ph.spawn_state(*spawn_px, solids)
-    frames: list = IDLE * LEAD_IN
-    for _ in range(LEAD_IN):
-        s, _down, _dead = ph.step(s, 0, solids)
+    frames: list = IDLE * LEAD_IN if before is None else list(before)
+    s = _play(ph.spawn_state(*spawn_px, solids), frames, solids)
     segments, stats = [], []
     prev: _Segment | None = None  # the segment before, for another arrival
     i = 0
