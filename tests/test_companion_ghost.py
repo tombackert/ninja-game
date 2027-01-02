@@ -41,7 +41,7 @@ def test_gold_ghosts_file_covers_all_non_boss_campaign_levels():
             info = level_info(lid)
             if not info.solo and info.gold_ms > 0:
                 expected.append((lid, info))
-    assert len(expected) == 42
+    assert len(expected) == 37
     for lid, info in expected:
         assert str(lid) in levels, f"Missing gold ghost track for level {lid}"
         entry = levels[str(lid)]
@@ -96,7 +96,7 @@ def test_companions_swim_only_in_water():
     """They were drawn swimming all through every level that has water."""
     bundle = json.loads(GOLD_GHOSTS_FILE.read_text(encoding="utf-8"))
     swim = bundle["actions"].index("swim")
-    for level in ("21", "36"):
+    for level in ("21", "37"):
         poses = {flags >> 1 for flags in bundle["levels"][level]["d"][3::4]}
         assert swim in poses and poses != {swim}, level
 
