@@ -85,6 +85,7 @@ python -m tools.worlds.craft film ring                   # what the player sees 
 python -m tools.worlds.craft balance ring                # enemies, coins, blocks, hearts: has it enough, or too many?
 python -m tools.worlds.craft measure ring                # its numbers beside those of the hand-drawn levels
 ninja-editor ring                                        # by hand
+python -m tools.play ring wheel 23                       # play several in a row; your save stays as it is
 ```
 
 A level is written with `tools/worlds/builder.py`. The map file is what counts: the script is only a way to get there and is not kept, so that everybody can go on with the level in the editor. Go on by code with `Level.open("ring")`.
