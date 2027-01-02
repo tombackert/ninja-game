@@ -32,11 +32,44 @@ Behind the numbers are a few habits:
 2. **Draw the silhouette** with formulas, not with rows of rectangles: `Level.fill(box, inside)` takes any function of x and y. A circle, a spiral or two mirrored eyes are one line each. Then look at it with `craft see --plain`. If the picture does not make you want to go there, start again. This is the cheapest moment to do so.
 3. **Lay the way through it** as a list of stops (`Level.wp`), each with another verb. Aim for 15 to 25 stops and 40 to 90 seconds.
 4. **Try it** (`craft try`). It checks the rules, plans the way, plays it in the real game and measures it. Where the planner gets stuck, look at `stuck.png`: mostly a wall is in the way, a ledge is a tile too high or a climb needs a hold.
-5. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
-6. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
-7. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
-8. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to half a minute each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
-9. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+5. **Weigh it** (`craft balance`), once the way stands. It says how many enemies, coins, item blocks and hearts suit this level, and where: [How Much of Everything](#how-much-of-everything).
+6. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
+7. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
+8. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
+9. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to half a minute each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
+10. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
+
+## How Much of Everything
+
+No level gets a number of enemies. It gets its share of calm, and the number follows from what the level is. Ask one question of every moment on the way:
+
+> **Could the player let go of the keys now, and nothing would hit them for three seconds?**
+
+Yes: the moment is calm. No: it is tense, either through the level itself (a fall, spikes, a saw, crumbling ground, air running out) or through an enemy. **About half of a level is calm. The level makes a part of the tension, and the enemies make the rest.** A climb past saws needs few of them, an open walk or a labyrinth many:
+
+![Share of calm in levels with 12 to 41 enemies, and in levels with too few](media/level-design/balance-levels.png)
+
+| | Right |
+| --- | --- |
+| **Calm** | A world begins at 60 % and ends at 50 %, the first world at 65 and 55 %. Seven points more are fine, and down to 40 %. A draft aims for 55 % |
+| **Enemies** | As many as it takes to get there. However hard the level is, they have a part in a quarter of its tension |
+| **Coins** | One to two for a second of tension |
+| **Item blocks** | One for ten seconds of tension, three at most |
+| **Hearts** | One at most, and only from 20 seconds of tension |
+
+`craft balance <level>` measures all of it, proposes places for the missing enemies and draws the way: green is calm, yellow is tense through the level, red through enemies, and a white ring is a proposal. It fails if something is out of balance, so every level passes it before it is shown to anybody. Without a level it lists the whole campaign.
+
+![Broken Bridge with 4 enemies and four proposals, and below with 12](media/level-design/balance-bridge.jpg)
+
+The numbers say how much. Where it goes is design:
+
+- **Enemies stand in the calm, not in the danger.** Where the way is green for long, one is missing. Where it is yellow, one more is only unfair. A rest follows every test.
+- **A level may mean it.** A garden is calmer, a fortress is tighter. Say so in `about` and move the aim by up to ten points: `craft balance fort --calm 45`.
+- **Off the way** an enemy guards something: a few coins, a heart, a short cut. It does not count on the scale.
+- **Coins ask for something.** They lie over a gap, behind an enemy, on an island beside the way. A trail of them shows a way that cannot be seen, once or twice in a level. Along a floor where everybody walks they are worth nothing.
+- **An item block hangs in the calm before a hard stretch, the heart lies in the middle of one.** Help that is given away makes a level trivial.
+
+The scale counts a place as tense whether one enemy stands there or three, and it knows nothing of fun. It was made from the levels the author drew and the ones he judged; when he judges differently, the numbers in `tools/worlds/balance.py` change, not he.
 
 ## The Commands
 
@@ -49,6 +82,7 @@ python -m tools.worlds.craft see ring --box 0 -10 42 24  # a part of it, larger
 python -m tools.worlds.craft rows ring --box 0 0 30 20   # the same as letters, to the tile
 python -m tools.worlds.craft try ring                    # check, plan, play and measure it
 python -m tools.worlds.craft film ring                   # what the player sees on the way
+python -m tools.worlds.craft balance ring                # enemies, coins, blocks, hearts: has it enough, or too many?
 python -m tools.worlds.craft measure ring                # its numbers beside those of the hand-drawn levels
 ninja-editor ring                                        # by hand
 ```
@@ -130,4 +164,12 @@ A weak picture behind a strong level makes the whole level look weak. So paint l
 2. **The game does not have it yet.** Pillars, gates, walls, banners, lanterns, trees, kelp and coral stand and grow by themselves, in the style of every other level. An empty wall wants more of those, not a picture.
 3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
 
-Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.
+A large picture that passes, such as the sails of a ship or the pillars of a bridge, lifts a level above the others. Nothing that lives may ever give way to it: plants grow over it as anywhere.
+
+### What Keeps a Level Alive
+
+- **Plants.** They bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except at the foot of a gate, a wall or a banner set by hand (`shrine.STANDING`). Give them ground to grow on: grass for trees, reef for coral.
+- **Animals.** Butterflies and parrots live in the jungle's flowers and crowns, fish in open, still water near the planned way, at least 5 tiles wide and 3 high.
+- **Enemies.** They keep the tension up, so a beautiful level needs them as much as a plain one. How many is not a fixed number: [How Much of Everything](#how-much-of-everything). Vary the kinds, and place each where its habit and the ground make a question: a walker on a narrow ledge, a turret over a climb, a jumper where you land.
+
+![A shoal in the deep: it hangs in the water, the ninja dashes, it scatters](media/level-design/shoal.jpg)

@@ -15,6 +15,7 @@ manner of the reactive foliage (scripts/foliage.py):
   someone dashes past or a shot hits them.
 - **Torches and lanterns** flicker and flare up as a figure passes.
 - **Butterflies and parrots** in the jungle take off from it (scripts/wildlife.py).
+- **Fish** in the water scatter and gather again (scripts/shoal.py).
 
 Strictly a picture: every choice comes from a hash of positions and the
 frame counter, never from RNGService or `random`, so it changes nothing a
@@ -30,7 +31,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pygame
 
-from scripts import decor, plants, wildlife
+from scripts import decor, plants, shoal, wildlife
 from scripts.dressing import dress_hash
 
 VIEW_W, VIEW_H = 640, 360
@@ -298,6 +299,7 @@ class LivingDecor:
         self.live: Dict[Tuple[int, int], _Live] = {}
         self.leaves: List[_Leaf] = []
         self.wildlife = wildlife.wildlife_for(self.plan, world)
+        self.shoals = shoal.shoals_for(self.plan, world)
         self._visible: List[decor.Prop] = []
         self._vis_box: Optional[Tuple[float, float, float, float]] = None
 
@@ -337,7 +339,7 @@ class LivingDecor:
         props = [p for p in self.plan.props_in(x0, y0, x1, y1) if p.kind in LIVING]
         self._visible = props
         self._vis_box = (x0, y0, x1, y1)
-        movers = _movers(game, x0, y0, x1, y1) if props or self.wildlife else []
+        movers = _movers(game, x0, y0, x1, y1) if props or self.wildlife or self.shoals else []
         for prop in props:
             st = self.state(prop)
             kind = prop.kind
@@ -350,6 +352,8 @@ class LivingDecor:
         self._update_leaves(x0, y0, x1, y1)
         if self.wildlife is not None:
             self.wildlife.update((x0, y0, x1, y1), movers, self._wind)
+        if self.shoals is not None:
+            self.shoals.update((x0, y0, x1, y1), movers)
 
     @staticmethod
     def _touching(prop: decor.Prop, movers, pad: float = 0.0):
@@ -514,6 +518,8 @@ class LivingDecor:
     def render_leaves(self, surf: pygame.Surface, offset: Tuple[int, int]) -> None:
         if self.wildlife is not None:
             self.wildlife.render(surf, offset)
+        if self.shoals is not None:
+            self.shoals.render(surf, offset)
         ox, oy = int(offset[0]), int(offset[1])
         sw, sh = surf.get_size()
         for lf in self.leaves:
@@ -585,5 +591,8 @@ def preload_tasks(world: str) -> List[Tuple[str, Callable[[], object]]]:
 
 def living_for(tilemap, world: str, current: Optional[LivingDecor]) -> LivingDecor:
     if current is None or current.stale(tilemap, world):
-        return LivingDecor(tilemap, world)
+        living = LivingDecor(tilemap, world)
+        if current is not None and current.tilemap is tilemap and living.shoals and current.shoals:
+            living.shoals.adopt(current.shoals)
+        return living
     return current

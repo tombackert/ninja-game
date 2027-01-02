@@ -332,7 +332,8 @@ class Tilemap:
     def is_bare(self, x: int, y: int, plants: bool = False) -> bool:
         """Tile (x, y) is set by hand and stays free of the decor that stands there by
         itself: a boss's hall (scripts/shrine_hall.py), the scenery's places. `plants`:
-        asked for what grows, and that grows over a ruin too (shrine.OVERGROWN)."""
+        asked for what grows, and that grows over all scenery that is no gate, wall or
+        banner of its own (shrine.STANDING)."""
         if self.boss:
             x0, y0, x1, y1 = self.boss["arena"]
             side = 6 if y < y0 else 3  # the roof reaches out over the walls
@@ -343,7 +344,7 @@ class Tilemap:
         from scripts import shrine
 
         for sprite, sx, sy in self.scenery:
-            if plants and sprite.startswith(shrine.OVERGROWN):
+            if plants and not sprite.startswith(shrine.STANDING):
                 continue
             w, h = shrine.size(sprite)
             if abs(x - sx) <= max(2, w // 32) and sy - max(5, h // 16) <= y <= sy:
