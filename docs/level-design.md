@@ -128,4 +128,3 @@ A weak picture behind a strong level makes the whole level look weak. So paint l
 3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
 
 Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.
-

@@ -1,9 +1,9 @@
 """The bridge of level 2: everything of it that is not ground.
 
 The road, its arches and the islands under them are tiles. Behind them stand
-these pictures (map_data["scenery"], scripts/background_arch.py): the far side
-of the arches, the piers down to their feet, a red railing where the road is
-whole, and the insides of the gatehouse and the two towers.
+these pictures (map_data["scenery"], scripts/background_arch.py): the round far
+side of the arches, and a red railing where the road is whole. The pillars under
+it are the sky islands' own (scripts/shrine.py), and so is what grows on it.
 
     pier   half an arch to either side of a pier; the level has most of them
     west   a pier before a gap in the road, its right arch torn off
@@ -11,9 +11,6 @@ whole, and the insides of the gatehouse and the two towers.
     lone   a pier between two gaps
     rail   three tiles of railing, set side by side
     stub   the same, broken off at its right end
-    shaft  the inside of the left tower
-    lift   the inside of the right tower
-    gate   the gatehouse
 
 Places are in tiles, as in tools/gen_galleon_art.py: a pier stands in column 0.
 
@@ -32,26 +29,22 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools.art_canvas import HIGH, LOW, NIGHT, Canvas, noise, rgb  # noqa: E402
-from tools.gen_galleon_art import EMBER, LAMP, Ship, T  # noqa: E402
+from tools.gen_galleon_art import Ship, T  # noqa: E402
 
 ROAD = -12
 # name: first and last column (an odd number of them), top row, the ground row it stands on
 PIECES = {
-    "pier": (-7, 7, -12, 1),
-    "west": (-7, 7, -12, 1),
-    "east": (-7, 7, -12, 1),
-    "lone": (-7, 7, -12, 1),
+    "pier": (-7, 7, -12, -5),
+    "west": (-7, 7, -12, -5),
+    "east": (-7, 7, -12, -5),
+    "lone": (-7, 7, -12, -5),
     "rail": (-1, 1, -14, -12),
     "stub": (-1, 1, -14, -12),
-    "shaft": (-5, 5, -22, 0),
-    "lift": (-4, 4, -29, 0),
-    "gate": (-3, 3, -19, -12),
 }
 
 STONE = rgb("232842", "2f3656", "3e4870", "50608a", "6c7ea6")  # in the shade of the road
 RING = rgb("2b3150", "3d4668", "55628a", "7486ac", "9db0cc")
 RED = rgb("4a1420", "7a1e28", "b0322e", "d8543a", "f48a5a")
-DARK = rgb("12142a", "1a1e38", "242a48", "303a5c")
 GOLD = rgb("6a4020", "a86e2a", "e0ac48", "ffe08a")
 
 
@@ -77,22 +70,6 @@ class Bridge(Ship):
         moss = noise(np.floor(self.x / 5), np.floor(self.y / 5), seed + 4) > 0.93
         self.blend(on & moss, (74, 122, 84), 0.35)
 
-    def glow(self, tx: float, ty: float, reach: float = 2.6, k: float = 0.5) -> None:
-        d = np.hypot(self.tx - tx, self.ty - ty) / reach
-        self.blend((self.alpha > 0) & (d < 1), LAMP, k * np.clip(1 - d, 0, 1) ** 2)
-
-    def lantern(self, tx: float, ty: float) -> None:
-        """A paper lantern with a black cap, hanging at (tx, ty)."""
-
-        def draw(c: Canvas) -> None:
-            c.flat(c.box(5.5, 0, 1, 4), NIGHT)
-            c.put(c.disc(6, 10, 4.6, 5.4), EMBER, 1.12 - 0.13 * np.hypot(c.x - 6, c.y - 10))
-            c.blend(c.disc(6, 10, 4.6, 5.4) & (c.y % 3 < 1), EMBER[1], 0.35)
-            c.flat(c.box(3, 4, 6, 1.5) | c.box(3, 14.5, 6, 1.5), NIGHT)
-            c.flat(c.box(5.5, 16, 1, 4), RED[2])
-
-        self.stamp(tx - 6 / T, ty, 12, 20, draw)
-
 
 # --- the bridge ------------------------------------------------------------------------
 def arches(c: Bridge, left: bool = True, right: bool = True) -> None:
@@ -112,18 +89,6 @@ def arches(c: Bridge, left: bool = True, right: bool = True) -> None:
     c.put(ring, RING, 0.62 - 0.34 * ((angle * 9) % 1 < 0.14))
     c.blend(ring & (c.ty > curve - 0.12), NIGHT, 0.4)
     c.blend(wall & (c.ty < ROAD + 3.4), NIGHT, 0.34 * np.clip(1 - (c.ty - ROAD - 2) / 1.4, 0, 1))
-    # a pier: buttress, band and the doorway with its lantern
-    edge = np.abs(np.abs(c.tx) - 1.9) < 0.16
-    c.put(wall & edge & (c.ty > curve), RING, 0.55)
-    for row in (-6.3, -0.5):
-        band = (np.abs(c.tx) < 2.35) & (np.abs(c.ty - row) < 0.26)
-        c.put(band, RING, 0.8 - 1.1 * (c.ty - row + 0.26))
-    door = (np.abs(c.tx) < 1.3) & (c.ty < -0.72) & (c.ty > -4.6 + 1.1 * (np.abs(c.tx) / 1.3) ** 2)
-    c.put(door, DARK, 0.25 + 0.2 * (c.ty + 4.6) / 4)
-    rim = (np.abs(c.tx) < 1.62) & (c.ty < -0.72) & (c.ty > -5.0 + 1.15 * (np.abs(c.tx) / 1.5) ** 2) & ~door
-    c.put(rim, RING, 0.66)
-    c.glow(0, -3.4, 2.4, 0.55)
-    c.lantern(0, -4.5)
 
 
 def railing(c: Bridge, end: float = 9.0) -> None:
@@ -166,41 +131,6 @@ def stub(c: Bridge) -> None:
     railing(c, 0.9)
 
 
-# --- the towers ---------------------------------------------------------------------------
-def slit(c: Bridge, tx: float, ty: float) -> None:
-    """A narrow window with the sky behind it."""
-    hole = (np.abs(c.tx - tx) < 0.32) & (c.ty < ty + 1.1) & (c.ty > ty - 1.1 + 1.6 * (c.tx - tx) ** 2)
-    rim = (np.abs(c.tx - tx) < 0.58) & (c.ty < ty + 1.4) & (c.ty > ty - 1.45 + 1.0 * (c.tx - tx) ** 2)
-    c.put(rim, RING, 0.7)
-    c.put(hole, [(70, 140, 200), (120, 190, 232), (176, 224, 246)], 0.5 + 0.3 * (c.ty - ty))
-
-
-def shaft(c: Bridge) -> None:
-    inside = (c.tx > -4) & (c.tx < 2.6) & (c.ty > -19.5)
-    c.masonry(inside, DARK, 0.55, 6)
-    for row in (-16, -9.5, -4):
-        slit(c, -0.2, row)
-    for row in (-11.5, -2.8):
-        c.glow(-0.2, row, 3, 0.5)
-        c.lantern(-0.2, row - 1)
-
-
-def lift(c: Bridge) -> None:
-    inside = (np.abs(c.tx) < 2.6) & (c.ty > -27.5)
-    c.masonry(inside, DARK, 0.5, 8)
-    for row in (-24, -15):
-        c.glow(0, row, 2.6, 0.7)
-        c.lantern(0, row - 1.2)
-
-
-def gate(c: Bridge) -> None:
-    """The gatehouse: a lit room."""
-    room = (np.abs(c.tx) < 2.6) & (c.ty > -19) & (c.ty < -12)
-    c.masonry(room, DARK, 0.55, 2)
-    c.glow(0, -16, 2.8, 0.8)
-    c.lantern(0, -17.6)
-
-
 DRAW = {
     "pier": pier,
     "west": west,
@@ -208,9 +138,6 @@ DRAW = {
     "lone": lone,
     "rail": rail,
     "stub": stub,
-    "shaft": shaft,
-    "lift": lift,
-    "gate": gate,
 }
 
 

@@ -11,6 +11,7 @@ import pytest
 
 from scripts import shrine
 from scripts.background_arch import CHUNK_TILES, BackgroundArchSystem
+from scripts.decor import plan_for
 
 LEVEL, ROAD = 2, -12
 
@@ -50,6 +51,22 @@ def test_the_far_side_is_broken_where_the_road_is(tilemap):
     for gap in (-26, 12, 59):
         assert tilemap.solid_type(gap, ROAD) is None
         assert not painted(arch, gap, ROAD) and not painted(arch, gap, ROAD + 1), gap
-    for doorway in (-46, -18, -4, 24, 38, 52, 66):
-        assert tilemap.solid_type(doorway, -3) is None
-        assert painted(arch, doorway, -3), doorway
+
+
+def test_the_road_stands_on_the_sky_islands_own_pillars(tilemap):
+    """No painted doorways: what the game builds everywhere stands under the piers."""
+    arch = BackgroundArchSystem(tilemap, world="sky")
+    pillars = {
+        f.tx0 for cx in range(-5, 6) for cy in (-1, 0) for f in arch.chunk_features(cx, cy) if f.kind == "pillar_full"
+    }
+    assert len([p for p in (-46, -18, -4, 24, 38, 52, 66) if any(abs(p - x) <= 2 for x in pillars)]) >= 5
+
+
+def test_the_bridge_is_overgrown(tilemap):
+    """Trees and grass on the road, as many plants as on any sky island."""
+    plan = plan_for(tilemap, "sky")
+    chunks = [(cx, cy) for cx in range(-5, 6) for cy in range(-2, 1)]
+    trees = [p for c in chunks for p in plan.chunk(*c) if p.kind == "tree"]
+    on_the_road = [i for c in chunks for i in plan.foliage(*c) if i.ty == ROAD and not i.hang]
+    assert len([t for t in trees if t.ty == ROAD]) >= 3
+    assert len(on_the_road) >= 30
