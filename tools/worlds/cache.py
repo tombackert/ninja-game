@@ -57,23 +57,20 @@ class Probe:
     def read(self, x0, y0, x1, y1) -> None:
         self.fields.append((x0, y0, x1, y1))
 
+    def walked(self, x0, y0, x1, y1) -> None:
+        """The compiled searches stepped from places in this box (px)."""
+        self.x0, self.y0 = min(self.x0, x0), min(self.y0, y0)
+        self.x1, self.y1 = max(self.x1, x1), max(self.y1, y1)
+
     def __enter__(self):
         self._orig = ph.step
         planner.PROBES.append(self)
         probe = self
         orig = self._orig
 
-        def step(s, m, solids, *decks):
-            x, y = s[0], s[1]
-            if x < probe.x0:
-                probe.x0 = x
-            if x > probe.x1:
-                probe.x1 = x
-            if y < probe.y0:
-                probe.y0 = y
-            if y > probe.y1:
-                probe.y1 = y
-            return orig(s, m, solids, *decks)
+        def step(s, m, solids):
+            probe.walked(s[0], s[1], s[0], s[1])
+            return orig(s, m, solids)
 
         ph.step = step
         return self

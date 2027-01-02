@@ -67,7 +67,7 @@ def moon_frame(s: tuple, air_jumps: int, m: int, jump: bool, dash: bool, solids)
     if jump:
         s2 = ph.press_jump(s, solids)
         if s2 is s and air_jumps > 0 and not s[ph.WALL]:
-            flow, _wet = ph.water_at(s[ph.X], s[ph.Y], solids.water)
+            flow, _wet = ph.water_at(s[ph.X], s[ph.Y], solids)
             if flow is None:
                 s2 = ph.lift(s, AIR_JUMP_VELOCITY)
                 air_jumps -= 1
@@ -75,7 +75,7 @@ def moon_frame(s: tuple, air_jumps: int, m: int, jump: bool, dash: bool, solids)
         s = s2
     if dash:
         s = ph.press_dash(s)
-    _flow, wet = ph.water_at(s[ph.X], s[ph.Y], solids.water)
+    _flow, wet = ph.water_at(s[ph.X], s[ph.Y], solids)
     s, down, dead = ph.step(s, m, solids)
     if down or wet:
         air_jumps = 1
