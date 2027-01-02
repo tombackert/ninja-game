@@ -6,9 +6,16 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
 os.environ["NINJA_GAME_TESTING"] = "1"
 
+import pytest  # noqa: E402
+
 from game import Game  # noqa: E402
-from scripts.constants import CALM_CAMERA_BAND_Y, CALM_CAMERA_DEADZONE_X  # noqa: E402
-from scripts.settings import Settings, settings  # noqa: E402
+from scripts.constants import (  # noqa: E402
+    CALM_CAMERA_BAND_Y,
+    CALM_CAMERA_DEADZONE_X,
+    JUMP_VELOCITY,
+    MAX_FALL_SPEED,
+)
+from scripts.settings import CAMERA_STYLES, Settings, settings  # noqa: E402
 
 
 def _game(monkeypatch, style):
@@ -62,6 +69,26 @@ def test_calm_ignores_small_jumps_but_follows_long_falls(monkeypatch):
     g.scroll = [cx, cy - CALM_CAMERA_BAND_Y - 20]  # player far below center
     g.update_camera()
     assert g.scroll[1] > cy - CALM_CAMERA_BAND_Y - 20
+
+
+@pytest.mark.parametrize("style", CAMERA_STYLES)
+def test_a_jump_does_not_pull_the_camera_along(style, monkeypatch):
+    g = _game(monkeypatch, style)
+    g.player.velocity[1] = abs(JUMP_VELOCITY)  # as it comes down from a jump
+    g.update_camera()
+    assert g.camera_pace == 0
+
+
+def test_the_camera_stops_with_a_dead_player(monkeypatch):
+    g = _game(monkeypatch, "classic")
+    g.player.velocity[1] = MAX_FALL_SPEED
+    for _ in range(60):
+        g.update_camera()
+    assert g.camera_pace > MAX_FALL_SPEED - 0.1
+    g.dead = 1  # the speed stays as it was, the player does not move any more
+    for _ in range(200):
+        g.update_camera()
+    assert abs(g.scroll[1] - _center(g)[1]) < 1
 
 
 def test_camera_style_is_saved_and_validated(tmp_path, monkeypatch):

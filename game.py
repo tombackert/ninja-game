@@ -1,4 +1,3 @@
-import math
 from functools import partial
 from typing import Any, Callable, Dict
 
@@ -20,8 +19,12 @@ from scripts.constants import (
     CALM_CAMERA_SNAP,
     BREATH_FRAMES,
     CAMERA_EASE_FRAMES,
-    CAMERA_ROOM_Y,
+    FALL_CAMERA_EASE_FRAMES,
+    FALL_CAMERA_LEAD,
+    FALL_CAMERA_PACE_FRAMES,
+    JUMP_VELOCITY,
     LEAF_SPAWNER_CLOUD_COUNT,
+    MAX_FALL_SPEED,
     QUICK_RESTART_TRANSITION,
     TRANSITION_START,
 )
@@ -640,49 +643,67 @@ class Game:
 
     # Whom the camera follows instead of the player (co-op bubble: the teammate)
     camera_target = None
+    camera_pace = 0.0  # px a frame the camera moves along with a fall (_camera_fall)
 
     def snap_camera(self):
         """Center the camera on the player at once."""
         self.sync_camera_zoom()
         center = (self.camera_target or self.player).rect().center
         self.scroll = [center[0] - self.view_w / 2, center[1] - self.view_h / 2]
+        self.camera_pace = 0.0
 
     def update_camera(self):
         """Ease the camera toward the player (once per tick).
 
         "classic" always eases back to center the player. "calm" lets the
         player move within a box around the center, follows vertically only
-        on the ground (or when the player leaves a band mid-air, e.g. falling)
-        and stops once it arrives, so the picture stands still more often.
+        on the ground (or when the player leaves a band mid-air) and stops once
+        it arrives, so the picture stands still more often. Both go along with
+        a fall (`_camera_fall`).
         """
         self.sync_camera_zoom()
+        target = self.camera_target or self.player
         hall = self.boss.camera if self.boss is not None else None
+        fall = self._camera_fall(0.0 if hall is not None else target.velocity[1])
         if hall is not None:  # a boss fight: the picture holds the whole hall
             hall_y = max(hall[1], self.boss.arena.bottom - 0.3 * self.view_h)  # his bar is below the floor
             self.scroll[0] += (hall[0] - self.view_w / 2 - self.scroll[0]) / CAMERA_EASE_FRAMES
             self.scroll[1] += (hall_y - self.view_h / 2 - self.scroll[1]) / CAMERA_EASE_FRAMES
             return
-        target = self.camera_target or self.player
         cx = target.rect().centerx - self.view_w / 2
-        cy = target.rect().centery - self.view_h / 2
+        cy = target.rect().centery - self.view_h / 2 + FALL_CAMERA_LEAD * fall
         # Nearer than "close" there is less room to lag behind, so the camera follows faster
         tight = min(1.0, self.view_h / CAMERA_ZOOM_SIZES["close"][1])
-        if settings.camera_style != "calm":
-            self.scroll[0] += (cx - self.scroll[0]) / (CAMERA_EASE_FRAMES * tight)
-            self.scroll[1] += (cy - self.scroll[1]) / (CAMERA_EASE_FRAMES * tight)
-        else:
-            tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X * tight), cx + CALM_CAMERA_DEADZONE_X * tight)
-            ty = cy
-            if not target.collisions["down"]:
-                ty = min(max(self.scroll[1], cy - CALM_CAMERA_BAND_Y * tight), cy + CALM_CAMERA_BAND_Y * tight)
-            for axis, goal in ((0, tx), (1, ty)):
-                gap = goal - self.scroll[axis]
-                if abs(gap) < CALM_CAMERA_SNAP:
-                    self.scroll[axis] = goal
-                else:
-                    self.scroll[axis] += gap / (CALM_CAMERA_EASE_FRAMES * tight)
-        if tight < 1.0:  # a long fall would leave the picture
-            gap = cy - self.scroll[1]
-            over = abs(gap) - (self.view_h / 2 - CAMERA_ROOM_Y)
-            if over > 0:
-                self.scroll[1] += math.copysign(over / 4, gap)
+        calm = settings.camera_style == "calm"
+        frames = CALM_CAMERA_EASE_FRAMES if calm else CAMERA_EASE_FRAMES
+        frames_y = frames + (FALL_CAMERA_EASE_FRAMES - frames) * abs(fall)
+        self.scroll[1] += self.camera_pace
+        if not calm:
+            self.scroll[0] += (cx - self.scroll[0]) / (frames * tight)
+            self.scroll[1] += (cy - self.scroll[1]) / (frames_y * tight)
+            return
+        tx = min(max(self.scroll[0], cx - CALM_CAMERA_DEADZONE_X * tight), cx + CALM_CAMERA_DEADZONE_X * tight)
+        ty = cy
+        if not target.collisions["down"]:
+            band = CALM_CAMERA_BAND_Y * tight * (1 - abs(fall))
+            ty = min(max(self.scroll[1], cy - band), cy + band)
+        for axis, goal, ease in ((0, tx, frames), (1, ty, frames_y)):
+            gap = goal - self.scroll[axis]
+            if abs(gap) < CALM_CAMERA_SNAP:
+                self.scroll[axis] = goal
+            else:
+                self.scroll[axis] += gap / (ease * tight)
+
+    def _camera_fall(self, speed: float) -> float:
+        """How much of a fall the camera is in: 0 on the ground and in a jump,
+        1 at full speed (-1 when something throws the player up that fast).
+
+        Easing alone trails behind by CAMERA_EASE_FRAMES of the speed, more in a
+        long fall than half the picture is high. So beyond the speed of a jump the
+        camera moves with the player (`camera_pace`) and only eases what is left.
+        """
+        jump = abs(JUMP_VELOCITY)
+        share = (abs(speed) - jump) / (MAX_FALL_SPEED - jump)
+        goal = 0.0 if self.dead else speed * min(1.0, max(0.0, share))
+        self.camera_pace += (goal - self.camera_pace) / FALL_CAMERA_PACE_FRAMES
+        return min(1.0, max(-1.0, self.camera_pace / MAX_FALL_SPEED))

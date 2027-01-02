@@ -125,19 +125,29 @@ def test_renderer_in_classic_and_zoomed_modes_for_open_and_lit_worlds(zoom, monk
 
 
 @pytest.mark.parametrize("style", ["classic", "calm"])
-def test_the_closest_view_keeps_a_falling_ninja_in_the_picture(style, monkeypatch):
-    monkeypatch.setattr(settings, "_camera_zoom", "closer")
+@pytest.mark.parametrize("zoom", CAMERA_ZOOMS)
+def test_a_long_fall_keeps_the_ninja_in_the_middle(zoom, style, monkeypatch):
+    monkeypatch.setattr(settings, "_camera_zoom", zoom)
     monkeypatch.setattr(settings, "_camera_style", style)
     g = Game(fullscreen=False, level=1)
+    g.enemies.clear()  # (it would bounce off one it lands on)
     g.player.pos[1] -= 1200
     g.snap_camera()
-    below = []
+    off = []  # px the ninja is below the middle
     while not g.player.collisions["down"]:
         g.player.air_time = 0  # it would die of the fall
         g.step()
         g.update_camera()
-        below.append(g.scroll[1] + g.view_h - g.player.rect().bottom)
-    assert len(below) > 200 and min(below) > 20
+        off.append(g.player.rect().centery - g.scroll[1] - g.view_h / 2)
+    assert len(off) > 200
+    assert max(off) < 0.3 * g.view_h  # the ninja drops first, then the camera is with it
+    assert all(abs(d) < 8 for d in off[100:])
+    for _ in range(300):  # the landing: a small give, then still
+        g.step()
+        g.update_camera()
+        off.append(g.player.rect().centery - g.scroll[1] - g.view_h / 2)
+        assert abs(off[-1]) < 30
+    assert abs(off[-1]) < 1
 
 
 @pytest.mark.parametrize("zoom", CAMERA_ZOOMS)
