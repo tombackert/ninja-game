@@ -32,12 +32,13 @@
    {"id": 20, "name": "Olympus Mons", "setting": "The highest volcano in the solar system", "gameplay": "A vertical climb inside the volcano to the caldera", "targets": [60, 95, 135]},
    {"id": 45, "name": "The Caldera Gate", "setting": "The smith of the mountain's fire guards the gate (finale)", "gameplay": "Over crags on the crater's rim to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
-  {"name": "The Sea", "world": "The sea", "arc": "Learn to swim, breathe and ride currents; ends in the abyss", "levels": [
+  {"name": "The Sea", "world": "The sea", "arc": "Learn to swim, breathe and ride currents; from the lagoon to the abyss, and up again to the tide's own gate", "levels": [
    {"id": 21, "name": "Coral Lagoon", "setting": "A shallow lagoon behind a lighthouse", "gameplay": "Learn to swim: wading, diving, a reef tunnel with one breathing hole", "targets": [35, 55, 85]},
    {"id": 22, "name": "Kelp Currents", "setting": "A kelp sea under rock islands", "gameplay": "Currents that carry, geysers, a drain into a flooded cave", "targets": [45, 70, 100]},
    {"id": 23, "name": "Sunken Galleon", "setting": "A shipwreck on the sea floor", "gameplay": "Down through the holds, air behind the bulkheads, up the stern tower", "targets": [35, 55, 80]},
    {"id": 24, "name": "Undertow Caves", "setting": "Flooded caves", "gameplay": "Breath management in a flooded labyrinth, drains, a geyser shaft", "targets": [45, 65, 95]},
-   {"id": 25, "name": "The Abyss", "setting": "The deepest trench of the sea (finale)", "gameplay": "A drain to the bottom, a current along the floor, a geyser up the whole depth", "targets": [45, 70, 100]}
+   {"id": 25, "name": "The Abyss", "setting": "The deepest trench of the sea", "gameplay": "A drain to the bottom, a current along the floor, a geyser up the whole depth", "targets": [45, 70, 100]},
+   {"id": 46, "name": "The Sunken Arch", "setting": "The tide guards the gate in a junk she set down keel up (finale)", "gameplay": "Over stacks in the surf to a stranded war junk, then the Tidebound (`scripts/guardians/tide.py`): a crab with a drowned captain's face and his anchor. When she drums the water rises, and the fight goes on from three rafts; on her back she is open: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
   {"name": "The Desert of Kings", "world": "The desert of kings", "arc": "A buried civilisation; ends on the crown of the Colossus", "levels": [
    {"id": 26, "name": "The Buried City", "setting": "A city the desert swallowed; only roofs and towers stand out of the sand", "gameplay": "Wall jumps in narrow alleys, dashes through tower windows, a cistern under the palace", "targets": [70, 105, 150]},

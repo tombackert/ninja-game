@@ -1,0 +1,82 @@
+{
+ "format": 3,
+ "meta": {"background": "background-lagoon.png"},
+ "about": [
+  "Where the sea thins out at last, two stacks lead from the shore to a cliff. A war junk lies on it, keel up: the tide set her down there and made her its shrine. Past the item block and the clan banner the gate falls shut behind the ninja. Inside waits the Tidebound (scripts/guardians/tide.py): at low water the fight is on the floor, at high water on three rafts."
+ ],
+ "ground": {
+  "at": [0, 40],
+  "key": {"s": "stone", "r": "reef"},
+  "rows": [
+   ".........................rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rr..................rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrr...........rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrsssssssssssssssssssssssssssssssrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "rrrrrrrrrrrrr..rr...rr...rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+  ]
+ },
+ "objects": [
+  {"type": "item_block", "variant": 0, "pos": [30, 36]},
+  {"type": "spawners", "variant": 0, "pos": [4, 42]},
+  {"type": "coin", "variant": 0, "pos": [8, 41]},
+  {"type": "coin", "variant": 0, "pos": [9, 41]},
+  {"type": "coin", "variant": 0, "pos": [10, 41]},
+  {"type": "coin", "variant": 0, "pos": [15, 40]},
+  {"type": "coin", "variant": 0, "pos": [20, 39]},
+  {"type": "coin", "variant": 0, "pos": [69, 38]},
+  {"type": "coin", "variant": 0, "pos": [70, 38]},
+  {"type": "coin", "variant": 0, "pos": [71, 38]},
+  {"type": "flag", "variant": 0, "pos": [75, 39]}
+ ],
+ "offgrid": [
+  {"type": "checkpoint", "variant": 0, "pos": [624, 608]}
+ ],
+ "water": [
+  [44, 13, 14, 0],
+  [44, 17, 19, 0],
+  [44, 22, 24, 0],
+  [45, 13, 14, 0],
+  [45, 17, 19, 0],
+  [45, 22, 24, 0],
+  [46, 13, 14, 0],
+  [46, 17, 19, 0],
+  [46, 22, 24, 0],
+  [47, 13, 14, 0],
+  [47, 17, 19, 0],
+  [47, 22, 24, 0],
+  [48, 13, 14, 0],
+  [48, 17, 19, 0],
+  [48, 22, 24, 0],
+  [49, 13, 14, 0],
+  [49, 17, 19, 0],
+  [49, 22, 24, 0]
+ ],
+ "route": [
+  {"x0": 10, "y0": 42, "x1": 12, "y1": 42, "ground": true, "label": "shore", "guide": false},
+  {"x0": 15, "y0": 41, "x1": 16, "y1": 41, "ground": true, "label": "first stack", "guide": false},
+  {"x0": 20, "y0": 40, "x1": 21, "y1": 40, "ground": true, "label": "second stack", "guide": false},
+  {"x0": 26, "y0": 39, "x1": 28, "y1": 39, "ground": true, "label": "forecourt", "guide": false},
+  {"x0": 39, "y0": 39, "x1": 40, "y1": 39, "ground": true, "label": "banner", "guide": false},
+  {"x0": 54, "y0": 39, "x1": 54, "y1": 39, "ground": true, "label": "the junk", "guide": false},
+  {"x0": 75, "y0": 39, "x1": 75, "y1": 39, "ground": true, "label": "flag", "guide": false}
+ ],
+ "hints": [
+  {"box": [36, 31, 43, 40], "text": "hint.tide_warden"}
+ ],
+ "parts": [
+  {"at": [2, 40, 22, 49], "name": "The shore and two stacks in the surf"},
+  {"at": [25, 31, 79, 49], "name": "The stranded junk, shrine of the Tidebound"}
+ ],
+ "notes": [
+  {"at": [41, 40, 71, 49], "text": "the junk's foundation"}
+ ],
+ "boss": {"kind": "tide_warden", "arena": [45, 30, 64, 39], "gates": [[44, 37, 39], [65, 37, 39]]}
+}

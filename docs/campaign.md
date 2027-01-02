@@ -33,7 +33,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 1 | 0, 41, 1-8, 42 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses; ends with the oni who guards the way underground |
 | 2 | 9-10, 44 | Underground | The islands' roots: two great cave labyrinths and the rock grown around their gate |
 | 3 | 11-20, 45 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends at the smithy over the caldera of Olympus Mons |
-| 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
+| 4 | 21-25, 46 | The sea | Learn to swim, breathe and ride currents; from the lagoon to the abyss, and up again to the tide's own gate |
 | 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
 | 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
 | 7 | 36-40, 43 | The deep sea | From the tide pools down to the leviathan and the deepest gate; the open road lies beyond |
@@ -86,7 +86,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 20 | Olympus Mons | The highest volcano in the solar system | A vertical climb inside the volcano to the caldera |
 | 45 | The Caldera Gate | The smith of the mountain's fire guards the gate (finale) | Over crags on the crater's rim to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 4: The Sea (21-25)
+### Chapter 4: The Sea (21-25, 46)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -94,7 +94,8 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 22 | Kelp Currents | A kelp sea under rock islands | Currents that carry, geysers, a drain into a flooded cave |
 | 23 | Sunken Galleon | A shipwreck on the sea floor | Down through the holds, air behind the bulkheads, up the stern tower |
 | 24 | Undertow Caves | Flooded caves | Breath management in a flooded labyrinth, drains, a geyser shaft |
-| 25 | The Abyss | The deepest trench of the sea (finale) | A drain to the bottom, a current along the floor, a geyser up the whole depth |
+| 25 | The Abyss | The deepest trench of the sea | A drain to the bottom, a current along the floor, a geyser up the whole depth |
+| 46 | The Sunken Arch | The tide guards the gate in a junk she set down keel up (finale) | Over stacks in the surf to a stranded war junk, then the Tidebound (`scripts/guardians/tide.py`): a crab with a drowned captain's face and his anchor. When she drums the water rises, and the fight goes on from three rafts; on her back she is open: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 5: The Desert of Kings (26-30)
 

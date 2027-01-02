@@ -8,6 +8,7 @@ fight is their middle (x = 320).
     shadow_hall   the deep sea: a sun of light, a drowned city, a whale, gates, kelp
     stone_hall    the heart of the mountain: a cave as wide as a land, a crystal in its light
     fire_hall     the caldera: falls of fire from its rim, a gate in the lake, old forges
+    tide_hall     the bay: limestone towers, a fleet, a gate in the sea, a wave about to break
 
 Usage:
     python tools/gen_hall_views.py [--preview PATH]
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools import art_air as air  # noqa: E402
 from tools.art_canvas import HIGH, LOW, rgb  # noqa: E402
-from tools.gen_backdrops import W, Scene, crystals, fan, kelp, mushroom, noise, spike, whale  # noqa: E402
+from tools.gen_backdrops import W, Scene, crystals, fan, karst, kelp, mushroom, noise, spike, whale  # noqa: E402
 
 HIGH_PX = 112  # height of a strip
 MID = W / 2
@@ -327,6 +328,120 @@ def fire_chains(s: Scene) -> None:
             s.put((d < 1) & ((d > 0.5) | (k % 2 == 0)), dark, 0.9 - 0.4 * (s.dx(x) + 2) / 2)
 
 
+# --- the bay -----------------------------------------------------------------------------------
+def tide_sky(s: Scene) -> None:
+    """Late light over the sea, its clouds all with their feet at one height."""
+    air.gradient(s, ((0, (64, 152, 190)), (40, (120, 198, 208)), (78, (214, 236, 214)), (112, (246, 240, 206))), 3)
+    for color, size in (((158, 218, 212), 50), ((196, 232, 212), 42), ((236, 244, 214), 33), ((255, 252, 230), 27)):
+        s.put(np.hypot(s.x - MID, s.y - 50) < size, [color])
+    rng = np.random.default_rng(8)
+    far, near = rgb("a6d6d8", "c0e2da", "dcf0e0"), rgb("94cad2", "bce0da", "e2f2e2", "f8fcf0")
+    for x, foot, wide, high, r, tones in ((120, 78, 120, 26, 7, far), (450, 78, 130, 30, 8, far),
+                                          (590, 76, 90, 34, 8, near),
+                                          (236, 77, 70, 22, 6, near), (402, 77, 60, 18, 5, near)):  # fmt: skip
+        air.cumulus(s, rng, x, foot, wide, high, r, tones, 1, 2, 84)
+
+
+def tide_far(s: Scene) -> None:
+    """Limestone towers in the haze, pines on their heads, a pagoda between them."""
+    stone, green = rgb("6ea8b4", "88bcc0", "a8d2cc"), rgb("4c9494", "66a89c", "8cc4a8")
+    for i, (cx, top, half) in enumerate(((268, 50, 9), (286, 38, 12), (360, 44, 11), (380, 56, 8), (440, 34, 15),
+                                         (470, 52, 9), (560, 42, 13), (40, 36, 15), (70, 52, 10), (150, 44, 12),
+                                         (176, 56, 8))):  # fmt: skip
+        karst(s, cx, top, half, stone, green, 12 + i * 5, 82)
+    for x, size, floors in ((250, 6, 3), (404, 7, 3), (110, 7, 4), (520, 6, 3)):
+        pagoda(s, x, 82, size, floors, rgb("4a8a94", "609ea0", "7cb4ac", "c4e2cc"))
+    air.haze(s, 46, 82, (206, 234, 218), 0.5, s.y < 82)
+
+
+def tide_gulls(s: Scene) -> None:
+    rng = np.random.default_rng(4)
+    for cx, cy, count in ((70, 26, 5), (250, 34, 4), (400, 22, 4), (540, 38, 5)):
+        for k in range(count):
+            x, y, w = cx + rng.uniform(-26, 26), cy + rng.uniform(-11, 11), rng.uniform(2.6, 4.4)
+            d, up = np.abs(s.dx(x)) / w, s.y - y
+            wing = -1.5 * np.sin(np.clip(d, 0, 1) * math.pi * 0.8) * (1 if k % 2 else -0.5)
+            s.put((d < 1) & (np.abs(up - wing) < 0.9 - 0.5 * d), rgb("ffffff", "f0f6ec") if k % 3 else rgb("3c7c90"))
+
+
+def sails(s: Scene, x: float, base: float, k: float, seed: int) -> None:
+    """A war junk: high stern, two battened sails, a banner."""
+    dark, sail = rgb("35505f", "4c6c76", "6d8c8c"), rgb("b8523c", "d87450", "f0a070")
+    dx, up = s.dx(x) / k, (base - s.y) / k
+    deck = 4.4 + 0.02 * dx**2 + 2.6 * np.clip((-dx - 8) / 5, 0, 1)
+    s.put((np.abs(dx) < np.minimum(15 - (4.4 - up) * 0.8, 17)) & (up >= 0) & (up < deck), dark, 0.3 + 0.12 * up)
+    for mx, high, half in ((-3, 27, 7.5), (8, 20, 5)):
+        s.put((np.abs(dx - mx) < 0.5) & (up > 4) & (up < high + 2), dark)
+        t = (high - up) / (high - 7)
+        cloth = (t > 0) & (t < 1) & (np.abs(dx - mx - 1.2) < half * (0.62 + 0.38 * np.sqrt(np.clip(t, 0, 1))))
+        s.put(cloth, sail, 0.35 + 0.06 * (dx - mx))
+        s.put(cloth & ((high - up) % 4 < 0.9 / k), rgb("8c3c34"))
+    s.put((np.abs(up - 28 - 0.6 * np.sin(dx + seed)) < 1.1) & (dx > -3) & (dx < 4), rgb("c43c34"))
+    s.put((np.abs(dx) < 13) & (up < 0) & (up > -5) & ((s.y - base) % 2 > 1), rgb("3c8c98"))
+
+
+def tide_ships(s: Scene) -> None:
+    for i, (x, base, k) in enumerate(((118, 88, 0.9), (228, 86, 0.6), (372, 87, 0.72), (506, 89, 1.0), (612, 86, 0.6))):
+        sails(s, x, base, k, i)
+
+
+def tide_sea(s: Scene) -> None:
+    """The bay, and the gate that stands in it."""
+    top = 82.0
+    down = s.y - top
+    sea = down >= 0
+    step = np.floor(down / 1.5) * 1.5
+    deep = ((0, (150, 216, 208)), (4, (88, 184, 190)), (14, (46, 146, 170)), (30, (26, 108, 146)))
+    tone = np.dstack([np.interp(step, [d[0] for d in deep], [d[1][c] for d in deep]) for c in range(3)])
+    s.put(sea, [(88, 184, 190)])
+    s.rgb[sea] = tone.round()[sea]
+    bands = noise(s.x * 0.5 + 40 * np.floor(s.y / 1.5), 12, 31)
+    s.put(sea & (np.abs(s.x - MID) < 20 - 7 * down / 30) & (bands > 0.4), [(252, 250, 222)])
+    s.put(sea & (bands > 0.8) & (down > 2), [(160, 224, 214)])
+    s.put(sea & (down < 1), [(232, 246, 226)])
+    red = rgb("7c2838", "a83c3c", "cc5c48", "f4a078")
+    for x, size, lean in ((320, 46, 0.0), (96, 36, 0.05), (556, 40, -0.05)):
+        torii(s, x, 98, size, red, lean)
+        s.put((np.abs(s.dx(x)) < size * 0.42) & (s.y > 98) & (s.y < 106) & (s.y % 2.5 > 1.3), rgb("7c4c60"))
+
+
+def tide_wave(s: Scene) -> None:
+    """Waves as on a print: a dark back, foam like claws."""
+    water = rgb("0e3a5c", "155078", "1f6c94", "3a90ac")
+    foam = rgb("bfe4e0", "ecf8f0", "ffffff")
+    for cx, high, way in ((258, 34, 1), (404, 30, -1), (30, 32, 1), (140, 24, -1), (516, 36, 1), (600, 22, -1)):
+        dx = s.dx(cx) * way
+        back = 112 - high * np.exp(-((np.clip(-dx, 0, None) / 30) ** 2)) * np.exp(-((np.clip(dx, 0, None) / 9) ** 2))
+        m = (s.y >= back) & (np.abs(dx) < 62)
+        s.put(m, water, 0.24 + 0.5 * ((s.y - back + 0.35 * dx) % 7 < 2.4) + 0.12 * (s.y < back + 3))
+        s.put(m & (s.y < back + 1.4), foam[1:2])
+        for k in range(8):  # the crest curls over, its foam in fingers
+            a = -2.2 + k * 0.36
+            x, y = cx + way * (7 + 9 * math.cos(a)), 112 - high + 8 + 9 * math.sin(a)
+            s.put(np.hypot(s.dx(x), s.y - y) < 2.6 - 0.14 * k, foam, 0.4 + 0.3 * (y - s.y))
+            s.line([(x, y), (x + way * 3.4, y + 2.6), (x + way * 3.2, y + 5)], 1.1, 0.4, foam[1:])
+        for k in range(9):
+            s.put(np.hypot(s.dx(cx + way * (12 + (k * 7) % 17)), s.y - (108 - high + (k * 5) % 13)) < 0.7, foam[2:])
+    low = 107 - 2.6 * np.sin(s.x / W * math.tau * 9) - 1.4 * noise(s.x, 20, 6)
+    s.put(s.y >= low, water, 0.2 + 0.4 * ((s.y - low) % 4 < 1.4))
+    s.put((s.y >= low) & (s.y < low + 1.2), foam[:1])
+
+
+def tide_nets(s: Scene) -> None:
+    """Nets hung up to dry, with their floats."""
+    cord, glass = rgb("1c4658", "2c6070"), rgb("1f7c80", "58b8a8", "d4f8e0")
+    for x, half, long in ((276, 15, 26), (366, 17, 32), (452, 20, 40), (560, 18, 30), (40, 20, 38), (128, 17, 28),
+                          (206, 18, 36)):  # fmt: skip
+        d = s.dx(x) / half
+        foot = long * (0.55 + 0.45 * np.clip(1 - d**2, 0, 1)) + 1.5 * np.sin(s.x * 0.8)
+        m = (np.abs(d) < 1) & (s.y < foot)
+        s.put(m & ((((s.x + s.y) % 5) < 0.8) | (((s.x - s.y) % 5) < 0.8) | (s.y > foot - 1.1)), cord, 0.6)
+        for k in (-0.8, 0, 0.8):
+            gx, gy = x + k * half, long * (0.55 + 0.45 * (1 - k * k)) + 2
+            r = np.hypot(s.dx(gx), s.y - gy)
+            s.put(r < 2.9, glass, 0.5 - 0.15 * (s.dx(gx) + s.y - gy))
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -352,6 +467,15 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "near": fire_near,
         "chains": fire_chains,
     },
+    "tide_hall": {
+        "sky": tide_sky,
+        "far": tide_far,
+        "gulls": tide_gulls,
+        "ships": tide_ships,
+        "sea": tide_sea,
+        "wave": tide_wave,
+        "nets": tide_nets,
+    },
 }
 
 
@@ -360,6 +484,7 @@ RED = {
     "shadow_hall": rgb("14040f", "3a0c24", "7a1a30", "b42e36", "ee6844", "ffb47c", "ffdca8"),
     "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
     "fire_hall": rgb("060a24", "101c54", "1c3c9c", "2c78dc", "58b8ff", "b0e8ff", "f4feff"),  # the hottest fire is blue
+    "tide_hall": rgb("1a0618", "4a1028", "8c1e30", "c8402c", "f47a3c", "ffbc6c", "fff0c0"),
 }
 
 

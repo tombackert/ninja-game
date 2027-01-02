@@ -21,6 +21,7 @@ from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.guardians.ember import CHAINS, PLATE_W, PLATES, SEARS, SWING, WARMS
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
 from scripts.guardians.stone import DROP_WARN
+from scripts.guardians.tide import CAST, FALLING, HIGH_TIDE, LET_GO, LUNGE, LUNGE_TO, NEXT_SNAP, REACH_X, RISE, TAUT
 
 EVERY = 4  # frames between two decisions of the trained ninja
 LAG = 3  # decisions it sees late: 12 frames, 200 ms
@@ -546,6 +547,153 @@ class EmberNinja(ShadowNinja):
         game.movement = [go < 0, go > 0]
 
 
+class TideNinja(ShadowNinja):
+    """Knows the Tidebound: jumps the claw and the waves, steps aside for what comes from above, changes
+    rafts where the water boils, dashes through her wave, and strikes while she lies on her back."""
+
+    OPEN = {"tipped": 1.0, "washed": 0.95, "recover": 0.5, "rest": 0.35, "blowing": 0.45, "swing": 0.35, "reach": 0.1,
+            "cast": 0.3}  # fmt: skip
+    DANGERS = ("snap", "bubble", "drop", "wave", "rise", "anchor", "haul", "ride")
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        return (
+            b.state, self.entries, b.x, b.y, b.flip, b.t, b.blinking, b.target, b.again,
+            [(id(u), u.x, u.side, b.floor - u.y) for u in b.bubbles if not u.burst],
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+            [(f.rect.centerx, f.under) for f in b.rafts], b.level, None if b.anchor is None else b.anchor.age,
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        state, entry, bx, by, flip, since, blinking, to, again, bubbles, waves, rafts, level, anchor = self.seen[0]
+        late = len(self.seen) - 1
+        r = p.rect()
+        x, ground, ready = r.centerx, p.collisions["down"], not p.dashing
+        left, right = b.arena.left, b.arena.right
+        phase = b.PHASES[b.phase - 1]
+        busy = abs(p.dashing) >= DASH_MIN_ACTIVE_ABS
+        wet = p.water is not None
+        go, jump = 0, False
+
+        def dash(way: int) -> None:
+            p.flip = way < 0
+            p.dash()
+
+        def aside(spot: float, room: float) -> int:
+            """The way off `spot`, not into a corner."""
+            way = 1 if x >= spot else -1
+            if (way < 0 and spot - room < left + 8) or (way > 0 and spot + room > right - 8):
+                way = -way
+            return way
+
+        gap = bx - x
+        toward = 1 if gap > 0 else -1
+        side = -1 if flip else 1
+        ahead = (x - bx) * side  # px before her
+        brave = 1.0
+        if state in self.OPEN and abs(by - b.floor) < 24 and not blinking:
+            _, slip, brave = self._roll((entry, "open"), "")
+        attacking = brave < self.OPEN.get(state, 0) * (0.35 + 0.65 * self.skill.nerve)
+        if attacking and not wet:
+            if abs(gap) > 58 + slip:
+                go = toward
+            elif ready and not busy:
+                dash(toward)
+        elif state in ("reach", "snap"):
+            miss, slip, _ = self._roll((b.step, again, "snap"), "snap")
+            warn = phase.reach if again == phase.snaps - 1 else NEXT_SNAP
+            when = (warn if state == "reach" else 0) - since - late  # frames until it comes
+            if not miss and -2 < ahead < LUNGE_TO + REACH_X[1] + 14:
+                if when < 8 + slip and when > -LUNGE and ready and ahead < 70:
+                    dash(-side)  # past her
+                elif when < 10 + slip and ahead >= 70:
+                    jump = True
+                elif ahead > 90:
+                    go = side if left + 20 < x < right - 20 else 0
+        elif state in ("roof", "let_go", "plunge"):
+            miss, slip, _ = self._roll((b.step, again, "drop"), "drop")
+            if not miss:
+                fall = (LET_GO if state == "let_go" else 0) + (FALLING if state != "roof" else 99) - since - late
+                if state == "roof":
+                    go = aside(bx, 60) if abs(gap) < 40 else 0
+                elif abs(x - to) < 46 + slip:
+                    go = aside(to, 46)
+                    if abs(x - to) < 30 and fall < 14 and ready:
+                        dash(go)
+                if state == "plunge" and abs(fall - 3 + slip / 2) < 3 and abs(to - x) < 74:
+                    jump = True  # the wave is quicker than any reaction this near
+        elif state in ("call", "dive", "under", "rise", "ebb"):
+            miss, slip, _ = self._roll((b.step, again, "rise"), "rise")
+            spots = [f[0] for f in rafts if not f[1]] or [left + 160]
+            home = min(spots, key=lambda c: abs(c - x))
+            boiling = state == "rise" and since < RISE - 12 or (state == "under" and since >= phase.follow)
+            if boiling and not miss and abs(x - bx) < 44 + slip / 2:
+                away = [c for c in spots if abs(c - bx) > 46]
+                aim = min(away, key=lambda c: abs(c - x), default=x + aside(bx, 60) * 60)
+                go = 1 if aim > x else -1
+                jump = True
+                if not ground and ready and p.velocity[1] > -1 and abs(aim - x) > 40:
+                    dash(go)
+            elif boiling and abs(home - bx) < 44:
+                go = 0
+            else:
+                go = 0 if abs(home - x) < 6 else (1 if home > x else -1)
+                jump = level > HIGH_TIDE / 2 and r.bottom > b.floor - level - 3 and abs(home - x) < 40
+        elif state in ("swing", "cast") and (state == "swing" or since + late < CAST):
+            miss, slip, _ = self._roll((b.step, again, "anchor"), "anchor")
+            when = (phase.swing if state == "swing" else 0) + CAST - since - late
+            if not miss and abs(x - to) < 26 and when < CAST + 10 + slip:
+                go = aside(to, 30)
+        elif state in ("cast", "haul"):
+            miss, slip, _ = self._roll((b.step, again, "haul"), "haul")
+            near = ahead - (phase.haul * late if state == "haul" else 0)
+            when = CAST + TAUT - since - late if state == "cast" else 0
+            reach = abs(to - bx) + 30
+            if not miss and ahead < reach:
+                if state == "haul" and -6 < near < 46 + slip and ready:
+                    dash(-side)
+                elif state == "haul" and 0 < near < 60 + slip and not ready or (when < 4 + slip and 0 < near < 60):
+                    jump = True
+        elif state == "ride":
+            miss, slip, _ = self._roll((b.step, "ride"), "ride")
+            near = ahead - phase.ride * late
+            if not miss and 8 < near < 44 + slip and ready:
+                dash(-side)
+        elif abs(gap) < 56 and state not in b.HARMLESS:
+            go = -toward if left + 30 < x < right - 30 else 0
+        elif abs(x - b.arena.centerx) > 70:
+            go = 1 if x < b.arena.centerx else -1
+        for key, ux, way, high in bubbles:
+            miss, slip, _ = self._roll(key, "bubble")
+            near = (x - (ux + way * 1.35 * late)) * way + slip / 2
+            feet = b.floor - r.bottom
+            if miss or not -4 < near < 30:
+                continue
+            if feet - 9 < high < feet + 24:  # at the ninja's height
+                if high < feet + 15 and ground:
+                    jump = True
+                elif ready and near < 20 and not busy:
+                    dash(-way)
+            elif high >= feet + 24:
+                jump = False
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "wave")
+            near = (x - (wx + direction * speed * late)) * direction + slip
+            if not miss and 0 < near < 30:
+                jump = True
+            if not miss and not ground and -10 < near < 44 and not go:
+                go = -direction
+        if jump and (ground or wet):
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -669,9 +817,40 @@ def sees_ember(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
+TIDE = ("rest", "reach", "snap", "recover", "blowing", "scuttle", "wall", "roof", "let_go", "plunge", "leap_up",
+        "tipped",
+        "call", "dive", "under", "rise", "ebb", "swing", "cast", "haul", "washed", "draw", "ride", "hop", "hurt",
+        "roar")  # fmt: skip
+
+
+def sees_tide(game) -> np.ndarray:
+    """A fight against the Tidebound as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    falls = b.state in ("roof", "let_go", "plunge", "swing", "cast")
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 120) / 60, (-1 if b.flip else 1) * s, float(b.blinking),
+        (b.target - r.centerx) / 80 * s if falls else 0.0, b.level / HIGH_TIDE, float(p.water is not None),
+        *(float(b.state == name) for name in TIDE),
+    ]  # fmt: skip
+    for f in b.rafts[::s]:
+        out += [(f.rect.centerx - r.centerx) / 80 * s, float(f.under > 0)]
+    bubbles = sorted((u for u in b.bubbles if not u.burst), key=lambda u: abs(u.x - r.centerx))[:3]
+    for u in bubbles:
+        out += [1.0, (u.x - r.centerx) / 80 * s, (u.y - r.centery) / 40, u.side * s]
+    out += [0.0] * 4 * (3 - len(bubbles))
+    waves = sorted(b.waves, key=lambda w: abs(w.x - r.centerx))
+    out += [1.0, (waves[0].x - r.centerx) / 80 * s, waves[0].direction * s] if waves else [0.0] * 3
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
     """A fight as numbers, for a net at the ninja's controls."""
-    return {"rock_warden": sees_stone, "fire_warden": sees_ember}.get(game.boss.kind, sees_shadow)(game)
+    return {"rock_warden": sees_stone, "fire_warden": sees_ember, "tide_warden": sees_tide}.get(
+        game.boss.kind, sees_shadow
+    )(game)
 
 
 def sees_shadow(game) -> np.ndarray:
@@ -706,7 +885,13 @@ def sees_shadow(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
-SCRIPTED = {"gatekeeper": HumanNinja, "deep_warden": ShadowNinja, "rock_warden": StoneNinja, "fire_warden": EmberNinja}
+SCRIPTED = {
+    "gatekeeper": HumanNinja,
+    "deep_warden": ShadowNinja,
+    "rock_warden": StoneNinja,
+    "fire_warden": EmberNinja,
+    "tide_warden": TideNinja,
+}
 
 
 def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekeeper"):
@@ -719,5 +904,5 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["EmberNinja", "HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TrainedNinja", "make",
-           "sees", "side"]  # fmt: skip
+__all__ = ["EmberNinja", "HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TideNinja",
+           "TrainedNinja", "make", "sees", "side"]  # fmt: skip
