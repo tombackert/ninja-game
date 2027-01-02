@@ -34,7 +34,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 2 | 9, 12, 10, 44 | Underground | The islands' roots: three great caves and the rock grown around their gate |
 | 3 | 11, 13, 17, 8, 45 | Sky islands at sunset | Ruins, a tower and a fortress in the evening sky, with a burning mountain on the horizon; ends at the smithy on its crater |
 | 4 | 21-25, 46 | The sea | Learn to swim, breathe and ride currents; from the lagoon to the abyss, and up again to the tide's own gate |
-| 5 | 14, 26, 28-30 | The desert of kings | From the pyramid in the dunes to a buried civilisation; ends on the crown of the Colossus |
+| 5 | 14, 26, 28-30, 47 | The desert of kings | From the pyramid in the dunes to a buried civilisation: up to the crown of the Colossus, then before the king who sits under the sand |
 | 6 | 18, 20, 31-35 | Ancient Mars | Through caverns under the crust and up the highest volcano to structures nobody can explain; ends at the top of the Beacon |
 | 7 | 37-40, 43 | The deep sea | From the whirlpool down to the leviathan and the deepest gate; the open road lies beyond |
 
@@ -91,7 +91,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 25 | The Abyss | The deepest trench of the sea | A drain to the bottom, a current along the floor, a geyser up the whole depth |
 | 46 | The Sunken Arch | The tide guards the gate in a junk she set down keel up (finale) | Over stacks in the surf to a stranded war junk, then the Tidebound (`scripts/guardians/tide.py`): a crab with a drowned captain's face and his anchor. When she drums the water rises, and the fight goes on from three rafts; on her back she is open: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 5: The Desert of Kings (14, 26, 28-30)
+### Chapter 5: The Desert of Kings (14, 26, 28-30, 47)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -99,7 +99,8 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 26 | The Buried City | A city the desert swallowed; only roofs and towers stand out of the sand | Wall jumps in narrow alleys, dashes through tower windows, a cistern under the palace |
 | 28 | The Sinkhole | One night the desert floor fell in | The first level going down: ledges tucked under overhangs, into the dark |
 | 29 | The Hourglass | A monument of the old kings in the shape of an hourglass | Wide chamber, narrow waist, wide chamber, out on to its crown |
-| 30 | The Colossus | A king carved out of a mountain, sitting on his throne (finale) | Climb him: foot, knee overhang, arm and scepter, shoulder, crown |
+| 30 | The Colossus | A king carved out of a mountain, sitting on his throne | Climb him: foot, knee overhang, arm and scepter, shoulder, crown |
+| 47 | The Throne of Sand | A king too large for his hall guards the gate (finale) | Over sandstone piers to a buried palace, then the Stone King (`scripts/guardians/king.py`): a giant behind the hall, and the fight is against his hands. When one is stuck in the floor his arm is a stairway to the crown: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 6: Ancient Mars (18, 20, 31-35)
 

@@ -696,6 +696,22 @@ def tide_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -47 * FACE / side, -44 * FACE / side)
 
 
+def king_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_king_art import HEAD_H, HEAD_W, LOOKS, crown, head
+
+    cv.put(cv.y >= 0, rgb("8c3c34", "dc8c4c", "ffdc98"), 0.9 - cv.y / FACE)
+    side = 62  # px of his picture that fill the frame
+    scale = cv.scale * FACE / side
+    look, pose = LOOKS["king_warden_free" if calm else "king_warden"], "bow" if calm else "idle"
+    for high, draw, x, y in (
+        (HEAD_H, lambda c: head(c, look, pose, 0), 5, 9),
+        (40, lambda c: crown(c, 0), 1, 10),
+    ):
+        part = Canvas(HEAD_W, high, scale)
+        draw(part)
+        paste(cv, part, -x * FACE / side, -y * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -744,6 +760,8 @@ def main() -> None:
 
     save("story/face/tide_warden.png", FACE, FACE, tide_warden_face)
     save("story/face/tide_warden_free.png", FACE, FACE, lambda cv: tide_warden_face(cv, calm=True))
+    save("story/face/king_warden.png", FACE, FACE, king_warden_face)
+    save("story/face/king_warden_free.png", FACE, FACE, lambda cv: king_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":

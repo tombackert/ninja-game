@@ -9,9 +9,10 @@ fight is their middle (x = 320).
     stone_hall    the heart of the mountain: a cave as wide as a land, a crystal in its light
     fire_hall     the caldera: falls of fire from its rim, a gate in the lake, old forges
     tide_hall     the bay: limestone towers, a fleet, a gate in the sea, a wave about to break
+    king_hall     the desert: pyramids under a great sun, a buried city, a caravan on the dunes
 
 Usage:
-    python tools/gen_hall_views.py [--preview PATH]
+    python tools/gen_hall_views.py [HALL ...] [--preview PATH]
 """
 
 from __future__ import annotations
@@ -29,7 +30,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools import art_air as air  # noqa: E402
 from tools.art_canvas import HIGH, LOW, rgb  # noqa: E402
-from tools.gen_backdrops import W, Scene, crystals, fan, karst, kelp, mushroom, noise, spike, whale  # noqa: E402
+from tools.gen_backdrops import (  # noqa: E402
+    W,
+    Scene,
+    butte,
+    camel,
+    crystals,
+    dune,
+    fan,
+    karst,
+    kelp,
+    mushroom,
+    noise,
+    palm,
+    pyramid,
+    spike,
+    whale,
+)
 
 HIGH_PX = 112  # height of a strip
 MID = W / 2
@@ -442,6 +459,120 @@ def tide_nets(s: Scene) -> None:
             s.put(r < 2.9, glass, 0.5 - 0.15 * (s.dx(gx) + s.y - gy))
 
 
+# --- the desert ------------------------------------------------------------------------------
+def king_sky(s: Scene) -> None:
+    air.gradient(s, ((0, (56, 146, 204)), (34, (122, 192, 216)), (62, (226, 224, 190)), (84, (255, 226, 160)),
+                     (112, (255, 214, 148))))  # fmt: skip
+    for r, color, k in ((74, (255, 236, 176), 0.3), (58, (255, 240, 190), 0.4), (44, (255, 248, 214), 1.0)):
+        d = np.hypot(s.dx(MID), s.y - 40)
+        s.veil(d < r, color, k)
+    rng = np.random.default_rng(21)
+    white = rgb("cfe0dc", "e4ead8", "f4f2dc", "fffbe8")
+    for x, foot, wide, high, r in (
+        (60, 52, 60, 13, 5),
+        (200, 46, 52, 11, 4),
+        (452, 50, 64, 14, 5),
+        (586, 44, 48, 10, 4),
+    ):
+        air.cumulus(s, rng, x, foot, wide, high, r, white, 1, 2, foot + 2)
+
+
+def king_far(s: Scene) -> None:
+    """Three pyramids, and the mountain that one day was to be a king."""
+    far = rgb("b48c84", "c8a08c", "dcb896", "f0d4a6")
+    for cx, top, half in ((250, 36, 46), (396, 24, 60), (446, 52, 32), (70, 40, 44), (560, 32, 52)):
+        pyramid(s, cx, top, 96, half, far)
+        s.put((np.abs(s.dx(cx)) < 0.12 * half) & (s.y < top + 7) & (s.y > top) &
+              (np.abs(s.dx(cx)) < half * (s.y - top) / (96 - top)), rgb("e0a040", "ffe08c"), 0.6)  # fmt: skip
+    for cx, top, half, seed in ((166, 30, 26, 9), (494, 46, 18, 13), (20, 50, 22, 4)):
+        butte(s, cx, top, 100, half, far, seed)
+    # His brother, never finished: a head and shoulders in the rock
+    x = 166
+    s.put((np.abs(s.dx(x)) < 9) & (s.y > 18) & (s.y < 34), far, 0.45 + 0.03 * s.dx(x))
+    for side in (-4, 4):
+        s.put(np.hypot(s.dx(x + side) / 1.6, s.y - 25) < 1, far[:1])
+    air.haze(s, 60, 104, (255, 224, 166), 0.62)
+
+
+def king_birds(s: Scene) -> None:
+    """Kites that circle over the dead city."""
+    for x, y, size, tilt in (
+        (286, 22, 7, 0.2),
+        (306, 34, 5, -0.2),
+        (368, 16, 6, 0.1),
+        (120, 28, 6, 0.1),
+        (520, 20, 6, 0),
+    ):
+        for side in (-1, 1):
+            tip = (x + side * size, y - 1 + side * tilt * size)
+            s.line([(x, y), (x + side * size * 0.5, y - size * 0.34), tip], 1.0, 0.3, rgb("6c4450"))
+
+
+def king_city(s: Scene) -> None:
+    """A city up to its roofs in the sand: pylons, obelisks, a dome, palms."""
+    wall = rgb("8c5850", "b07c5c", "d4a472", "f2cc90")
+    gold = rgb("c07c34", "ffd87c")
+    for x, half, top in ((226, 15, 54), (258, 15, 54), (410, 20, 46), (88, 18, 50), (574, 18, 52)):  # pylons
+        t = (s.y - top) / (100 - top)
+        m = (np.abs(s.dx(x)) < half * (0.76 + 0.24 * t)) & (s.y > top) & (s.y < 100)
+        s.put(m, wall, 0.5 + 0.022 * s.dx(x))
+        s.put((np.abs(s.dx(x)) < half * 0.9) & (np.abs(s.y - top) < 2), wall, 0.9)
+        s.put(m & (np.abs(s.dx(x)) < 2.4) & (s.y > top + 9) & (s.y < top + 24), wall[:1])
+        for k in (-0.5, 0.5):  # banners
+            px = x + k * half
+            s.put((np.abs(s.dx(px)) < 1.5) & (s.y > top + 4) & (s.y < top + 20), rgb("3460b0", "b4403c")[k > 0 :][:1])
+    for x, top in ((204, 30), (286, 40), (436, 26), (116, 32), (544, 36)):  # obelisks
+        t = (s.y - top) / (100 - top)
+        m = (np.abs(s.dx(x)) < 2.2 + 1.8 * t) & (s.y > top) & (s.y < 100)
+        s.put(m, wall, np.where(s.dx(x) > 0.4, 0.9, 0.4))
+        s.put(
+            (np.abs(s.dx(x)) < (s.y - top + 4) * 0.6) & (s.y > top - 4) & (s.y <= top),
+            gold,
+            np.where(s.dx(x) > 0, 1, 0),
+        )
+    d = np.hypot(s.dx(372) / 13, (s.y - 68) / 14)
+    s.put((d < 1) & (s.y < 68), rgb("2c6c88", "46a0a8", "90d4c4"), 0.5 + 0.03 * s.dx(372) - 0.02 * (s.y - 60))
+    s.put((np.abs(s.dx(372)) < 15) & (s.y >= 66) & (s.y < 100), wall, 0.5 + 0.02 * s.dx(372))
+    s.line([(372, 54), (372, 47)], 0.7, 0.4, gold)
+    trunk, leaf = rgb("7c4c44"), rgb("3c7c60", "68a868")
+    for x, high, lean in (
+        (186, 26, -0.2),
+        (194, 19, 0.2),
+        (424, 24, 0.24),
+        (308, 17, 0.1),
+        (60, 22, 0.2),
+        (604, 24, -0.2),
+    ):
+        palm(s, x, 84, high, lean, trunk, leaf, 0.9)
+    air.haze(s, 66, 100, (252, 214, 150), 0.5)
+
+
+def king_dunes(s: Scene) -> None:
+    sand = rgb("b87c54", "d09a64", "e6b87c", "f6d698", "fff0c4")
+    for cx, top, half, sway in ((96, 66, 150, 1.0), (420, 64, 160, -1.0), (262, 72, 130, 1.0), (590, 70, 120, 1.0)):
+        dune(s, cx, top, half, sand, sway)
+    for i in range(4):  # the caravan
+        x = 352 + i * 15
+        u = abs(x - 420) / 160
+        camel(s, x, 64 + (1 - (1 - u) ** 1.35) * 70 + 1, rgb("7c4844"))
+    s.put(s.y >= 104, [sand[2]])
+
+
+def king_beads(s: Scene) -> None:
+    """A curtain of beads, torn: a few strings still hang from the lintel."""
+    gold, lapis, coral = rgb("a8702c", "ffdc80"), rgb("284c94", "8cc4f0"), rgb("a83840", "f89c78")
+    for base in (0, 214, 428):
+        for k, (dx, long) in enumerate(((16, 17), (23, 26), (30, 20), (38, 31), (46, 15), (168, 22), (176, 33),
+                                        (184, 19), (192, 27), (199, 14))):  # fmt: skip
+            x = (base + dx + 4) % W
+            s.line([(x, 0), (x, long)], 0.4, 0.4, rgb("6c4434"))
+            for y in range(2, long, 4):
+                r = np.hypot(s.dx(x), s.y - y)
+                s.put(r < 1.7, (gold, lapis, coral)[(y // 4 + k) % 3], 0.6 - 0.2 * (s.y - y))
+            r = np.hypot(s.dx(x), s.y - long - 1)
+            s.put(r < 2.5, gold, 0.6 - 0.2 * (s.y - long))
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -476,6 +607,14 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "wave": tide_wave,
         "nets": tide_nets,
     },
+    "king_hall": {
+        "sky": king_sky,
+        "far": king_far,
+        "birds": king_birds,
+        "city": king_city,
+        "dunes": king_dunes,
+        "beads": king_beads,
+    },
 }
 
 
@@ -485,15 +624,18 @@ RED = {
     "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
     "fire_hall": rgb("060a24", "101c54", "1c3c9c", "2c78dc", "58b8ff", "b0e8ff", "f4feff"),  # the hottest fire is blue
     "tide_hall": rgb("1a0618", "4a1028", "8c1e30", "c8402c", "f47a3c", "ffbc6c", "fff0c0"),
+    "king_hall": rgb("200618", "54102a", "981f2c", "d84a2c", "ff8a40", "ffc874", "fff2c8"),
 }
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("halls", nargs="*", help="only these halls (default: all)")
     ap.add_argument("--preview", help="write the strips of each view over each other")
     args = ap.parse_args()
     sheets = []
-    for hall, strips in VIEWS.items():
+    for hall in args.halls or VIEWS:
+        strips = VIEWS[hall]
         sheet = Image.new("RGBA", (W * 2, HIGH_PX * 2))
         for name, draw in strips.items():
             for root, k in ((LOW, 1), (HIGH, 2)):
