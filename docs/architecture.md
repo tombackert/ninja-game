@@ -162,7 +162,7 @@ A level has one source, its map file `data/maps/<id>.json`: the ground as rows o
 People draw levels in the editor ([level-editor.md](level-editor.md)), programs change them through `Level.open` (`tools/worlds/builder.py`); both write the same file and both offer the same ready parts (`tools/worlds/elements.py`). The rules every level keeps are one list (`tools/worlds/lint.py`): the editor shows it while drawing, the tests run it over all levels. The editor draws and plays a level with the game itself: a `Game` without window and saves (`tools/editor/look.py`), driven by the real `GameState` (`tools/editor/play.py`).
 
 ### Drawn art (`tools/art_canvas.py`)
-The first chapter's sky, shrines and boss and all story pictures are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder).
+The first chapter's sky, shrines and boss and all story pictures are painted by code on a `Canvas`, once at 1x and once at 2x from the same description, so the coarse picture and its HD twin always show the same thing. The shrine architecture behind the sky levels is composed in `scripts/shrine.py`; a map can place gates and banners by hand (`map_data.scenery`, `Level.stand` in the builder). Scenery can be as large as a ship: the wreck of *Sunken Galleon* (`tools/gen_galleon_art.py`) is six such pictures, drawn along the same lines as the level's tiles.
 
 ---
 ## 6. Audio System
