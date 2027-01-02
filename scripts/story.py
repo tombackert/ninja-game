@@ -39,6 +39,8 @@ SCENES = {
     "king_warden_after": ("king_warden", "ninja", "king_warden"),
     "lamp_warden_before": ("lamp_warden", "ninja", "lamp_warden", "lamp_warden"),
     "lamp_warden_after": ("lamp_warden", "ninja", "lamp_warden"),
+    "serpent_warden_before": ("serpent_warden", "ninja", "serpent_warden", "serpent_warden"),
+    "serpent_warden_after": ("serpent_warden", "ninja", "serpent_warden"),
     "deep_warden_before": ("deep_warden", "ninja", "deep_warden", "deep_warden"),
     "deep_warden_after": ("deep_warden", "ninja", "deep_warden"),
 }
