@@ -4,9 +4,11 @@ import random
 
 import pytest
 
+from scripts.hazards import CRUMBLE_RETURN
 from tools.worlds import physics as ph
 from tools.worlds.builder import Level
 from tools.worlds.cache import Store, tiles_hash
+from tools.worlds.hazard_check import check_route
 from tools.worlds.planner import Waypoint
 from tools.worlds.route import FIXES, plan_route
 
@@ -133,6 +135,20 @@ def test_a_stop_on_a_platforms_track_can_be_passed_where_nobody_gets_onto_it():
     solids = lv.solids()
     assert stops[0].on_platform(solids.things.decks)
     assert plan_route(solids, (32, 304), stops, 10**6, verbose=False).ok
+
+
+def test_a_route_waits_for_a_fallen_block_where_platforms_move():
+    lv = Level(0, "stone")
+    lv.rect(0, 20, 4, 22)
+    lv.rect(9, 20, 14, 22)
+    lv.crumble(5, 20, 8)
+    lv.moving_platform(30, 10)
+    solids, tiles = lv.solids(), lv.data()["map_data"]["tilemap"]
+    there_and_back = [Waypoint(7, 19, 7, 19, True), Waypoint(10, 19, 12, 19, True), Waypoint(7, 19, 7, 19, True)]
+    spawn = (32, 304)
+    res = plan_route(solids, spawn, there_and_back, 10**6, verbose=False, tiles=tiles)
+    assert res.ok and len(res.frames) > CRUMBLE_RETURN
+    assert check_route(tiles, spawn, res.frames, solids) == []
 
 
 def test_a_saw_kills_in_the_search_so_a_route_goes_when_it_is_away():

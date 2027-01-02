@@ -250,30 +250,44 @@ def _kept(s, wp, solids, kill_y, tries, known: list) -> tuple | None:
     return None
 
 
-def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids) -> tuple[list, list, tuple]:
+def _wait_for_hazards(tiles, spawn_px, frames, segments, end, solids, route) -> tuple[list, list, tuple]:
     """The route so far, with a stop where its last segment meets a burning
     flame or a saw (tools/worlds/hazard_check.py), as a player waits for them:
     before that segment, or up to WAIT_BACK segments earlier where there is no
-    footing. Returns frames, segments and the state at the end; unchanged when
+    footing. The same keys have to get to the same stops of `route` after the wait: platforms
+    have moved on by then. Returns frames, segments and the state at the end; unchanged when
     the way is clear at once or no wait helps."""
     from tools.worlds.hazard_check import check_route
 
-    if not tiles or solids.moves or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
+    if not tiles or not check_route(tiles, spawn_px, frames, solids, since=segments[-1][1]):
         return frames, segments, end
     for i in range(len(segments) - 1, max(-1, len(segments) - 2 - WAIT_BACK), -1):
         at = segments[i][1]
         s = _play(ph.spawn_state(*spawn_px, solids), frames[:at], solids)
         for wait in range(WAIT_STEP, WAIT_MAX + 1, WAIT_STEP):
             s = _play(s, IDLE * WAIT_STEP, solids)
-            last = _play(s, frames[at:], solids)
-            if (last[ph.X], last[ph.Y]) != (end[ph.X], end[ph.Y]):  # no footing here
-                break
+            last = _gets_there(s, frames, segments[i:], route[i:], solids)
+            if last is None:  # no footing here, or the platform is elsewhere
+                continue
             waiting = frames[:at] + IDLE * wait + frames[at:]
             if not check_route(tiles, spawn_px, waiting, solids, since=at):
                 label, _start, n, nodes = segments[i]
                 later = [(lb, start + wait, k, e) for lb, start, k, e in segments[i + 1 :]]
                 return waiting, [*segments[:i], (label, at, n + wait, nodes), *later], last
     return frames, segments, end
+
+
+def _gets_there(s: tuple, frames: list, segments: list, route: list, solids) -> tuple | None:
+    """The state at the end of `segments` with their keys, from `s`; None if they miss a stop."""
+    for (_label, start, n, _nodes), wp in zip(segments, route, strict=False):
+        down = dead = False
+        for f in frames[start : start + n]:
+            s, down, dead = ph.apply_frame(s, *f, solids)
+            if dead:
+                return None
+        if n and not wp.contains(s, down):
+            return None
+    return s
 
 
 def _play(s: tuple, frames: list, solids) -> tuple:
@@ -327,7 +341,7 @@ def plan_route(
             frames = frames[:start] + alt.frames
             segments[-1] = (prev.wp.label, start, len(alt.frames), alt.expanded)
             stats[-1] = prev.stat(prev.arrivals - 1)
-            frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames, segments, alt.end, solids)
+            frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames, segments, alt.end, solids, route)
             seg, res = _first_arrival(s, wp, solids, kill_y, worth, cache)
         if res is None:
             stats.append(seg.stat(0))
@@ -339,7 +353,7 @@ def plan_route(
             return RouteResult(False, frames, segments, i, s, time.time() - t0, stats)
         segments.append((wp.label, len(frames), len(res.frames), res.expanded))
         stats.append(seg.stat(0))
-        frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames + res.frames, segments, res.end, solids)
+        frames, segments, s = _wait_for_hazards(tiles, spawn_px, frames + res.frames, segments, res.end, solids, route)
         prev = seg
         i += 1
     return RouteResult(True, frames, segments, None, s, time.time() - t0, stats)
