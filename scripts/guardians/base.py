@@ -6,7 +6,7 @@ a trained net picks the next one (scripts/guardians/brain.py) from
 `Phase.moves`. `allowed` keeps him a good opponent whatever the net would like:
 
 - an attack after which he stands open for long (`OPENERS`) comes at least every
-  OPEN_EVERY attacks
+  OPEN_EVERY attacks (a guardian may name his own number)
 - no attack comes again before two others did
 - he shows all he can: none stays away for more than LONGEST attacks
 """
@@ -29,6 +29,7 @@ class Guardian(Boss):
     KIND = ""
     MOVES: tuple = ()  # every attack, in the order the net knows them
     OPENERS: frozenset = frozenset()
+    OPEN_EVERY = OPEN_EVERY
     LOOKS: tuple = ()  # data/images/entities/boss/<look>/<pose>
     POSES: tuple = ()
     EFFECTS: tuple = ()  # data/images/entities/boss/<effect>
@@ -53,7 +54,7 @@ class Guardian(Boss):
         """Which of MOVES he may take now."""
         last = list(self.history)[-2:]
         mask = np.array([name in phase.moves and k not in last for k, name in enumerate(self.MOVES)])
-        if self.since_opener >= OPEN_EVERY - 1:
+        if self.since_opener >= self.OPEN_EVERY - 1:
             openers = mask & np.array([name in self.OPENERS for name in self.MOVES])
             if openers.any():
                 return openers

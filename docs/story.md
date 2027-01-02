@@ -55,7 +55,7 @@ The road starts in the light and leads down, out and back in time: the farther i
 | Underground | The first time without wind | Crystal | **The Stonebound**, the rock itself, grown around its gate (in the game) |
 | Fire Mountain | The sky again, but in the evening, and the mountain at its end burns | Homura, Oni | **The Ember Keeper**, the smith of the volcano, whose hammer the seal swings (in the game). The Red Clan's fire was once stolen from this hearth |
 | The Sea | The road goes under | Shadow | **The Tidebound**, a crab who wears the face of her drowned captain and keeps his anchor. The seal drums the tide through her (in the game) |
-| The Desert of Kings | Older than any clan | Shogun | *Idea:* the king of stone gets up from his throne |
+| The Desert of Kings | Older than any clan | Shogun | **The Stone King**, too large for his own hall. The seal sits on his crown and makes him guard a gate that was his (in the game) |
 | Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
 | The Deep Sea | Where the road began, and where they say it ends | Kitsune | *Idea:* no seal. One of the Red Clan who stands there of their own will, and falls back through the gate |
 
