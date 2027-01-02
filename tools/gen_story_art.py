@@ -712,6 +712,17 @@ def king_warden_face(cv: Canvas, calm: bool = False) -> None:
         paste(cv, part, -x * FACE / side, -y * FACE / side)
 
 
+def lamp_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_lamp_art import CX, GROUND, LOOKS, H as HIS_H, W as HIS_W, monk, poses as his
+
+    cv.put(cv.y >= 0, rgb("2c1838", "7c3c44", "d88a54"), 0.9 - cv.y / FACE)
+    side = 32  # px of his picture that fill the frame
+    part = Canvas(HIS_W, HIS_H, cv.scale * FACE / side)
+    pose = his()["bow" if calm else "idle"][0]
+    monk(part, pose, LOOKS["lamp_warden_free" if calm else "lamp_warden"])
+    paste(cv, part, -(CX + pose["head"][0] - 15) * FACE / side, -(GROUND + pose["head"][1] - 15) * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -762,6 +773,8 @@ def main() -> None:
     save("story/face/tide_warden_free.png", FACE, FACE, lambda cv: tide_warden_face(cv, calm=True))
     save("story/face/king_warden.png", FACE, FACE, king_warden_face)
     save("story/face/king_warden_free.png", FACE, FACE, lambda cv: king_warden_face(cv, calm=True))
+    save("story/face/lamp_warden.png", FACE, FACE, lamp_warden_face)
+    save("story/face/lamp_warden_free.png", FACE, FACE, lambda cv: lamp_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":
