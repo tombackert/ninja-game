@@ -8,9 +8,11 @@ execnet==2.1.2
 filelock==4.3.3
 identify==2.6.20
 iniconfig==2.3.1
+llvmlite==0.50.0
 mypy==1.17.1
 mypy_extensions==1.2.0
 nodeenv==1.12.0
+numba==0.68.1
 numpy==2.2.6
 packaging==26.4
 pathspec==1.1.1

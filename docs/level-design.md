@@ -36,7 +36,7 @@ Behind the numbers are a few habits:
 6. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
 7. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
 8. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
-9. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to some minutes each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
+9. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to half a minute each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
 10. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
 
 **When is a level boring?** When its second half brings nothing that the first did not have, or when another level does the same thing better. Watch the film of the run and ask of every picture what is new in it. The numbers of `craft measure` only say where to look: a level can miss half of them and be great. Whether it is boring is decided by playing it, and in the end by the author.
@@ -72,6 +72,8 @@ An eye finds this in a moment, and no search is needed for it. So whoever builds
 5. Say in the pull request which ways you suspected, which ones were real and what became of them.
 
 ## The Commands
+
+The planner needs a few seconds for a whole level, because its searches are compiled while they run ([tools/worlds/compiled.py](../tools/worlds/compiled.py)). The first one after a change to the physics takes some ten seconds longer. Numba does this, from `requirements.txt`: without it everything works the same, many times slower.
 
 ```bash
 python -m tools.worlds.craft see ring                    # the whole level: tiles numbered, route, tracks
@@ -151,3 +153,24 @@ They are drafts and not part of the packed game. Open them with `ninja-editor <n
 | ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. Over a hand that rises from the water to the ear, past an eye that follows you, through the brow, over a horn into a long fall, and up through the long ear ring that stands in the pool. |
 | ![Three wheels of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross the first, ride the second up, pass the third and come down inside the case of the clock. |
 | ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
+| ![A temple with faces in every wall, and a serpent in it](media/level-design/serpent.jpg) | **`serpent`**, the jungle. A causeway of old steps leads to a temple with faces in every wall. The gate falls shut, and the temple serpent looks out of a stone mouth: a whole fight, ready for the end of a chapter in the jungle (`scripts/guardians/serpent.py`). |
+
+Two levels of the campaign are built the same way, and they show how far pictures behind the tiles can go (`Level.stand`, `tools/gen_galleon_art.py`, `tools/gen_bridge_art.py`):
+
+![A dragon ship, broken in two on the sea floor, her masts in the sun](media/level-design/galleon.jpg)
+
+**Sunken Galleon** (`ninja-editor 23`), the sea. The whole level is one ship. Her planks are the ground, and the way leads through all of her: along the bowsprit, down with a current into the dragon's mouth, over the guns, through the break and the hold, up through the cabins and along the last yard to the crow's nest.
+
+![A stone bridge over the clouds, broken in the middle](media/level-design/bridge.jpg)
+
+**Broken Bridge** (`ninja-editor 2`), the Sky Islands. You start under the break. The way leads beneath the arches to the left, over the road to the right, and back to the middle over what is left of the gallery.
+
+### What May Stand Behind the Tiles
+
+A weak picture behind a strong level makes the whole level look weak. So paint little, and only what passes all three:
+
+1. **It is the place.** A hull, a sail, an arch, a railing: without it the silhouette is not what the name says. No furniture, cargo or windows to fill a wall.
+2. **The game does not have it yet.** Pillars, gates, walls, banners, lanterns, trees, kelp and coral stand and grow by themselves, in the style of every other level. An empty wall wants more of those, not a picture.
+3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
+
+Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.

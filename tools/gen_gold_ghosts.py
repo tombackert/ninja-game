@@ -37,9 +37,9 @@ ACTIONS: Tuple[str, ...] = ("idle", "run", "jump", "fall", "dash", "wall_slide",
 _ACTION_INDEX = {name: i for i, name in enumerate(ACTIONS)}
 
 
-def _infer_action(state: tuple, move_x: int, water: dict) -> str:
+def _infer_action(state: tuple, move_x: int, solids) -> str:
     """Mirror Player.update animation choice from a physics replica state."""
-    if water and ph.water_at(state[ph.X], state[ph.Y], water)[0] is not None:
+    if ph.water_at(state[ph.X], state[ph.Y], solids)[0] is not None:
         return "swim"
     if abs(state[ph.DASH]) > DASH_MIN_ACTIVE_ABS:
         return "dash"
@@ -79,7 +79,6 @@ def build_level_track(level_id: int, run: Dict[str, Any]) -> Dict[str, Any]:
 def _track(solids: Any, start: tuple, frames: List[Tuple[int, bool, bool]]) -> Dict[str, Any]:
     """The places and poses of a run of `frames` from `start`."""
     state = start
-    water = solids.water
     states, grounded = [], []
     for m, j, d in frames:
         state, _down, _dead = ph.apply_frame(state, m, j, d, solids)
@@ -92,7 +91,7 @@ def _track(solids: Any, start: tuple, frames: List[Tuple[int, bool, bool]]) -> D
         (0, float(start[ph.X]), float(start[ph.Y]), _pack_flags("idle", bool(start[ph.FLIP])))
     ]
     for k, state in enumerate(states):
-        act = _infer_action(state, frames[k][0], water)
+        act = _infer_action(state, frames[k][0], solids)
         flags = _pack_flags(act, bool(state[ph.FLIP]) != back[k])
         raw.append((k + 1, float(state[ph.X]), float(state[ph.Y]), flags))
 

@@ -97,7 +97,7 @@ CLOSE, MID, WIDE = (384, 216), (480, 270), (640, 360)
 class Shot:
     """`beats` beats of a level's run, from run tick `start` on."""
 
-    level: int
+    level: int | str  # a map that left the campaign goes by its name
     start: int
     beats: int
     run: str = "best"  # tools/trailer_replays/<level>-<run>.json, "plan" (the route plan) or "boss" (his fight)
@@ -203,7 +203,7 @@ def item_frames(timeline: list[Item]) -> list[int]:
 # Filled in below the engine (TIMELINE), so the engine reads top to bottom.
 
 
-def still(level: int, tick: int, run: str = "best", seed: int = 0) -> Shot:
+def still(level: int | str, tick: int, run: str = "best", seed: int = 0) -> Shot:
     return Shot(level=level, start=tick, beats=0, run=run, seed=seed)
 
 
@@ -211,13 +211,13 @@ def still(level: int, tick: int, run: str = "best", seed: int = 0) -> Shot:
 # mixed so that no world sits next to itself and it looks like many levels.
 LEVEL_GRID: list[list[Shot]] = [
     [still(41, 150, "plan"), still(14, 300, seed=1), still(12, 450, "plan"), still(20, 300), still(25, 1232, "plan")],
-    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still(16, 2640, "plan"), still(42, 150, "boss")],
+    [still(18, 2250), still(3, 300), still(21, 460, "plan"), still("canyons", 2640, "plan"), still(42, 150, "boss")],
     [
         still(12, 1370, "plan"),
         still(23, 1050, "plan"),
-        still(16, 1440, "plan"),
+        still("canyons", 1440, "plan"),
         still(7, 150, "dev"),
-        still(15, 300, "plan"),
+        still("landing", 300, "plan"),
     ],
 ]
 
@@ -256,7 +256,7 @@ def boot(hd: bool = True):
     return pygame, gpu
 
 
-def plan_replay(level: int) -> dict:
+def plan_replay(level: int | str) -> dict:
     """A level's route plan as replay data, its inputs as they are.
 
     No snapshots: from a played run's, `Run` would take swim strokes for
@@ -282,14 +282,14 @@ def plan_replay(level: int) -> dict:
     return {"inputs": inputs, "snapshots": {}}
 
 
-def replay_path(level: int, kind: str) -> str:
+def replay_path(level: int | str, kind: str) -> str:
     return kind if os.path.isabs(kind) else os.path.join(REPLAYS, f"{level}-{kind}.json")
 
 
 class Run:
     """A replay's inputs, rebuilt into what the player actually did."""
 
-    def __init__(self, level: int, kind: str = "best"):
+    def __init__(self, level: int | str, kind: str = "best"):
         if kind == "plan":
             self.data = plan_replay(level)
         else:
@@ -556,7 +556,7 @@ class Studio:
         self._figures.clear()
 
     # --- world -----------------------------------------------------------
-    def stage(self, level: int, seed: int, weapon: str = "Default", view=MID, gear: str = "None"):
+    def stage(self, level: int | str, seed: int, weapon: str = "Default", view=MID, gear: str = "None"):
         """A fresh GameState on `level`, framed to `view`."""
         pygame = self.pg
         from scripts.collectableManager import CollectableManager
@@ -593,7 +593,7 @@ class Studio:
         g.display_2 = pygame.Surface((view[0] + 1, view[1] + 1), pygame.SRCALPHA)
         return gs
 
-    def plan_sync(self, level: int, run: Run) -> None:
+    def plan_sync(self, level: int | str, run: Run) -> None:
         """Snapshots of a route plan played without enemies: the route as planned."""
         key = ("plan", level)
         if key not in self._sync_cache:
@@ -620,7 +620,7 @@ class Studio:
             self._sync_cache[key] = sync
         run.sync = self._sync_cache[key]
 
-    def load_run(self, level: int, kind: str) -> Run:
+    def load_run(self, level: int | str, kind: str) -> Run:
         run = Run(level, kind)
         if kind == "plan":
             self.plan_sync(level, run)
@@ -2085,7 +2085,16 @@ TIMELINE: list[Item] = [
     Shot(22, 552, 6, "plan", view=CLOSE, follow=True, kicker=DEEP_SEA, title="SWIM & DIVE"),
     # Bars 16-22 (28b): Combat & 6 enemy kinds (action bottom-left bar, enemy badge bottom-right bar)
     kill(
-        19, "dev", 2386, 6, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="DASH STRIKE", callouts=("chaser",)
+        "temple",
+        "dev",
+        2386,
+        6,
+        before=55,
+        view=CLOSE,
+        follow=True,
+        kicker=COMBAT,
+        title="DASH STRIKE",
+        callouts=("chaser",),
     ),
     kill(6, "dev", 2343, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AMBUSH", callouts=("patrol",)),
     kill(
@@ -2104,7 +2113,7 @@ TIMELINE: list[Item] = [
         26, "plan", 784, 5, before=55, view=CLOSE, follow=True, kicker=COMBAT, title="AIR STRIKE", callouts=("jumper",)
     ),
     kill(
-        27,
+        "hoodoos",
         "plan",
         294,
         5,
@@ -2162,7 +2171,7 @@ TIMELINE: list[Item] = [
     ),
     # Bars 32-44 (50b): Campaign biomes (incl. Root Caves labyrinth!) + the first boss + Ghost Race + Online Multiplayer
     Shot(9, 1800, 4, "dev", view=CLOSE, follow=True, kicker=WORLDS, title="ROOT CAVES"),
-    Shot(16, 1390, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
+    Shot("canyons", 1390, 4, "plan", view=CLOSE, follow=True, kicker=WORLDS, title="SANDSTONE CANYONS"),
     Shot(34, 30, 4, "plan", view=MID, kicker=WORLDS, title="ANCIENT MARS"),
     Shot(42, 128, 5, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
     Shot(42, 4180, 4, "boss", view=MID, kicker=BOSS, title="THE GATEKEEPER"),
@@ -2213,8 +2222,8 @@ TIMELINE: list[Item] = [
     kill(31, "plan", 1957, 2, before=22, view=CLOSE, follow=True, skin=1),
     kill(4, "plan", 1416, 2, before=22, view=CLOSE, follow=True, skin=2),
     kill(9, "dev", 2089, 2, before=22, view=CLOSE, follow=True, skin=5),
-    kill(16, "plan", 1271, 2, before=22, view=CLOSE, follow=True, skin=3),
-    kill(36, "plan", 5425, 2, before=22, view=CLOSE, follow=True, skin=4),
+    kill("canyons", "plan", 1271, 2, before=22, view=CLOSE, follow=True, skin=3),
+    kill("tidepools", "plan", 5425, 2, before=22, view=CLOSE, follow=True, skin=4),
     kill(26, "plan", 4722, 2, before=22, view=CLOSE, follow=True, skin=6),
     kill(13, "plan", 2249, 2, before=22, view=CLOSE, follow=True, skin=7),
     kill(21, "plan", 2594, 2, before=22, view=CLOSE, follow=True, skin=0),

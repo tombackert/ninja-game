@@ -328,7 +328,7 @@ def test_he_ends_the_third_chapter():
     from scripts.localization import LocalizationService
 
     levels = list_levels()
-    assert levels[levels.index(LEVEL) - 1] == 20 and LEVEL not in list_online_levels()
+    assert levels[levels.index(LEVEL) - 1] == 8 and LEVEL not in list_online_levels()
     for scene in ("fire_warden_before", "fire_warden_after"):
         for idx in range(len(story.SCENES[scene])):
             text = LocalizationService.get().translate(f"talk.{scene}.{idx + 1}")

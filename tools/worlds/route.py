@@ -104,7 +104,7 @@ def tries_for(solids, thorough: bool = True) -> tuple:
 def _worth(tries, s: tuple, wp: Waypoint, solids) -> tuple:
     """`tries` without the waiting where nothing moves, neither here nor at the stop."""
     if not solids.moves or any(
-        solids.things.near(x, y, WAITING)
+        ph.near_moving(x, y, WAITING, ph.ground_of(solids))
         for x, y in ((s[ph.X], s[ph.Y]), (wp.x0 * ph.TS, wp.y0 * ph.TS), (wp.x1 * ph.TS, wp.y1 * ph.TS))
     ):
         return tries

@@ -82,6 +82,7 @@ WORLD_OF_SKY = {
     "background-big.png": "sky",
     "background.png": "sky",
     "background-dusk.png": "sky",
+    "background-fire.png": "sky",
     "background-cave.png": "cave",
     "background-desert.png": "desert",
     "background-mars.png": "mars",

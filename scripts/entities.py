@@ -132,6 +132,9 @@ class PhysicsEntity:
 
     def water_flow(self, tilemap):
         """Flow of the water at the hitbox center (0 still, 1-4 a current), None if dry."""
+        flood = getattr(tilemap, "flood", None)
+        if type(flood) is pygame.Rect and flood.collidepoint(self.rect().center):
+            return 0
         water = getattr(tilemap, "water", None)
         if not water or not isinstance(water, dict):  # dry level (or a stand-in tilemap)
             return None
@@ -1162,6 +1165,9 @@ class Player(PhysicsEntity):
 
     def head_in_water(self, tilemap) -> bool:
         """True if the player's eyes are under water (breath runs down)."""
+        flood = getattr(tilemap, "flood", None)
+        if type(flood) is pygame.Rect and flood.collidepoint(self.rect().centerx, self.rect().top + 2):
+            return True
         water = getattr(tilemap, "water", None)
         if not water or not isinstance(water, dict):  # dry level (or a stand-in tilemap)
             return False

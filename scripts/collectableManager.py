@@ -122,7 +122,7 @@ SKIN_DEFS: List[SkinDef] = [
         "Climber",
         "She reached the top. Behind it stood a higher one.",
         "climber",
-        won="Journey Across the World",
+        won="Fire Mountain",
     ),
     SkinDef(
         "Diver",

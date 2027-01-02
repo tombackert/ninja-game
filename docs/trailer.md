@@ -93,11 +93,11 @@ The pictures have HD graphics, as players see the game, and are drawn by the GPU
 
 | # | Beats | Shot | Camera | Bottom-Left Action | Bottom-Right Badge |
 |---|---|---|---|---|---|
-| 12 | 6 | `L19` (`dev`, kill @ 2386) | `CLOSE`, `follow` | `COMBAT / DASH STRIKE` | `CHASER` |
+| 12 | 6 | `temple` (`dev`, kill @ 2386) | `CLOSE`, `follow` | `COMBAT / DASH STRIKE` | `CHASER` |
 | 13 | 5 | `L6` (`dev`, kill @ 2343) | `CLOSE`, `follow` | `COMBAT / AMBUSH` | `PATROL` |
 | 14 | 7 | `L9` (`dev`, kill @ 2596) | `CLOSE`, `follow` | `COMBAT / DODGE FIRE` | `TURRET` · `GUNNER` *(Root Caves labyrinth!)* |
 | 15 | 5 | `L26` (`plan`, kill @ 784) | `CLOSE`, `follow` | `COMBAT / AIR STRIKE` | `JUMPER` *(Buried City)* |
-| 16 | 5 | `L27` (`plan`, kill @ 294) | `CLOSE`, `follow` | `COMBAT / CLOSE THE GAP` | `THROWER` *(Hoodoo Valley)* |
+| 16 | 5 | `hoodoos` (`plan`, kill @ 294) | `CLOSE`, `follow` | `COMBAT / CLOSE THE GAP` | `THROWER` *(Hoodoo Valley)* |
 
 ### Act 4: 8 Skins One-Take & Armory Weapons (Bars 23–31 · 36 Beats)
 
@@ -115,7 +115,7 @@ The pictures have HD graphics, as players see the game, and are drawn by the GPU
 | # | Beats | Shot | Camera & Config | Overlay (Bottom Bar) |
 |---|---|---|---|---|
 | 23 | 4 | `L9` (`dev @ 1800`) | `CLOSE`, `follow` | `CAMPAIGN / ROOT CAVES` *(red-earth & green-vine labyrinth)* |
-| 24 | 4 | `L16` (`plan @ 1390`) | `CLOSE`, `follow` | `CAMPAIGN / SANDSTONE CANYONS` |
+| 24 | 4 | `canyons` (`plan @ 1390`) | `CLOSE`, `follow` | `CAMPAIGN / SANDSTONE CANYONS` |
 | 25 | 4 | `L34` (`plan @ 30`) | `MID` | `CAMPAIGN / ANCIENT MARS` |
 | 26 | 5 | `L42` (`boss @ 128`) | `MID` | `THE FIRST BOSS / THE GATEKEEPER` — his leap, and the ninja jumps the shockwave |
 | 27 | 4 | `L42` (`boss @ 4180`) | `MID` | *(same)* — ghost fire in his last phase |
@@ -137,8 +137,8 @@ The pictures have HD graphics, as players see the game, and are drawn by the GPU
   1. `L31` (`plan`, @ 1957, Ancient Mars, `skin=1`)
   2. `L4` (`plan`, @ 1416, Sky Islands, `skin=2`)
   3. `L9` (`dev`, @ 2089, Root Caves, `skin=5`)
-  4. `L16` (`plan`, @ 1271, Sandstone Canyons, `skin=3`)
-  5. `L36` (`plan`, @ 5425, Tide Pools, `skin=4`)
+  4. `canyons` (`plan`, @ 1271, Sandstone Canyons, `skin=3`)
+  5. `tidepools` (`plan`, @ 5425, Tide Pools, `skin=4`)
   6. `L26` (`plan`, @ 4722, Buried City, `skin=6`)
   7. `L13` (`plan`, @ 2249, Crate Tower, `skin=7`)
   8. `L21` (`plan`, @ 2594, Coral Lagoon, `skin=0`)
@@ -172,10 +172,10 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 ## Verified Alternate Candidates Pool
 
 - **Cave Labyrinths:** `L9` (`dev @ 600`), `L10` (`dev @ 2100`), `L9` kills (`869`, `1392`, `1953`, `2308`, `3565`).
-- **Underwater:** `L23` (`plan @ 1100`, Sunken Galleon god rays), `L39` (`plan @ 2400`, Drowned City), `L40` (`plan @ 1600`, Leviathan's Bones).
+- **Underwater:** `L23` (`plan @ 1100`, Sunken Galleon, between the guns), `L39` (`plan @ 2400`, Drowned City), `L40` (`plan @ 1600`, Leviathan's Bones).
 - **Desert (distinct landmarks):** `L28` (`plan @ 900`, The Sinkhole), `L30` (`plan @ 2595`, The Colossus climb).
 - **8-Skins One-Take:** `L6` (`dev @ 2100`, Cloud Gardens, `TIGHT`, `follow=True`), `L26` (`plan @ 3650`, Buried City).
-- **Wall-Jump Chains:** `L13` (`plan @ 905`, 8×), `L4` (`evening @ 1620`, 7× Sky Course), `L27` (`plan @ 4174`, 8×).
+- **Wall-Jump Chains:** `L13` (`plan @ 905`, 8×), `L4` (`evening @ 1620`, 7× Sky Course), `hoodoos` (`plan @ 4174`, 8×).
 - **Grapple Pulls:** `L7` (`dev @ 4650`, `fire=(32,)`, `sync_until=32`).
 - **Weapon Kills:** `L6` (`dev @ 68`, Sword double kill — pair with `gear="Shield"`), `L33` (`plan @ 726`, Mars Ninja Stars), `L7` (`dev @ 867`, Sky Ninja Stars), `L9` (`dev @ 820`, Cave Rifle).
 - **Kills:** `L30` (`plan @ 1750`, The Colossus), `L6` (`dev @ 915`, Cloud Gardens).

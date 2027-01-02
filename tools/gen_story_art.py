@@ -683,6 +683,61 @@ def fire_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -(64 if calm else 62) * FACE / side, -(64 if calm else 55) * FACE / side)
 
 
+def tide_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_tide_art import LOOKS, H as HER_H, W as HER_W, crab, poses as hers
+
+    cv.put(cv.y >= 0, rgb("123a52", "2c7c90", "84ccc8"), 0.9 - cv.y / FACE)
+    side = 44  # px of her picture that fill the frame
+    part = Canvas(HER_W, HER_H, cv.scale * FACE / side)
+    pose = hers()["idle"][0]
+    if calm:  # the anchor is off her back
+        pose = {**pose, "mood": "calm", "anchor": None}
+    crab(part, pose, LOOKS["tide_warden_free" if calm else "tide_warden"])
+    paste(cv, part, -47 * FACE / side, -44 * FACE / side)
+
+
+def king_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_king_art import HEAD_H, HEAD_W, LOOKS, crown, head
+
+    cv.put(cv.y >= 0, rgb("8c3c34", "dc8c4c", "ffdc98"), 0.9 - cv.y / FACE)
+    side = 62  # px of his picture that fill the frame
+    scale = cv.scale * FACE / side
+    look, pose = LOOKS["king_warden_free" if calm else "king_warden"], "bow" if calm else "idle"
+    for high, draw, x, y in (
+        (HEAD_H, lambda c: head(c, look, pose, 0), 5, 9),
+        (40, lambda c: crown(c, 0), 1, 10),
+    ):
+        part = Canvas(HEAD_W, high, scale)
+        draw(part)
+        paste(cv, part, -x * FACE / side, -y * FACE / side)
+
+
+def lamp_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_lamp_art import CX, GROUND, LOOKS, H as HIS_H, W as HIS_W, monk, poses as his
+
+    cv.put(cv.y >= 0, rgb("2c1838", "7c3c44", "d88a54"), 0.9 - cv.y / FACE)
+    side = 32  # px of his picture that fill the frame
+    part = Canvas(HIS_W, HIS_H, cv.scale * FACE / side)
+    pose = his()["bow" if calm else "idle"][0]
+    monk(part, pose, LOOKS["lamp_warden_free" if calm else "lamp_warden"])
+    paste(cv, part, -(CX + pose["head"][0] - 15) * FACE / side, -(GROUND + pose["head"][1] - 15) * FACE / side)
+
+
+def serpent_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_serpent_art import HEAD_H, HEAD_W, head
+
+    cv.put(cv.y >= 0, rgb("1c4c44", "4c9c7c", "d8f4bc"), 0.9 - cv.y / FACE)
+    side = 62  # px of her picture that fill the frame
+    part = Canvas(HEAD_W, HEAD_H, cv.scale * FACE / side)
+    head(
+        part,
+        "serpent_warden_free" if calm else "serpent_warden",
+        jaw=-7 if calm else 12,
+        eye="shut" if calm else "open",
+    )
+    paste(cv, part, -21 * FACE / side, -5 * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -728,6 +783,15 @@ def main() -> None:
 
     save("story/face/fire_warden.png", FACE, FACE, fire_warden_face)
     save("story/face/fire_warden_free.png", FACE, FACE, lambda cv: fire_warden_face(cv, calm=True))
+
+    save("story/face/tide_warden.png", FACE, FACE, tide_warden_face)
+    save("story/face/tide_warden_free.png", FACE, FACE, lambda cv: tide_warden_face(cv, calm=True))
+    save("story/face/king_warden.png", FACE, FACE, king_warden_face)
+    save("story/face/king_warden_free.png", FACE, FACE, lambda cv: king_warden_face(cv, calm=True))
+    save("story/face/lamp_warden.png", FACE, FACE, lamp_warden_face)
+    save("story/face/lamp_warden_free.png", FACE, FACE, lambda cv: lamp_warden_face(cv, calm=True))
+    save("story/face/serpent_warden.png", FACE, FACE, serpent_warden_face)
+    save("story/face/serpent_warden_free.png", FACE, FACE, lambda cv: serpent_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":

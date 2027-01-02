@@ -255,6 +255,7 @@ class Boss:
     step_sfx = "step_wood"  # the ninja's feet on the hall's boards
     GATE = "gate"  # the picture of his gates
     BROW = (8, 30)  # the seal on it: px before him, and over the floor
+    FINISH_POSE = "hurt"  # his picture when the last blow is held
     SUN = ((108, 14, 34), (226, 58, 48), (255, 132, 78))  # the picture of the last blow: sky, sun, its heart
 
     def __init__(self, game, spec: dict):
@@ -901,7 +902,7 @@ class Boss:
         gpu_renderer.draw_circle(surf, sun, (middle, ground - 62), h * 0.36 + 10 * k)
         gpu_renderer.draw_circle(surf, heart, (middle, ground - 62), h * 0.32 + 10 * k)
         surf.fill(INK, (0, ground, w, h - ground))
-        images = self.game.assets[f"boss/{self.kind}/hurt"]
+        images = self.game.assets[f"boss/{self.kind}/{self.FINISH_POSE}"]
         img = silhouette(flip_x(images[0]) if self.flip else images[0], INK)
         surf.blit(img, (middle - img.get_width() // 2, ground - img.get_height()))
         # The ninja has already come through on the other side

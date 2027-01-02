@@ -65,7 +65,7 @@ agent fails most: a long stretch is learnt in all its parts at once, not only
 as far as the agent gets from its start, and most where it is hardest.
 
 Usage:
-    env = SegmentEnv(level=27, start=10, span=4)
+    env = SegmentEnv(level="hoodoos", start=10, span=4)
     obs = env.reset(seed=0)
     obs, reward, done, info = env.step(2)
 """

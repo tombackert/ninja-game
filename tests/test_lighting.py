@@ -202,8 +202,8 @@ def test_world_fixtures_are_deterministic_and_populate_cave_mars_and_deep():
     assert "torch" in kinds
     assert "crystal" in kinds
 
-    # Mars level 15: cyan Mars crystals emit lights
-    g_mars = Game(fullscreen=False, level=15)
+    # Mars level 18: cyan Mars crystals emit lights
+    g_mars = Game(fullscreen=False, level=18)
     fm = WorldFixtures(g_mars.tilemap, "mars")
     mars_entries = fm.visible_entries((0.0, 0.0), margin=2000)
     assert any(e[6][2] > e[6][0] for e in mars_entries)  # cyan crystal lights
