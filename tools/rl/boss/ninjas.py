@@ -9,6 +9,7 @@ numbers: they rank ninjas, they do not predict how often a person wins.
 
 from __future__ import annotations
 
+import math
 import random
 from collections import deque
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from scripts.boss import FLAME_W, HARMLESS, W
 from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.guardians.ember import CHAINS, PLATE_W, PLATES, SEARS, SWING, WARMS
 from scripts.guardians.king import DROP, HOVER
+from scripts.guardians.lamp import AGAIN, AIM, CHAIN, REACH
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
 from scripts.guardians.stone import DROP_WARN
 from scripts.guardians.tide import CAST, FALLING, HIGH_TIDE, LET_GO, LUNGE, LUNGE_TO, NEXT_SNAP, REACH_X, RISE, TAUT
@@ -802,6 +804,131 @@ class KingNinja(ShadowNinja):
         return (0 if abs(way) < 4 else 1 if way > 0 else -1), ground
 
 
+class LampNinja(ShadowNinja):
+    """Knows the Lamplighter: behind a pillar while the lamp burns, or with a dash through its light;
+    jumps the staff, the waves and the low ray, steps off the moths, and strikes when the lamp is out."""
+
+    OPEN = {"spent": 1.0, "empty": 0.8, "mirrors": 0.35, "recover": 0.55, "rest": 0.35, "toss": 0.4,
+            "stalk": 0.15, "knock": 0.35}  # fmt: skip
+    DANGERS = ("beam", "noon", "staff", "wave", "moth", "lantern", "low", "high")
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        n = b.lantern
+        ray = None
+        if b.state == "mirrors":
+            lane, wait = b.rays[b.ray]
+            if b.t >= wait - AIM:
+                ray = ((b.step, b.ray), lane > 20, wait - b.t)
+        return (
+            b.state, self.entries, b.x, b.y, b.flip, b.t, b.blinking, b.theta, [p.x for p in b.pillars if p.up],
+            [(id(m), m.x, m.to, m.dive / 2 - m.age) for m in b.moths if m.diving],
+            None if n is None or n.age < 0 or n.back >= 0 else ((b.step, n.swung), n.hook, n.angle, n.ahead,
+                                                                n.turn), ray,
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        state, entry, bx, by, flip, since, blinking, theta, pillars, moths, lantern, ray, waves = self.seen[0]
+        late = len(self.seen) - 1
+        r = p.rect()
+        x, ground, ready = r.centerx, p.collisions["down"], not p.dashing
+        left, right = b.arena.left, b.arena.right
+        phase = b.PHASES[b.phase - 1]
+        busy = abs(p.dashing) >= DASH_MIN_ACTIVE_ABS
+        go, jump = 0, False
+
+        def dash(way: int) -> None:
+            p.flip = way < 0
+            p.dash()
+
+        gap = bx - x
+        toward = 1 if gap > 0 else -1
+        inward = 1 if x < b.arena.centerx else -1
+        brave = 1.0
+        if state in self.OPEN and abs(by - b.floor) < 24 and not blinking:
+            _, slip, brave = self._roll((entry, "open"), "")
+        swinging = lantern is not None and abs(b.lantern.x - x if b.lantern else 99) < 50
+        attacking = brave < self.OPEN.get(state, 0) * (0.35 + 0.65 * self.skill.nerve) and not swinging
+        if state in b.ALOFT and state != "drop":
+            kind = "noon" if b.attack == "noon" else "beam"
+            miss, slip, _ = self._roll((b.step, b.again, kind), kind)
+            if pillars:
+                near = min(pillars, key=lambda c: abs(c - x))
+                out = -1 if near < b.arena.centerx else 1
+                aim = near + out * (14 + slip) if not miss else near - out * 20
+                go = 0 if abs(aim - x) < 5 else (1 if aim > x else -1)
+                if abs(aim - x) > 70 and ready and state in ("dark", "dawn"):
+                    dash(go)
+            if state == "shine" and theta is not None and not b.shaded(x, r.centery):
+                light = b.light[0] + math.tan(min(1.3, max(-1.3, theta + phase.turn * late))) * (
+                    b.floor - 8 - b.light[1]
+                )
+                missed, _, _ = self._roll((b.step, b.again, "through"), kind)  # the second chance: a dash
+                if not missed and -6 < x - light < 44 + slip and ready:
+                    dash(-1)  # it always comes from the left
+        elif attacking:
+            if abs(gap) > 58 + slip:
+                go = toward
+            elif ready and not busy:
+                dash(toward)
+        elif state in ("stalk", "heft", "reap"):
+            miss, slip, _ = self._roll((b.step, b.again, "staff"), "staff")
+            wait = phase.heft if b.again == phase.reaps else AGAIN
+            when = (wait if state == "heft" else 0) - since - late
+            if not miss and state == "heft" and when < 11 + slip and abs(gap) < REACH + 26:
+                jump = True
+            elif abs(gap) < 70:
+                go = -toward if left + 24 < x < right - 24 else 0
+        elif abs(gap) < 52 and state not in b.HARMLESS:
+            go = -toward if left + 30 < x < right - 30 else 0
+        elif abs(x - b.arena.centerx) > 90:
+            go = inward
+        if lantern is not None:
+            key, hook, angle, ahead, turn = lantern
+            miss, slip, _ = self._roll(key, "lantern")
+            low = abs(x - hook) < 64
+            now = hook + math.sin(angle) * CHAIN + ahead * turn * CHAIN * late
+            near = (x - now) * ahead
+            if low and not attacking:
+                go = 1 if x > hook else -1
+            if low and not miss and 0 < near < 62 + 2 * slip:
+                if ready and near < 36 + slip:
+                    dash(-ahead)
+                elif not ready or near > 44:
+                    jump = not ready
+        for key, mx, to, when in moths:
+            miss, slip, _ = self._roll(key, "moth")
+            when -= late
+            if not miss and -8 < when < 44 + slip and abs(to - x) < 34:
+                way = 1 if to >= mx else -1
+                if when < 12 and ready:
+                    dash(-way)  # under it, or through it
+                else:
+                    go = -way
+        if ray is not None:
+            key, high, when = ray
+            miss, slip, _ = self._roll(key, "high" if high else "low")
+            when -= late
+            if high == miss:
+                jump = jump or 0 < when < 20 + slip
+            elif high and when < 40:
+                jump = False
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "wave")
+            near = (x - (wx + direction * speed * late)) * direction + slip
+            jump = jump or (not miss and 0 < near < 30)
+        if jump and ground:
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -980,10 +1107,40 @@ def sees_king(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
+LAMP = ("rest", "climb", "crank", "shine", "dark", "drop", "spent", "stalk", "heft", "reap", "knock", "lid", "toss",
+        "empty", "mirrors", "dawn", "noon", "recover", "hop", "hurt", "roar")  # fmt: skip
+
+
+def sees_lamp(game) -> np.ndarray:
+    """A fight against the Lamplighter as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 120) / 60, (-1 if b.flip else 1) * s, float(b.blinking),
+        float(b.shaded(r.centerx, r.centery)), *([0.0, 0.0] if b.theta is None else [1.0, b.theta * s]), float(s),
+        *(float(b.state == name) for name in LAMP),
+    ]  # fmt: skip
+    for pillar in b.pillars[::s]:
+        out += [(pillar.x - r.centerx) / 80 * s, float(pillar.up), pillar.rise]
+    moths = sorted((m for m in b.moths if m.burnt < 0), key=lambda m: (not m.diving, abs(m.x - r.centerx)))[:2]
+    for m in moths:
+        out += [1.0, (m.x - r.centerx) / 80 * s, (m.y - r.centery) / 80, float(m.diving), m.side * s]
+    out += [0.0] * 5 * (2 - len(moths))
+    n = b.lantern
+    out += [0.0] * 4 if n is None else [1.0, (n.x - r.centerx) / 80 * s, (b.floor - n.y) / 60, n.ahead * s]
+    lane, wait = b.rays[b.ray] if b.state == "mirrors" else (0, 0)
+    out += [lane / 33, (wait - b.t) / 60 if lane else 0.0]
+    waves = sorted(b.waves, key=lambda w: abs(w.x - r.centerx))
+    out += [1.0, (waves[0].x - r.centerx) / 80 * s, waves[0].direction * s] if waves else [0.0] * 3
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
     """A fight as numbers, for a net at the ninja's controls."""
     return {"rock_warden": sees_stone, "fire_warden": sees_ember, "tide_warden": sees_tide,
-            "king_warden": sees_king}.get(game.boss.kind, sees_shadow)(game)  # fmt: skip
+            "king_warden": sees_king, "lamp_warden": sees_lamp}.get(game.boss.kind, sees_shadow)(game)  # fmt: skip
 
 
 def sees_shadow(game) -> np.ndarray:
@@ -1025,6 +1182,7 @@ SCRIPTED = {
     "fire_warden": EmberNinja,
     "tide_warden": TideNinja,
     "king_warden": KingNinja,
+    "lamp_warden": LampNinja,
 }
 
 
@@ -1038,5 +1196,6 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["EmberNinja", "HumanNinja", "KingNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja",
+__all__ = ["EmberNinja", "HumanNinja", "KingNinja", "LampNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja",
+           "StoneNinja",
            "TideNinja", "TrainedNinja", "make", "sees", "side"]  # fmt: skip
