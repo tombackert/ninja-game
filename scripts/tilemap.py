@@ -337,7 +337,15 @@ class Tilemap:
             side = 6 if y < y0 else 3  # the roof reaches out over the walls
             if x0 - side <= x <= x1 + side and y0 - 7 <= y <= y1 + 1:
                 return True
-        return any(abs(x - sx) <= 2 and sy - 5 <= y <= sy for _, sx, sy in self.scenery)
+        if not self.scenery:
+            return False
+        from scripts import shrine
+
+        for sprite, sx, sy in self.scenery:
+            w, h = shrine.size(sprite)
+            if abs(x - sx) <= max(2, w // 32) and sy - max(5, h // 16) <= y <= sy:
+                return True
+        return False
 
     def extract(self, id_pairs, keep=False):
         pairs = set(id_pairs)
