@@ -10,6 +10,7 @@ fight is their middle (x = 320).
     fire_hall     the caldera: falls of fire from its rim, a gate in the lake, old forges
     tide_hall     the bay: limestone towers, a fleet, a gate in the sea, a wave about to break
     king_hall     the desert: pyramids under a great sun, a buried city, a caravan on the dunes
+    serpent_hall  the jungle: a temple on a waterfall, giant trees, parrots, lianas
     lamp_hall     Mars at dusk: a volcano, slabs that hover, a harbour without a sea
 
 Usage:
@@ -34,18 +35,28 @@ from tools.art_canvas import HIGH, LOW, rgb  # noqa: E402
 from tools.gen_backdrops import (  # noqa: E402
     W,
     Scene,
+    blade,
     butte,
     camel,
+    canopy,
+    crown,
     crystals,
     dune,
+    fall,
     fan,
     karst,
     kelp,
+    liana,
     mushroom,
     noise,
     palm,
     pyramid,
     spike,
+    step_temple,
+    sunbeams,
+    tassel,
+    tree_fern,
+    trunk,
     whale,
 )
 
@@ -706,6 +717,124 @@ def lamp_prisms(s: Scene) -> None:
             s.put(np.hypot(s.dx(x), s.y - long * 0.5) < 1.2, glass, 0.6)
 
 
+# --- the jungle -----------------------------------------------------------------------
+def serpent_sky(s: Scene) -> None:
+    air.gradient(s, ((0, (72, 172, 164)), (34, (136, 208, 176)), (70, (232, 238, 190)), (112, (255, 240, 196))), 3)
+    for size, color in ((46, (206, 232, 186)), (38, (240, 244, 204)), (29, (255, 255, 234))):
+        s.put(np.hypot(s.x - 344, s.y - 40) < size, [color])
+    sunbeams(s, 344, 40, 29)
+    for x, y, length, thick in (
+        (250, 20, 120, 4),
+        (400, 62, 130, 4),
+        (300, 74, 110, 3),
+        (90, 24, 150, 5),
+        (560, 50, 140, 4),
+    ):
+        air.wisp(s, x, y, length, thick, (255, 255, 238), 0.36, x + y)
+
+
+def serpent_far(s: Scene) -> None:
+    """A mountain with a level top, water that falls from it, and the temple at its foot."""
+    stone = rgb("6eae9c", "86c0a2", "a2d0aa", "c4e2b8")
+    green = rgb("4f9a7e", "68ae84", "88c490", "b0daa2")
+    for cx, top, half, seed in (
+        (286, 30, 27, 3),
+        (388, 44, 20, 5),
+        (420, 58, 24, 7),
+        (120, 34, 40, 9),
+        (560, 40, 46, 11),
+    ):
+        d = s.dx(cx)
+        lip = top + 3 * noise(s.x, 22, seed, False)
+        side = half + 3 * np.floor((s.y - top) / 9) * 0.5 + 4 * (noise(s.y * 4, 60, seed + 2) - 0.5)
+        m = (np.abs(d) < side) & (s.y >= lip)
+        s.put(m, stone, 0.5 + 0.28 * d / side + 0.6 * (noise(s.x + 0.1 * s.y, 5, seed + 3, False) - 0.5))
+        s.put(m & (s.y < lip + 3 + 4 * noise(s.x, 7, seed + 4)), green, 0.4 + 0.6 * noise(s.x, 5, seed + 5))
+    white = rgb("cdeadc", "e8f8ea", "ffffff")
+    for x, top, wide in ((276, 33, 3.4), (297, 34, 1.6), (392, 48, 1.8), (106, 37, 3), (574, 43, 3.6)):
+        fall(s, x, top, 92, wide, white, (244, 248, 216))
+    air.haze(s, 40, 100, (226, 240, 196), 0.5, s.on)
+    step_temple(s, 342, 48, 97, 31, rgb("3f8474", "559a80", "78b48e", "b4d8a4"), rgb("3c8468", "569c72", "80bc84"), 4)
+    canopy(s, 92, 8, rgb("4b9678", "60aa82", "82c092", "b4dca6"), 21, 5)
+    air.haze(s, 84, 112, (214, 234, 180), 0.5, s.on)
+
+
+def serpent_trees(s: Scene) -> None:
+    """Trees as high as the temple, and bridges of lianas between them."""
+    bark = rgb("2c5c54", "3e7464", "5a8e74", "88b48c")
+    green = rgb("1f6350", "2f7c5a", "4c9a64", "7cbc74", "b8dc88")
+    for base in (0, 320):
+        one = trunk(s, base + 262, 112, 0, 7, bark, 3 + base, 5)
+        two = trunk(s, base + 410, 112, 0, 6, bark, 8 + base, -6)
+        for middle, y0, x1, y1 in ((one, 46, base + 292, 30), (two, 52, base + 384, 36), (one, 66, base + 244, 52)):
+            x0 = float(middle(np.array(y0)))
+            s.line([(x0, y0), ((x0 + x1) / 2, (y0 + y1) / 2 + 3), (x1, y1)], 1.7, 0.7, bark, 0.45)
+        for cx, cy, wide, seed in (
+            (294, 24, 24, 31),
+            (382, 31, 24, 32),
+            (262, 6, 46, 33),
+            (414, 6, 42, 34),
+            (240, 48, 20, 35),
+        ):
+            crown(s, base + cx, cy, wide, green, seed + base)
+        for x, y, length, seed in (
+            (284, 29, 24, 1),
+            (301, 30, 14, 2),
+            (374, 36, 26, 3),
+            (392, 35, 13, 4),
+            (246, 50, 20, 5),
+        ):
+            tassel(s, base + x, y, length, green[:3], seed + base)
+        liana(s, base + 300, 28, base + 376, 34, 9, green[:3], 6 + base)
+    canopy(s, 97, 9, green[:4], 43, 6)
+    air.haze(s, 84, 112, (170, 214, 150), 0.3, s.on)
+
+
+def serpent_birds(s: Scene) -> None:
+    """Parrots, two and two."""
+    for x, y, size, body, wing in ((150, 52, 1.0, "d8342c", "2c6cc0"), (164, 58, 0.9, "d8342c", "2c6cc0"),
+                                   (330, 62, 1.0, "f0b430", "2478b4"), (345, 56, 0.9, "f0b430", "2478b4"),
+                                   (500, 46, 1.0, "d8342c", "2c6cc0"), (516, 52, 0.9, "d8342c", "2c6cc0")):  # fmt: skip
+        red, blue = rgb(body), rgb(wing, "f4d450")
+        s.line([(x + 9 * size, y + 2.4 * size), (x + 1, y), (x - 3 * size, y - 1)], 0.5, 1.5 * size, red)
+        s.line([(x - 3.2 * size, y - 1.2), (x - 5 * size, y - 0.6)], 1.3 * size, 0.5, rgb("fff0d8"))
+        for lift in (-1, 1) if int(x) % 2 else (-1,):
+            s.line(
+                [(x - 1, y), (x + 2 * size, y + lift * 4 * size), (x + 6 * size, y + lift * 6.4 * size)],
+                1.6 * size,
+                0.5,
+                blue,
+            )
+            s.line([(x, y), (x + 2 * size, y + lift * 3 * size)], 1.1 * size, 0.6, blue[1:])
+
+
+def serpent_near(s: Scene) -> None:
+    """The leaves right behind the wall."""
+    green = rgb("0e443e", "175c48", "257a52", "44a05c", "84c86c")
+    canopy(s, 103, 7, green[:3], 61, 8)
+    for base in (0, 320):
+        for x, size in ((276, 25), (400, 27), (232, 22)):
+            for a in (-1.2, 1.15, -0.66, 0.7, -0.15, 0.28):
+                blade(s, base + x, 108, a, size * (0.9 + 0.1 * math.sin(a * 9 + x)), size * 0.13, green, 0.8, True)
+        tree_fern(s, base + 312, 112, 17, 0.12, green[:2], green, 0.6)
+        tree_fern(s, base + 366, 112, 14, -0.14, green[:2], green, 0.55)
+        for x, y in ((290, 92), (296, 95), (385, 93), (379, 96), (338, 99)):
+            for turn in range(5):
+                a = turn * math.tau / 5
+                s.put(np.hypot(s.dx(base + x + math.cos(a) * 1.7), s.y - y - math.sin(a) * 1.5) < 1.3,
+                      rgb("c05c9c", "f8b0d0"), 0.9 if turn > 2 else 0.2)  # fmt: skip
+            s.put(np.hypot(s.dx(base + x), s.y - y) < 0.8, rgb("fff0a8"))
+
+
+def serpent_lianas(s: Scene) -> None:
+    """They hang from the roof into the window."""
+    green = rgb("0e3c36", "1c5c44", "348050", "68b060")
+    for base in (0, 320):
+        for x, length, seed in ((268, 40, 1), (277, 24, 2), (291, 15, 3), (348, 12, 4), (371, 21, 5), (388, 34, 6),
+                                (398, 20, 7), (226, 30, 8)):  # fmt: skip
+            tassel(s, base + x, 0, length, green, seed)
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -748,6 +877,14 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "dunes": king_dunes,
         "beads": king_beads,
     },
+    "serpent_hall": {
+        "sky": serpent_sky,
+        "far": serpent_far,
+        "trees": serpent_trees,
+        "birds": serpent_birds,
+        "near": serpent_near,
+        "lianas": serpent_lianas,
+    },
     "lamp_hall": {
         "sky": lamp_sky,
         "far": lamp_far,
@@ -766,9 +903,17 @@ RED = {
     "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
     "fire_hall": rgb("060a24", "101c54", "1c3c9c", "2c78dc", "58b8ff", "b0e8ff", "f4feff"),  # the hottest fire is blue
     "tide_hall": rgb("1a0618", "4a1028", "8c1e30", "c8402c", "f47a3c", "ffbc6c", "fff0c0"),
+    "serpent_hall": rgb("1c0828", "481450", "8c2468", "d0466c", "fc8460", "ffc880", "fff2cc"),  # the sun goes down
     "lamp_hall": rgb("080820", "18184c", "2c3484", "3c68bc", "64acdc", "a8e4f0", "f4ffff"),  # dusk on Mars is blue
     "king_hall": rgb("200618", "54102a", "981f2c", "d84a2c", "ff8a40", "ffc874", "fff2c8"),
 }
+
+
+def clean(img: Image.Image, low: bool) -> Image.Image:
+    """Without HD graphics a picture has no alpha, and black is what does not show."""
+    if low:
+        img.paste((0, 0, 0, 0), mask=img.getchannel("A").point(lambda a: 255 * (a == 0)))
+    return img
 
 
 def main() -> None:
@@ -786,9 +931,10 @@ def main() -> None:
                 draw(s)
                 path = os.path.join(root, "entities", "boss", hall, f"view_{name}.png")
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                s.image().save(path, optimize=True)
+                clean(s.image(), k == 1).save(path, optimize=True)
                 if hall in RED:
-                    turned(s.image(), RED[hall]).save(path.replace(".png", "_red.png"), optimize=True)
+                    red = turned(s.image(), RED[hall])
+                    clean(red, k == 1).save(path.replace(".png", "_red.png"), optimize=True)
             sheet.alpha_composite(s.image())
         sheets.append(sheet)
     if args.preview:

@@ -125,6 +125,27 @@ With attacks drawn at random under the same rules the average ninja won 50 %, th
 - **Take the lapses out of the scripted ninja** (`lapse=0`) and count what still hits it. What is left is the guardian's fault, not the player's: his second sweep came while the ninja was still coming down from the first jump.
 - No cheap trick turned up: a net that trained five minutes as the ninja wins 90 % of its fights in 34 seconds. It is quick because it strikes in every opening, and noon still catches it about once a fight.
 
+## The Temple Serpent
+Her mouth bites and her back carries: wherever she lies, the ninja can land on her and walk. Her body is no picture but a line through the hall with slices of her along it, so every attack is a new curve and not a new drawing.
+
+![Her attacks](../media/guardians/temple-serpent-attacks.webp)
+
+| Boss | Beginner | Average | Good | Only dashes at her | Length (average) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Gatekeeper | 0 % | 44 % | 98 % | 0 % | 39 s |
+| Stonebound | 3 % | 40 % | 92 % | 1 % | 56 s |
+| Ember Keeper | 3 % | 37 % | 88 % | 2 % | 54 s |
+| Tidebound | 3 % | 36 % | 88 % | 3 % | 46 s |
+| Stone King | 3 % | 40 % | 90 % | 0 % | 68 s |
+| Lamplighter | 2 % | 43 % | 92 % | 1 % | 72 s |
+| Red Shadow | 2 % | 40 % | 89 % | 1 % | 61 s |
+| **Temple Serpent** | 2 % | 44 % | 93 % | 0 % | 60 s |
+
+With attacks drawn at random under the same rules the average ninja won 51 %, the good one 97 %, and who only dashes at her never: most of the time she is in the wall.
+
+- **Count the dangers, not only their speed.** At first the average ninja won 1 % and the good one 18 %, although every attack could be dodged. Most of it went when the tail only hurt where a wave runs through it, fewer drops fell and an opening came at least every second attack.
+- No cheap trick turned up: a net that trained five minutes as the ninja wins 44 % of its fights, as often as the average scripted one. It hardly ever finds the way along her back.
+
 ## Try it
 ```bash
 python -m tools.rl.boss.train deep_warden --minutes 2 --entropy 0.02     # needs torch

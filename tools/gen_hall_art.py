@@ -144,6 +144,12 @@ STROKES = {
         [(5.0, 0.8), (4.8, 4.4), (3.6, 7.2), (1.2, 9.3)],
         [(5.0, 4.8), (6.6, 7.4), (9.0, 9.2)],
     ],
+    # 巳 (serpent, the sign of the zodiac) for the temple serpent (scripts/guardians/serpent.py)
+    "serpent": [
+        [(2.0, 1.4), (7.8, 1.2), (7.6, 4.7)],
+        [(2.1, 4.9), (7.6, 4.7)],
+        [(2.0, 1.4), (2.0, 7.6), (2.8, 8.9), (8.4, 8.8), (8.8, 6.8)],
+    ],
     # 王 (king) for the Stone King (scripts/guardians/king.py)
     "king": [
         [(1.6, 1.7), (8.4, 1.5)],

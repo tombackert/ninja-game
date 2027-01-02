@@ -22,6 +22,9 @@ from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.guardians.ember import CHAINS, PLATE_W, PLATES, SEARS, SWING, WARMS
 from scripts.guardians.king import DROP, HOVER
 from scripts.guardians.lamp import AGAIN, AIM, CHAIN, REACH
+from scripts.guardians.serpent import AGAIN as SOONER
+from scripts.guardians.serpent import LUNGE as BITE
+from scripts.guardians.serpent import RING
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
 from scripts.guardians.stone import DROP_WARN
 from scripts.guardians.tide import CAST, FALLING, HIGH_TIDE, LET_GO, LUNGE, LUNGE_TO, NEXT_SNAP, REACH_X, RISE, TAUT
@@ -929,6 +932,121 @@ class LampNinja(ShadowNinja):
         game.movement = [go < 0, go > 0]
 
 
+class SerpentNinja(ShadowNinja):
+    """Knows the temple serpent: runs from her bite, jumps her head and her tail, walks
+    along her back over the venom, dashes out of her coil, and strikes her brow."""
+
+    DANGERS = ("serpent_warden", "tail", "venom", "coil")
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        phase = b.PHASES[b.phase - 1]
+        aim = phase.aim if b.again == phase.bites - 1 else round(phase.aim * SOONER)
+        tip = b.way.at(b.s)
+        return (
+            b.state, self.entries, b.x, b.y, b.t, b.target, aim, b.way.side,
+            b.attack == "glide" and b.again < phase.leaps,
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+            [(id(d), d.to, d.age) for d in b.drops if d.along is None],
+            [(id(d), d.x) for d in b.drops if d.along is not None],
+            [x for x, _ in b.pools], tip, b.ring[0], id(game.player) in b.held, [b.left + m for m in b._touches()],
+            phase,
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        (state, entry, bx, by, since, target, aim, way, leaping, waves, drops, bolts, pools, tip, ring, held, marks,
+         phase) = self.seen[0]  # fmt: skip
+        late = len(self.seen) - 1
+        r = p.rect()
+        x, ground, ready = r.centerx, p.collisions["down"], not p.dashing
+        left, right, mid = b.arena.left, b.arena.right, b.arena.centerx
+        go, jump = 0, False
+
+        def dash(toward: int) -> None:
+            p.flip = toward < 0
+            p.dash()
+
+        def reach(spot: float, near: float = 4) -> int:
+            return 0 if abs(spot - x) < near else 1 if spot > x else -1
+
+        inward = 1 if x < mid else -1
+        if state in ("aim", "lunge"):
+            miss, slip, _ = self._roll((entry - (state == "lunge"), "bite"), "serpent_warden")
+            left_over = aim - since - late + BITE if state == "aim" else BITE - since - late
+            if left_over < 30 + slip and not miss:
+                go = 1 if x >= target else -1
+                if (go < 0 and x < left + 30) or (go > 0 and x > right - 30):
+                    go = -go
+                if abs(x - target) < 20 and ready and left_over < 15 + slip:
+                    dash(go)
+            elif left_over >= 30:
+                go = reach(mid, 40)
+        elif state in ("stuck", "knot"):
+            _, slip, brave = self._roll((entry, "open"), "")
+            gap = bx - x
+            if brave < 0.45 + 0.55 * self.skill.nerve and since + late > 8:
+                if abs(gap) > 56 + slip:
+                    go = 1 if gap > 0 else -1
+                elif ready:
+                    dash(1 if gap > 0 else -1)
+        elif state == "glide" and leaping:
+            miss, slip, _ = self._roll((entry, "leap"), "serpent_warden")
+            edges = [left, *marks, right]
+            spots = [(a + c) / 2 for a, c in zip(edges, edges[1:])][1:-1]
+            if not miss:
+                go = reach(min(spots, key=lambda spot: abs(spot - x)), 5)
+        elif state == "glide":
+            miss, slip, _ = self._roll((entry, "head"), "serpent_warden")
+            near = (x - bx - way * phase.speed * late) * way
+            jump = not miss and 0 < near < phase.speed * 24 + 2 * slip
+            if near < 0:
+                go = reach(mid, 50)
+        elif state == "span" or state == "bridge":
+            miss, slip, _ = self._roll((b.step, "bridge"), "venom")
+            on = r.bottom < b.floor - 20
+            if on:
+                go = way if state == "bridge" else 0
+                for key, at in bolts:
+                    lost, off, _ = self._roll(key, "venom")
+                    near = (at - way * 1.9 * late - x) * way
+                    jump = jump or (not lost and 0 < near < 42 + 2 * off)
+                brow = (bx - x) * way
+                if state == "bridge" and brow < 58 + slip:
+                    if ready:
+                        dash(way if brow > 0 else -way)
+                    elif brow < 30:
+                        go = -way if brow < 20 else 0
+            elif (not miss and since + late > 30) or state == "bridge":
+                jump = (x - tip[0]) * way < -30
+                go = way if x * way < (mid - way * 40) * way else 0
+        elif state == "squeeze":
+            miss, slip, _ = self._roll((entry, "coil"), "coil")
+            if held and not miss and since + late > 26 + 3 * slip and ready:
+                dash(inward)
+        elif abs(x - mid) > 60:
+            go = inward
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "tail")
+            near = (x - (wx + direction * speed * late)) * direction
+            jump = jump or (not miss and 0 < near < 52 + 2 * slip)
+        aimed = [to for key, to, _ in drops if not self._roll(key, "venom")[0]]
+        wet = [at for at in pools if not self._roll((round(at), b.step), "venom")[0]]
+        if state not in ("span", "bridge") and any(abs(at - x) < 23 for at in aimed + wet):
+            dry = [c for c in range(left + 8, right - 8, 4) if all(abs(at - c) > 23 for at in aimed + wet)]
+            go = reach(min(dry, key=lambda c: abs(c - x) + (0 if c > x else 1), default=x), 2)
+        if state not in ("span", "bridge") and go:
+            jump = jump or any(0 < (at - x) * go < 27 for at in wet)
+        if jump and ground:
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -1137,10 +1255,44 @@ def sees_lamp(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
+SERPENT = ("rest", "aim", "lunge", "yank", "stuck", "lurk", "glide", "rattle", "whip", "lash", "coilup", "spit", "span",
+           "bridge", "dive", "wind", "squeeze", "knot", "recover", "hop", "hurt", "roar")  # fmt: skip
+
+
+def sees_serpent(game) -> np.ndarray:
+    """A fight against the Temple Serpent as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    tip = b.way.at(b.s)
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 240) / 120, b.way.side * s, float(b.blinking),
+        (b.target - r.centerx) / 80 * s if b.state in ("aim", "lunge") else 0.0, (tip[0] - r.centerx) / 80 * s,
+        (b.floor - tip[1]) / 60, b.sea, float(id(p) in b.held), (b.ring[0] - r.centerx) / RING * s, b.ring[1] / RING,
+        (0.5 - b.low) * 2 * s if b.state in ("lurk", "rattle") else 0.0, float(b.attack == "flood"), b.again / 5,
+        *(float(b.state == name) for name in SERPENT),
+    ]  # fmt: skip
+    marks = sorted((m for m in b._marks()), key=lambda m: abs(m - r.centerx))[:2]
+    for m in marks:
+        out += [1.0, (m - r.centerx) / 80 * s]
+    out += [0.0] * 2 * (2 - len(marks))
+    for d in sorted(b.drops, key=lambda d: abs(d.x - r.centerx))[:2]:
+        out += [1.0, (d.x - r.centerx) / 80 * s, (d.y - r.centery) / 80]
+    out += [0.0] * 3 * (2 - min(2, len(b.drops)))
+    for x, _ in sorted(b.pools, key=lambda q: abs(q[0] - r.centerx))[:2]:
+        out += [1.0, (x - r.centerx) / 80 * s]
+    out += [0.0] * 2 * (2 - min(2, len(b.pools)))
+    waves = sorted(b.waves, key=lambda w: abs(w.x - r.centerx))
+    out += [1.0, (waves[0].x - r.centerx) / 80 * s, waves[0].direction * s] if waves else [0.0] * 3
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
     """A fight as numbers, for a net at the ninja's controls."""
     return {"rock_warden": sees_stone, "fire_warden": sees_ember, "tide_warden": sees_tide,
-            "king_warden": sees_king, "lamp_warden": sees_lamp}.get(game.boss.kind, sees_shadow)(game)  # fmt: skip
+            "king_warden": sees_king, "lamp_warden": sees_lamp,
+            "serpent_warden": sees_serpent}.get(game.boss.kind, sees_shadow)(game)  # fmt: skip
 
 
 def sees_shadow(game) -> np.ndarray:
@@ -1183,6 +1335,7 @@ SCRIPTED = {
     "tide_warden": TideNinja,
     "king_warden": KingNinja,
     "lamp_warden": LampNinja,
+    "serpent_warden": SerpentNinja,
 }
 
 
@@ -1196,6 +1349,6 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["EmberNinja", "HumanNinja", "KingNinja", "LampNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja",
-           "StoneNinja",
+__all__ = ["EmberNinja", "HumanNinja", "KingNinja", "LampNinja", "MOVES", "Masher", "SKILLS", "SerpentNinja",
+           "ShadowNinja", "StoneNinja",
            "TideNinja", "TrainedNinja", "make", "sees", "side"]  # fmt: skip
