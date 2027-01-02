@@ -109,8 +109,12 @@ They are drafts and not part of the packed game. Open them with `ninja-editor <n
 | ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
 | ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
 
-One level of the campaign is built the same way, and it shows how far pictures behind the tiles can go (`Level.stand`, `tools/gen_galleon_art.py`):
+Two levels of the campaign are built the same way, and they show how far pictures behind the tiles can go (`Level.stand`, `tools/gen_galleon_art.py`, `tools/gen_bridge_art.py`):
 
 ![A dragon ship, broken in two on the sea floor, her masts in the sun](media/level-design/galleon.jpg)
 
 **Sunken Galleon** (`ninja-editor 23`), the sea. The whole level is one ship. Her planks are the ground, and the way leads through all of her: along the bowsprit, down with a current into the dragon's mouth, over the guns, through the break and the hold, up through the cabins and along the last yard to the crow's nest.
+
+![A stone bridge over the clouds, broken in the middle](media/level-design/bridge.jpg)
+
+**Broken Bridge** (`ninja-editor 2`), the Sky Islands. You start under the break. The way leads beneath the arches to the left, over the road to the right, and back to the middle over what is left of the gallery.
