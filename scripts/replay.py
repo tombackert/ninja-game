@@ -606,6 +606,7 @@ class ReplayManager:
 
         self.recording: Optional[ReplayRecording] = None
         self.ghost: Optional[Any] = None
+        self.lessons: Optional[Any] = None  # the shadow that shows the tutorial's moves (scripts/lessons.py)
         self.best_data: Optional[ReplayData] = None
         self.last_data: Optional[ReplayData] = None
         # Level that best_data / last_data belong to and which of the two are
@@ -663,6 +664,7 @@ class ReplayManager:
         seed = 0
         skin = self._get_skin(player)
         self.ghost = None
+        self.lessons = self._lessons(level_str, skin)
         self._ghost_tick = None
 
         if not self._ghosts_enabled():
@@ -688,6 +690,18 @@ class ReplayManager:
             or self._own_ghost(level_str, own)
             or (self._companion_ghost(level) if mode == "best" and not first_steps else None)
         )
+        if isinstance(self.ghost, CompanionGhost):
+            self.lessons = None  # the companion runs ahead and does the same moves
+
+    def _lessons(self, level: str, skin: str) -> Optional[Any]:
+        """The moves that the level's hints have shown, if there are any."""
+        bundle = _load_gold_tracks(self.gold_ghosts_path)
+        tracks = bundle.get("lessons", {}).get(level)
+        if not tracks:
+            return None
+        from scripts.lessons import Lessons
+
+        return Lessons(self.game, tracks, list(bundle.get("actions", ())), skin)
 
     def _own_ghost(self, level: str, kinds: tuple[str, ...]) -> Optional[ReplayGhost]:
         """The player's best or last run, the first of `kinds` there is on today's map."""
@@ -778,19 +792,27 @@ class ReplayManager:
         """Advance the ghost, once per simulation tick: a frame drawn without
         one (the pause screen) must not run it ahead of the player, and a slow
         frame with several must not leave it behind."""
-        if self.ghost and self._ghosts_enabled():
-            tick = getattr(self.game, "tick", None)
-            if tick is None or tick != self._ghost_tick:
-                self._ghost_tick = tick
-                self.ghost.step()
-                player = getattr(self.game, "player", None)
-                if player is not None and not getattr(self.game, "dead", 0):
-                    self.ghost.pace.update(player.pos[0], player.pos[1], self.ghost.tick)
+        ghost = self.ghost if self._ghosts_enabled() else None
+        if ghost is None and self.lessons is None:
+            return
+        tick = getattr(self.game, "tick", None)
+        if tick is not None and tick == self._ghost_tick:
+            return
+        self._ghost_tick = tick
+        player = getattr(self.game, "player", None)
+        if ghost is not None:
+            ghost.step()
+            if player is not None and not getattr(self.game, "dead", 0):
+                ghost.pace.update(player.pos[0], player.pos[1], ghost.tick)
+        if self.lessons is not None and player is not None:
+            self.lessons.step(player)
 
     def render_ghost(self, surface, offset):
+        self.step_ghost()
         if self.ghost and self._ghosts_enabled():
-            self.step_ghost()
             self.ghost.render(surface, offset)
+        if self.lessons is not None:
+            self.lessons.render(surface, offset)
 
     def _save(self, data: ReplayData, kind: str):
         path = self._path(data.level, kind)

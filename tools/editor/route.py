@@ -60,7 +60,7 @@ class RouteLayer:
         self.map_id = doc.map_id
         self._save = save
         self.active = False
-        self.selected: int | None = None
+        self._selected: int | None = None
         self.drag_start: tuple | None = None
         self.status = ""
         self.trail: list | None = None
@@ -82,6 +82,15 @@ class RouteLayer:
     @property
     def route(self) -> list[Waypoint]:
         return route_from_json(self.rows)
+
+    @property
+    def selected(self) -> int | None:
+        """The stop that is selected, as long as there is one (undo can take it away)."""
+        return self._selected if self._selected is not None and self._selected < len(self.rows) else None
+
+    @selected.setter
+    def selected(self, i: int | None) -> None:
+        self._selected = i
 
     def _set(self, route: list[Waypoint], label: str, selected: int | None = None) -> None:
         with self.doc.step(label):
@@ -305,8 +314,6 @@ class RouteLayer:
         overlay.fill((0, 0, 0, 0))
         sx, sy = scroll
         route = self.route
-        if self.selected is not None and self.selected >= len(route):
-            self.selected = None  # (gone with an undo)
         z = zoom
         thin = 1 if z < 2 else 2
 

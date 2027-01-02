@@ -92,6 +92,15 @@ def test_the_tracks_are_made_from_the_runs():
         assert gen_gold_ghosts.build_level_track(level, runs[str(level)]) == tracks[str(level)]
 
 
+def test_companions_swim_only_in_water():
+    """They were drawn swimming all through every level that has water."""
+    bundle = json.loads(GOLD_GHOSTS_FILE.read_text(encoding="utf-8"))
+    swim = bundle["actions"].index("swim")
+    for level in ("21", "37"):
+        poses = {flags >> 1 for flags in bundle["levels"][level]["d"][3::4]}
+        assert swim in poses and poses != {swim}, level
+
+
 def test_companion_ghost_spawns_automatically_until_gold_is_won(tmp_path):
     g = Game(fullscreen=False, level=1)
     g.timer.best_times = {}

@@ -54,6 +54,10 @@ GONE = (255, 80, 80)
 NEW = (250, 200, 60)
 SKY = (120, 180, 230)
 OUTLINE_CELLS = 6000  # a selection of more tiles shows its frame only
+BRUSH_TILES = 400  # a box of more tiles shows its place only, not what will be there
+SCALED_PICTURES = 400  # kept, and
+SCALED_BUDGET = 24_000_000  # pixels of them
+UNKNOWN = (255, 0, 200)  # a tile this version of the game has no picture for
 
 
 class Canvas:
@@ -142,26 +146,43 @@ class Pictures:
         self.sprites = [catalog.spawner_sprite(v, img) for v, img in enumerate(assets["spawners"])]
         self.parts = {"platform": load_images("tiles/moving_platform_body"), "saw": load_images("tiles/sawblade_spin")}
         self._scaled: dict = {}
+        self._scaled_px = 0
         self._clips: dict = {}
         self._icons: dict = {}
+        self._grid: tuple = (None, None)  # (for which view, the lines)
+        self._unknown = pygame.Surface((TS, TS))
+        self._unknown.fill(UNKNOWN)
 
     def scaled(self, key, zoom: float, make) -> pygame.Surface:
         key = (key, zoom)
         if key not in self._scaled:
-            if len(self._scaled) > 400:
+            if len(self._scaled) > SCALED_PICTURES or self._scaled_px > SCALED_BUDGET:
                 self._scaled.clear()
+                self._scaled_px = 0
             src = make()
             w, h = src.get_size()
-            self._scaled[key] = ui.scale_image(src, (max(1, round(w * zoom)), max(1, round(h * zoom))))
+            size = (max(1, round(w * zoom)), max(1, round(h * zoom)))
+            self._scaled[key] = ui.scale_image(src, size)
+            self._scaled_px += size[0] * size[1]
         return self._scaled[key]
 
+    def image(self, group: str, variant: int) -> pygame.Surface:
+        """A tile's picture at its own size, whatever a map says it is."""
+        if group == "spawners":
+            return self.character(variant)[0]
+        images = self.assets.get(group)
+        return catalog.image_of(images, variant) if images else self._unknown
+
+    def character(self, variant: int) -> tuple:
+        """(picture, offset from its tile in world px) of who a spawner puts there."""
+        return self.sprites[variant if 0 <= variant < len(self.sprites) else 1]
+
     def tile(self, group: str, variant: int, zoom: float) -> pygame.Surface:
-        images = self.assets[group]
-        return self.scaled((group, variant), zoom, lambda: images[variant if variant < len(images) else 0])
+        return self.scaled((group, variant), zoom, lambda: self.image(group, variant))
 
     def sprite(self, variant: int, zoom: float) -> tuple:
         """(image, offset from its tile in world px) of a spawner's character."""
-        img, off = self.sprites[variant if variant < len(self.sprites) else 1]
+        img, off = self.character(variant)
         return self.scaled(("sprite", variant), zoom, lambda: img), off
 
     def mover(self, kind: str, size: int, zoom: float) -> pygame.Surface:
@@ -177,7 +198,7 @@ class Pictures:
         """A tile's picture to fit a `box` px square: whole-pixel steps when enlarged."""
         key = (group, variant, box)
         if key not in self._icons:
-            img = self.sprites[variant][0] if group == "spawners" else self.assets[group][variant]
+            img = self.image(group, variant)
             img = img.subsurface(img.get_bounding_rect())
             w, h = img.get_size()
             f = min(box / w, box / h)
@@ -187,14 +208,12 @@ class Pictures:
 
     def clip(self, clip: Clip) -> pygame.Surface:
         """A piece of a level at its own size, its water see-through."""
-        key = id(clip)
-        kept = self._clips.get(key)
-        if kept is not None and kept[0] is clip:
-            return kept[1]
+        if clip.serial in self._clips:
+            return self._clips[clip.serial]
         w, h = max(1, clip.size[0]), max(1, clip.size[1])
         surf = pygame.Surface(((w + 2) * TS, (h + 2) * TS), pygame.SRCALPHA)
         for (x, y), flow in clip.water.items():
-            img = self.assets["water"][flow].copy()
+            img = self.image("water", flow).copy()
             img.set_alpha(130)
             surf.blit(img, ((x + 1) * TS, (y + 1) * TS))
         for (x, y), tile in clip.tiles.items():
@@ -203,39 +222,44 @@ class Pictures:
             self._put(surf, tile, tile["pos"][0] + TS, tile["pos"][1] + TS)
         if len(self._clips) > 40:
             self._clips.clear()
-        self._clips[key] = (clip, surf)
+        self._clips[clip.serial] = surf
         return surf
+
+    def grid(self, size: tuple, tile: int, faint: bool) -> pygame.Surface:
+        """The lines of a view and of ten tiles more: moved by a part of these they fit everywhere."""
+        key = (size, tile, faint)
+        if self._grid[0] != key:
+            w, h = size[0] + 10 * tile, size[1] + 10 * tile
+            layer = pygame.Surface((w, h), pygame.SRCALPHA)
+            tenth, other = (34, 12) if faint else (52, 22)
+            for strong, alpha in ((False, other), (True, tenth)):
+                for x in range(0, w, tile * (10 if strong else 1)):
+                    pygame.draw.line(layer, (0, 0, 0, alpha), (x, 0), (x, h))
+                for y in range(0, h, tile * (10 if strong else 1)):
+                    pygame.draw.line(layer, (0, 0, 0, alpha), (0, y), (w, y))
+            self._grid = (key, layer)
+        return self._grid[1]
 
     def _put(self, surf, tile: dict, x: float, y: float) -> None:
         group, variant = tile["type"], tile.get("variant", 0)
         if group == "spawners":
-            img, off = self.sprites[variant if variant < len(self.sprites) else 1]
+            img, off = self.character(variant)
             surf.blit(img, (x + off[0], y + off[1]))
         elif group == MOVING_PLATFORM:
             surf.blit(self.mover("platform", catalog.element(tile).width_tiles, 1), (x, y))
         else:
-            images = self.assets.get(group)
-            if images:
-                surf.blit(images[variant if variant < len(images) else 0], (x, y))
+            surf.blit(self.image(group, variant), (x, y))
 
 
 # --- the ground ------------------------------------------------------------------
 
 
-def grid(c: Canvas, faint: bool = False) -> None:
+def grid(c: Canvas, pics: Pictures, faint: bool = False) -> None:
     """Tile lines, where tiles are big enough for them to help; every tenth a little stronger."""
     if c.tile < 12:
         return
-    layer = pygame.Surface((c.w, c.h), pygame.SRCALPHA)
-    x0, y0, x1, y1 = c.tiles()
-    tenth, other = (34, 12) if faint else (52, 22)
-    for x in range(x0, x1 + 2):
-        px = c.at(x * TS, 0)[0]
-        pygame.draw.line(layer, (0, 0, 0, tenth if x % 10 == 0 else other), (px, 0), (px, c.h))
-    for y in range(y0, y1 + 2):
-        py = c.at(0, y * TS)[1]
-        pygame.draw.line(layer, (0, 0, 0, tenth if y % 10 == 0 else other), (0, py), (c.w, py))
-    c.surf.blit(layer, (0, 0))
+    tile = round(c.tile)
+    c.surf.blit(pics.grid((c.w, c.h), tile, faint), (-(c.ox % (10 * tile)), -(c.oy % (10 * tile))))
 
 
 def pending(c: Canvas, doc, pics: Pictures, cells) -> None:
@@ -360,19 +384,26 @@ def _outline(c: Canvas, cells: set, color) -> None:
             pygame.draw.line(c.surf, color, (px + t, py), (px + t, py + t), wide)
 
 
-def selection(c: Canvas, doc, sel) -> None:
-    """The edge around what is selected."""
-    if not sel:
-        return
+def edge_of(doc, sel) -> set | tuple | None:
+    """What the edge of a selection goes around: its cells, or just its box if it is a large one."""
+    if len(sel.tiles) + len(sel.water) > OUTLINE_CELLS:
+        return sel.bounds(doc)
     cells = set(sel.water)
     for cell in sel.tiles:
         w, h = footprint(doc.at(cell))
         cells.update((cell[0] + i, cell[1] + j) for i in range(w) for j in range(h))
-    if len(cells) <= OUTLINE_CELLS:
+    return cells
+
+
+def selection(c: Canvas, doc, sel, edge: set | tuple | None) -> None:
+    """The edge around what is selected (`edge_of`)."""
+    if not sel:
+        return
+    if isinstance(edge, set):
         layer_color = SELECTED if (pygame.time.get_ticks() // 400) % 2 else SELECTED_DIM
-        _outline(c, cells, layer_color)
-    elif (box := sel.bounds(doc)) is not None:
-        c.frame(c.box(*box), SELECTED, 2)
+        _outline(c, edge, layer_color)
+    elif edge is not None:
+        c.frame(c.box(*edge), SELECTED, 2)
     for i in sel.offgrid:
         x, y = doc.offgrid[i]["pos"]
         r = pygame.Rect(*c.at(x, y), round(c.tile), round(c.tile * (2 if doc.offgrid[i]["type"] == CHECKPOINT else 1)))
@@ -407,15 +438,25 @@ def marquee(c: Canvas, a: tuple, b: tuple) -> None:
 def clip(c: Canvas, pics: Pictures, piece: Clip, at: tuple, alpha: int = 200, frame: bool = True) -> None:
     """A piece of a level that is about to be put at tile `at`."""
     src = pics.clip(piece)
-    img = pics.scaled(("clip", id(src)), c.zoom, lambda: src).copy()
-    img.set_alpha(alpha)
-    c.surf.blit(img, c.at((at[0] - 1) * TS, (at[1] - 1) * TS))
+    place = c.box(at[0] - 1, at[1] - 1, at[0] + src.get_width() // TS - 2, at[1] + src.get_height() // TS - 2)
+    # A whole level at the mouse, zoomed in, is a picture of gigabytes: only what is in sight is
+    # made larger, in whole tiles
+    seen = place.clip(c.surf.get_rect())
+    if seen.w and seen.h:
+        t = round(c.tile)
+        x0, y0 = (seen.x - place.x) // t, (seen.y - place.y) // t
+        x1, y1 = -((place.x - seen.right) // t), -((place.y - seen.bottom) // t)
+        part = pygame.Rect(x0 * TS, y0 * TS, (x1 - x0) * TS, (y1 - y0) * TS)
+        key = ("clip", piece.serial, tuple(part))
+        img = pics.scaled(key, c.zoom, lambda: src.subsurface(part))
+        img.set_alpha(alpha)
+        c.surf.blit(img, (place.x + x0 * t, place.y + y0 * t))
     if frame and piece.size[0]:
         c.frame(c.box(at[0], at[1], at[0] + piece.size[0] - 1, at[1] + piece.size[1] - 1), ui.ACCENT)
-    for tile in piece.tiles.values():
-        if tile["type"] in catalog.MOVERS and c.zoom >= 0.5:
-            x, y = tile["pos"]
-            _ghost_path(c, tile, at, x, y)
+    if c.zoom >= 0.5:
+        for (x, y), tile in piece.tiles.items():
+            if tile["type"] in catalog.MOVERS:
+                _ghost_path(c, tile, at, x, y)
 
 
 def _ghost_path(c: Canvas, tile: dict, at: tuple, x: int, y: int) -> None:
@@ -653,6 +694,21 @@ def brush(c: Canvas, pics: Pictures, group: str, variant: int, cells: list, at: 
     if cells:
         xs, ys = [x for x, _ in cells], [y for _, y in cells]
         c.frame(c.box(min(xs), min(ys), max(xs), max(ys)), ui.CURSOR)
+
+
+def brush_box(c: Canvas, pics: Pictures, group: str, variant: int, box: tuple, hollow: bool = False) -> None:
+    """What a box of the brush's tile would paint: x0, y0, x1, y1. Of a large one only the place."""
+    x0, y0, x1, y1 = box
+    sides = [box]
+    if hollow and x1 - x0 > 1 and y1 - y0 > 1:
+        sides = [(x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0 + 1, x0, y1 - 1), (x1, y0 + 1, x1, y1 - 1)]
+    if sum((x1 - x0 + 1) * (y1 - y0 + 1) for x0, y0, x1, y1 in sides) <= BRUSH_TILES:
+        cells = [(x, y) for x0, y0, x1, y1 in sides for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        brush(c, pics, group, variant, cells)
+        return
+    for side in sides:
+        c.tint(c.box(*side), (120, 120, 130), 120)
+    c.frame(c.box(*box), ui.CURSOR)
 
 
 __all__ = ["Canvas", "Pictures"]
