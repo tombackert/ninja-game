@@ -12,7 +12,7 @@ import pygame
 
 from scripts import hd
 
-OVERGROWN = ("bridge/", "galleon/")  # walls behind a level's own tiles: plants grow there as anywhere
+STANDING = ("banner/", "fence/", "pillar/", "torii/", "wall/")  # keep plants from their feet; no other scenery does
 SHAFT_SPARE = 16  # px of the shaft's strip a pillar of full height leaves over
 
 
