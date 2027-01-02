@@ -69,6 +69,7 @@ Marks belong to a level as well. `Q` shows and hides them, the buttons under "Ad
 - **Keys:** the buttons under the words put a key into the text. `[jump]` becomes the key the player has for it, or the button of his controller. A key cap of your own is written in capitals: `[X]`.
 - **Change:** double click a hint, click it with the hint tool, or pick it from the list "Hints in this level". The frame has handles, and moves, copies and goes with `Del` like any object. Where two frames overlap, the older hint shows.
 - **The same words twice:** "Take a text that is there" lists the words of every hint in the game. If several levels show a text, the editor says so, because a change goes to all of them; "Own words for this hint" ends that.
+- **Somebody who does it:** in the map file, `"show": "<label of a stop>"` on a hint lets a shadow make the move to that stop for whoever stays in the frame (level 0 does it for the wall-jump and the dash). `python -m tools.gen_gold_ghosts` looks for the move.
 - **Checks:** a hint without words, with a key that does not exist or too long for the screen is found before a player finds it.
 
 A test with `Return` shows hints that are not saved yet, too. The words are kept in `data/strings.json`; the editor looks after their names there. The line on the level's card, its name and its story are on the Level tab.

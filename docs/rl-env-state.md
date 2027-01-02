@@ -36,7 +36,7 @@ The codebase currently provides **three** specialized RL environments, all headl
 | Heavy `L9` Cave (48 enemies), `vector` + `shaped`, `enemy_active_radius=None` (no culling) | **2,705** | 2,705 | 0.99 ms |
 
 > **Why the benchmark reads ~90k while real RL reads 8.5k–24k single-core:**
-> `tools/bench/session.py::training()` runs `TrainingEnv(seed=42, level_id=0)` in a clean sandbox (no player save/gear/ammo, 0 enemies on Level 0, `obs_mode="dict"`, `shaped_rewards=False`). Adding the 382-dim egocentric terrain/enemy vector, monotonic goal-distance shaping, and active enemies naturally adds work — yet even heavy 48-enemy levels run 3.2× faster with `enemy_active_radius=480` and reset in ~1 ms.
+> `tools/bench/session.py::training()` runs `TrainingEnv(seed=42, level_id=0)` in a clean sandbox (no player save/gear/ammo, 0 enemies on Level 0 (measured before its six enemies came in), `obs_mode="dict"`, `shaped_rewards=False`). Adding the 382-dim egocentric terrain/enemy vector, monotonic goal-distance shaping, and active enemies naturally adds work — yet even heavy 48-enemy levels run 3.2× faster with `enemy_active_radius=480` and reset in ~1 ms.
 
 ### 2. `VecTrainingEnv` (Multiprocessing Pipe Wrapper, `vector` + `shaped`, `repeat=1`)
 

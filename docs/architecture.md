@@ -93,6 +93,7 @@ A critical pillar of the architecture is **Determinism**, enabling Ghosts, Repla
 - **Drift Correction:** To prevent divergence (butterfly effect), the Ghost's state is hard-synced to the recorded snapshots at 6Hz intervals. This ensures smooth movement (via local physics) with absolute correctness (via snapshots).
 - **Map:** A replay keeps the `play_hash` of its map. On a map that plays differently since, its ghost no longer runs.
 - **Gold companion (`CompanionGhost`):** The world's companion runs every level with a gold medal (but no boss) in exactly the gold time. It is a real run: `tools/gold_runs.py` searches the ninja's inputs in the physics replica (`tools/worlds/gold_runs.json`), `tools/gen_gold_ghosts.py` turns them into the places and poses the game shows (`data/gold_ghosts.json`), tick by tick. A level or medal time that changes needs both again (the editor's "ready" does it); `tests/test_companion_ghost.py` plays every run.
+- **Shadow of a hint (`scripts/lessons.py`):** A hint with `"show": "<stop of the route>"` has a shadow that makes the move to that stop, again and again, for a player who stays in its box for two seconds. `tools/gen_gold_ghosts.py` searches the move from the stop before (`"lessons"` in `data/gold_ghosts.json`). It never runs together with the companion.
 - **Split (`Pace`):** The timer card shows how far the player is ahead of the ghost or behind it, measured where he is on its path, not against the finish.
 
 ### 4.5 Entity ID System

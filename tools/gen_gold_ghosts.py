@@ -20,11 +20,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from scripts.constants import DASH_MIN_ACTIVE_ABS
-from tools import gold_runs
+from tools import campaign, gold_runs
 from tools.worlds import physics as ph
+from tools.worlds.mapfile import MapLevel
+from tools.worlds.planner import SegmentSearch, Waypoint
 
 OUTPUT_PATH = Path("data/gold_ghosts.json")
 VERSION = 2
+LESSON_STAND = 24  # ticks the shadow of a lesson stands before it starts
+LEAP_TOP = 28  # ticks from a jump to its top
 LOOK_BACK = 24  # ticks it has to stand still for to look back at the player
 TURN = 10  # ticks after it stops and before it goes on that it still looks ahead
 MAX_GAP = 30  # at most 0.5 s between samples even on straight flat runs
@@ -69,9 +73,12 @@ def _looks_back(frames: List[Tuple[int, bool, bool]], grounded: List[bool]) -> L
 def build_level_track(level_id: int, run: Dict[str, Any]) -> Dict[str, Any]:
     """Play ``run`` in ``level_id`` and return its compact ghost track."""
     course = gold_runs.Course(level_id)
-    frames = gold_runs.unpack(run["inputs"])
-    solids = course.solids
-    state = course.start
+    return _track(course.solids, course.start, gold_runs.unpack(run["inputs"]))
+
+
+def _track(solids: Any, start: tuple, frames: List[Tuple[int, bool, bool]]) -> Dict[str, Any]:
+    """The places and poses of a run of `frames` from `start`."""
+    state = start
     water = solids.water
     states, grounded = [], []
     for m, j, d in frames:
@@ -81,7 +88,6 @@ def build_level_track(level_id: int, run: Dict[str, Any]) -> Dict[str, Any]:
     back = _looks_back(frames, grounded)
 
     # Tick 0: standing at the start
-    start = course.start
     raw: List[Tuple[int, float, float, int]] = [
         (0, float(start[ph.X]), float(start[ph.Y]), _pack_flags("idle", bool(start[ph.FLIP])))
     ]
@@ -143,6 +149,59 @@ def build_level_track(level_id: int, run: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _leap(start: tuple, stop: Waypoint, solids: Any) -> List[Tuple[int, bool, bool]]:
+    """Run up, jump, dash at the top and land on `stop`, or [] if that is too far: the
+    latest jump that leaves the ground, as far as it goes."""
+    side = 1 if stop.x0 * ph.TS > start[ph.X] else -1
+    for run_up in range(90, 0, -2):
+        state, down, moves = start, True, []
+        for tick in range(run_up + 120):
+            if tick == run_up and not down:
+                break  # over the edge already
+            move = (side, tick == run_up, tick == run_up + LEAP_TOP)
+            state, down, dead = ph.apply_frame(state, *move, solids)
+            moves.append(move)
+            if dead:
+                break
+            if tick > run_up + LEAP_TOP and stop.contains(state, down):
+                return moves
+    return []
+
+
+def build_lessons(level_id: int) -> Dict[str, Any]:
+    """The moves a level's hints have shown (scripts/lessons.py): stop of the route ->
+    track of the way there from the stop before. A move with "[dash]" in its words is a leap
+    with a dash at the top, every other one goes without."""
+    ml = MapLevel.load(level_id)
+    wanted = {h["show"]: h["text"] for h in ml.data["map_data"].get("hints", ()) if h.get("show")}
+    if not wanted:
+        return {}
+    solids, texts = ml.solids(), campaign.load_strings()[campaign.LANGUAGE]
+    labels = [stop.label for stop in ml.route]
+    tracks = {}
+    for label, text in wanted.items():
+        k = labels.index(label)
+        before = ml.route[k - 1]
+        x = (before.x0 + before.x1 + 1) / 2 * ph.TS - ph.PW / 2
+        start = ph.spawn_state(x, (before.y1 + 1) * ph.TS - ph.PH, solids)
+        way = [gold_runs.STAND] * LESSON_STAND
+        state = start
+        for frame in way:
+            state = ph.apply_frame(state, *frame, solids)[0]
+        if "[dash]" in texts[text]:
+            move = _leap(state, ml.route[k], solids)
+        else:
+            search = SegmentSearch(
+                state, ml.route[k], solids, weight=5.0, field=True, across=True, allow_dash=False, kill_y=ml.kill_y()
+            )
+            found = search.next_arrival()
+            move = found.frames if found else []
+        if not move:
+            raise ValueError(f"level {level_id}: no way to show {text!r}, from {before.label!r} to {label!r}")
+        tracks[label] = _track(solids, start, [*way, *move])
+    return tracks
+
+
 def build_all() -> Dict[str, Any]:
     """Build the ghost track of every level that has a run to gold."""
     runs = gold_runs.load_runs()
@@ -151,6 +210,7 @@ def build_all() -> Dict[str, Any]:
         "version": VERSION,
         "actions": list(ACTIONS),
         "levels": levels,
+        "lessons": {str(i): lessons for i in gold_runs.levels() if (lessons := build_lessons(i))},
     }
 
 
