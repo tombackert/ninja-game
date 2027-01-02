@@ -429,8 +429,17 @@ def flip(clip: Clip, axis: str) -> Clip:
         """Where something `sw` x `sh` tiles big at x, y goes."""
         return (w - x - sw, y) if axis == "x" else (x, h - y - sh)
 
-    for (x, y), tile in clip.tiles.items():
-        out.tiles[spot(x, y, *footprint(tile))] = flipped_tile(tile, axis)
+    shared = []  # a coin on the far end of a platform: in the mirror both begin in one cell
+    for (x, y), tile in sorted(clip.tiles.items(), key=lambda item: footprint(item[1]) == (1, 1)):
+        to = spot(x, y, *footprint(tile))
+        if to in out.tiles:
+            shared.append((to, tile))
+        else:
+            out.tiles[to] = flipped_tile(tile, axis)
+    for (x, y), tile in shared:  # the small one goes to the next free cell above
+        while (x, y) in out.tiles:
+            y -= 1
+        out.tiles[(x, y)] = flipped_tile(tile, axis)
     out.air = {spot(x, y) for x, y in clip.air}
     for (x, y), flow in clip.water.items():
         out.water[spot(x, y)] = FLOW_FLIP[axis].get(flow, flow)

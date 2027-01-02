@@ -9,7 +9,7 @@ import pytest
 from scripts import map_format
 from tools.editor import diff, document
 from tools.editor.document import Document, cell_of, copy_tile, new_map
-from tools.editor.selection import Clip, Selection, drop, everything, flip, in_box, move, remove, take
+from tools.editor.selection import Clip, Selection, drop, everything, flip, footprint, in_box, move, remove, take
 
 MAPS = sorted(os.path.basename(p)[:-5] for p in glob.glob("data/maps/*.json"))
 
@@ -56,15 +56,30 @@ def test_every_level_can_be_mirrored_twice_and_kept_as_a_stamp(name):
     doc = Document(name)
     clip = take(doc, everything(doc))
     assert len(clip.tiles) == len(doc.tiles) and len(clip.water) == len(doc.water)
+    sizes = [(cell, footprint(tile)) for cell, tile in clip.tiles.items()]
+    wide = {cell for cell, size in sizes if size != (1, 1)}
+    under = {(x + i, y + j) for (x, y), (w, h) in sizes for i in range(w) for j in range(h) if (x, y) in wide} - wide
     for axis in "xy":
         again = flip(flip(clip, axis), axis)
         assert again.water == clip.water and again.marks == clip.marks and again.offgrid == clip.offgrid
-        assert set(again.tiles) == set(clip.tiles)
+        assert len(again.tiles) == len(clip.tiles)
+        moved = set(clip.tiles) - set(again.tiles)
+        assert moved <= under  # a coin on the far end of a platform makes room for it
         for cell, tile in clip.tiles.items():
+            if cell in moved:
+                continue
             new = again.tiles[cell]
             assert new == tile or tile["type"] in ("moving_platform", "sawblade")  # (their path is written out)
     stamp = Clip.of_data(clip.data(), "stamp")
     assert (stamp.size, len(stamp.tiles), len(stamp.marks)) == (clip.size, len(clip.tiles), len(clip.marks))
+
+
+def test_a_coin_on_the_far_end_of_a_platform_is_not_lost_in_the_mirror():
+    clip = Clip(size=(5, 4))
+    clip.tiles = {(1, 2): {"type": "moving_platform", "variant": 1, "pos": [1, 2]}}
+    clip.tiles[(3, 2)] = {"type": "coin", "variant": 0, "pos": [3, 2]}
+    new = flip(clip, "x").tiles
+    assert {cell: tile["type"] for cell, tile in new.items()} == {(1, 2): "moving_platform", (1, 1): "coin"}
 
 
 def _small() -> Document:

@@ -31,7 +31,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | Chapter | Levels | World | Arc |
 | --- | --- | --- | --- |
 | 1 | 0, 41, 1-7, 42 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses; ends with the oni who guards the way underground |
-| 2 | 9, 12, 10, 44 | Underground | The islands' roots: three great caves and the rock grown around their gate |
+| 2 | 9, 12, 49, 10, 44 | Underground | The islands' roots: three great caves, an open shaft of saws and fire and the rock grown around their gate |
 | 3 | 11, 13, 17, 8, 45 | Sky islands at sunset | Ruins, a tower and a fortress in the evening sky, with a burning mountain on the horizon; ends at the smithy on its crater |
 | 4 | 21-25, 46 | The sea | Learn to swim, breathe and ride currents; from the lagoon to the abyss, and up again to the tide's own gate |
 | 5 | 14, 26, 28-30, 47 | The desert of kings | From the pyramid in the dunes to a buried civilisation: up to the crown of the Colossus, then before the king who sits under the sand |
@@ -61,12 +61,13 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 7 | The Arch | A great arch of floating platforms | Platform arcs, a first small labyrinth |
 | 42 | The Last Shrine | An oni guards the way underground (finale) | At dusk along a path of shrine gates to his hall, then the first boss fight, the Gatekeeper (`scripts/boss.py`): six hits in three phases, easiest when he has run into a wall. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 2: Underground (9, 12, 10, 44)
+### Chapter 2: Underground (9, 12, 49, 10, 44)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
 | 9 | Root Caves | Under the islands, earth and stone hold hollow caves | A large cave labyrinth with chambers and tunnels |
 | 12 | Deep Caverns | Caves under the mountains | A drop shaft, a low crawlway over pits with spikes (first spikes), a zigzag chimney, a labyrinth, a gauntlet under ceiling spikes |
+| 49 | Pauli Special | A shaft of saws and fire, where hardly a floor is left | Up over small stones and lifts, a spring, an open shaft to climb with wall-jumps, a run between flames, a fall past six saws along a trail of coins, a climb between hanging stones and a drop through a gate to the flag |
 | 10 | Deep Labyrinth | The heart of the rock | The largest labyrinth in the game, with many enemies |
 | 44 | The Heart of Stone | The rock itself grew around the gate underground (finale) | Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
