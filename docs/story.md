@@ -53,7 +53,7 @@ The road starts in the light and leads down, out and back in time: the farther i
 | --- | --- | --- | --- |
 | Sky Islands | Home, and the first trail | The white fox is seen for the first time | **The Gatekeeper**, an oni with an iron club (in the game) |
 | Underground | The first time without wind | Crystal | **The Stonebound**, the rock itself, grown around its gate (in the game) |
-| Journey Across the World | The road winds through every land | Homura, Oni | *Idea:* the keeper of the fire in the volcano. The Red Clan's fire was once stolen here |
+| Journey Across the World | The road winds through every land | Homura, Oni | **The Ember Keeper**, the smith of the volcano, whose hammer the seal swings (in the game). The Red Clan's fire was once stolen from this hearth |
 | The Sea | The road goes under | Shadow | *Idea:* the tide, with a will of its own |
 | The Desert of Kings | Older than any clan | Shogun | *Idea:* the king of stone gets up from his throne |
 | Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
@@ -63,7 +63,7 @@ Built, but without a place on the road yet, so no level of the campaign plays th
 
 | World | What it means on the road | Who joins here | Its guardian |
 | --- | --- | --- | --- |
-| The Jungle | The road is overgrown. Somebody carved faces into every wall here, and by now they all look out of the leaves | Open | *Idea:* the tree that holds the temple together, and would not let go of it |
+| The Jungle | The road is overgrown. Somebody carved faces into every wall here, and by now they all look out of the leaves | Open | *Idea:* the serpent that lives in the temple's walls. Its back is a bridge, and the seal sits on its brow |
 
 The ideas are suggestions. A guardian's name, shape and moves are free, only the role is fixed.
 
