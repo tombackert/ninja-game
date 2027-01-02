@@ -1,5 +1,6 @@
 {
  "format": 3,
+ "meta": {"background": "background-fire.png", "clouds": false},
  "about": [
   "A crate bridge over the moat into the gate, a low gatehouse gallery over bottomless murder holes (dash them), a holed chimney up the outer wall, the battlement walk with pits and merlons, a zigzag shaft inside the west tower and a long sky bridge of single crates to the floating keep with the flag."
  ],

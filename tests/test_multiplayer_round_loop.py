@@ -38,7 +38,7 @@ def init_pygame():
 # --- Level 5+ spawn fix (compressed UDP packets & spawners) -----------------
 
 
-@pytest.mark.parametrize("level", [0, 5, 6, 7, 8, 9, 10, 15, 21, 30, 40])
+@pytest.mark.parametrize("level", [0, 5, 6, 7, 8, 9, 10, 18, 21, 30, 40])
 def test_level_5_plus_spawns_and_snapshot_fits_udp_limit(level):
     hg = HeadlessGame(level=level)
     assert hg._spawn_points, f"Level {level} must have at least one player spawn point"

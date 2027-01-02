@@ -1,5 +1,6 @@
 {
  "format": 3,
+ "meta": {"background": "background-fire.png", "clouds": false},
  "about": [
   "Pillar run over the void, a 7-tile dash chasm, a 4-wide wall-jump chimney up a ruined tower, floating box stairs (two of them crumbling clay, the campaign's first crumbling blocks), a ruin labyrinth whose low corridors cap every jump and whose old traps vent flames from the ceilings, a 5-wide chimney between two sky spires and a fortress gauntlet under ceiling spikes before more crumbling crates and the flag island."
  ],

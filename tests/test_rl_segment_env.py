@@ -9,7 +9,7 @@ from tools.rl import guide  # noqa: E402
 from tools.rl.segment_env import obs_size, route_starts  # noqa: E402
 from tools.worlds.planner import dash_climbs  # noqa: E402
 
-LEVEL = 27  # few enemies: quick to load and step
+LEVEL = "hoodoos"  # few enemies: quick to load and step
 
 
 def SegmentEnv(*args, **kwargs):  # noqa: N802

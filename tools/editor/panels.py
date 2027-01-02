@@ -29,6 +29,7 @@ TS = ui.TS
 SKIES = (
     (None, "Sky"),
     ("background-dusk.png", "Dusk"),
+    ("background-fire.png", "Fire Mountain"),
     ("background-cave.png", "Cave"),
     ("background-desert.png", "Desert"),
     ("background-mars.png", "Mars"),

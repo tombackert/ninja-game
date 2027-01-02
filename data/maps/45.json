@@ -1,8 +1,8 @@
 {
  "format": 3,
- "meta": {"background": "background-mars.png", "clouds": false},
+ "meta": {"background": "background-fire.png", "clouds": false},
  "about": [
-  "At the rim of Olympus Mons, over the caldera, worn crags step up to the smithy where the fire of the Red Clan was once stolen. Past the item block and the clan banner the gate falls shut behind the ninja. Inside waits the Ember Keeper (scripts/guardians/ember.py): his hammer heats the floor under the ninja, and two plates on chains are the only cool place."
+  "At the rim of the Fire Mountain, over the caldera, worn crags step up to the smithy where the fire of the Red Clan was once stolen. Past the item block and the clan banner the gate falls shut behind the ninja. Inside waits the Ember Keeper (scripts/guardians/ember.py): his hammer heats the floor under the ninja, and two plates on chains are the only cool place."
  ],
  "ground": {
   "at": [0, 40],
