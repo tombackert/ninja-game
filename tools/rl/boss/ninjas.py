@@ -18,6 +18,7 @@ import numpy as np
 
 from scripts.boss import FLAME_W, HARMLESS, W
 from scripts.constants import DASH_MIN_ACTIVE_ABS
+from scripts.guardians.ember import CHAINS, PLATE_W, PLATES, SEARS, SWING, WARMS
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
 from scripts.guardians.stone import DROP_WARN
 
@@ -376,6 +377,175 @@ class StoneNinja(ShadowNinja):
         game.movement = [go < 0, go > 0]
 
 
+class EmberNinja(ShadowNinja):
+    """Knows the Ember Keeper: leaves what glows, takes to the chains when all of it does, goes up or
+    through him when he spins, and strikes while the hammer is stuck or away."""
+
+    OPEN = {"stuck": 1.0, "spent": 1.0, "empty": 0.85, "dizzy": 0.9, "recover": 0.6, "scoop": 0.4, "aim": 0.3,
+            "forge": 0.25, "rest": 0.35, "crouch": 0.2, "land": 0.3, "catch": 0.3}  # fmt: skip
+    DANGERS = ("heat", "smash", "wave", "whirl", "coals", "toss", "chain")
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        maul = None if b.maul is None else (b.maul.x, b.maul.side * b.maul.speed, b.maul.back)
+        return (
+            b.state, self.entries, b.x, b.y, b.flip, b.t, b.blinking, b.target, b.jump[2], maul,
+            [((b.step, b.tick - h.age, h.index), h.index, h.warn - h.age, h.warn + h.burn - h.age) for h in b.heats],
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+            [((b.step, b.again, c.to), c.to, c.age, c.landed, c.x) for c in b.coals if c.age > 0], tuple(b.warmth),
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        state, entry, bx, by, flip, since, blinking, to, flight, maul, heats, waves, coals, warmth = self.seen[0]
+        late = len(self.seen) - 1
+        r = p.rect()
+        x, ground, ready = r.centerx, p.collisions["down"], not p.dashing
+        left, right = b.arena.left, b.arena.right
+        phase = b.PHASES[b.phase - 1]
+        up = ground and b.floor - r.bottom > 20  # on a plate that hangs
+        busy = abs(p.dashing) >= DASH_MIN_ACTIVE_ABS
+        go, jump = 0, False
+
+        def dash(way: int) -> None:
+            p.flip = way < 0
+            p.dash()
+
+        def climb() -> None:
+            """To the nearest plate on chains, and stay."""
+            nonlocal go, jump
+            spot = min((left + c for c in CHAINS), key=lambda c: abs(c - x))
+            go = 0 if abs(spot - x) < 5 else (1 if spot > x else -1)
+            jump = jump or (not up and abs(spot - x) < 30)
+
+        gap = bx - x
+        toward = 1 if gap > 0 else -1
+        # The floor: which plates are about to burn, or do
+        hot, ends = {}, {}
+        for key, index, warn, end in heats:
+            miss, slip, _ = self._roll(key, "heat")
+            if not miss and end - late > 0:
+                hot[index], ends[index] = warn - late + slip, end - late
+        here = min(PLATES - 1, max(0, (x - left) // PLATE_W))
+        for way in (-5, 5):  # a foot on the next one counts
+            there = min(PLATES - 1, max(0, (x + way - left) // PLATE_W))
+            here = there if there in hot and here not in hot else here
+
+        def reach(k: int) -> bool:
+            """Is the way to plate `k` cool?"""
+            return not any(hot.get(i, 99) < 8 for i in range(min(k, here), max(k, here) + 1))
+
+        brave = 1.0
+        if state in self.OPEN and abs(by - b.floor) < 24 and not blinking:
+            _, slip, brave = self._roll((entry, "open"), "")
+        attacking = brave < self.OPEN.get(state, 0) * (0.35 + 0.65 * self.skill.nerve)
+        every = state == "blaze" or (len(hot) == PLATES and max(ends.values()) - min(ends.values()) < 20)
+        if every:
+            miss, slip, _ = self._roll((b.step, "blaze"), "heat")
+            if not miss:
+                climb()
+        elif attacking and (reach(min(PLATES - 1, max(0, int(bx - left) // PLATE_W))) or abs(gap) < 62):
+            if up:
+                go = toward
+            elif abs(gap) > 58 + slip:
+                go = toward
+            elif ready and not busy:
+                dash(toward)
+        elif state in ("wind", "whirl"):
+            miss, slip, _ = self._roll((b.step, "whirl"), "whirl")
+            way = -1 if flip else 1
+            near = (x - (bx + way * phase.spin * late * (state == "whirl"))) * way
+            if not miss:
+                spot = min((left + c for c in CHAINS), key=lambda c: abs(c - x))
+                if up or (near > 90 and (spot - bx) * way > 40):
+                    climb()
+                elif state == "whirl" and SWING - 6 < near < SWING + 14 + slip and ready:
+                    dash(-way)
+                elif state == "whirl" and 0 < near < SWING + 10 and ground and not ready:
+                    jump = True
+        elif state == "aim" and abs(gap) < 110 and not up:  # too near for the hammer
+            miss, slip, _ = self._roll((b.step, False, "toss"), "toss")
+            go = -toward if left + 20 < x < right - 20 else 0
+            jump = not miss and abs(gap) < 76 and abs(38 + slip - since - late) < 2
+        elif state == "leap":
+            miss, slip, _ = self._roll((entry, "smash"), "smash")
+            if not miss and abs(to - x) < 34 + slip:
+                go = -1 if flip else 1  # away from where he comes down himself
+                if (go < 0 and x < left + 30) or (go > 0 and x > right - 30):
+                    go = -go
+                if flight - since - late < 16 and (x - to) * go < 16 and ready:
+                    dash(go)
+            if up and not miss:  # up there the hammer comes, too: off with a jump, over the wave
+                go = 0 if flight - since - late > 24 else go
+                jump = flight - since - late <= 24
+            # The wave is quicker than any reaction this near: jump as he comes down
+            if not miss and abs(flight - since - late - 3 + slip / 2) < 3 and abs(to - x) < 74 and not up:
+                jump = True
+        elif abs(gap) < 50 and state not in b.HARMLESS and state in self.OPEN and not up:
+            go = -toward if left + 30 < x < right - 30 else 0
+        elif abs(x - b.arena.centerx) > 90 and not hot:
+            go = 1 if x < b.arena.centerx else -1
+        if here in hot and not up and not every:  # off this plate, to the nearest one that is cool by then
+            cool = [k for k in range(PLATES) if k not in hot or ends[k] < hot[here] - 10]
+            edge = min(cool, key=lambda k: abs(left + k * PLATE_W + PLATE_W / 2 - x), default=here)
+            if hot[here] < 52 and edge != here:
+                go = 1 if edge > here else -1
+                near = x - left - (here + (go > 0)) * PLATE_W  # px to the seam
+                if edge in hot and ends[edge] > 7 and abs(near) < 12:
+                    go = 0  # waits at the seam until it has burnt out
+                elif hot[here] < 12 and ready and abs(near) > 8:
+                    end = min(PLATES - 1, max(0, (x + go * 63 - left) // PLATE_W))
+                    if end not in hot or hot[end] > 12:
+                        dash(go)
+                    elif ground:
+                        jump = True
+        elif go and not up and not attacking:  # not onto one that burns
+            there = min(PLATES - 1, max(0, (x + go * 14 - left) // PLATE_W))
+            if there != here and hot.get(there, 99) < 14:
+                go = 0
+        for k, c in enumerate(CHAINS):  # it gets warm up here
+            if up and abs(left + c - x) < 28:
+                miss, slip, _ = self._roll((b.step, k, "chain"), "chain")
+                if warmth[k] > WARMS + 10 + slip and not miss or warmth[k] > SEARS - 24:
+                    go = go or (1 if c < 160 else -1)
+        if maul is not None:
+            mx, speed, back = maul
+            miss, slip, _ = self._roll((b.step, back, "toss"), "toss")
+            near = (x - (mx + speed * late)) * (1 if speed > 0 else -1) + slip
+            if not miss and 0 < near < (54 if not back else 60):
+                if not back and not up:
+                    if ready and attacking:
+                        dash(-1 if speed > 0 else 1)
+                    else:
+                        jump = True
+                elif back and up:
+                    go = go or (1 if x < b.arena.centerx else -1)
+                elif back:
+                    jump = False
+        if not busy and maul is None:
+            spots = [(key, c) for key, c, age, landed, _ in coals if landed < 0 or landed < 24]
+            near_by = [c for key, c in spots if not self._roll(key, "coals")[0] and abs(c - x) < 12]
+            if near_by:
+                free = [s for s in range(left + 8, right - 8, 4) if all(abs(s - c) > 13 for _, c in spots)]
+                spot = min(free, key=lambda s: abs(s - x), default=x)
+                go = 0 if abs(spot - x) < 2 else (1 if spot > x else -1)
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "wave")
+            near = (x - (wx + direction * speed * late)) * direction + slip
+            if not miss and 0 < near < 30 and not up:
+                jump = True
+            if not miss and not ground and -10 < near < 44 and not hot:
+                go = -direction  # over it, not along with it
+        if jump and ground:
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -467,9 +637,41 @@ def sees_stone(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
+EMBER = ("rest", "forge", "recover", "crouch", "leap", "land", "stuck", "wind", "whirl", "dizzy", "scoop", "aim",
+         "empty",
+         "catch", "blaze", "spent", "hop", "hurt", "roar")  # fmt: skip
+
+
+def sees_ember(game) -> np.ndarray:
+    """A fight against the Ember Keeper as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 120) / 60, (-1 if b.flip else 1) * s, float(b.blinking),
+        (b.target - r.centerx) / 80 * s if b.state == "leap" else 0.0,
+        *(float(b.state == name) for name in EMBER),
+    ]  # fmt: skip
+    for k in range(PLATES)[::s]:  # the floor, from his far side on
+        h = next((h for h in b.heats if h.index == k), None)
+        out += [0.0, 0.0] if h is None else [1.0, max(0, h.warn - h.age) / 60]
+    for k in (0, 1)[::s]:
+        out += [(b.plates[k].rect.centerx - r.centerx) / 80 * s, b.warmth[k] / SEARS]
+    coals = sorted((c for c in b.coals if c.age > 0), key=lambda c: abs(c.to - r.centerx))[:3]
+    for c in coals:
+        out += [1.0, (c.to - r.centerx) / 80 * s, c.age / 60]
+    out += [0.0] * 3 * (3 - len(coals))
+    waves = sorted(b.waves, key=lambda w: abs(w.x - r.centerx))
+    out += [1.0, (waves[0].x - r.centerx) / 80 * s, waves[0].direction * s] if waves else [0.0] * 3
+    m = b.maul
+    out += [0.0] * 4 if m is None else [1.0, (m.x - r.centerx) / 80 * s, m.side * s, float(m.back)]
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
     """A fight as numbers, for a net at the ninja's controls."""
-    return (sees_stone if game.boss.kind == "rock_warden" else sees_shadow)(game)
+    return {"rock_warden": sees_stone, "fire_warden": sees_ember}.get(game.boss.kind, sees_shadow)(game)
 
 
 def sees_shadow(game) -> np.ndarray:
@@ -504,7 +706,7 @@ def sees_shadow(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
-SCRIPTED = {"gatekeeper": HumanNinja, "deep_warden": ShadowNinja, "rock_warden": StoneNinja}
+SCRIPTED = {"gatekeeper": HumanNinja, "deep_warden": ShadowNinja, "rock_warden": StoneNinja, "fire_warden": EmberNinja}
 
 
 def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekeeper"):
@@ -517,5 +719,5 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TrainedNinja", "make",
+__all__ = ["EmberNinja", "HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TrainedNinja", "make",
            "sees", "side"]  # fmt: skip

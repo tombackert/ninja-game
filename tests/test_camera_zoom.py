@@ -128,7 +128,7 @@ def test_renderer_in_classic_and_zoomed_modes_for_open_and_lit_worlds(zoom, monk
 def test_the_closest_view_keeps_a_falling_ninja_in_the_picture(style, monkeypatch):
     monkeypatch.setattr(settings, "_camera_zoom", "closer")
     monkeypatch.setattr(settings, "_camera_style", style)
-    g = Game(fullscreen=False, level=0)
+    g = Game(fullscreen=False, level=1)
     g.player.pos[1] -= 1200
     g.snap_camera()
     below = []

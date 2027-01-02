@@ -1,6 +1,6 @@
 # Guardians Led by a Net
 
-**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43), then the Stonebound (level 44)
+**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43), then the Stonebound (level 44) and the Ember Keeper (level 45)
 
 ## What the trial showed
 Could the next guardian be trained instead of scripted? The Gatekeeper's hall, pictures and hits stayed; only who decides changed. Fights that scripted ninjas with human flaws won on three lives (1000 a cell):
@@ -48,6 +48,23 @@ With attacks drawn at random under the same rules the average ninja won 47 % and
 
 - **The hole the scripted ninjas never found:** a net that trained seven minutes as the ninja won every fight in 14 seconds. Each time it struck as the Stonebound called its crystals, none came, and without crystals it could only call again. It now curls up for that attack, and curled up it is armored. Trained anew, the ninja still wins every fight, but now it takes 23 seconds and uses six different openings.
 - Nine hits were too many: an average ninja won 16 % and the fight dragged on. Six hits, two to a phase, keep every attack and lose only repetition.
+
+## The Ember Keeper
+His hammer changes the floor: five plates that glow, burn and cool, and two more on chains. So the net also sees whether the ninja hangs on a chain, how warm that plate is and how much of the floor is hot.
+
+![His attacks](../media/guardians/ember-keeper-attacks.webp)
+
+| Boss | Beginner | Average | Good | Only dashes at him | Length (average) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Gatekeeper | 0 % | 44 % | 98 % | 0 % | 39 s |
+| Stonebound | 3 % | 40 % | 92 % | 1 % | 56 s |
+| **Ember Keeper** | 3 % | 37 % | 88 % | 2 % | 54 s |
+| Red Shadow | 2 % | 40 % | 89 % | 1 % | 61 s |
+
+With attacks drawn at random under the same rules the average ninja won 57 %, the good one 92 %, and who only dashes at him 72 %.
+
+- **Several fair dangers in a row are not fair.** Every single attack could be dodged, and the average ninja still won only 30 %. Three rounds of fire and two whirls in the last phase were one too many each. Shorter attacks helped, slower ones did not.
+- No cheap trick turned up: a net that trained five minutes as the ninja wins every fight in 23 seconds, through nine different openings.
 
 ## Try it
 ```bash

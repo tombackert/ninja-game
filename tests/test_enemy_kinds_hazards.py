@@ -64,6 +64,7 @@ def arena(g, extra=None):
         tm[f"{x};{y}"] = {"pos": [x, y], **tile}
     g.tilemap.tilemap = tm
     g.tilemap.offgrid_tiles = []
+    g.tilemap.water = {}
     g.tilemap.kill_y = g.tilemap.kill_line()
     g.hazards = HazardSystem(g.tilemap)
     g.safe_zones = []  # no safe start unless a test asks for it (safe_start)

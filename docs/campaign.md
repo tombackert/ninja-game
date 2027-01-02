@@ -32,7 +32,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | --- | --- | --- | --- |
 | 1 | 0, 41, 1-8, 42 | Sky islands | Learn to move on islands over the clouds, then find the way through ever larger island courses; ends with the oni who guards the way underground |
 | 2 | 9-10, 44 | Underground | The islands' roots: two great cave labyrinths and the rock grown around their gate |
-| 3 | 11-20 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends on Olympus Mons |
+| 3 | 11-20, 45 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends at the smithy over the caldera of Olympus Mons |
 | 4 | 21-25 | The sea | Learn to swim, breathe and ride currents; ends in the abyss |
 | 5 | 26-30 | The desert of kings | A buried civilisation; ends on the crown of the Colossus |
 | 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
@@ -42,7 +42,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 
 ## Levels
 
-Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 0, 41 and 1 have no hazards.
+Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 41 and 1 have no hazards. Level 0, the tutorial, has one of each on purpose: it shows everything the campaign asks for (`tests/test_training_grounds.py`).
 
 <!-- levels: written by `python -m tools.campaign docs` -->
 
@@ -50,7 +50,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
-| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial, hand-drawn: run, jump, a running jump, wall slide, wall-jump, dash, roll and pause, each shown with its keys on screen; then a checkpoint, a moving platform and a lift, spikes, a sawblade, a flame jet and crumbling blocks, each with a hint; last a gallery of every enemy kind, sealed in chambers under the path, each named and explained |
+| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial: everything the campaign asks for, once, on three floors that fold back over each other. Below, the moves: run, jump, wall slide, wall-jump, dash and roll. In the middle, a lift, a moving platform, spikes, a giant shuriken, crumbling blocks, a flame jet, a heart and the checkpoint, then a dive under the rock and a ride up a current. Above, ? blocks and all six enemy kinds, each in an arena seen from a hill first. Every one has its hint, and a shadow shows the hard moves to whoever stays |
 | 41 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands; the first enemies, explained on screen: walkers, and one turret |
 | 1 | Island Hop | Islands drift apart over the void | Hops between islands, out to the east and back up over the start to the flag in the west; the way around and the first gunners explained on screen |
 | 2 | Broken Bridge | A chain of islands where a stone bridge once ran | Longer hops over floating rocks, a broken bridge block that crumbles (first crumbling blocks) |
@@ -70,7 +70,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 10 | Deep Labyrinth | The heart of the rock | The largest labyrinth in the game, with many enemies |
 | 44 | The Heart of Stone | The rock itself grew around the gate underground (finale) | Along cavern shelves to a shrine the mountain has swallowed, then the Stonebound (`scripts/guardians/stone.py`): it calls crystals out of the floor where the ninja stands, and rolls. Crystals are cover and the one thing that stops it: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 3: Journey Across the World (11-20)
+### Chapter 3: Journey Across the World (11-20, 45)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -83,7 +83,8 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 17 | Sky Fortress | A castle on an island in the sky | Moat, murder holes, battlements, a sky bridge to the floating keep |
 | 18 | Mars Caverns | Lava caverns under the Martian crust | Stalagmites, a free-standing chimney, a tube labyrinth, lava pits |
 | 19 | Jungle Temple | A temple in the swamp | Vine pillars, a stepped temple, a gorge, a wall-bounce ladder |
-| 20 | Olympus Mons | The highest volcano in the solar system (finale) | A vertical climb inside the volcano to the caldera |
+| 20 | Olympus Mons | The highest volcano in the solar system | A vertical climb inside the volcano to the caldera |
+| 45 | The Caldera Gate | The smith of the mountain's fire guards the gate (finale) | Over crags on the crater's rim to the smithy over the caldera, then the Ember Keeper (`scripts/guardians/ember.py`): what his hammer hits glows, then burns. Two plates on chains are the cool place, and his hammer stuck in the floor is the opening: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 4: The Sea (21-25)
 

@@ -7,6 +7,7 @@ fight is their middle (x = 320).
 
     shadow_hall   the deep sea: a sun of light, a drowned city, a whale, gates, kelp
     stone_hall    the heart of the mountain: a cave as wide as a land, a crystal in its light
+    fire_hall     the caldera: falls of fire from its rim, a gate in the lake, old forges
 
 Usage:
     python tools/gen_hall_views.py [--preview PATH]
@@ -237,6 +238,95 @@ def stone_vines(s: Scene) -> None:
             s.put(np.hypot(s.x - x - 1.6 * math.sin(y / long * 5 + i), s.y - y) < (1.5 if k == 2 else 1.0), glow, k / 3)
 
 
+# --- the caldera ------------------------------------------------------------------------------
+def fire_sky(s: Scene) -> None:
+    """Night over the crater, and the fire in it as bright as a sun."""
+    air.gradient(s, ((0, (48, 26, 52)), (40, (112, 42, 58)), (74, (206, 84, 54)), (112, (240, 140, 66))), 3)
+    for color, size in (((150, 54, 58), 58), ((196, 78, 56), 49), ((240, 128, 62), 40), ((255, 206, 110), 32),
+                        ((255, 236, 170), 27)):  # fmt: skip
+        s.put(np.hypot(s.x - MID, s.y - 52) < size, [color])
+    rng = np.random.default_rng(3)
+    for _ in range(70):  # sparks in the night
+        x, y = rng.uniform(0, W), rng.uniform(0, 60)
+        s.put(np.hypot(s.dx(x), s.y - y) < rng.uniform(0.4, 0.8), [(255, 176, 96)])
+
+
+def fire_rim(s: Scene) -> None:
+    """The wall of the crater, falls of fire, forges on its ledges."""
+    tones = rgb("5a2238", "74303e", "944244", "d06a4c")
+    top = 76 - 15 * noise(s.x, 74, 41) - 6 * noise(s.x, 21, 42) - 2 * noise(s.x, 7, 43)
+    top = top + 18 * np.exp(-(((s.x - MID) / 34) ** 2))  # it dips before the light
+    wall = s.y >= top
+    u = (s.x + 5 * noise(s.y, 19, 44)) % 9 / 9
+    s.put(wall, tones[:3], 0.25 + 0.6 * u)
+    s.put(wall & (s.y < top + 1.2), [tones[3]])
+    for x, wide in ((268, 2.2), (384, 3.0), (60, 2.6), (150, 2.0), (210, 2.4), (452, 2.0), (520, 3.2), (598, 2.2)):
+        d = np.abs(s.dx(x) + 1.5 * np.sin(s.y * 0.14 + x)) / (wide * (0.7 + s.y / 150))
+        s.put(wall & (d < 1.5), [(216, 78, 44)])
+        s.put(wall & (d < 1), rgb("ff9a3c", "ffd070", "fff2b8"), 1 - d)
+    iron = rgb("2e1626", "421e2e", "5a2a36", "c8683e")
+    for x, base, size, floors in ((286, 92, 9, 2), (358, 94, 11, 3), (106, 88, 12, 3), (486, 90, 11, 2),
+                                  (566, 92, 9, 3), (24, 92, 10, 2), (424, 92, 8, 2), (182, 90, 9, 3)):  # fmt: skip
+        pagoda(s, x, base, size, floors, iron)
+        s.put((np.abs(s.dx(x)) < size * 0.2) & (s.y > base - size * 0.4) & (s.y < base - 1), [(255, 206, 110)])
+
+
+def fire_crows(s: Scene) -> None:
+    rng = np.random.default_rng(12)
+    for cx, cy, count in ((90, 30, 5), (270, 40, 3), (440, 24, 5), (590, 44, 4)):
+        for k in range(count):
+            x, y, w = cx + rng.uniform(-22, 22), cy + rng.uniform(-10, 10), rng.uniform(2.4, 3.8)
+            d, up = np.abs(s.dx(x)) / w, s.y - y
+            wing = -1.3 * np.sin(np.clip(d, 0, 1) * math.pi * 0.8) * (1 if k % 2 else -0.5)
+            s.put((d < 1) & (np.abs(up - wing) < 0.8 - 0.5 * d), rgb("2a1220"))
+
+
+def fire_lake(s: Scene) -> None:
+    """The lake of fire, its crust in floes, and a gate that stands in it."""
+    top = 84.0
+    lake = s.y >= top
+    deep = (s.y - top) / 28
+    bands = noise(s.x * 0.5 + 40 * np.floor(s.y / 1.5), 12, 51)
+    s.put(lake, rgb("c8401e", "f07426", "ffae44", "ffdc80"), 0.66 - 0.5 * deep + 0.4 * (bands - 0.5))
+    s.put(lake & (s.y < top + 1), [(255, 240, 180)])
+    path = lake & (np.abs(s.x - MID) < 24 - 10 * deep)  # the light's path on it
+    s.put(path & (bands > 0.42), [(255, 244, 196)])
+    rng = np.random.default_rng(21)
+    for _ in range(46):
+        x, y = rng.uniform(0, W), top + 2.5 + 25 * rng.random() ** 1.3
+        w, h = rng.uniform(5, 13) * (0.45 + (y - top) / 26), 0.6 + (y - top) * 0.07
+        d = (s.dx(x) / w) ** 2 + ((s.y - y) / h) ** 2
+        s.put(lake & (d < 1), rgb("3a1626", "542030"), 0.9 * (s.y < y))
+    torii(s, 320, 94, 42, rgb("240e1c", "36162a", "4c2234", "c86040"), 0.0)
+    torii(s, 116, 93, 34, rgb("240e1c", "36162a", "4c2234", "c86040"), -0.04)
+    torii(s, 540, 94, 38, rgb("240e1c", "36162a", "4c2234", "c86040"), 0.05)
+
+
+def fire_near(s: Scene) -> None:
+    """Basalt as it breaks: columns of it, black before the light."""
+    dark = rgb("140a18", "20101f", "301a2a", "8c3e34")
+    n = np.floor(s.x / 6.4)
+    near = np.clip((np.abs(n * 6.4 - MID) - 14) / 34, 0, 1)  # low before the light
+    top = 109 - near * (26 * noise(n * 6.4, 60, 61) + 9 * noise(n * 6.4, 15, 62)) - 2.4 * (n % 2)
+    m = s.y >= top
+    s.put(m, dark[:3], 0.15 + 0.8 * ((s.x / 6.4) % 1))
+    s.put(m & (s.y < top + 1.1), [dark[3]])
+    for x, high in ((262, 44), (214, 40), (488, 34), (70, 46), (600, 38)):  # old hammers, struck into it
+        s.line([(x, 108), (x + 3, 108 - high)], 1.3, 1.1, dark[:3], 0.8)
+        s.line([(x - 4, 107 - high), (x + 10, 109 - high)], 3.4, 3.4, dark[:3], 0.6)
+        s.line([(x - 4, 104.4 - high), (x + 10, 106.4 - high)], 0.5, 0.5, [dark[3]])
+
+
+def fire_chains(s: Scene) -> None:
+    """Chains as thick as trees hang from the night."""
+    dark = rgb("180c1a", "2c1826", "5c2e34")
+    for x, long in ((284, 58), (366, 76), (20, 70), (92, 50), (168, 82), (236, 44), (430, 62), (500, 78), (572, 52)):
+        for k in range(int(long / 6)):
+            y = 3 + k * 6
+            d = np.hypot(s.dx(x) / (2.4 if k % 2 else 1.1), (s.y - y) / 4.2)
+            s.put((d < 1) & ((d > 0.5) | (k % 2 == 0)), dark, 0.9 - 0.4 * (s.dx(x) + 2) / 2)
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -254,6 +344,14 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "near": stone_near,
         "vines": stone_vines,
     },
+    "fire_hall": {
+        "sky": fire_sky,
+        "rim": fire_rim,
+        "crows": fire_crows,
+        "lake": fire_lake,
+        "near": fire_near,
+        "chains": fire_chains,
+    },
 }
 
 
@@ -261,6 +359,7 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
 RED = {
     "shadow_hall": rgb("14040f", "3a0c24", "7a1a30", "b42e36", "ee6844", "ffb47c", "ffdca8"),
     "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
+    "fire_hall": rgb("060a24", "101c54", "1c3c9c", "2c78dc", "58b8ff", "b0e8ff", "f4feff"),  # the hottest fire is blue
 }
 
 
