@@ -83,6 +83,18 @@ def test_the_interpreter_says_the_same():
     assert done.stdout.splitlines()[-1] == _plain([[*map(_everything, LEVELS)], _gold(12)])
 
 
+def test_what_the_gold_runs_compile_can_be_read_by_others():
+    """Run as a command, a module is called __main__. Kept code that names a class of it could not be loaded
+    by any other program (it broke on macOS, where the command's child processes are started afresh)."""
+    code = (
+        "import runpy; from tools import gold_runs; gold_runs.main = lambda: print('by name') or 0;"
+        "runpy.run_module('tools.gold_runs', run_name='__main__')"
+    )
+    env = {**os.environ, "PYGAME_HIDE_SUPPORT_PROMPT": "1"}
+    done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], env=env, capture_output=True, text=True)
+    assert done.stdout.splitlines()[-1:] == ["by name"], done.stderr
+
+
 def test_a_saw_cuts_as_in_the_game():
     saw = {"type": "sawblade", "variant": 0, "pos": [10, 10], "dx": 3, "dy": 1, "period": 90}
     solids = ph.terrain_of([(0, 40)], {}, [saw])

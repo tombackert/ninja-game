@@ -911,4 +911,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # As the module, not as "__main__": what is compiled and kept names the classes it uses
+    from tools import gold_runs
+
+    sys.exit(gold_runs.main())
