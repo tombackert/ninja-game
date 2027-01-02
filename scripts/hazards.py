@@ -391,10 +391,13 @@ class Sawblade:
         return pygame.Rect(int(cx - r), int(cy - r), r * 2, r * 2)
 
 
+throws = True  # the trial: a drum with an aim throws in an arc (G in tools/play.py)
+
+
 class SpringPad:
     """Kinetic launch pad (stateless physics trigger, cosmetic drum animation)."""
 
-    __slots__ = ("tile_pos", "facing", "power", "has_custom_power", "ts", "rect", "triggered_at")
+    __slots__ = ("tile_pos", "facing", "power", "has_custom_power", "aim", "ts", "rect", "triggered_at")
 
     def __init__(self, tile: dict, ts: int = 16):
         tx, ty = tile["pos"]
@@ -402,6 +405,7 @@ class SpringPad:
         self.facing = int(tile.get("variant", UP))
         self.has_custom_power = "power" in tile
         self.power = abs(float(tile["power"])) if self.has_custom_power else abs(SPRING_VELOCITY)
+        self.aim = float(tile.get("aim", 0.0))  # the trial: px a frame sideways the whole flight long
         self.ts = ts
         self.rect = pygame.Rect(spring_box(self.tile_pos[0], self.tile_pos[1], self.facing, ts))
         self.triggered_at = -1000
@@ -434,6 +438,11 @@ class SpringPad:
         if thrown is None:
             return False
         vel[0], vel[1] = thrown
+        aim = self.aim if throws else 0.0
+        if aim:
+            vel[0] = aim
+        if hasattr(entity, "carried"):
+            entity.carried = aim
 
         # Clear contact flags so wall-adjacent springs never clamp launch via wall_slide
         col = entity.collisions

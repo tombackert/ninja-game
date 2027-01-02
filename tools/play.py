@@ -40,7 +40,7 @@ from tools import campaign  # noqa: E402
 
 PLAY_DIR = ROOT / "out" / "play"
 DRAFT_IDS = range(1000, 1_000_000)  # drafts have names, and the game knows its levels by number
-KEYS_LINE = "N: the next level   V: the level before   R: start over   T: how high a wall carries"
+KEYS_LINE = "N: the next level   V: the level before   R: start over   T: how high a wall carries   G: aimed drums"
 OWN = ("levels.json", "strings.json", "maps")  # written for the levels played; the rest of data/ is linked
 COPIED = ("settings.json", "collectables.json")
 
@@ -153,8 +153,9 @@ class Climb:
     def __init__(self, blocks: int) -> None:
         from scripts import hints, wall_kick
 
-        self.held = False
-        self.until = 0
+        self.held: set = set()
+        self.until = 0.0
+        self.said = ""
         self.at = blocks
         self.rule = wall_kick
         self.rule.more = 16 * blocks
@@ -164,20 +165,31 @@ class Climb:
             there = of_level(tilemap, player)
             if there is None and time.monotonic() > self.until:
                 return None
-            return "\n".join(line for line in (there, f"Klettern: {self.NAMES[self.at]}   [T] wechselt") if line)
+            return "\n".join(line for line in (there, self.said or self.climbs()) if line)
 
         hints.active_hint = shown
+
+    def climbs(self) -> str:
+        return f"Klettern: {self.NAMES[self.at]}   [T] wechselt"
 
     def step(self) -> None:
         import pygame
 
-        held = bool(pygame.key.get_pressed()[pygame.K_t])
-        if held and not self.held:
+        from scripts import hazards
+
+        pressed = pygame.key.get_pressed()
+        down = {key for key in (pygame.K_t, pygame.K_g) if pressed[key]}
+        new, self.held = down - self.held, down
+        if pygame.K_t in new:
             self.at = (self.at + 1) % len(self.NAMES)
             self.rule.more = 16 * self.at
+            self.said = self.climbs()
+        if pygame.K_g in new:
+            hazards.throws = not hazards.throws
+            self.said = f"Trommel: {'Wurfbogen' if hazards.throws else 'wie heute'}   [G] wechselt"
+        if new:
             self.until = time.monotonic() + 3
-            print(f"Klettern: {self.NAMES[self.at]}")
-        self.held = held
+            print(self.said)
 
 
 def run(climb: int = 0) -> None:

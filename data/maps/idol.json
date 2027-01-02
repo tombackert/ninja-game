@@ -97,7 +97,7 @@
   {"type": "spikes", "variant": 0, "pos": [12, 1]},
   {"type": "spikes", "variant": 0, "pos": [13, 0]},
   {"type": "moving_platform", "variant": 0, "pos": [11, -1], "dx": -6, "dy": 0, "width": 3, "period": 220, "phase": 0, "motion": "sine"},
-  {"type": "spring", "variant": 0, "pos": [12, -21], "power": 6.2},
+  {"type": "spring", "variant": 0, "pos": [12, -21], "power": 6.2, "aim": 1.9},
   {"type": "flag", "variant": 0, "pos": [-8, 13]},
   {"type": "spawners", "variant": 1, "pos": [9, -22]},
   {"type": "coin", "variant": 0, "pos": [-20, 17]},

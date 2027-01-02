@@ -645,6 +645,7 @@ class Player(PhysicsEntity):
         self.wall_slide = False
         self.kick_side = 0  # the first wall kick (scripts/wall_kick.py): its side (0 = the walls are fresh) ...
         self.kick_y = 0  # ... and its height
+        self.carried = 0.0  # the trial: a drum's throw goes on sideways at this speed
         self.dashing = 0
         # Store canonical field _lives and expose property alias.
         self._lives = lives
@@ -1395,6 +1396,11 @@ class Player(PhysicsEntity):
                 self.velocity[0] *= 0.1
             rng.random(), rng.randint(0, 7)
 
+        if self.carried:
+            if self.in_free_air() and not (self.collisions["left"] or self.collisions["right"]):
+                if self.velocity[0] == self.carried and self.velocity[1] < MAX_FALL_SPEED:
+                    return  # the throw ends where the fall is at its fastest, and a dash or a hit ends it
+            self.carried = 0.0
         if self.velocity[0] > 0:
             self.velocity[0] = max(self.velocity[0] - HORIZONTAL_FRICTION, 0)
         else:
