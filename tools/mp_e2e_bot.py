@@ -55,6 +55,17 @@ class Route:
         self.start_y = stand[physics.Y]
 
 
+def keep_to_the_route() -> None:
+    """A hit still costs a life, but it throws nobody back, and nobody bounces off an
+    enemy: a level's enemies must not decide whether the route leads to the flag.
+    The server and the players do the same, or they would not agree."""
+    from scripts.entities import Player
+
+    take_hit = Player.take_hit
+    Player.take_hit = lambda self, cause, source_x=None: take_hit(self, cause)  # type: ignore[method-assign]
+    Player.stomp = lambda self, prev_bottom: False  # type: ignore[method-assign]
+
+
 # --- The notes -----------------------------------------------------------------------
 
 
@@ -174,6 +185,7 @@ def server_main(log: str, server_args: list[str]) -> None:
     from scripts.network.headless_game import HeadlessGame
 
     HeadlessGame.MP_START_LIVES = LIVES
+    keep_to_the_route()
     notes = Notes(log)
     post_tick = GameServer.post_tick
 
@@ -272,6 +284,7 @@ def player_main(args: argparse.Namespace) -> None:
     import app
     from scripts import multiplayer_state
 
+    keep_to_the_route()
     player = Player(args)
     game_state = multiplayer_state.MultiplayerGameState
     setup_level, update = game_state._setup_level, game_state.update
