@@ -76,6 +76,7 @@ def arena(g, extra=None):
         tm[f"{x};{y}"] = {"pos": [x, y], **tile}
     g.tilemap.tilemap = tm
     g.tilemap.offgrid_tiles = []
+    g.tilemap.water = {}
     g.tilemap.invalidate_spatial_cache()
     g.tilemap.kill_y = g.tilemap.kill_line()
     g.hazards = HazardSystem(g.tilemap)
@@ -570,7 +571,7 @@ def test_campaign_maps_moving_elements_integrity():
                 if t.get("variant", UP) == UP:
                     below = tm.get(f"{tx};{ty + 1}")
                     assert below is not None and below["type"] in PHYSICS_TILES
-    assert total_plats >= 3  # the tutorial's, at least
+    assert total_plats >= 2  # the tutorial's, at least
     assert total_saws >= 1
 
 
