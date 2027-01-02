@@ -115,7 +115,7 @@ For a small change you never need it: saving keeps what still holds and plans on
 - `P` plans it. If a stop cannot be reached, it turns red and the view goes there.
 - `R` or `Esc` goes back to the tiles.
 
-The planner jumps off springs, waits for moving platforms, rides them and keeps out of saws and flames. It finds the way sooner with a stop on the spring or the platform itself.
+The planner jumps off springs, waits for moving platforms, rides them and keeps out of saws and flames. It finds the way sooner with a stop on the spring or the platform itself. A stop that a platform comes through is one to stand in: the ninja boards it there and waits for the next one.
 
 ## Levels
 
