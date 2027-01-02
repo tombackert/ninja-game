@@ -53,6 +53,7 @@ import pygame
 
 from scripts import gpu_renderer, hd, ruins, web_runtime
 from scripts.settings import settings
+from scripts.size_cache import SizeCache
 
 # Game resolution the layers are placed in (DisplayManager.BASE_W/H)
 VIEW_W, VIEW_H = 640, 360
@@ -110,6 +111,26 @@ WORLDS: Dict[str, dict] = {
             "vy": (0.12, 0.34),
         },
         "light": {"color": (34, 14, 54), "strength": 112, "inner": 130, "outer": 360, "edge_dim": 0.0},
+    },
+    # The evening over the Fire Mountain: what flies here is no longer petals but embers
+    "fire": {
+        "grade": {"tint": (255, 234, 224), "haze": (226, 92, 70), "haze_a": 0.05, "vignette": 0.22},
+        "glow_scale": 1.0,
+        "background": "background-fire.png",
+        "layers": [
+            {"depth": 0.05, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 218, "anchor": "bottom", "drift": 0.02},
+            {"depth": 0.20, "y": 60, "anchor": "free"},
+            {"depth": 0.28, "y": 296, "anchor": "bottom", "drift": 0.045},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 34,
+            "colors": [(255, 176, 92), (244, 104, 60)],
+            "vx": (-0.5, -0.1),
+            "vy": (-0.42, -0.12),
+        },
+        "light": {"color": (40, 12, 42), "strength": 84, "inner": 150, "outer": 400, "edge_dim": 0.0},
     },
     "desert": {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
@@ -230,7 +251,7 @@ WORLDS: Dict[str, dict] = {
 # Background image -> world. Maps without a background show the sky.
 _BY_BACKGROUND = {spec["background"]: name for name, spec in WORLDS.items()}
 _BY_BACKGROUND["background.png"] = "sky"
-LOOK_OF = {"dusk": "sky"}  # looks that are another world in a different light
+LOOK_OF = {"dusk": "sky", "fire": "sky"}  # looks that are another world in a different light
 
 
 def look_for(background: Optional[str]) -> str:
@@ -306,15 +327,15 @@ def glow_light(color, strength: int, inner: int, outer: int) -> pygame.Surface:
 # Vignette: how far in from each edge it reaches (share of width / height)
 VIGNETTE_X, VIGNETTE_Y = 0.16, 0.2
 # Vignette surfaces and their edge strips by (size, strength): built once each
-_vignette_cache: Dict[tuple, Tuple[pygame.Surface, List[pygame.Rect]]] = {}
+_vignette_cache = SizeCache()  # by strength
 
 
 def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, List[pygame.Rect]]:
     """Multiply surface of `size` that darkens its edges by up to
     `strength` (in the corners; about half that mid-edge), and the four
     strips along the edges outside of which it is plain white."""
-    key = (tuple(size), strength)
-    hit = _vignette_cache.get(key)
+    made = _vignette_cache.at(size)
+    hit = made.get(strength)
     if hit is None:
         w, h = size
         mx, my = max(1, round(w * VIGNETTE_X)), max(1, round(h * VIGNETTE_Y))
@@ -337,7 +358,7 @@ def vignette(size: Tuple[int, int], strength: float) -> Tuple[pygame.Surface, Li
             pygame.Rect(w - mx, my, mx, h - 2 * my),
         ]
         hit = (surf, strips)
-        _vignette_cache[key] = hit
+        made[strength] = hit
     return hit
 
 
@@ -447,7 +468,7 @@ class Atmosphere:
     # Layers scaled to the window, per (world, window size): the same for every
     # level of a world, so a level start reuses them instead of scaling and
     # RLE-encoding them again (~3 ms on its first frame)
-    _scaled_cache: dict = {}
+    _scaled_cache = SizeCache()
 
     def __init__(self, background: Optional[str]) -> None:
         self.world = world_for(background)
@@ -642,8 +663,8 @@ class Atmosphere:
                     frame.fill(layer.fill, (0, 0, fw, wy))
             return
         if self._scaled is None or self._scaled[0] != size:
-            key = (self.look, size)
-            scaled = Atmosphere._scaled_cache.get(key)
+            made = Atmosphere._scaled_cache.at(size)
+            scaled = made.get(self.look)
             if scaled is None or len(scaled) != len(self._layers):
                 scaled = []
                 for layer in self._layers:
@@ -651,7 +672,7 @@ class Atmosphere:
                     img = pygame.transform.scale(layer.img, (round(w * sx), round(h * sy)))
                     img.set_colorkey((0, 0, 0), pygame.RLEACCEL)
                     scaled.append(img)
-                Atmosphere._scaled_cache[key] = scaled
+                made[self.look] = scaled
             self._scaled = (size, scaled)
         for layer, img in zip(self._layers, self._scaled[1]):
             x, y = self._place(layer, scroll)

@@ -64,6 +64,7 @@ def arena(g, extra=None):
         tm[f"{x};{y}"] = {"pos": [x, y], **tile}
     g.tilemap.tilemap = tm
     g.tilemap.offgrid_tiles = []
+    g.tilemap.water = {}
     g.tilemap.kill_y = g.tilemap.kill_line()
     g.hazards = HazardSystem(g.tilemap)
     g.safe_zones = []  # no safe start unless a test asks for it (safe_start)
@@ -980,6 +981,6 @@ def test_roster_respects_headroom_runway_water_and_level_41():
     assert "thrower" not in {roster.cast(25, low_ceil, x, 9) for x in range(200)}
     assert "chaser" not in {roster.cast(25, short_plat, x, 9) for x in range(6)}
     assert {roster.cast(41, open_floor, x, 9) for x in range(100)} == {"patrol"}
-    assert [roster.stage_of(level) for level in (0, 41, 1, 42, 9, 40)] == [0, 0, 1, 8, 9, 40]
+    assert [roster.stage_of(level) for level in (0, 41, 1, 42, 9, 40)] == [0, 0, 1, 7, 9, 40]
     assert "chaser" in {roster.cast(9, open_floor, x, 9) for x in range(200)}
     assert {roster.cast(25, open_floor, x, 9, in_water=lambda _x, _y: True) for x in range(50)} == {"turret"}

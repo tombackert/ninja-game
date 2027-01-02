@@ -197,6 +197,7 @@ WORLD_MUSIC = {
     "background-big.png": "data/music/music_sky.ogg",
     "background.png": "data/music/music_sky.ogg",
     "background-dusk.png": "data/music/music_sky.ogg",
+    "background-fire.png": "data/music/music_sky.ogg",
     "background-cave.png": "data/music/music_cave.ogg",
     "background-desert.png": "data/music/music_desert.ogg",
     "background-mars.png": "data/music/music_mars.ogg",
@@ -209,6 +210,7 @@ WORLD_AMBIENCE = {
     "background-big.png": "ambience_sky",
     "background.png": "ambience_sky",
     "background-dusk.png": "ambience_sky",
+    "background-fire.png": "ambience_sky",
     "background-cave.png": "ambience_cave",
     "background-desert.png": "ambience_desert",
     "background-mars.png": "ambience_mars",
@@ -236,7 +238,7 @@ def finale_levels() -> Set[int]:
                     if "(finale" in setting:
                         ids.add(int(lvl["id"]))
         except (OSError, ValueError, KeyError, TypeError):
-            ids = {20, 25, 30, 35, 40}
+            ids = {25, 30, 35, 40}
         _FINALE_LEVELS_CACHE = ids
     return _FINALE_LEVELS_CACHE
 

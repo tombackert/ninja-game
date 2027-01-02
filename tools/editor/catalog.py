@@ -124,6 +124,12 @@ def load_assets() -> dict[str, list]:
     return assets
 
 
+def image_of(images: list, variant: int) -> pygame.Surface:
+    """The picture of a variant; the first one for a variant that has none of its own (maps know
+    more of them than the palette offers)."""
+    return images[variant if 0 <= variant < len(images) else 0]
+
+
 def cells_of(group: str, assets: dict) -> list[int]:
     """The variants of a group to pick from: ground is one thing, its edges come by themselves."""
     return [0] if group in KINDS else list(range(len(assets[group])))
@@ -347,6 +353,7 @@ __all__ = [
     "cells_of",
     "count_name",
     "element",
+    "image_of",
     "load_assets",
     "mover_text",
     "name_of",

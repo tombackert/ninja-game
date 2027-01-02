@@ -380,7 +380,7 @@ def test_background_arch_empty_chunk_caching_and_invalidation():
         (21, "lagoon"),
         (26, "desert"),
         (31, "mars"),
-        (36, "deep"),
+        (37, "deep"),
     ],
 )
 def test_real_campaign_levels_populate_foliage_and_arch_without_touching_rng(level: int, world: str):

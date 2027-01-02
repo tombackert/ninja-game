@@ -1,5 +1,6 @@
 {
  "format": 3,
+ "meta": {"background": "background-fire.png", "clouds": false},
  "about": [
   "Six storeys inside a tower, each a different box climb that ends in a wall-jump chimney through a hole in the floor above: box stairs, a dash over a broken floor, single floating crates over a hole, a labyrinth storey, dash pits under fire, a zigzag chimney and floating crates up to the roof hole. A fall lands on the storey below. Old crates crumble under a player's feet (a rest ledge, crates over the hole, the far side of the break), spikes guard the floors and the roof."
  ],

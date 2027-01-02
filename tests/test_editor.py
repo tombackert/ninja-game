@@ -6,6 +6,7 @@ levels and the campaign can be tried for real.
 
 import json
 import os
+import random
 import shutil
 import time
 
@@ -17,7 +18,7 @@ from scripts.audio_service import AudioService
 from scripts.settings import settings
 from scripts.story import say
 from tools import campaign
-from tools.editor import app, commands, document, jobs, pages, ui
+from tools.editor import app, commands, document, jobs, levels, overlays, pages, ui
 from tools.editor import selection as sel_
 from tools.worlds import lint
 from tools.worlds import route as route_mod
@@ -1599,3 +1600,216 @@ def test_a_worker_says_how_far_it_is_and_what_came_of_it(monkeypatch):
     monkeypatch.chdir(ROOT)
     job = jobs.Job("Nonsense", "nonsense").wait()
     assert not job.ok and job.outcome
+
+
+# --- nothing stops it ---------------------------------------------------------------
+
+
+def test_a_tile_with_a_look_of_its_own_can_be_picked(ed):
+    """A crumbling block that is cracked already has no picture in the palette: the window stopped."""
+    tile = (ed.doc.start[0] + 2, ed.doc.start[1] - 4)
+    for variant in (1, 99):
+        with ed.doc.step("A cracked block"):
+            ed.doc.put(tile, {"type": "crumble", "variant": variant})
+        assert ed.pick_tile(tile, (tile[0] * 16 + 8, tile[1] * 16 + 8)) and ed.variant == variant
+        for look in ("game", "tiles"):
+            ed.prefs["look"] = look
+            ed.draw()
+
+
+def test_a_whole_level_at_the_mouse_can_be_zoomed(ed):
+    """All of it was made larger for it: a picture of gigabytes."""
+    ed.select_all()
+    ed.duplicate()
+    for zoom in (8, 1, 0.0625):
+        ed.set_zoom(zoom)
+        _hover(ed, ed.layout()["view"].center)
+        ed.draw()
+        view = ed.layout()["view"]
+        largest = max(img.get_width() * img.get_height() for img in ed.pics._scaled.values())
+        assert largest <= (view.w + 300) * (view.h + 300)
+
+
+def test_a_piece_at_the_mouse_looks_the_same_in_and_out_of_the_edge_of_the_view(ed):
+    clip = sel_.Clip(tiles={(x, 0): {"type": "stone", "variant": 0, "pos": [x, 0]} for x in range(40)}, size=(40, 1))
+    shown = []
+    for cam in (0, 15 * 16 + 5):
+        surf = pygame.Surface((300, 100))
+        c = overlays.Canvas(surf, (cam, 0), 2, ed.fonts)
+        overlays.clip(c, ed.pics, clip, (2, 1), frame=False)
+        shown.append(surf)
+    left, right = shown
+    assert left.get_at((2 * 32 + 5, 40)) != (0, 0, 0) and left.get_at((2 * 32 - 5, 40)) == (0, 0, 0)
+    for x in range(0, 300, 7):  # 40 tiles of the same: from tile to tile the same picture
+        assert right.get_at((x, 40)) == left.get_at((64 + (x + 2 * 5 + 15 * 32 - 64) % 32, 40)), x
+
+
+def test_keys_that_change_the_level_wait_for_the_mouse_button(ed):
+    """Del took away the platform whose handle was being dragged."""
+    sx, sy = ed.doc.start
+    with ed.doc.step("A note"):
+        ed.doc.set("notes", [{"at": [sx, sy - 6, sx + 3, sy - 4], "text": "rest"}])
+    ed.use_tool("select")
+    ed.choose(sel_.Selection(marks={("notes", 0)}))
+    grip = next(place for place, _act, _label in ed.tools["select"].handles(ed.canvas()))
+    v = ed.layout()["view"]
+    at = (v.x + grip.centerx, v.y + grip.centery)
+    _press(ed, at)
+    assert ed.drawing
+    _key(ed, pygame.K_DELETE)
+    _key(ed, pygame.K_d, CMD)
+    _hover(ed, (at[0] - 64, at[1] - 64))
+    ed.draw()
+    _key(ed, pygame.K_EQUALS, text="=")  # to look at it is fine
+    _release(ed, (at[0] - 64, at[1] - 64))
+    assert not ed.drawing and len(ed.doc.get("notes")) == 1
+    _key(ed, pygame.K_DELETE)
+    assert not ed.doc.get("notes")
+
+
+def test_the_other_button_waits_for_a_stroke(ed):
+    """With the right one still erasing, a click on Save or on another level came in between."""
+    tile = (ed.doc.start[0], ed.doc.start[1] - 4)
+    _press(ed, _over(ed, tile), 3)
+    steps, tool = len(ed.doc.done), ed.tool
+    for hit in list(ed.ui.hits):
+        if hit.click is not None:
+            ed.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=hit.rect.center, button=1))
+    assert ed.page is None and ed.play is None and ed.tool is tool and ed.doc.in_step
+    _release(ed, _over(ed, tile), 3)
+    assert not ed.doc.in_step and len(ed.doc.done) in (steps, steps + 1)
+
+
+def test_a_small_window_shows_a_part(ed):
+    for size in ((200, 150), (640, 360), (1400, 860)):
+        pygame.display.set_mode(size, pygame.RESIZABLE)
+        ed.handle_event(_ev(pygame.VIDEORESIZE, size=size, w=size[0], h=size[1]))
+        for zoom in (2, 0.25):
+            ed.set_zoom(zoom)
+            ed.draw()
+            ed.show()
+
+
+@pytest.mark.parametrize("text", ["[1, 2]", "nonsense", '{"tab": "gone", "look": "none", "last": "gone"}'])
+def test_what_it_remembers_can_be_anything(home, text):
+    os.makedirs(os.path.dirname(app.PREFS), exist_ok=True)
+    with open(app.PREFS, "w", encoding="utf-8") as f:
+        f.write(text)
+    e = open_editor("3")
+    assert e.panel_tab in app.CHOICES["tab"] and e.prefs["look"] == "game"
+    e.close()
+
+
+def test_a_broken_map_is_not_opened_and_stays_as_it_is(ed):
+    path = os.path.join("data", "maps", "broken.json")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('{"map_data": {}}')
+    ed.open("broken")
+    assert ed.doc.name == "3" and "cannot be read" in ed.message[0]
+    with open(path, encoding="utf-8") as f:
+        assert f.read() == '{"map_data": {}}'
+
+
+def test_a_level_whose_name_could_not_be_saved_is_not_saved(ed, monkeypatch):
+    def full(*_args, **_kwargs):
+        raise OSError("no space left")
+
+    ed.edit_entry(name="Another name")
+    with monkeypatch.context() as m:
+        m.setattr(campaign, "save", full)
+        assert not ed.save()
+    assert ed.level.unsaved and "no space left" in ed.message[0]
+    assert ed.save() and not ed.level.unsaved
+    assert campaign.entry(campaign.load(), 3)["name"] == "Another name"
+
+
+def test_only_the_levels_looked_at_last_keep_their_pictures(ed):
+    with ed.doc.step("A tile"):
+        ed.doc.put((0, 0), {"type": "stone", "variant": 0})
+    first = ed.level
+    for name in ("4", "5", "6"):
+        ed.open(name)
+        ed.draw()
+    assert len(ed.recent) == levels.DRAWN and first.look.game is None and not first.look.pieces
+    ed.open("3")
+    ed.draw()
+    assert ed.level is first and first.look.ready and first.doc.undo() == "A tile"
+
+
+def test_a_box_can_not_be_larger_than_a_level(ed):
+    ed.select_tile("stone", 0)
+    ed.use_tool("rect")
+    ed.tool.press((0, 0), None)
+    ed.tool.release((999, 999), None)
+    assert not ed.doc.done and "at most" in ed.message[0]
+
+
+def test_ctrl_c_in_the_terminal_loses_nothing(ed, monkeypatch):
+    with ed.doc.step("A tile"):
+        ed.doc.put((0, 0), {"type": "stone", "variant": 0})
+
+    def interrupted(_dt):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ed, "frame", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        ed.run()
+    assert document.Document("3").recovery() is not None
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_wild_hands_do_not_stop_it(home, seed):
+    """Anything in any order, in windows of every shape: it goes on, and every step can be undone."""
+    rnd = random.Random(seed)
+    sizes = [(1760, 910), (1400, 860), (2560, 1080), (900, 700)]
+    e = open_editor(rnd.choice(["3", "14", "41", "42"]))
+    keys = [(k, c) for c in e.commands for k in c.keys if c.name not in ("Full screen", "Make ready")]
+    e.route.plan = lambda: None  # (a minute's work in a process of its own)
+
+    def resize(size):
+        pygame.display.set_mode(size, pygame.RESIZABLE)
+        e.handle_event(_ev(pygame.VIDEORESIZE, size=size, w=size[0], h=size[1]))
+
+    resize(sizes[seed])
+    pos, down = e.layout()["view"].center, 0
+    for _ in range(160):
+        what = rnd.random()
+        if what < 0.1 and (e.page is not None or e.play is not None):
+            _key(e, pygame.K_ESCAPE)
+        elif what < 0.45:
+            v = e.layout()["view"]
+            hits = [h.rect for h in e.ui.hits] if rnd.random() < 0.3 else []
+            box = rnd.choice(hits) if hits else v
+            pos = (rnd.randint(box.left, box.right), rnd.randint(box.top, box.bottom))
+            _hover(e, pos)
+            if down:
+                e.handle_event(_ev(pygame.MOUSEBUTTONUP, pos=pos, button=down))
+                down = 0
+            elif rnd.random() < 0.7:
+                down = rnd.choice([1, 1, 2, 3])
+                e.handle_event(_ev(pygame.MOUSEBUTTONDOWN, pos=pos, button=down))
+        elif what < 0.6:
+            _wheel(e, rnd.choice([-6, -6, -1, 1, 5, 0.3]), rnd.choice([0, 0, 0, SHIFT, ALT]))
+        elif what < 0.95:
+            *mods, key = rnd.choice(keys)[0].split(" ")
+            code = commands.NAMED.get(key) or ord(key.lower())
+            mod = sum({"Cmd": CMD, "Shift": SHIFT}[m] for m in mods)
+            if _key(e, code, mod, "" if key in commands.NAMED else key if "Shift" in mods else key.lower()) is False:
+                e.closing = False
+        elif what < 0.98:
+            resize(rnd.choice(sizes))
+        elif e.page is None and e.play is None:
+            e.open(rnd.choice(["3", "41", "42"]))
+        e.update(1 / 60)
+        e.draw()
+        assert not e.level.look.error or "no start" in e.level.look.error, e.level.look.error
+    e.settle()
+    doc = e.doc
+    now, steps = doc.text(), len(doc.done)
+    while doc.undo():
+        pass
+    for _ in range(steps):
+        doc.redo()
+    assert doc.text() == now
+    pygame.key.set_mods(0)
+    pygame.display.quit()

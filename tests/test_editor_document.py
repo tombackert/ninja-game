@@ -7,9 +7,9 @@ import os
 import pytest
 
 from scripts import map_format
-from tools.editor import diff
+from tools.editor import diff, document
 from tools.editor.document import Document, cell_of, copy_tile, new_map
-from tools.editor.selection import Clip, drop, everything, flip, in_box, move, remove, take
+from tools.editor.selection import Clip, Selection, drop, everything, flip, in_box, move, remove, take
 
 MAPS = sorted(os.path.basename(p)[:-5] for p in glob.glob("data/maps/*.json"))
 
@@ -188,3 +188,47 @@ def test_saving_writes_the_file_and_a_new_level_needs_it(tmp_path):
     doc.save()
     assert not doc.unsaved and map_format.load(doc.path)["map_data"]["tilemap"]
     assert Document("fresh", maps_dir=str(tmp_path)).text() == doc.text()
+
+
+def test_a_level_is_not_saved_when_undo_does_not_reach_its_file(monkeypatch):
+    """Only so many steps are kept: with all of them taken back the level counted as saved."""
+    monkeypatch.setattr(document, "STEPS", 5)
+    doc = Document("3")
+    for x in range(8):
+        with doc.step("Paint"):
+            doc.put((x, -400), {"type": "stone", "variant": 0})
+    while doc.undo():
+        pass
+    assert doc.at((0, -400)) is not None and doc.unsaved
+
+
+def test_a_stroke_that_was_given_up_can_end_without_harm():
+    doc = Document("3")
+    doc.begin("Paint")
+    doc.put((0, -400), {"type": "stone", "variant": 0})
+    with pytest.raises(RuntimeError), doc.step("Something in it"):
+        raise RuntimeError
+    assert doc.at((0, -400)) is None
+    assert not doc.commit()  # the mouse button comes up later
+    with doc.step("The next one"):
+        doc.put((0, -400), {"type": "stone", "variant": 0})
+    assert len(doc.done) == 1
+
+
+@pytest.mark.parametrize("text", ["[]", "{}", '{"map_data": {"tilemap": {}}}', "", '{"format": 99}'])
+def test_a_file_that_is_no_map_is_not_taken_for_an_empty_level(text, tmp_path):
+    """It opened as one, and the next save wrote nothing over it."""
+    path = tmp_path / "broken.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        Document("broken", path=str(path))
+
+
+def test_a_boss_that_was_cut_can_be_put_down_more_than_once():
+    doc = Document("42")
+    clip = take(doc, Selection(marks={("boss", 0)}))
+    for x in (0, 10):
+        with doc.step("Paste"):
+            sel = drop(doc, clip, (x, 0))
+        assert sel.marks == {("boss", 0)} and doc.get("boss")["arena"][0] == x
+        assert sel.bounds(doc)[0] == x
