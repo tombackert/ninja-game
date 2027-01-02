@@ -127,4 +127,12 @@ A weak picture behind a strong level makes the whole level look weak. So paint l
 2. **The game does not have it yet.** Pillars, gates, walls, banners, lanterns, trees, kelp and coral stand and grow by themselves, in the style of every other level. An empty wall wants more of those, not a picture.
 3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
 
-Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.
+A large picture that passes, such as the sails of a ship or the pillars of a bridge, lifts a level above the others. Nothing that lives may ever give way to it: plants grow over it as anywhere.
+
+### What Keeps a Level Alive
+
+- **Plants.** They bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except at the foot of a gate, a wall or a banner set by hand (`shrine.STANDING`). Give them ground to grow on: grass for trees, reef for coral.
+- **Animals.** Butterflies and parrots live in the jungle's flowers and crowns, fish in open, still water near the planned way, at least 5 tiles wide and 3 high.
+- **Enemies.** They keep the tension up, so a beautiful level needs them as much as a plain one. Count those the planned way passes (within 10 tiles to the side and 6 up or down): 10 to 20 a minute on land, 6 to 12 under water, and never more than about 15 seconds without one, unless the calm is meant. Vary the kinds, and place each where its habit and the ground make a question: a walker on a narrow ledge, a turret over a climb, a jumper where you land.
+
+![A shoal in the deep: it hangs in the water, the ninja dashes, it scatters](media/level-design/shoal.jpg)
