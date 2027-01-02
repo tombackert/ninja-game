@@ -170,6 +170,6 @@ A large picture that passes, such as the sails of a ship or the pillars of a bri
 
 - **Plants.** They bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except at the foot of a gate, a wall or a banner set by hand (`shrine.STANDING`). Give them ground to grow on: grass for trees, reef for coral.
 - **Animals.** Butterflies and parrots live in the jungle's flowers and crowns, fish in open, still water near the planned way, at least 5 tiles wide and 3 high.
-- **Enemies.** They keep the tension up, so a beautiful level needs them as much as a plain one. Count those the planned way passes (within 10 tiles to the side and 6 up or down): 10 to 20 a minute on land, 6 to 12 under water, and never more than about 15 seconds without one, unless the calm is meant. Vary the kinds, and place each where its habit and the ground make a question: a walker on a narrow ledge, a turret over a climb, a jumper where you land.
+- **Enemies.** They keep the tension up, so a beautiful level needs them as much as a plain one. How many is not a fixed number: [How Much of Everything](#how-much-of-everything). Vary the kinds, and place each where its habit and the ground make a question: a walker on a narrow ledge, a turret over a climb, a jumper where you land.
 
 ![A shoal in the deep: it hangs in the water, the ninja dashes, it scatters](media/level-design/shoal.jpg)
