@@ -320,7 +320,7 @@ details    out/check/39/report.json, out/check/39/elements.txt
 
 - **Level outline first.** Before any code, a short outline file per level: concept, sections, elements with parameters, banners, the composer's prediction. The agent builds from it. It is reviewed once, before building, and costs nothing new.
 - **One agent per level, with an iteration budget.** At most three check rounds before the agent stops and reports. A world agent's context filled up with three levels at once.
-- **A faster replica.** About 8,000 planner nodes per second in CPython. PyPy or a compiled `step` would speed every tool up 5-20 times. It is a bigger change, and the cache (3.4) gets most of the benefit for re-checks.
+- **A faster replica.** About 8,000 planner nodes per second in CPython. PyPy or a compiled `step` would speed every tool up 5-20 times. It is a bigger change, and the cache (3.4) gets most of the benefit for re-checks. *Done since:* the searches run compiled, from the same Python source ([tools/worlds/compiled.py](../../tools/worlds/compiled.py)), at 100,000 to 200,000 nodes per second and node for node as before. The planning times in this document are from before that.
 
 ### 3.7 Overview
 
