@@ -771,6 +771,13 @@ RED = {
 }
 
 
+def clean(img: Image.Image, low: bool) -> Image.Image:
+    """Without HD graphics a picture has no alpha, and black is what does not show."""
+    if low:
+        img.paste((0, 0, 0, 0), mask=img.getchannel("A").point(lambda a: 255 * (a == 0)))
+    return img
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("halls", nargs="*", help="only these halls (default: all)")
@@ -786,9 +793,10 @@ def main() -> None:
                 draw(s)
                 path = os.path.join(root, "entities", "boss", hall, f"view_{name}.png")
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                s.image().save(path, optimize=True)
+                clean(s.image(), k == 1).save(path, optimize=True)
                 if hall in RED:
-                    turned(s.image(), RED[hall]).save(path.replace(".png", "_red.png"), optimize=True)
+                    red = turned(s.image(), RED[hall])
+                    clean(red, k == 1).save(path.replace(".png", "_red.png"), optimize=True)
             sheet.alpha_composite(s.image())
         sheets.append(sheet)
     if args.preview:

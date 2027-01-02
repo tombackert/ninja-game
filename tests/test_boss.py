@@ -471,6 +471,19 @@ def test_the_picture_of_the_last_blow_does_not_shake(game, monkeypatch):
     assert any(s != (0, 0) for s in shakes)
 
 
+def test_what_is_clear_in_a_window_strip_is_black():
+    """Without HD graphics the strips have no alpha: every other color would cover the land behind them."""
+    from scripts.guardians import GUARDIANS
+
+    for cls in GUARDIANS.values():
+        for layer in cls.HALL.VIEW:
+            for turned in ("", "_red") if cls.HALL.TURNS else ("",):
+                path = f"data/images/entities/boss/{cls.HALL.PICTURE}/view_{layer.name}{turned}.png"
+                img = pygame.image.load(path)
+                rgb, alpha = pygame.surfarray.pixels3d(img), pygame.surfarray.pixels_alpha(img)
+                assert not rgb[alpha == 0].any(), path
+
+
 def test_boss_levels_stay_offline():
     from scripts.level_cache import list_levels, list_online_levels
 
