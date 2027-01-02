@@ -31,6 +31,8 @@ SCENES = {
     "boss_after": ("boss", "boss", "ninja", "boss"),
     "rock_warden_before": ("rock_warden", "ninja", "rock_warden", "rock_warden"),
     "rock_warden_after": ("rock_warden", "ninja", "rock_warden"),
+    "fire_warden_before": ("fire_warden", "ninja", "fire_warden", "fire_warden"),
+    "fire_warden_after": ("fire_warden", "ninja", "fire_warden"),
     "deep_warden_before": ("deep_warden", "ninja", "deep_warden", "deep_warden"),
     "deep_warden_after": ("deep_warden", "ninja", "deep_warden"),
 }
