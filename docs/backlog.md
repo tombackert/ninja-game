@@ -30,9 +30,9 @@ Mac players must open System Settings to start the game and Windows shows SmartS
 - Done when a downloaded Mac build opens with a double-click
 
 ### 3. Boss fights at the chapter finales
-Three bosses stand: the Gatekeeper at the end of chapter 1, level 42 (`scripts/boss.py`), the Stonebound at the end of chapter 2, level 44 (`scripts/guardians/stone.py`), and the Red Shadow at the end of chapter 7, level 43 (`scripts/guardians/shadow.py`). A trained net picks the next attack of the last two (`docs/experiments/rl-boss.md`). The finales of chapters 3-6 are still long levels without a boss.
-- Let testers play them: how many tries, what kills them (`boss`, `shockwave`, `deep_warden`, `rock_warden` and `crystal` in the death log), whether the hints are enough. Tune their `PHASES`
-- Then one per chapter for chapters 3-6; who guards which gate is in `docs/story.md`
+Four bosses stand: the Gatekeeper at the end of chapter 1, level 42 (`scripts/boss.py`), the Stonebound at the end of chapter 2, level 44 (`scripts/guardians/stone.py`), the Ember Keeper at the end of chapter 3, level 45 (`scripts/guardians/ember.py`), and the Red Shadow at the end of chapter 7, level 43 (`scripts/guardians/shadow.py`). A trained net picks the next attack of all but the first (`docs/experiments/rl-boss.md`). The finales of chapters 4-6 are still long levels without a boss.
+- Let testers play them: how many tries, what kills them (`boss`, `shockwave`, `deep_warden`, `rock_warden`, `crystal`, `fire_warden`, `hammer` and `flame` in the death log), whether the hints are enough. Tune their `PHASES`
+- Then one per chapter for chapters 4-6; who guards which gate is in `docs/story.md`
 - No boss ends the story: the road stays open after the last world (`docs/story.md`)
 - Online they are left out (`list_online_levels`); the server would have to run them
 - Done when the bosses are beaten by testers and asked for again

@@ -43,6 +43,8 @@ META_FIELDS = ("background", "clouds", "music")
 # What belongs to the level but is kept in another file: its entry in data/levels.json, the
 # words of its hints in data/strings.json. The editor fills them in and writes them back.
 SIDE_FIELDS = ("entry", "words")
+# What the picture of the level depends on besides its tiles and water
+SEEN_FIELDS = ("offgrid", "background", "clouds", "scenery", "boss")
 KEPT_SIDE = "beside"  # where a copy of unsaved work holds them
 CARD_LINE = "story.card"  # in "words": the line on the level's own card, whatever place it has
 # What a new level under a sky stands on; everywhere else it is grass
@@ -69,6 +71,15 @@ def cell_of(key: str) -> Cell:
 
 def copy_tile(tile: dict) -> dict:
     return {**tile, "pos": list(tile["pos"])}
+
+
+def cells_of_objects(before: list, after: list) -> set | None:
+    """The tiles under the objects between the tiles that are only in one of these lists; None if
+    the same ones are in both (in another order, so others are on top)."""
+    was, now = ({repr(sorted(t.items())): t for t in rows} for rows in (before, after))
+    changed = [was[k] for k in was.keys() - now.keys()] + [now[k] for k in now.keys() - was.keys()]
+    corners = [[v // TS for v in tile["pos"]] for tile in changed]
+    return {(int(x) + dx, int(y) + dy) for x, y in corners for dx in (0, 1) for dy in (0, 1, 2)} or None
 
 
 class _NoGame:
@@ -115,17 +126,21 @@ class Document:
         self._recovered = 0.0  # when unsaved work was kept aside last
         self._changed_at = 0.0
         self._kept = -1  # and the version it was
-        self.listeners: list[Callable[[set | None], None]] = []  # told the cells that changed (None: everything)
+        # Told the cells where the picture changes (None: everywhere), and if that is their tiles or
+        # water (else only objects between the tiles)
+        self.listeners: list[Callable[[set | None, bool], None]] = []
         self.disk: tuple | None = None
         fresh = data is None and os.path.exists(self.path)
         self._read(map_format.load(self.path) if fresh else data or map_format.empty_map(self.map_id))
-        self._new = not fresh and data is not None  # content that is in no file yet
+        self._new = not fresh and data is not None  # content that is not in its file as it is
         self.disk = self._disk_state()
 
     def _read(self, data: dict) -> None:
         self.map.source = lambda: data
         self.map.load(self.path, load_entities=False)
         self.map.source = None
+        if self.map.loaded_path != self.path:  # (the game goes on without it: a save would empty the file)
+            raise map_format.MapError(f"{self.path}: this is no map, or something in it is missing")
 
     # --- reading -----------------------------------------------------------------
     @property
@@ -205,9 +220,12 @@ class Document:
         self._depth += 1
 
     def commit(self) -> bool:
-        """Close the step; True if it changed something."""
+        """Close the step; True if it changed something. Nothing happens if it was given up
+        (`cancel`) in the meantime."""
+        if self._open is None:
+            return False
         self._depth -= 1
-        if self._depth or self._open is None:
+        if self._depth:
             return False
         self._fit_edges(self._open)
         step, self._open = self._open, None
@@ -222,7 +240,9 @@ class Document:
         if not self._merged(step):
             self.done.append(step)
             if len(self.done) > STEPS:
-                del self.done[0]
+                gone = self.done.pop(0)
+                if self._saved is None:  # undo does not get back to the file any more
+                    self._saved = gone
         self.changed()
         return True
 
@@ -291,7 +311,9 @@ class Document:
         step.fields[name] = (step.fields[name][0] if name in step.fields else copy.deepcopy(old), value)
         self._set_field(name, value)
         self.version += 1
-        if name in ("offgrid", "background", "scenery", "boss"):
+        if name == "offgrid":
+            self._tell(cells_of_objects(old or [], value or []), tiles=False)
+        elif name in SEEN_FIELDS:
             self._tell(None)
         return True
 
@@ -362,10 +384,15 @@ class Document:
         self.disk = self._disk_state()
         self.forget_recovery()
 
+    def not_saved(self) -> None:
+        """Something that belongs to the level did not get into its file: it is as if `save` had not been."""
+        self._new = True
+
     def reload(self, label: str = "Load the changed file") -> bool:
         """Take over the map file (someone else changed it); it can be undone."""
         changed = self.replace(map_format.load(self.path), label)
         self._saved = self.done[-1] if self.done else None
+        self._new = False
         self.disk = self._disk_state()
         return changed
 
@@ -438,9 +465,9 @@ class Document:
         self.version += 1
         self._changed_at = time.monotonic()
 
-    def _tell(self, cells: set | None) -> None:
+    def _tell(self, cells: set | None, tiles: bool = True) -> None:
         for listener in self.listeners:
-            listener(cells)
+            listener(cells, tiles)
 
     def _step(self) -> Step:
         if self._open is None:
@@ -481,7 +508,13 @@ class Document:
             self._set_field(name, copy.deepcopy(change[side]))
         if step.order is not None:
             self._sort_objects(step.order[side])
-        self._tell(None if step.fields else step.cells())
+        if any(name in SEEN_FIELDS and name != "offgrid" for name in step.fields):
+            self._tell(None)
+        else:
+            if cells := step.cells():
+                self._tell(cells)
+            if "offgrid" in step.fields:
+                self._tell(cells_of_objects(*(rows or [] for rows in step.fields["offgrid"])), tiles=False)
         self.changed()
 
     def _set_water(self, cell: Cell, flow: int | None) -> None:

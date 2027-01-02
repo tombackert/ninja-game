@@ -641,13 +641,7 @@ class HazardSystem:
                         self._spring_near.add((ix + dx, iy + dy))
 
         # Precompute aggregate sweep bounding boxes for O(1) hot-path culling
-        if self.platforms:
-            self._p_min_x = min(p.min_x for p in self.platforms)
-            self._p_max_x = max(p.max_x for p in self.platforms)
-            self._p_min_y = min(p.min_y for p in self.platforms)
-            self._p_max_y = max(p.max_y for p in self.platforms)
-        else:
-            self._p_min_x = self._p_max_x = self._p_min_y = self._p_max_y = 0
+        self._bound_platforms()
 
         if self.saws:
             self._s_min_x = min(s.min_x for s in self.saws)
@@ -666,6 +660,22 @@ class HazardSystem:
 
         self.has_renderables: bool = bool(self.jets or self.platforms or self.saws or self.springs)
         self._has_update_work: bool = bool(self.platforms or self.crumble_count)
+
+    def _bound_platforms(self) -> None:
+        if self.platforms:
+            self._p_min_x = min(p.min_x for p in self.platforms)
+            self._p_max_x = max(p.max_x for p in self.platforms)
+            self._p_min_y = min(p.min_y for p in self.platforms)
+            self._p_max_y = max(p.max_y for p in self.platforms)
+        else:
+            self._p_min_x = self._p_max_x = self._p_min_y = self._p_max_y = 0
+
+    def hang(self, platforms: list[MovingPlatform]) -> None:
+        """Platforms that are no tiles of the map: a boss hangs them in his hall, and draws them himself
+        (scripts/guardians/ember.py). They take the place of those hung before."""
+        kind = {type(p) for p in platforms}
+        self.platforms = [p for p in self.platforms if type(p) not in kind] + platforms
+        self._bound_platforms()
 
     def _zone(self, cell, rect, cause, jet):
         self.zones.setdefault(cell, []).append((rect, cause, jet))

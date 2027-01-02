@@ -303,7 +303,7 @@ def cards(ed, name: str, rect: pygame.Rect, sections: list, empty: str = "") -> 
             cut = img.get_bounding_rect()
             k = min(box.w / max(1, cut.w), box.h / max(1, cut.h), 2)
             size = (max(1, round(cut.w * k)), max(1, round(cut.h * k)))
-            small = ed.pics.scaled(("card", id(img), size), 1, lambda: ui.scale_image(img.subsurface(cut), size))
+            small = ed.pics.scaled(("card", clip.serial, size), 1, lambda: ui.scale_image(img.subsurface(cut), size))
             u.surf.blit(small, small.get_rect(center=box.center))
             u.text(label, (r.centerx, r.bottom - 11), f.small, ui.TEXT, "center", r.w - 8)
             u.hit(r, action, text)
@@ -450,7 +450,7 @@ def right(ed, rect: pygame.Rect) -> None:
         cell = (w - 6) / len(tabs)
         pygame.draw.circle(u.surf, ui.ERR, (round(x + 3 + 3 * cell - 8), rect.y + 20), 4)
     area = pygame.Rect(rect.x + 1, rect.y + 54, rect.w - 1, rect.h - 54)
-    draw = {"properties": properties, "level": level_tab, "checks": checks_tab, "keys": keys_tab}[ed.panel_tab]
+    draw = TABS[ed.panel_tab]
     name = f"panel {ed.panel_tab}"
     at = ed.scroll_area(name, area, ed.heights.get(name, 0))
     y0 = area.y + 4 - at
@@ -497,7 +497,10 @@ def properties(ed, x: int, y: int, w: int) -> int:
 def object_fields(ed, x: int, y: int, w: int) -> int:
     """The settings the selected objects share."""
     u = ed.ui
-    found = [t for c in sorted(ed.sel.tiles) if (t := ed.doc.at(c)) is not None and catalog.props_of(t)]
+    found = ed.level.once(
+        "objects",
+        lambda: [t for c in sorted(ed.sel.tiles) if (t := ed.doc.at(c)) is not None and catalog.props_of(t)],
+    )
     kinds = {t["type"] for t in found}
     if len(kinds) != 1:
         if len(kinds) > 1:
@@ -533,15 +536,15 @@ def object_fields(ed, x: int, y: int, w: int) -> int:
 
 def enemy_facts(ed, tile: dict, x: int, y: int, w: int) -> int:
     u, doc = ed.ui, ed.doc
-    kind = BY_VARIANT[tile.get("variant", 1)]
+    kind = BY_VARIANT.get(tile.get("variant", 1))
+    if kind is None:
+        return u.paragraph("An enemy this version of the game does not know.", x, y, w) + 4
     y = u.paragraph(catalog.ENEMY_TIPS.get(kind.name, "").capitalize() + ".", x, y, w) + 4
     cell = (tile["pos"][0], tile["pos"][1])
     left, right_ = overlays.walk(doc, cell, kind.pace)
     y = u.paragraph(f"Room to walk: {right_ - left + 1} tiles.", x, y, w) + 4
     if isinstance(doc.map_id, int):
-        ml = doc.level()
-        water = ml.water
-        fit = roster.cast(doc.map_id, ml.is_solid, *cell, in_water=lambda a, b: (a, b) in water)
+        fit = ed.level.once(("suits", cell), lambda: kind_for(doc, cell))
         if fit != kind.name:
             variant = next(v for v, k in BY_VARIANT.items() if k.name == fit)
             r = pygame.Rect(x, y + 2, w, 30)
@@ -549,6 +552,13 @@ def enemy_facts(ed, tile: dict, x: int, y: int, w: int) -> int:
             u.button(r, f"Suits this place: {fit}", lambda: ed.set_prop(catalog.KIND, variant), tip=text)
             y += 38
     return y
+
+
+def kind_for(doc, cell: tuple) -> str:
+    """The enemy that a place asks for."""
+    ml = doc.level()
+    water = ml.water
+    return roster.cast(doc.map_id, ml.is_solid, *cell, in_water=lambda a, b: (a, b) in water)
 
 
 def element_numbers(ed, x: int, y: int, w: int) -> int:
@@ -899,6 +909,10 @@ def keys_tab(ed, x: int, y: int, w: int) -> int:
     return rows("Over a platform or saw", [*commands.MOVER, *extra], y)
 
 
+# The tabs of the panel on the right
+TABS = {"properties": properties, "level": level_tab, "checks": checks_tab, "keys": keys_tab}
+
+
 # --- the status line ----------------------------------------------------------------------------
 
 
@@ -981,4 +995,4 @@ def minimap(doc) -> tuple | None:
     return ui.scale_image(img, (max(1, round(w * k)), max(1, round(h * k)))), b
 
 
-__all__ = ["banner", "left", "minimap", "play_bar", "right", "status", "top"]
+__all__ = ["TABS", "banner", "left", "minimap", "play_bar", "right", "status", "top"]
