@@ -4,7 +4,7 @@ The planks you walk on are tiles. Behind them stand these pictures
 (map_data["scenery"], scripts/background_arch.py): the far side of the hull
 with its ribs, the bow's guns, the stern windows, the lanterns, the masts' ropes
 and what is left of the sails, and the inside of the dragon's head. Only what makes
-the ship a ship is painted: her rooms are filled by what grows there (shrine.OVERGROWN).
+the ship a ship is painted: her rooms are filled by what grows there (shrine.STANDING).
 
     bow     the front half of the hull, open at the break, and the foremast's rigging
     stern   the back half with the gun deck, the hold and both cabins
