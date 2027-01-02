@@ -723,6 +723,21 @@ def lamp_warden_face(cv: Canvas, calm: bool = False) -> None:
     paste(cv, part, -(CX + pose["head"][0] - 15) * FACE / side, -(GROUND + pose["head"][1] - 15) * FACE / side)
 
 
+def serpent_warden_face(cv: Canvas, calm: bool = False) -> None:
+    from tools.gen_serpent_art import HEAD_H, HEAD_W, head
+
+    cv.put(cv.y >= 0, rgb("1c4c44", "4c9c7c", "d8f4bc"), 0.9 - cv.y / FACE)
+    side = 62  # px of her picture that fill the frame
+    part = Canvas(HEAD_W, HEAD_H, cv.scale * FACE / side)
+    head(
+        part,
+        "serpent_warden_free" if calm else "serpent_warden",
+        jaw=-7 if calm else 12,
+        eye="shut" if calm else "open",
+    )
+    paste(cv, part, -21 * FACE / side, -5 * FACE / side)
+
+
 SCENES = {
     "opening": (
         (shrine_night, shrine_front),
@@ -775,6 +790,8 @@ def main() -> None:
     save("story/face/king_warden_free.png", FACE, FACE, lambda cv: king_warden_face(cv, calm=True))
     save("story/face/lamp_warden.png", FACE, FACE, lamp_warden_face)
     save("story/face/lamp_warden_free.png", FACE, FACE, lambda cv: lamp_warden_face(cv, calm=True))
+    save("story/face/serpent_warden.png", FACE, FACE, serpent_warden_face)
+    save("story/face/serpent_warden_free.png", FACE, FACE, lambda cv: serpent_warden_face(cv, calm=True))
 
 
 if __name__ == "__main__":

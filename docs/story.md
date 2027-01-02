@@ -63,7 +63,7 @@ Built, but without a place on the road yet, so no level of the campaign plays th
 
 | World | What it means on the road | Who joins here | Its guardian |
 | --- | --- | --- | --- |
-| The Jungle | The road is overgrown. Somebody carved faces into every wall here, and by now they all look out of the leaves | Open | *Idea:* the serpent that lives in the temple's walls. Its back is a bridge, and the seal sits on its brow |
+| The Jungle | The road is overgrown. Somebody carved faces into every wall here, and by now they all look out of the leaves | Open | **The Temple Serpent**, who lives in the temple's walls. Her back carried many over the venom; the seal on her brow tells her to bite (built, in the draft `serpent`) |
 
 The ideas are suggestions. A guardian's name, shape and moves are free, only the role is fixed.
 

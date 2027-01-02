@@ -99,7 +99,7 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 
 ![Training Grounds: the moves below, helpers, hazards and a dive in the middle, every enemy above](media/level-design/training-grounds.jpg)
 
-## Three Examples
+## Four Examples
 
 They are drafts and not part of the packed game. Open them with `ninja-editor <name>`.
 
@@ -108,3 +108,4 @@ They are drafts and not part of the packed game. Open them with `ninja-editor <n
 | ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. The way goes over a hand that rises from the water, up to the ear, past an eye that follows you, through a crack in the forehead, over a horn into a long fall, and back through the other eye and the nose. |
 | ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
 | ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
+| ![A temple with faces in every wall, and a serpent in it](media/level-design/serpent.jpg) | **`serpent`**, the jungle. A causeway of old steps leads to a temple with faces in every wall. The gate falls shut, and the temple serpent looks out of a stone mouth: a whole fight, ready for the end of a chapter in the jungle (`scripts/guardians/serpent.py`). |
