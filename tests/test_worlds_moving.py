@@ -109,6 +109,32 @@ def test_a_route_waits_for_the_platform_and_rides_it(tmp_path):
     assert solids.moves and res.end[ph.CLOCK] == len(res.frames)
 
 
+def test_a_stop_on_a_platforms_track_is_one_to_stand_in():
+    """From platform to platform, each only now and then in reach of the next: who just jumps through the
+    stops has nothing under the feet to wait on and never gets to the last one."""
+    lv = Level(0, "stone")
+    lv.rect(0, 33, 6, 35)
+    lv.rect(15, 18, 18, 18)
+    lv.moving_platform(8, 31, dx=0, dy=-4, width=3)
+    lv.moving_platform(13, 23, dx=0, dy=4, width=3)
+    lv.moving_platform(8, 23, dx=0, dy=-5, width=3)
+    solids = lv.solids()
+    boxes = ((8, 26, 10, 28), (13, 25, 15, 27), (13, 21, 15, 23), (8, 17, 10, 19))
+    stops = [*(Waypoint(*box) for box in boxes), Waypoint(15, 15, 18, 17, ground=True)]
+    assert [w.on_platform(solids.things.decks) for w in stops] == [True] * 4 + [False]
+    assert plan_route(solids, (32, 512), stops, 10**6, verbose=False).ok
+
+
+def test_a_stop_on_a_platforms_track_can_be_passed_where_nobody_gets_onto_it():
+    lv = Level(0, "stone")
+    lv.rect(0, 20, 20, 22)
+    lv.moving_platform(8, 8, dx=4, width=3)  # far too high
+    stops = [Waypoint(8, 6, 14, 18), Waypoint(18, 19, 19, 19, ground=True)]
+    solids = lv.solids()
+    assert stops[0].on_platform(solids.things.decks)
+    assert plan_route(solids, (32, 304), stops, 10**6, verbose=False).ok
+
+
 def test_a_saw_kills_in_the_search_so_a_route_goes_when_it_is_away():
     lv = Level(0, "stone")
     lv.rect(0, 20, 30, 22)

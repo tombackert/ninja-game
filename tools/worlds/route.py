@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from tools.worlds import physics as ph
@@ -119,12 +119,20 @@ ARRIVALS = 4  # distinct arrivals per waypoint the next segment may start from (
 
 
 class _Segment:
-    """The searches of one segment, kept so a later arrival can be asked for."""
+    """The searches of one segment, kept so a later arrival can be asked for.
+
+    A stop on the track of a moving platform is one to stand in, whether the route says so or
+    not: who only jumps through it can neither wait nor ride, and the next stops are out of
+    reach. Only where nobody gets to stand there is passing through enough."""
 
     def __init__(self, start: tuple, wp: Waypoint, solids, kill_y: float, tries=TRIES):
         self.start, self.wp, self.solids, self.kill_y = start, wp, solids, kill_y
-        self.tries = list(tries)
-        self.k = 0  # current try
+        self.tries = tries
+        things = getattr(solids, "things", None)
+        aboard = things is not None and not wp.ground and wp.on_platform(things.decks)
+        goals = (replace(wp, ground=True), wp) if aboard else (wp,)
+        self.todo = [(goal, name, kw) for goal in goals for name, kw in tries]
+        self.k = 0  # current one of them
         self.search: SegmentSearch | None = None
         self.log: list = []  # (name, nodes, found)
         self.arrivals = 0
@@ -135,8 +143,8 @@ class _Segment:
         """The next distinct arrival (a SegmentResult), or None."""
         t0 = time.time()
         try:
-            while self.k < len(self.tries):
-                name, kw = self.tries[self.k]
+            while self.k < len(self.todo):
+                goal, name, kw = self.todo[self.k]
                 idle = kw.get("idle", 0)
                 if self.search is None:
                     start = self._rested(idle)
@@ -144,7 +152,7 @@ class _Segment:
                         self.k += 1
                         continue
                     how = {k: v for k, v in kw.items() if k != "idle"}
-                    self.search = SegmentSearch(start, self.wp, self.solids, kill_y=self.kill_y, **how)
+                    self.search = SegmentSearch(start, goal, self.solids, kill_y=self.kill_y, **how)
                     self.log.append([name, 0, False])
                 res = self.search.next_arrival()
                 self.log[-1][1] = self.search.expanded
