@@ -118,3 +118,14 @@ Two levels of the campaign are built the same way, and they show how far picture
 ![A stone bridge over the clouds, broken in the middle](media/level-design/bridge.jpg)
 
 **Broken Bridge** (`ninja-editor 2`), the Sky Islands. You start under the break. The way leads beneath the arches to the left, over the road to the right, and back to the middle over what is left of the gallery.
+
+### What May Stand Behind the Tiles
+
+A weak picture behind a strong level makes the whole level look weak. So paint little, and only what passes all three:
+
+1. **It is the place.** A hull, a sail, an arch, a railing: without it the silhouette is not what the name says. No furniture, cargo or windows to fill a wall.
+2. **The game does not have it yet.** Pillars, gates, walls, banners, lanterns, trees, kelp and coral stand and grow by themselves, in the style of every other level. An empty wall wants more of those, not a picture.
+3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
+
+Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.
+

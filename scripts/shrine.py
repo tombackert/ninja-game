@@ -12,6 +12,7 @@ import pygame
 
 from scripts import hd
 
+OVERGROWN = ("galleon/",)  # walls behind a level's own tiles: plants grow there as anywhere
 SHAFT_SPARE = 16  # px of the shaft's strip a pillar of full height leaves over
 
 

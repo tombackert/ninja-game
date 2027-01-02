@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -12,6 +13,7 @@ import pytest
 
 from scripts import shrine
 from scripts.background_arch import CHUNK_TILES, BackgroundArchSystem
+from scripts.decor import plan_for
 from tools.worlds import mapfile
 
 LEVEL = 23
@@ -68,6 +70,28 @@ def test_trapped_air_is_never_far():
         under = under + 1 if (int(x + 4) // 16, int(y + 2) // 16) in level.water else 0
         longest = max(longest, under)
     assert 60 < longest < 7 * 60
+
+
+def test_the_sea_grows_in_the_ship(tilemap):
+    """The hull's far side is a picture, and no reason for the kelp to keep away."""
+    plan = plan_for(tilemap, "lagoon")
+    plants = [i for cx in range(4) for cy in range(3) for i in plan.foliage(cx, cy) if i.underwater or i.hang]
+    assert len([i for i in plants if 8 <= i.ty <= 46]) >= 120
+
+
+def test_who_falls_off_the_last_yard_gets_up_again(tilemap):
+    """A hoist from the poop to the topsail yard, and planks from the sea to the stern gallery."""
+    jump = 3  # tiles a ninja jumps up
+    with open(f"data/maps/{LEVEL}.json", encoding="utf-8") as f:
+        objects = json.load(f)["objects"]
+    (hoist,) = [o for o in objects if o["type"] == "moving_platform"]
+    (x, foot), top = hoist["pos"], hoist["pos"][1] + hoist["dy"]
+    assert tilemap.solid_type(x + hoist["width"], foot) is not None, "it starts level with the poop, right beside it"
+    yard = -26
+    assert tilemap.solid_type(70, yard) is not None and top - yard <= jump
+    steps = [(117, -2), (115, -5), (113, -8)]
+    assert all(tilemap.solid_type(*s) is not None for s in steps)
+    assert all(a[1] - b[1] <= jump for a, b in zip([(0, 0), *steps], steps))
 
 
 def teardown_module():
