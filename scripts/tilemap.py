@@ -329,9 +329,10 @@ class Tilemap:
             for dx, dy in NEIGHBOR_OFFSET:
                 self._rects_around_cache.pop((x - dx, y - dy), None)
 
-    def is_bare(self, x: int, y: int) -> bool:
-        """Tile (x, y) is set by hand and stays free of the decor that grows by
-        itself: a boss's hall (scripts/shrine_hall.py), the scenery's places."""
+    def is_bare(self, x: int, y: int, plants: bool = False) -> bool:
+        """Tile (x, y) is set by hand and stays free of the decor that stands there by
+        itself: a boss's hall (scripts/shrine_hall.py), the scenery's places. `plants`:
+        asked for what grows, and that grows over a ruin too (shrine.OVERGROWN)."""
         if self.boss:
             x0, y0, x1, y1 = self.boss["arena"]
             side = 6 if y < y0 else 3  # the roof reaches out over the walls
@@ -342,6 +343,8 @@ class Tilemap:
         from scripts import shrine
 
         for sprite, sx, sy in self.scenery:
+            if plants and sprite.startswith(shrine.OVERGROWN):
+                continue
             w, h = shrine.size(sprite)
             if abs(x - sx) <= max(2, w // 32) and sy - max(5, h // 16) <= y <= sy:
                 return True
