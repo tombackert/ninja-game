@@ -6,6 +6,7 @@ its rows (scripts/plants.py, scripts/living_decor.py), so nothing is drawn while
     plants/tree-<world>.png              the trees of scripts/living_decor.py
     plants/<kind>-<world>.png            grass, stone, sand, mars, seagrass, kelp, vine, ivy, bush, sea
     plants/{tree,bush,liana,ivy}-jungle.png, sprig, lily, wings.png     the jungle's own (tools/art_jungle.py)
+    plants/fish.png                      the shoals' fish (tools/art_sea.py)
     plants/crystal-<rock>-<kind>.png     crystal groups, resting and flashing
     plants/lantern-<world>.png           stone and paper lanterns, by flicker and flare
 
@@ -25,6 +26,7 @@ import random
 from typing import Callable
 
 import art_jungle
+import art_sea
 from art_plants import Point, Pot, Ramp, curve
 from gen_figures import BONE, GOLD, HIGH, LOW, rgb, sheet, write
 import numpy as np
@@ -637,6 +639,7 @@ def sheets() -> dict[str, tuple[str, list[Callable[[float], Image.Image]]]]:
     out["lily"] = ("lily", [art_jungle.lily(v) for v in range(plants.LILIES)])
     out["wings"] = ("wings", [art_jungle.butterfly(k, p) for k in range(3) for p in range(4)]
                     + [art_jungle.parrot(k, p) for k in range(2) for p in range(4)])  # fmt: skip
+    out["fish"] = ("fish", [art_sea.fish(k, p) for k in range(3) for p in range(3)])
     kinds = plants.BUSHES["jungle"]
     out["bush-jungle"] = (
         "frond",
