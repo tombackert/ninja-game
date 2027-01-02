@@ -1,11 +1,12 @@
-"""The skies of the first chapter: a clear day over the Sky Islands, and the
-dusk in which the Gatekeeper waits.
+"""The skies over the clouds: a clear day over the Sky Islands, the dusk in which
+the Gatekeeper waits, and the evening over the Fire Mountain.
 
 Each is a background (640x480, the renderer shows its top 640x360) and four
 strips that scroll behind the level at a fraction of the camera's speed
 (scripts/atmosphere.py), 640 px wide and tileable:
 
-    0  a great mountain among lower ones and small islands, pale from the haze
+    0  a great mountain among lower ones and small islands, pale from the haze;
+       over the Fire Mountain it burns
     1  a sea of clouds, its towers far off and the banks before them
     2  nearer islands with a pagoda, a shrine gate, pines and cherry trees
     3  the nearest clouds of the sea
@@ -22,7 +23,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
@@ -98,6 +99,24 @@ DUSK = Sky(
     ((158, 58, 94), (186, 74, 96), (255, 170, 118), (88, 36, 84), (122, 48, 90), (236, 120, 104)),
     ((226, 108, 94), (120, 46, 88)),
 )
+# The same evening, an hour later: the sun lies deeper and redder behind the burning mountain
+FIRE = replace(
+    DUSK,
+    name="fire",
+    background="background-fire.png",
+    stops=(
+        (0, (40, 18, 54)),
+        (80, (84, 28, 70)),
+        (160, (164, 44, 66)),
+        (225, (230, 82, 58)),
+        (295, (252, 142, 66)),
+        (360, (255, 192, 98)),
+    ),
+    sun=(214, 176, 60, (255, 84, 56), (255, 132, 70)),
+    mountain=((48, 18, 52), (64, 24, 58), (88, 32, 62), (124, 44, 64)),
+    haze=((232, 104, 76), (124, 42, 70)),
+)
+LAVA = ((196, 40, 34), (244, 92, 36), (255, 168, 62), (255, 236, 156))  # cool to hot
 
 
 def wrap(cv: Canvas, cx: float) -> np.ndarray:
@@ -130,6 +149,67 @@ def mountain(cv: Canvas, sky: Sky, cx: float, peak: float, base: float, half: fl
     tongues = m & (cv.y >= reach) & (cv.y < reach + (base - peak) * 0.08) & (fold > 0.55)
     cv.put(tongues, sky.snow, np.where(toward, 0.5, 0.1))
     air.haze(cv, base - (base - peak) * 0.62, base, sky.haze[0], 0.86, m)
+
+
+def volcano(cv: Canvas, sky: Sky, cx: float, peak: float, base: float, half: float) -> None:
+    """The Fire Mountain: a broken crater full of light, and its fire running down the slopes."""
+    x = wrap(cv, cx)
+    d = np.abs(x) / half
+    flat = 0.13  # the crater
+    lip = 9 * np.clip(1 - np.abs(x + 4) / (half * flat), 0, 1) ** 0.6 + 4 * (x > 6) * (d < flat)
+    line = peak + (base - peak) * np.clip((d - flat) / (1 - flat), 0, 1) ** 0.72
+    rough = 2.4 * (ridge(cv, 3, 6) - 0.5) + 4 * (ridge(cv, 4, 15) - 0.5) * np.clip(d * 3, 0, 1)
+    line = line + lip + rough
+    m = (cv.y >= line) & (cv.y < base) & (d < 1)
+    down = np.maximum(cv.y - peak, 0)
+    toward = x * sky.side > 4 * np.sin(down / 11)
+    fold = np.sin((x / (down + 16)) * 30 + ridge(cv, 9, 12) * 3)
+    cv.put(m, sky.mountain, np.where(toward, 0.66, 0.2) + 0.15 * fold)
+    # The light of the crater on the rock around it, then the streams: from the rim they
+    # find their way down the folds, wide at the top, and cool as they go
+    near = np.hypot(x / 1.5, cv.y - peak - 6)
+    air.blend(cv, m & (near < 44), LAVA[1], 0.55 * np.clip(1 - near / 44, 0, 1) ** 1.4)
+    for start, lean, long, wide, seed in (
+        (-13, -0.62, 132, 3.4, 1),
+        (4, 0.1, 156, 4.2, 2),
+        (16, 0.74, 104, 3.0, 3),
+        (-5, -0.24, 84, 2.4, 4),
+    ):
+        k = down / long
+        path = start + lean * down + 7 * (air.wander(cv.y * 2, 26, 70 + seed) - 0.5) * np.clip(k * 4, 0, 1)
+        off = np.abs(x - path)
+        body = wide * (1.15 - 0.8 * np.clip(k, 0, 1)) * (0.75 + 0.5 * air.wander(cv.y * 2, 9, 80 + seed))
+        on = m & (k < 1)
+        air.blend(cv, on & (off < body * 3.2), LAVA[0], 0.5 * (1 - np.clip(k, 0, 1)))
+        cv.put(on & (off < body), LAVA, 0.95 - 0.85 * np.clip(k, 0, 1) - 0.35 * off / body)
+    rim = m & (cv.y < line + 2.2) & (d < flat * 1.15)
+    cv.put(rim, LAVA, 0.95)
+    air.haze(cv, base - (base - peak) * 0.6, base, sky.haze[0], 0.86, m)
+
+
+def smoke(cv: Canvas, cx: float, peak: float) -> None:
+    """What rises from the crater: lit from below, and torn off to one side by the wind."""
+    lit = ((132, 40, 62), (186, 60, 62), (238, 108, 64), (255, 176, 96))
+    dull = ((66, 24, 60), (78, 28, 62), (98, 34, 64), (130, 46, 66))
+    rng = np.random.default_rng(8)
+    puffs = []
+    for i in range(27):
+        k = i / 26
+        x, y, r = cx - 1 - 150 * k**1.35, peak + 5 - 56 * k**0.6, 5 + 15 * k**0.8
+        for _ in range(3):
+            a, out = rng.uniform(0, 2 * np.pi), r * rng.uniform(0.2, 0.62)
+            puffs.append((x + out * np.cos(a), y + out * 0.72 * np.sin(a), r * rng.uniform(0.5, 0.78)))
+    along = np.clip(-wrap(cv, cx) / 150, 0, 1)
+    tones = [between(lit, dull, k) for k in (0.0, 0.3, 0.6, 0.85, 1.0)]
+    for n in range(4):  # the dark body first, then each lighter tone a little nearer to the fire
+        on = np.zeros(cv.x.shape, bool)
+        for x, y, r in puffs:
+            on |= np.hypot(wrap(cv, x), cv.y - y) < r
+        for x, y, r in puffs if n else ():
+            on &= ~((np.hypot(wrap(cv, x + r * 0.1 * n), cv.y - y + r * (0.62 - 0.13 * n)) < r * (1.1 - 0.02 * n)))
+        for part, ramp4 in enumerate(tones):
+            edge = along * 5 + 0.5 * (air.wander(cv.y * 3, 12, 91) - 0.5)
+            cv.put(on & (np.clip(np.floor(edge), 0, 4) == part), (ramp4[n],))
 
 
 def range_of(cv: Canvas, sky: Sky, seed: int, top: float, base: float, share: float) -> None:
@@ -243,7 +323,11 @@ def tree(cv: Canvas, colors, cx: float, ground: float, s: float, kind: str, bloo
 
 def strip_far(cv: Canvas, sky: Sky) -> None:
     range_of(cv, sky, 41, 206, 300, 0.42)
-    mountain(cv, sky, 400, 112, 300, 236)
+    if sky is FIRE:
+        smoke(cv, 400, 86)
+        volcano(cv, sky, 400, 86, 300, 262)
+    else:
+        mountain(cv, sky, 400, 112, 300, 236)
     range_of(cv, sky, 51, 238, 300, 0.2)
     for cx, y, length, thick in ((300, 222, 170, 10), (486, 206, 130, 9), (404, 246, 230, 12), (90, 240, 190, 10)):
         mist(cv, sky, cx, y, length, thick)
@@ -312,7 +396,7 @@ def background(cv: Canvas, sky: Sky) -> None:
         air.glow(cv, sx, sy, r * 1.7, halo, 0.5, 1.0, 5)
     disc = np.hypot(cv.x - sx, cv.y - sy) <= r
     cv.put(disc, (color,))
-    if sky is DUSK:  # lighter toward its foot, with bars of cloud across it
+    if sky is not DAY:  # lighter toward its foot, with bars of cloud across it
         down = np.floor((cv.y - sy + r) / 4) * 4 / (2 * r)
         air.blend(cv, disc, (255, 206, 124), np.clip(down, 0, 1) * 0.92)
         dark = (112, 40, 88)
@@ -331,9 +415,9 @@ STRIPS = ((300, strip_far), (220, strip_sea), (240, strip_near), (120, strip_fro
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--preview", help="write both skies as they stand behind a level")
+    ap.add_argument("--preview", help="write the skies as they stand behind a level")
     args = ap.parse_args()
-    for sky in (DAY, DUSK):
+    for sky in (DAY, DUSK, FIRE):
         for root, scale in ((LOW, 1), (HIGH, 2)):
             cv = Canvas(W, 480, scale)
             background(cv, sky)
@@ -348,8 +432,8 @@ def main() -> None:
     if args.preview:
         from scripts.atmosphere import WORLDS
 
-        sheet = Image.new("RGB", (1280, 1440))
-        for n, sky in enumerate((DAY, DUSK)):
+        sheet = Image.new("RGB", (1280, 2160))
+        for n, sky in enumerate((DAY, DUSK, FIRE)):
             bg = Image.open(os.path.join(HIGH, sky.background)).crop((0, 0, 1280, 720))
             for i, layer in enumerate(WORLDS[sky.name]["layers"]):
                 strip = Image.open(os.path.join(HIGH, f"parallax/{sky.name}/{i}.png"))

@@ -341,7 +341,7 @@ def test_campaign_levels_get_living_decor():
     from game import Game
 
     seen = {}
-    for level in (0, 10, 15):
+    for level in (0, 10, 18):
         g = Game(fullscreen=False, level=level)
         world = decor.world_of(g.tilemap)
         plan = decor.plan_for(g.tilemap, world)

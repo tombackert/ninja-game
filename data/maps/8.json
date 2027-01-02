@@ -1,5 +1,6 @@
 {
  "format": 3,
+ "meta": {"background": "background-fire.png", "clouds": false},
  "ground": {
   "at": [-64, -81],
   "key": {"g": "grass", "s": "stone"},

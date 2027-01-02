@@ -166,7 +166,7 @@ def test_probe_ignores_demo_game_loads_and_strips_scaled(monkeypatch):
             pass
 
         demo_tm = SimpleNamespace(game=DemoGame())
-        Tilemap.load(demo_tm, "data/maps/36.json")
+        Tilemap.load(demo_tm, "data/maps/37.json")
         assert probe.play_from is None and probe.loads == []
 
         # A real Game load starts gameplay timing

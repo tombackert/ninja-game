@@ -131,7 +131,7 @@ Synthesized by `tools/gen_audio.py`. Worlds with water also have a muffled versi
 | `music_sea` | Lagoon | Goes along with diving and coming up | Synthesized |
 | `music_deep` | Deep sea | Sets the dark depth apart from the sunny lagoon | Synthesized |
 | `music_jungle` | Jungle | Two marimbas that fill each other's gaps sound like a wood where everything grows into everything, and the flute above them climbs like the ninja | Synthesized |
-| `music_finale` | The last level of a chapter, from Olympus Mons on | Says that everything is at stake now | Synthesized |
+| `music_finale` | The last level of a chapter, from chapter 2 on | Says that everything is at stake now | Synthesized |
 | `music_boss` | The fight against the Gatekeeper | Gives the fight its pace and lifts it out of the normal level | Synthesized |
 
 ## Decisions

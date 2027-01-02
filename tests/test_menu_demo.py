@@ -51,17 +51,17 @@ def test_a_levels_world_comes_from_its_sky():
     assert menu_demo.world_of(0) == "sky"
     assert menu_demo.world_of(9) == "cave"
     assert menu_demo.world_of(14) == "desert"
-    assert menu_demo.world_of(15) == "mars"
+    assert menu_demo.world_of(18) == "mars"
     assert menu_demo.world_of(21) == "sea"
     assert menu_demo.world_of("no such map") == "sky"
 
 
 def test_the_menu_shows_every_world_as_often_as_the_next():
-    clips = [_clip(3, score=1), _clip(7, score=5), _clip(8, score=3), _clip(9), _clip(24)]
+    clips = [_clip(3, score=1), _clip(7, score=5), _clip(6, score=3), _clip(9), _clip(24)]
     pool = menu_demo.clip_pool(clips=clips)
     # One world after the other, each world's best clip first; the caves and
     # the sea play their one clip again while the islands show their next
-    assert [c["level"] for c in pool] == [7, 9, 24, 8, 9, 24, 3, 9, 24]
+    assert [c["level"] for c in pool] == [7, 9, 24, 6, 9, 24, 3, 9, 24]
     assert [c["level"] for c in menu_demo.clip_pool(clips=clips, first=1)][:3] == [9, 24, 7]
     assert menu_demo.clip_pool(clips=[]) == []
 
