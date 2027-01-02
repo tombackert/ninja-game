@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,7 @@ from tools import campaign  # noqa: E402
 
 PLAY_DIR = ROOT / "out" / "play"
 DRAFT_IDS = range(1000, 1_000_000)  # drafts have names, and the game knows its levels by number
-KEYS_LINE = "N: the next level   V: the level before   R: start over"
+KEYS_LINE = "N: the next level   V: the level before   R: start over   T: how high a wall carries"
 OWN = ("levels.json", "strings.json", "maps")  # written for the levels played; the rest of data/ is linked
 COPIED = ("settings.json", "collectables.json")
 
@@ -144,12 +145,48 @@ class Jumps:
         return sum(self.steps[key] for key in new)
 
 
-def run() -> None:
+class Climb:
+    """T: how many blocks above the first kick a wall still gives a full one (scripts/wall_kick.py)."""
+
+    NAMES = ("wie heute", "+1 Block", "+2 Blöcke", "+3 Blöcke")
+
+    def __init__(self, blocks: int) -> None:
+        from scripts import hints, wall_kick
+
+        self.held = False
+        self.until = 0
+        self.at = blocks
+        self.rule = wall_kick
+        self.rule.more = 16 * blocks
+        of_level = hints.active_hint
+
+        def shown(tilemap, player):
+            there = of_level(tilemap, player)
+            if there is None and time.monotonic() > self.until:
+                return None
+            return "\n".join(line for line in (there, f"Klettern: {self.NAMES[self.at]}   [T] wechselt") if line)
+
+        hints.active_hint = shown
+
+    def step(self) -> None:
+        import pygame
+
+        held = bool(pygame.key.get_pressed()[pygame.K_t])
+        if held and not self.held:
+            self.at = (self.at + 1) % len(self.NAMES)
+            self.rule.more = 16 * self.at
+            self.until = time.monotonic() + 3
+            print(f"Klettern: {self.NAMES[self.at]}")
+        self.held = held
+
+
+def run(climb: int = 0) -> None:
     """The game in the folder `prepare` made, from the selected level."""
     import app
     from scripts.states import story
     from scripts.states.game import fresh_game_state
 
+    climbs: List[Climb] = []
     jumps: List[Jumps] = []  # from the first frame on: pygame has to be up
     transitions = app._dispatch_state_transitions
 
@@ -159,7 +196,9 @@ def run() -> None:
 
         if not jumps:
             jumps.append(Jumps())
+            climbs.append(Climb(climb))
             sm.set(fresh_game_state(settings.selected_level))  # not the menu the game opens with
+        climbs[0].step()
         step = jumps[0].step()
         if step and getattr(sm.current, "name", "") in ("GameState", "LevelCompleteState", "GameOverState"):
             order = campaign_order()
@@ -177,6 +216,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("levels", nargs="+", help="ids, names of drafts or paths of maps, in the order to play")
     parser.add_argument("--from", dest="start", default=None, metavar="LEVEL", help="start with this one of them")
+    parser.add_argument("--climb", type=int, default=0, choices=range(4), help="blocks more to climb (T changes it)")
     args = parser.parse_args(argv)
     entries = [find(level) for level in args.levels]
     stems = [entry.path.stem for entry in entries]
@@ -188,7 +228,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"{n:3}  {entry.name}")
     print(KEYS_LINE)
     os.chdir(PLAY_DIR)
-    run()
+    run(args.climb)
     return 0
 
 

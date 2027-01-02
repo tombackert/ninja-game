@@ -23,12 +23,16 @@ import math
 from scripts.constants import GRAVITY_ACCEL, WALL_JUMP_VERTICAL_VEL
 
 
+more = 0  # the trial: px above the first kick that still have a full one (T in tools/play.py)
+
+
 def kick(y: float, vy: float, kick_side: int, kick_y: int) -> tuple[float, int]:
     """A wall jump at height `y` (px, down is positive) and vertical speed `vy`:
     the new vertical speed and the `kick_y` to remember."""
     if not kick_side:
         return WALL_JUMP_VERTICAL_VEL, math.floor(y)
-    if y >= kick_y:
+    top = kick_y - more
+    if y >= top:
         return WALL_JUMP_VERTICAL_VEL, kick_y
-    left = WALL_JUMP_VERTICAL_VEL**2 - 2 * GRAVITY_ACCEL * (kick_y - y)
+    left = WALL_JUMP_VERTICAL_VEL**2 - 2 * GRAVITY_ACCEL * (top - y)
     return min(vy, -math.sqrt(left) if left > 0 else 0.0), kick_y  # never slows a rise
