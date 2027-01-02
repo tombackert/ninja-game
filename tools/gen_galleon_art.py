@@ -2,8 +2,9 @@
 
 The planks you walk on are tiles. Behind them stand these pictures
 (map_data["scenery"], scripts/background_arch.py): the far side of the hull
-with its ribs and gun ports, the guns, the cargo, the two cabins, the masts'
-ropes and what is left of the sails, and the inside of the dragon's head.
+with its ribs, the bow's guns, the stern windows, the lanterns, the masts' ropes
+and what is left of the sails, and the inside of the dragon's head. Only what makes
+the ship a ship is painted: her rooms are filled by what grows there (shrine.OVERGROWN).
 
     bow     the front half of the hull, open at the break, and the foremast's rigging
     stern   the back half with the gun deck, the hold and both cabins
@@ -229,36 +230,6 @@ def great_lamp(c: Canvas) -> None:
     c.put(c.box(9, 41, 14, 3), BRASS, 0.6)
 
 
-def barrel(c: Canvas) -> None:
-    belly = 8 + 1.6 * np.sin(np.clip(c.y / 20, 0, 1) * math.pi)
-    u = (c.x - 10) / belly
-    on = (np.abs(u) <= 1) & (c.y >= 0) & (c.y < 20)
-    c.put(on, RIB, 0.78 - 0.42 * np.abs(u + 0.25) - 0.25 * (np.abs((u * 3.2) % 1 - 0.5) > 0.44))
-    for y in (3, 15):
-        c.put(on & c.box(0, y, 20, 2), IRON, 0.8 - 0.5 * np.abs(u))
-
-
-def crate(c: Canvas) -> None:
-    c.put(c.box(0, 0, 22, 18), RIB, 0.45 + 0.1 * (c.y % 6 < 4.6))
-    c.put(c.box(0, 0, 22, 18) & ~c.box(3, 3, 16, 12), RIB, 0.72)
-    c.put(c.box(3, 3, 16, 12) & (np.abs((c.x - 3) * 0.75 - (c.y - 3)) < 1.6), RIB, 0.7)
-
-
-def treasure(c: Canvas) -> None:
-    """A heap of gold with a chest on it, 96 x 40."""
-    hill = 40 - 21 * np.exp(-(((c.x - 52) / 27) ** 2)) - 6 * np.exp(-(((c.x - 20) / 10) ** 2))
-    gold = c.y > hill
-    c.put(gold, BRASS, 0.28 + 0.6 * noise(np.floor(c.x / 2), np.floor(c.y / 1.5), 4) - 0.012 * (c.y - hill))
-    c.put(c.box(36, 8, 30, 14), RIB, 0.75 - 0.03 * (c.y - 8), 0.5)
-    lid = c.poly([(34, 7), (38, -3), (66, -3), (68, 7)])
-    c.put(lid, RIB, 0.85 - 0.06 * np.abs(c.y - 1))
-    for x in (38, 50, 62):
-        c.put(c.box(x, -3, 2.4, 25), BRASS, 0.65)
-    c.put(c.box(38, 7, 26, 2.5), BRASS, 0.95)
-    for x, y, col in ((24, 32, (226, 70, 90)), (72, 30, (96, 220, 190)), (44, 27, (130, 170, 255))):
-        c.ball(x, y, 2.4, 2, [tuple(v // 2 for v in col), col, (255, 250, 240)], 0.4)
-
-
 def window(c: Canvas) -> None:
     """One of the great stern windows, 34 x 52, leaded, with an arch."""
     arch = (c.box(0, 17, 34, 35)) | c.disc(17, 17, 17, 17)
@@ -268,32 +239,6 @@ def window(c: Canvas) -> None:
     lead = ((c.x - 3) % 7 < 1) | ((c.y + 1) % 8 < 1)
     c.flat(glass & lead, IRON[1])
     c.flat(glass & (np.abs(c.x - 17) < 1.2), BRASS[1])
-
-
-def curtain(c: Canvas) -> None:
-    fall = 0.5 + 0.35 * np.sin(c.x * 1.1 + 0.03 * c.y * np.sin(c.x))
-    on = c.y < 62 - 5 * np.sin(c.x * 0.7) - 3 * np.sin(c.x * 1.9)
-    c.put(on & (c.x < 15 + 2 * np.sin(c.y / 9)), SILK, fall)
-    c.put(c.box(0, 0, 18, 3), BRASS, 0.7)
-
-
-def shelf(c: Canvas) -> None:
-    """Books and a globe, 46 x 40."""
-    c.put(c.box(0, 0, 46, 40), RIB, 0.3)
-    for y in (3, 21):
-        c.flat(c.box(2, y, 42, 15), NIGHT)
-        n = noise(np.floor(c.x / 3), np.floor(c.x * 0 + y), 8)
-        book = c.box(2, y, 42, 15) & (c.y > y + 2 + 5 * n) & (c.x % 3 < 2.6)
-        for k, col in enumerate(((120, 48, 50), (60, 84, 110), (132, 104, 62), (70, 96, 74))):
-            c.flat(book & (np.floor(n * 4) == k), col)
-        c.put(c.box(0, y + 15, 46, 3), RIB, 0.8)
-
-
-def chart(c: Canvas) -> None:
-    c.put(c.box(0, 0, 40, 24), CLOTH, 0.55 - 0.1 * noise(np.floor(c.x / 4), np.floor(c.y / 4), 2))
-    c.flat(c.box(4, 4, 32, 16) & (np.abs(c.y - 12 - 4 * np.sin(c.x / 5)) < 0.8), (110, 80, 70))
-    c.flat(c.disc(29, 8, 2.2) & ~c.disc(29, 8, 1.2), SILK[2])
-    c.blend(c.edge(c.alpha > 0, 0, 1) | c.edge(c.alpha > 0, 1, 0), ROPE[0], 0.6)
 
 
 # --- the pieces -------------------------------------------------------------------------
@@ -324,10 +269,6 @@ def bow(c: Ship) -> None:
         c.stamp(x + 0.3, 25.7, 44, 22, gun)
     for x, y in ((21.5, 23), (28.6, 23), (11.6, 14), (28.6, 32)):
         c.stamp(x, y, 14, 30, lamp)
-    for x, y in ((25.4, 43.75), (26.8, 43.75), (26.1, 42.5), (30.6, 43.75)):
-        c.stamp(x, y, 20, 20, barrel)
-    for x, y in ((35.2, 42.9), (19, 42.9)):
-        c.stamp(x, y, 22, 18, crate)
 
 
 def stern(c: Ship) -> None:
@@ -355,32 +296,12 @@ def stern(c: Ship) -> None:
         (100.5, -12),
     ]
     shine(c, [(x + 0.45, y + 1.2, 4.6) for x, y in lamps])
-    # the gun deck: a port between every two guns
-    for x in (70.2, 79, 87.4, 95.2, 101):
-        c.stamp(x, 17.2, 26, 22, port)
-    for x in (70.6, 78.6, 86.6, 96.4):
-        c.stamp(x, 20.7, 44, 22, gun)
     for x in (80.4, 84.6, 90):
         c.stamp(x, 25, 26, 22, port)
-    # the hold: cargo, and what she went down for
-    c.stamp(64.6, 42.55, 96, 40, treasure)
-    for x, y in ((73, 43.75), (74.3, 43.75), (73.6, 42.5), (82.6, 43.75), (84, 43.75)):
-        c.stamp(x, y, 20, 20, barrel)
-    for x, y in ((76, 43.9), (86.2, 43.9), (76.4, 42.75), (71.3, 32.9), (66, 32.9), (67.4, 32.9), (66.7, 31.75)):
-        c.stamp(x, y, 22, 18, crate)
-    # the great cabin: curtains, the charts, the windows over the rudder
+    # the windows over the rudder
     for x in (101.2, 103.9):
         c.stamp(x, 1.9, 34, 52, window)
-    for x in (100, 106):
-        c.stamp(x, 1.3, 18, 64, curtain)
-    c.stamp(91, 3.2, 40, 24, chart)
-    c.stamp(84, 4.5, 46, 40, shelf)
-    # the captain's cabin
     c.stamp(97, -9.6, 34, 52, window)
-    for x in (95.9, 99.2):
-        c.stamp(x, -10.4, 18, 64, curtain)
-    c.stamp(102.3, -6.5, 46, 40, shelf)
-    c.stamp(92.4, -9, 40, 24, chart)
     for x, y in lamps:
         c.stamp(x, y, 14, 30, lamp)
     # the gallery over the rudder, and her great stern lantern
@@ -469,13 +390,11 @@ def head(c: Ship) -> None:
     d = np.hypot((c.tx + 4.5) / 1.6, (c.ty - 23.5) / 1.6)
     c.put(c.box(*c.at(-6.2, 21.8), 3.4 * T, 3.4 * T), EMBER, 1.0 - 0.75 * d)
     c.flat((np.abs(c.tx + 4.9) < 0.22 * (1 - ((c.ty - 23.5) / 1.3) ** 2)) & (np.abs(c.ty - 23.5) < 1.3), NIGHT)
-    # the mouth: dark, the throat glows
-    mouth = (c.ty > 25.5) & (c.ty < 30) & (c.tx > -15)
-    c.put(mouth, [(34, 14, 28), (52, 20, 34), (78, 30, 40), (112, 44, 46)], 0.15 + 0.045 * (c.tx + 15))
-    fold = mouth & (((c.tx + 0.35 * (c.ty - 27.5) ** 2) % 2.2) < 0.35)
-    c.blend(fold, NIGHT, 0.45)
-    pit = (c.tx > -2.5) & (c.tx < 5.5) & (c.ty > 22.5) & (c.ty < 26.2)
-    c.put(pit, [(40, 16, 30), (64, 24, 36), (92, 36, 44)], 0.9 - 0.2 * (c.ty - 22.5))
+    # the mouth and the throat: her planks in a red light
+    mouth = (c.ty > 22.5) & (c.ty < 30) & (c.tx > -15) & ((c.ty > 25.5) | (c.tx > -2.5) | (c.tx < -10))
+    c.wall(mouth)
+    c.blend(mouth, (96, 24, 40), 0.42 * np.clip((6 - c.tx) / 5, 0, 1))
+    c.beams(mouth & (c.tx > -3), 23)
 
 
 DRAW = {"bow": bow, "stern": stern, "rig": rig, "mizzen": mizzen, "jib": jib, "head": head}
