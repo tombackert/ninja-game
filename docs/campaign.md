@@ -42,7 +42,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 
 ## Levels
 
-Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 0, 41 and 1 have no hazards.
+Hazards are placed only where the setting explains them. Steel spikes are traps or broken metal in ruins, castles, tombs, temples, mines and wrecks. Flame jets are volcanic vents, old traps and machine exhausts, and hydrothermal vents in the deep sea. Crumbling clay blocks are loose stones, crates, rotten wood, weathered sandstone and broken bridge pieces. The sky and cave levels 2-10 have crumbling blocks only, and levels 41 and 1 have no hazards. Level 0, the tutorial, has one of each on purpose: it shows everything the campaign asks for (`tests/test_training_grounds.py`).
 
 <!-- levels: written by `python -m tools.campaign docs` -->
 
@@ -50,7 +50,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
-| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial, hand-drawn: run, jump, a running jump, wall slide, wall-jump, dash, roll and pause, each shown with its keys on screen; then a checkpoint, a moving platform and a lift, spikes, a sawblade, a flame jet and crumbling blocks, each with a hint; last a gallery of every enemy kind, sealed in chambers under the path, each named and explained |
+| 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial: everything the campaign asks for, once, on three floors that fold back over each other. Below, the moves: run, jump, wall slide, wall-jump, dash and roll. In the middle, a lift, a moving platform, spikes, a giant shuriken, crumbling blocks, a flame jet, a heart and the checkpoint, then a dive under the rock and a ride up a current. Above, ? blocks and all six enemy kinds, each in an arena seen from a hill first. Every one has its hint, and a shadow shows the hard moves to whoever stays |
 | 41 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands; the first enemies, explained on screen: walkers, and one turret |
 | 1 | Island Hop | Islands drift apart over the void | Hops between islands, out to the east and back up over the start to the flag in the west; the way around and the first gunners explained on screen |
 | 2 | Broken Bridge | A chain of islands where a stone bridge once ran | Longer hops over floating rocks, a broken bridge block that crumbles (first crumbling blocks) |

@@ -95,6 +95,9 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 - No enemy beside the start, the banner or the flag, and none where the player lands without having seen it.
 - Water is held by rock on both sides and below. Spikes and springs are fixed to rock. What moves has a free track.
 - A saw or a flame in a narrow place leaves time to stand somewhere and watch it once.
+- The tutorial, level 0, explains everything the campaign asks for. Who adds an enemy, a hazard, a helper or an action gives it a place and a hint there, too: `tests/test_training_grounds.py` asks for it.
+
+![Training Grounds: the moves below, helpers, hazards and a dive in the middle, every enemy above](media/level-design/training-grounds.jpg)
 
 ## Three Examples
 

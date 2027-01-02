@@ -14,6 +14,7 @@ with. A stamp is a clip kept as a small map file in tools/worlds/stamps/.
 from __future__ import annotations
 
 import copy
+import itertools
 import os
 import re
 from dataclasses import dataclass, field
@@ -87,12 +88,17 @@ def shift_mark(kind: str, row, dx: int, dy: int):
 # --- the selection -------------------------------------------------------------
 
 
+_revisions = itertools.count(1)
+
+
 @dataclass
 class Selection:
     tiles: set = field(default_factory=set)  # cells
     water: set = field(default_factory=set)  # cells
     offgrid: set = field(default_factory=set)  # places in Document.offgrid
     marks: set = field(default_factory=set)  # (kind, place in its list)
+    # Another number whenever something else is selected: what was worked out from it is old then
+    revision: int = field(default_factory=lambda: next(_revisions), compare=False, repr=False)
 
     def __bool__(self) -> bool:
         return bool(self.tiles or self.water or self.offgrid or self.marks)
@@ -103,6 +109,7 @@ class Selection:
     def clear(self) -> None:
         for part in (self.tiles, self.water, self.offgrid, self.marks):
             part.clear()
+        self.revision = next(_revisions)
 
     def copy(self) -> "Selection":
         return Selection(set(self.tiles), set(self.water), set(self.offgrid), set(self.marks))
@@ -112,6 +119,7 @@ class Selection:
         self.water |= other.water
         self.offgrid |= other.offgrid
         self.marks |= other.marks
+        self.revision = next(_revisions)
 
     def toggle(self, other: "Selection") -> None:
         """Shift click: what is in it goes out, what is not comes in."""
@@ -120,6 +128,7 @@ class Selection:
             self.offgrid -= other.offgrid
             self.marks -= other.marks
             self.water -= other.water
+            self.revision = next(_revisions)
         else:
             self.add(other)
 
@@ -139,6 +148,7 @@ class Selection:
         if "offgrid" in lists:
             self.offgrid = set()
         self.marks = {(kind, i) for kind, i in self.marks if kind not in lists}
+        self.revision = next(_revisions)
 
     def bounds(self, doc: Document) -> tuple | None:
         """(x0, y0, x1, y1) in tiles, both ends in."""
@@ -230,6 +240,7 @@ class Clip:
     air: set = field(default_factory=set)  # (dx, dy) that it empties: the inside of a room
     size: tuple = (0, 0)  # tiles
     name: str = ""
+    serial: int = field(default_factory=lambda: next(_revisions), compare=False, repr=False)  # of its picture
 
     def __bool__(self) -> bool:
         return bool(self.tiles or self.water or self.offgrid or self.marks)
@@ -342,7 +353,7 @@ def drop(doc: Document, clip: Clip, at: tuple) -> Selection:
             rows.append(new)
         doc.set("offgrid", rows)
     for kind in {kind for kind, _row in clip.marks}:
-        rows = rows_of(doc, kind)
+        rows = rows_of(doc, kind) if kind != "boss" else []  # (there is one: this one takes his place)
         for row in [row for k, row in clip.marks if k == kind]:
             out.marks.add((kind, len(rows)))
             rows.append(shift_mark(kind, row, x0, y0))
