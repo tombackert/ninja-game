@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import multiprocessing as mp
 import os
 import pickle
@@ -51,7 +52,9 @@ import random
 import numpy as np
 
 from tools.worlds import physics as ph
-from tools.worlds.planner import FieldGoal, _key, dash_climb_press, plan_segment
+from tools.worlds import planner
+from tools.worlds.compiled import interpreted
+from tools.worlds.planner import FieldGoal, dash_climb_press, plan_segment
 
 DECISION = 4  # frames per agent decision
 DURATIONS = (4, 8)  # the planner's moves: one or two decisions
@@ -70,6 +73,9 @@ PERTURB_MOVES = 6  # random decisions (at most) that lead off it
 BUDGET = {"weight": 3.0, "max_expand": 3000, "field": True, "wait": True, "water_key": True}
 MOVES = [(0, False, False), (-1, False, False), (1, False, False), (0, True, False)]
 MOVES += [(-1, True, False), (1, True, False), (-1, False, True), (1, False, True)]
+
+
+_key = interpreted(planner._key)
 
 
 def key(s: tuple, down: bool, wp: int) -> tuple:
@@ -300,7 +306,7 @@ def _plan(
     else:
         fg = FieldGoal(wp_goal, solids)
     # Skip states outside the reachable distance field (e.g. trapped in an unreachable pit)
-    if use_field and fg.field.get((int((s[0] + 4.0) // 16), int((s[1] + 7.5) // 16))) is None:
+    if use_field and planner.frames_from(fg.field, ph.typed(s)) == math.inf:
         if stats is not None:
             stats["plans"] += 1
         return

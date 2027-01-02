@@ -34,6 +34,7 @@ dev = [
     "ruff",
     "mypy",
     "pre-commit",
+    "numba; sys_platform != 'darwin' or platform_machine == 'arm64'",  # the level tools (tools/worlds/compiled.py)
 ]
 
 [project.urls]

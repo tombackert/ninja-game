@@ -5,7 +5,7 @@ is **proven** (a way was found, with its time and place), **refuted** (the
 search ran out of states: within its moves there is none) or **not proven**
 (its node budget ran out first).
 
-1. **Skip probes** (about 25 CPU minutes per level: two probes of up to 30,000 nodes per waypoint). From the route's
+1. **Skip probes** (seconds per level: two probes of up to 30,000 nodes per waypoint). From the route's
    arrival at waypoint i straight to waypoint i+2 and i+3, with the skipped
    waypoints' boxes (a tile wider) walled off and SKIP_NODES nodes: a way that
    is shorter than the designed one by SHORTER and MIN_GAIN frames is proven.
@@ -30,7 +30,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from tools.worlds import physics as ph
-from tools.worlds.planner import SegmentSearch
+from tools.worlds.planner import SegmentSearch, walls
 
 TS = ph.TS
 MIN_GAIN = 90  # frames (1.5 s) a way round must save to count as a shortcut
@@ -179,17 +179,6 @@ def _shorter(found: float | None, designed: float) -> bool:
     return found is not None and found <= designed * SHORTER and designed - found >= MIN_GAIN / 60
 
 
-def _box_blocker(boxes: list, goal) -> callable:
-    def blocked(s):
-        cx, cy = _center_tile(s)
-        for x0, y0, x1, y1 in boxes:
-            if x0 <= cx <= x1 and y0 <= cy <= y1:
-                return not goal.contains(s, True)
-        return False
-
-    return blocked
-
-
 def probe_skip(route: Route, i: int, skip: int, nodes: int = SKIP_NODES) -> Finding | None:
     """From the arrival at waypoint i straight to waypoint i + skip + 1, walled off
     from the skipped waypoints' boxes."""
@@ -211,13 +200,11 @@ def probe_skip(route: Route, i: int, skip: int, nodes: int = SKIP_NODES) -> Find
                 return None  # the start is in the box it should skip
         boxes.append(b)
     goal_tiles = {(x, y) for x in range(int(goal.x0), int(goal.x1) + 1) for y in range(int(goal.y0), int(goal.y1) + 1)}
-    walled = frozenset(
-        (x, y) for b in boxes for x in range(b[0], b[2] + 1) for y in range(b[1], b[3] + 1) if (x, y) not in goal_tiles
-    )
-    if not tile_path(start, goal, route.solids, walled):
+    walled = frozenset((x, y) for b in boxes for x in range(b[0], b[2] + 1) for y in range(b[1], b[3] + 1))
+    if not tile_path(start, goal, route.solids, walled - goal_tiles):
         verdict, frames, spent = REFUTED, None, 0
     else:
-        verdict, frames, spent = _search(start, goal, route.solids, _box_blocker(boxes, goal), nodes)
+        verdict, frames, spent = _search(start, goal, route.solids, walls(walled), nodes)
     designed = (route.arrivals[j] - a) / 60
     found = len(frames) / 60 if frames is not None else None
     label = f"{route.waypoints[i].label if i >= 0 else 'spawn'} -> {goal.label}"
@@ -259,17 +246,11 @@ def probe_obstacle(route: Route, ob: dict, nodes: int = OBSTACLE_NODES) -> Findi
                     trail.add((cx + dx, cy + dy))
     trail = {t for t in trail if max(abs(t[0] - sx), abs(t[1] - sy)) > 2}
 
-    def blocked(s):
-        c = _center_tile(s)
-        if not (area[0] <= c[0] <= area[2] and area[1] <= c[1] <= area[3]):
-            return True
-        return c in trail and not goal.contains(s, True)
-
     goal_tiles = {(x, y) for x in range(int(goal.x0), int(goal.x1) + 1) for y in range(int(goal.y0), int(goal.y1) + 1)}
     if not tile_path(start, goal, route.solids, frozenset(trail - goal_tiles), area):
         verdict, frames, spent = REFUTED, None, 0  # no open tiles round the blocked trail at all
     else:
-        verdict, frames, spent = _search(start, goal, route.solids, blocked, nodes)
+        verdict, frames, spent = _search(start, goal, route.solids, walls(trail, area), nodes)
     designed = (b - a) / 60
     found = len(frames) / 60 if frames is not None else None
     detail = f"{ob['before']} -> {ob['after']}, the trail through tiles {ob['box']} blocked"

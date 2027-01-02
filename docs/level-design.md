@@ -35,10 +35,12 @@ Behind the numbers are a few habits:
 5. **Watch it** (`craft film`). Twelve pictures of the run, as the player sees it. Ask of every picture: what do I want to do here? What do I see that I have not reached yet? Is at least half of it calm?
 6. **Take away and change**, then try again. A good level takes many rounds, and each takes a minute or two.
 7. **The title screen follows by itself.** The menu only plays clean runs on today's levels, from every world of the campaign. When you commit a changed level or a new world, the commit hook cuts what is missing (`python tools/gen_menu_clips.py --update`); add `data/menu/clips.json` and commit again. A test fails if that was left out.
-8. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to some minutes each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
+8. **The companion needs a new run to gold.** It runs every campaign level in exactly the gold time, with the ninja's own moves. A level or medal time that changes needs a new run: the editor's "ready" (`Cmd R`) finds it, or `python -m tools.gold_runs` for every level that needs one (seconds to half a minute each). The commit hook and a test say which. Where it finds none, the gold time may be too short.
 9. **Have it played by a person** before it gets a place in the campaign. The numbers say that a level is not a strip. They do not say that it is fun.
 
 ## The Commands
+
+The planner needs a few seconds for a whole level, because its searches are compiled while they run ([tools/worlds/compiled.py](../tools/worlds/compiled.py)). The first one after a change to the physics takes some ten seconds longer. Numba does this, from `requirements.txt`: without it everything works the same, many times slower.
 
 ```bash
 python -m tools.worlds.craft see ring                    # the whole level: tiles numbered, route, tracks

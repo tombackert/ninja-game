@@ -27,7 +27,7 @@ does so for every level, so a level or a medal time that changes needs a new run
 
 Usage:
     python -m tools.gold_runs                 # a new run where one does not fit its level any more
-    python -m tools.gold_runs 12 28 --jobs 4  # for these levels in any case (seconds to some minutes each)
+    python -m tools.gold_runs 12 28 --jobs 4  # for these levels in any case (seconds to half a minute each)
     python -m tools.gold_runs --check         # only say which do not fit (the commit hook)
 
 The game's tracks (data/gold_ghosts.json, tools/gen_gold_ghosts.py) are made from them right away.
@@ -39,16 +39,18 @@ import argparse
 import json
 import sys
 import time
-from bisect import bisect_right
 from multiprocessing import Pool
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+
+import numpy as np
 
 from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.hazards import CRUMBLE, CRUMBLE_DELAY, CRUMBLE_RETURN
 from scripts.level_info import campaign_order, level_info
 from scripts.map_format import play_hash
 from tools.worlds import physics as ph
+from tools.worlds.compiled import KeptList, compiled, compiled_reader, interpreted
 from tools.worlds.hazard_check import _jets, check_route
 from tools.worlds.mapfile import MapLevel, map_path
 from tools.worlds.planner import SegmentSearch
@@ -141,57 +143,125 @@ class Course:
             for cx in range(int(x - REACH_X) // CELL, int(x + REACH_X) // CELL + 1):
                 for cy in range(int(y - REACH_Y) // CELL, int(y + REACH_Y) // CELL + 1):
                     self.near.setdefault((cx, cy), []).append(i)
-
-    def along(self, s: tuple, i: int, skip: int) -> int:
-        """How far along the route `s` is, coming from tick `i` of it."""
-        here = self.near.get((int(s[0]) // CELL, int(s[1]) // CELL))
-        if here:
-            until = i + skip
-            if self.airs and s[ph.BREATH] < FRESH:  # (who dives on past the air gets far and then drowns)
-                until = min(until, next((air - 1 for air in self.airs if air > i), until))
-            k = bisect_right(here, until) - 1
-            if k >= 0 and here[k] > i:
-                return here[k]
-        return i
+        self.track = _track_of(self)
 
     def at_flag(self, s: tuple) -> bool:
-        x, y = int(s[0]), int(s[1])
-        fx, fy = self.flag
-        return x < fx + ph.TS and fx < x + ph.PW and y < fy + ph.TS and fy < y + ph.PH
-
-    def burned(self, s: tuple, tick: int) -> bool:
-        x, y = int(s[0]), int(s[1])
-        for jet, boxes in self.jets:
-            if abs(jet.pos[0] * ph.TS - x) < 120 and abs(jet.pos[1] * ph.TS - y) < 120 and jet.burning(tick):
-                if any(x < bx + bw and bx < x + ph.PW and y < by + bh and by < y + ph.PH for bx, by, bw, bh in boxes):
-                    return True
-        return False
-
-    def leans_on_fallen(self, s: tuple, down: bool, tick: int, fallen: Dict[tuple, int]) -> Optional[tuple]:
-        """The crumbling block the ninja touches after it gave way: to the replica all of
-        them are solid all the time. `fallen`: when each was stepped on, kept up here."""
-        x, y = int(s[0]), int(s[1])
-        for bx in {(x - 1) // ph.TS, (x + ph.PW) // ph.TS}:
-            for by in {(y - 1) // ph.TS, (y + ph.PH // 2) // ph.TS, (y + ph.PH) // ph.TS}:
-                if (bx, by) not in self.crumbling:
-                    continue
-                age = tick - fallen.get((bx, by), -(10**9))
-                if CRUMBLE_DELAY - 2 <= age <= CRUMBLE_DELAY + CRUMBLE_RETURN + 2:
-                    return bx, by
-                if age > CRUMBLE_DELAY and down and by == (y + ph.PH) // ph.TS:
-                    fallen[bx, by] = tick
-        return None
+        return interpreted(at_flag)(s, self.flag)
 
     def into_foe(self, s: tuple) -> bool:
-        """Through an enemy's post without a dash or a stomp."""
-        if abs(s[ph.DASH]) > DASH_MIN_ACTIVE_ABS or s[ph.VY] > 0.5:
-            return False
-        return any(abs(fx - s[0]) < 14 and abs(fy - s[1]) < 14 for fx, fy in self.foes)
+        return into_foe(ph.typed(s), self.track)
 
     def lost(self, s: tuple, dead: bool, tick: int) -> bool:
-        return dead or s[1] > self.solids.kill_y or (bool(self.jets) and self.burned(s, tick))
+        return lost(ph.typed(s), dead, tick, self.track, ph.ground_of(self.solids))
 
 
+class Track(NamedTuple):
+    """A Course as the compiled functions read it."""
+
+    path: np.ndarray  # where the route is at each tick
+    near: np.ndarray  # the ticks it is near cell k: near[near_at[k] : near_at[k + 1]], rising
+    near_at: np.ndarray
+    cells: tuple  # (x0, y0, w, h) of the grid of cells
+    airs: np.ndarray
+    foes: np.ndarray
+    flag: tuple
+    flames: np.ndarray
+    burning: np.ndarray  # from its `first` on, whether a flame burns at each tick of its period
+    crumbling: np.ndarray  # per tile, in the order of physics.Ground
+
+
+_FLAME = [(name, "i8") for name in ("x0", "y0", "x1", "y1", "jet_x", "jet_y", "period", "first")]
+
+
+def _track_of(course: Course) -> Track:
+    ground = ph.ground_of(course.solids)
+    x0, y0 = min(x for x, _ in course.near), min(y for _, y in course.near)
+    w, h = max(x for x, _ in course.near) + 1 - x0, max(y for _, y in course.near) + 1 - y0
+    cells = [course.near.get((x, y), []) for y in range(y0, y0 + h) for x in range(x0, x0 + w)]
+    flames: list = []
+    burning: list = []
+    for jet, boxes in course.jets:
+        for x, y, bw, bh in boxes:
+            nozzle = (jet.pos[0] * ph.TS, jet.pos[1] * ph.TS)
+            flames.append((x, y, x + bw, y + bh, *nozzle, jet.period, len(burning)))
+        burning += [jet.burning(tick) for tick in range(jet.period)]
+    crumbling = np.zeros(len(ground.tiles), np.bool_)
+    for x, y in course.crumbling:
+        crumbling[ph.tile(ground, x, y)] = True
+    return Track(
+        path=np.array(course.path, np.float64),
+        near=np.array([i for cell in cells for i in cell]),
+        near_at=np.cumsum([0, *map(len, cells)]),
+        cells=(x0, y0, w, h),
+        airs=np.array(course.airs, np.int64),
+        foes=np.array(course.foes, np.float64).reshape(-1, 2),
+        flag=course.flag,
+        flames=np.array(flames, _FLAME),
+        burning=np.array(burning, np.bool_),
+        crumbling=crumbling,
+    )
+
+
+@compiled_reader
+def along(s: tuple, i: int, skip: int, track: Track) -> int:
+    """How far along the route `s` is, coming from tick `i` of it."""
+    x0, y0, w, h = track.cells
+    cx, cy = int(s[0]) // CELL - x0, int(s[1]) // CELL - y0
+    if not (0 <= cx < w and 0 <= cy < h):
+        return i
+    until = i + skip
+    if s[ph.BREATH] < FRESH:  # (who dives on past the air gets far and then drowns)
+        for air in track.airs:
+            if air > i:
+                until = min(until, air - 1)
+                break
+    near, k = track.near, cy * w + cx
+    low, high = track.near_at[k], track.near_at[k + 1]
+    first = low
+    while low < high:  # the last tick near here that is not after `until`
+        middle = (low + high) // 2
+        if near[middle] > until:
+            high = middle
+        else:
+            low = middle + 1
+    return max(i, near[low - 1]) if low > first else i
+
+
+@compiled_reader
+def at_flag(s: tuple, flag: tuple) -> bool:
+    x, y = int(s[0]), int(s[1])
+    fx, fy = flag
+    return x < fx + ph.TS and fx < x + ph.PW and y < fy + ph.TS and fy < y + ph.PH
+
+
+@compiled_reader
+def _burned(s: tuple, tick: int, track: Track) -> bool:
+    x, y = int(s[0]), int(s[1])
+    for flame in track.flames:
+        if abs(flame["jet_x"] - x) < 120 and abs(flame["jet_y"] - y) < 120:
+            if x < flame["x1"] and flame["x0"] < x + ph.PW and y < flame["y1"] and flame["y0"] < y + ph.PH:
+                if track.burning[flame["first"] + tick % flame["period"]]:
+                    return True
+    return False
+
+
+@compiled_reader
+def into_foe(s: tuple, track: Track) -> bool:
+    """Through an enemy's post without a dash or a stomp."""
+    if abs(s[ph.DASH]) > DASH_MIN_ACTIVE_ABS or s[ph.VY] > 0.5:
+        return False
+    for k in range(len(track.foes)):
+        if abs(track.foes[k, 0] - s[0]) < 14 and abs(track.foes[k, 1] - s[1]) < 14:
+            return True
+    return False
+
+
+@compiled_reader
+def lost(s: tuple, dead: bool, tick: int, track: Track, ground: ph.Ground) -> bool:
+    return dead or s[1] > ground.kill_y or _burned(s, tick, track)
+
+
+@compiled_reader
 def _alike(s: tuple, i: int) -> tuple:
     """Runs this alike go on alike: only the better one is kept."""
     dash = abs(s[ph.DASH])
@@ -214,109 +284,230 @@ def _alike(s: tuple, i: int) -> tuple:
     )
 
 
+class Pace(NamedTuple):
+    dash: float  # its price
+    stride: int  # ticks per step
+    beam: int  # runs kept per step
+    limit: int  # ticks a run may take
+    skip: int  # ticks of the route it may cut off at once
+
+
+@compiled_reader
+def _score(s: tuple, i: int, costs: float, track: Track) -> float:
+    path = track.path
+    ahead = min(len(path) - 1, i + 12)
+    off = max(0, abs(s[0] - path[i, 0]) - REACH_X) + max(0, abs(s[1] - path[i, 1]) - REACH_Y)
+    return (
+        i - costs - 1.2 * off + 0.02 * abs(s[ph.VX]) - 0.35 * (abs(s[0] - path[ahead, 0]) + abs(s[1] - path[ahead, 1]))
+    )
+
+
+@compiled_reader
+def _frame(s: tuple, m: int, jump: bool, dash: bool, ground: ph.Ground) -> tuple:
+    """physics.apply_frame"""
+    s = ph.jump(s, ground) if jump else s
+    return ph.update(ph.press_dash(s) if dash else s, m, ground)
+
+
+def _keys(frames: List[Frame]) -> np.ndarray:
+    """Frames as the compiled functions read them: a row with move, jump and dash for each."""
+    return np.array(frames, np.int8).reshape(-1, 3)
+
+
+@compiled
+def _first_node(s: tuple, tick: int) -> list:
+    """The nodes of a beam search: (state, tick of the route, costs, parent, move, jump, dash, frames
+    from the parent, on the ground, tick)."""
+    nodes = KeptList()
+    nodes.append((s, 0, 0.0, -1, 0, False, False, 0, True, tick))
+    return nodes
+
+
+@compiled
+def _add_node(nodes: list, s: tuple, i: int, costs: float, parent: int, down: bool, tick: int) -> int:
+    nodes.append((s, i, costs, parent, 0, False, False, 0, down, tick))
+    return len(nodes) - 1
+
+
+@compiled
+def _node(nodes: list, n: int) -> tuple:
+    return nodes[n]
+
+
+@compiled
+def _near_nodes(nodes: list, at: int, ticks: int, x: float, y: float, dx: float, dy: float, still: bool) -> list:
+    """The nodes on the ground less than `ticks` of the route from `at` and less than dx, dy px from a
+    place. `still`: those that stand there, whether they touch the ground just then or not."""
+    near = []
+    for n in range(len(nodes)):
+        s, i = nodes[n][:2]
+        if abs(i - at) < ticks and abs(s[0] - x) < dx and abs(s[1] - y) < dy:
+            if _stands(s) if still else nodes[n][8]:
+                near.append(n)
+    return near
+
+
+@compiled
+def _best(nodes: list, found: list, most: int) -> list:
+    """The best of `found` ([(score, node)]), but not all from the same place or with their dash spent."""
+    beam = []
+    places = {}
+    stretches = {}
+    for _score, k in sorted([(-found[k][0], k) for k in range(len(found))]):
+        node = found[k][1]
+        s, ready = node[0], node[0][ph.DASH] == 0
+        place, stretch = (int(s[0]) >> 4, int(s[1]) >> 4, ready), (node[1] >> 4, ready)
+        if place not in places:
+            places[place] = 0
+        if stretch not in stretches:
+            stretches[stretch] = 0
+        if places[place] >= most // 10 or stretches[stretch] >= most // 4:
+            continue
+        places[place] += 1
+        stretches[stretch] += 1
+        nodes.append(node)
+        beam.append(len(nodes) - 1)
+        if len(beam) >= most:
+            break
+    return beam
+
+
+@compiled
+def _as_from(
+    s: tuple, tick: int, there: tuple, goal: tuple, keys: np.ndarray, wait: int, track: Track, ground: ph.Ground
+) -> tuple:
+    """(whether it ends where `goal` does, state, on the ground, frames) of a run that goes from `s` to the
+    place of `there`, rests `wait` ticks, and then does what the route does from there on (`keys`)."""
+    frames = []
+    k, down = 0, True
+    while k < len(keys):
+        dx = there[0] - s[0]
+        frame = (0, False, False)
+        if k == 0 and abs(dx) >= 0.5 and len(frames) < 60:
+            frame = (1 if dx > 0 else -1, False, False)
+        elif k == 0 and (abs(s[ph.DASH]) > abs(there[ph.DASH]) or s[ph.AIR] or wait > 0):
+            wait -= 1
+        else:
+            frame = (int(keys[k, 0]), keys[k, 1] != 0, keys[k, 2] != 0)
+            k += 1
+        s, down, dead = _frame(s, *frame, ground)
+        frames.append(frame)
+        if lost(s, dead, tick + len(frames), track, ground) or len(frames) > len(keys) + 300:
+            return False, s, down, frames
+    return abs(s[0] - goal[0]) <= 3 and abs(s[1] - goal[1]) <= 1, s, down, frames
+
+
+ARRIVED, STUCK_THERE, LATE = range(3)
+
+
+@compiled
+def _go_on(nodes: list, first: int, top: int, pace: Pace, track: Track, ground: ph.Ground) -> tuple:
+    """The beam search from node `first` on, until a run is at the flag (the last node then), all of
+    them are stuck, or too late. `top`: how far the best one was before. Returns (which, top)."""
+    k = pace.stride
+    end = len(track.path) - 1
+    beam, tick = [first], nodes[first][9]
+    top_tick = tick
+    while tick < pace.limit:
+        found = [(0.0, nodes[first])]
+        found.clear()
+        places = {}  # key -> where in `found`
+        arrived = (0, 0.0)
+        arrival = nodes[first]
+        for n in beam:
+            s, i, costs = nodes[n][:3]
+            jumps = ph.can_jump_at(s, ground)
+            for m in (1, -1, 0):
+                for jump in (False, True):
+                    for dash in (False, True):
+                        if jump and not jumps or dash and s[ph.DASH] != 0:
+                            continue
+                        t = ph.jump(s, ground) if jump else s
+                        t = ph.press_dash(t) if dash else t
+                        hit, over, down = 0, False, False
+                        for f in range(1, k + 1):
+                            t, down, dead = ph.update(t, m, ground)
+                            over = lost(t, dead, tick + f, track, ground)
+                            if over:
+                                break
+                            if at_flag(t, track.flag):
+                                hit = f
+                                break
+                        if over:
+                            continue
+                        cost = costs + JUMP * jump + pace.dash * dash
+                        if m and s[ph.LASTM] and m != s[ph.LASTM]:
+                            cost += TURN
+                        elif not m and not down:
+                            cost += TURN / 2
+                        if into_foe(t, track):
+                            cost += FOE * k
+                        if hit:
+                            if i > end - pace.skip and (not arrived[0] or (hit, cost) < arrived):
+                                arrived, arrival = (hit, cost), (t, i, cost, n, m, jump, dash, hit, down, tick + hit)
+                            continue
+                        j = along(t, i, pace.skip, track)
+                        score, key = _score(t, j, cost, track), _alike(t, j)
+                        node = (t, j, cost, n, m, jump, dash, k, down, tick + k)
+                        if key not in places:
+                            places[key] = len(found)
+                            found.append((score, node))
+                        elif score > found[places[key]][0]:
+                            found[places[key]] = (score, node)
+        if arrived[0]:
+            nodes.append(arrival)
+            return ARRIVED, top
+        tick += k
+        beam = _best(nodes, found, pace.beam)
+        if beam and nodes[beam[0]][1] > top:
+            top, top_tick = nodes[beam[0]][1], tick
+        if not beam or tick - top_tick > STUCK:
+            return STUCK_THERE, top
+    return LATE, top
+
+
 class Search:
     """One beam search through a course at one pace."""
 
     def __init__(self, course: Course, dash: float, step: int, beam: int, limit: int, skip: int = SKIP):
-        self.c, self.dash, self.stride, self.beam = course, dash, step, beam
-        self.limit, self.skip = limit, skip
-        # (state, tick of the route, costs, parent, frames from it, on the ground, tick)
+        self.c = course
+        self.pace = Pace(float(dash), step, beam, limit, skip)
         start = course.start
         for _ in range(LEAD_IN):
             start = ph.apply_frame(start, *STAND, course.solids)[0]
-        self.nodes: List[tuple] = [(start, 0, 0.0, -1, (STAND,) * LEAD_IN, True, LEAD_IN)]
+        self.nodes = _first_node(ph.typed(start), LEAD_IN)
+        self.ways: Dict[int, tuple] = {0: (STAND,) * LEAD_IN}  # node -> its frames, where it is no step of the beam
         self.tried: set = set()
 
-    def score(self, s: tuple, i: int, costs: float) -> float:
-        path = self.c.path
-        px, py = path[i]
-        qx, qy = path[min(len(path) - 1, i + 12)]
-        off = max(0, abs(s[0] - px) - REACH_X) + max(0, abs(s[1] - py) - REACH_Y)
-        return i - costs - 1.2 * off + 0.02 * abs(s[ph.VX]) - 0.35 * (abs(s[0] - qx) + abs(s[1] - qy))
-
-    def frames_to(self, node: int, last: tuple = ()) -> List[Frame]:
-        parts = [last]
-        while node >= 0:
-            parts.append(self.nodes[node][4])
-            node = self.nodes[node][3]
+    def frames_to(self, n: int) -> List[Frame]:
+        parts: List[tuple] = []
+        while n >= 0:
+            _s, _i, _costs, parent, m, jump, dash, k, _down, _tick = _node(self.nodes, n)
+            parts.append(self.ways[n] if n in self.ways else ((m, jump, dash),) + ((m, False, False),) * (k - 1))
+            n = parent
         return [f for part in reversed(parts) for f in part]
 
     def run(self) -> Optional[List[Frame]]:
-        c, solids, k = self.c, self.c.solids, self.stride
-        end = len(c.path) - 1
-        beam, tick, top, top_tick = [0], LEAD_IN, 0, LEAD_IN
-        while tick < self.limit:
-            found: Dict[tuple, tuple] = {}
-            arrived: Optional[tuple] = None
-            for n in beam:
-                s, i, costs, _parent, _frames, _down, _tick = self.nodes[n]
-                jumps = (False, True) if ph.can_jump(s, solids) else (False,)
-                dashes = (False, True) if s[ph.DASH] == 0 else (False,)
-                for m in (1, -1, 0):
-                    for jump in jumps:
-                        for dash in dashes:
-                            t = ph.press_jump(s, solids) if jump else s
-                            t = ph.press_dash(t) if dash else t
-                            hit = 0
-                            for f in range(1, k + 1):
-                                t, down, dead = ph.step(t, m, solids)
-                                if c.lost(t, dead, tick + f):
-                                    break
-                                if c.at_flag(t):
-                                    hit = f
-                                    break
-                            else:
-                                f = 0
-                            if f and not hit:
-                                continue
-                            cost = costs + JUMP * jump + self.dash * dash
-                            if m and s[ph.LASTM] and m != s[ph.LASTM]:
-                                cost += TURN
-                            elif not m and not down:
-                                cost += TURN / 2
-                            if c.foes and c.into_foe(t):
-                                cost += FOE * k
-                            frames = ((m, jump, dash),) + ((m, False, False),) * ((hit or k) - 1)
-                            if hit:
-                                if i > end - self.skip and (arrived is None or (hit, cost) < arrived[0]):
-                                    arrived = ((hit, cost), n, frames)
-                                continue
-                            j = c.along(t, i, self.skip)
-                            score, key = self.score(t, j, cost), _alike(t, j)
-                            if key not in found or score > found[key][0]:
-                                found[key] = (score, (t, j, cost, n, frames, down, tick + k))
-            if arrived is not None:
-                return self.frames_to(arrived[1], arrived[2])
-            tick += k
-            beam = self._best(found)
-            if beam and self.nodes[beam[0]][1] > top:
-                top, top_tick = self.nodes[beam[0]][1], tick
-            if not beam or tick - top_tick > STUCK:
-                n = self._retrace(top)
-                if n is None:
-                    n = self._rescue(top)
-                if n is None:
-                    return None
-                beam, tick = [n], self.nodes[n][6]
-                top, top_tick = max(top, self.nodes[n][1]), tick
+        n: Optional[int] = 0
+        top = 0
+        while n is not None:
+            how, top = _go_on(self.nodes, n, top, self.pace, self.c.track, ph.ground_of(self.c.solids))
+            if how == ARRIVED:
+                return self.frames_to(len(self.nodes) - 1)
+            if how == LATE:
+                return None
+            n = self._retrace(top)
+            if n is None:
+                n = self._rescue(top)
+            if n is not None:
+                top = max(top, _node(self.nodes, n)[1])
         return None
 
-    def _best(self, found: Dict[tuple, tuple]) -> List[int]:
-        """The best of them, but not all from the same place or with their dash spent."""
-        beam: List[int] = []
-        crowd: Dict[tuple, int] = {}
-        for _score, node in sorted(found.values(), key=lambda e: -e[0]):
-            s, ready = node[0], node[0][ph.DASH] == 0
-            place, stretch = (int(s[0]) >> 4, int(s[1]) >> 4, ready), (node[1] >> 4, ready)
-            if crowd.get(place, 0) >= self.beam // 10 or crowd.get(stretch, 0) >= self.beam // 4:
-                continue
-            crowd[place] = crowd.get(place, 0) + 1
-            crowd[stretch] = crowd.get(stretch, 0) + 1
-            self.nodes.append(node)
-            beam.append(len(self.nodes) - 1)
-            if len(beam) >= self.beam:
-                break
-        return beam
+    def _way(self, s: tuple, i: int, n: int, frames: List[Frame], down: bool, tick: int) -> int:
+        """A new node: from node `n` along `frames` to `s`, which is at tick `i` of the route."""
+        new = _add_node(self.nodes, ph.typed(s), i, _node(self.nodes, n)[2], n, down, tick)
+        self.ways[new] = tuple(frames)
+        return new
 
     def _retrace(self, top: int) -> Optional[int]:
         """Over what holds the beam up at `top` the way the route does it: a run that
@@ -332,50 +523,29 @@ class Search:
             if (at, after) in self.tried or not standing(there) or there[ph.AIR]:
                 continue
             self.tried.add((at, after))
-            near = [
-                n
-                for n, (s, i, *_) in enumerate(self.nodes)
-                if abs(i - at) < 120 and abs(s[0] - there[0]) < 24 and abs(s[1] - there[1]) < 1 and standing(s)
-            ]
+            near = [(n, _node(self.nodes, n)) for n in self._near(at, 120, there, 24, 1, still=True)]
             # Whole px are what counts for the walls, but the fraction adds up: the nearest ones first
             near.sort(
-                key=lambda n: (
-                    round(abs((self.nodes[n][0][0] - there[0] + 0.5) % 1 - 0.5), 1),
-                    self.nodes[n][6] + abs(self.nodes[n][0][ph.DASH]),
-                )
+                key=lambda e: (round(abs((e[1][0][0] - there[0] + 0.5) % 1 - 0.5), 1), e[1][9] + abs(e[1][0][ph.DASH]))
             )
-            for n in near[:6]:
+            for n, _ in near[:6]:
                 for wait in range(0, 180, 15) if c.jets or c.solids.moves else (0,):
-                    node = self._as_the_route(n, at, after, wait)
-                    if node is not None:
-                        self.nodes.append(node)
-                        return len(self.nodes) - 1
+                    new = self._as_the_route(n, at, after, wait)
+                    if new is not None:
+                        return new
         return None
 
-    def _as_the_route(self, n: int, at: int, after: int, wait: int) -> Optional[tuple]:
-        c, there = self.c, self.c.states[at]
-        s, _i, costs, _parent, _frames, _down, tick = self.nodes[n]
-        frames: List[Frame] = []
-        todo = list(c.frames[at:after])
-        while todo:
-            dx = there[0] - s[0]
-            if len(todo) < after - at:
-                frame = todo.pop(0)
-            elif abs(dx) >= 0.5 and len(frames) < 60:
-                frame = (1 if dx > 0 else -1, False, False)
-            elif abs(s[ph.DASH]) > abs(there[ph.DASH]) or s[ph.AIR] or wait > 0:
-                frame = STAND
-                wait -= 1
-            else:
-                frame = todo.pop(0)
-            s, down, dead = ph.apply_frame(s, *frame, c.solids)
-            frames.append(frame)
-            if c.lost(s, dead, tick + len(frames)) or len(frames) > after - at + 300:
-                return None
-        goal = c.states[after]
-        if abs(s[0] - goal[0]) > 3 or abs(s[1] - goal[1]) > 1:
+    def _near(self, at: int, ticks: int, place: tuple, dx: float, dy: float, still: bool = False) -> List[int]:
+        return _near_nodes(self.nodes, at, ticks, *map(float, (*place[:2], dx, dy)), still)
+
+    def _as_the_route(self, n: int, at: int, after: int, wait: int) -> Optional[int]:
+        c, (s, *_, tick) = self.c, _node(self.nodes, n)
+        there, goal = ph.typed(c.states[at]), ph.typed(c.states[after])
+        keys = _keys(c.frames[at:after])
+        arrives, s, down, frames = _as_from(s, tick, there, goal, keys, wait, c.track, ph.ground_of(c.solids))
+        if not arrives:
             return None
-        return (s, after, costs, n, tuple(frames), down, tick + len(frames))
+        return self._way(s, after, n, frames, down, tick + len(frames))
 
     def _rescue(self, top: int) -> Optional[int]:
         """Over what holds the beam up at `top`: a run that was at one of the stops
@@ -390,26 +560,20 @@ class Search:
                     continue
                 self.tried.add((k, goal))
                 at = stops[k][0] if k >= 0 else 0
-                x, y = self.c.path[at]
-                there = [
-                    n
-                    for n, (s, i, _c, _p, _f, down, _t) in enumerate(self.nodes)
-                    if down and abs(i - at) < 80 and abs(s[0] - x) < 26 and abs(s[1] - y) < 9
-                ]
+                there = {n: _node(self.nodes, n) for n in self._near(at, 80, self.c.path[at], 26, 9)}
                 if not there:
                     continue
-                first = min(there, key=lambda n: self.nodes[n][6] + abs(self.nodes[n][0][ph.DASH]) * 0.5)
-                ready = min(there, key=lambda n: (self.nodes[n][0][ph.DASH] != 0, self.nodes[n][6]))
+                first = min(there, key=lambda n: there[n][9] + abs(there[n][0][ph.DASH]) * 0.5)
+                ready = min(there, key=lambda n: (there[n][0][ph.DASH] != 0, there[n][9]))
                 for n in dict.fromkeys((first, ready)):
-                    node = self._guided(n, k + 1, goal)
-                    if node is not None:
-                        self.nodes.append(node)
-                        return len(self.nodes) - 1
+                    new = self._guided(n, k + 1, goal)
+                    if new is not None:
+                        return new
         return None
 
-    def _guided(self, n: int, first: int, last: int) -> Optional[tuple]:
+    def _guided(self, n: int, first: int, last: int) -> Optional[int]:
         c = self.c
-        s, _i, costs, _parent, _frames, down, tick = self.nodes[n]
+        s, *_, down, tick = _node(self.nodes, n)
         frames: List[Frame] = []
         for _at, goal in c.stops[first : last + 1]:
             for how in RESCUES:
@@ -423,13 +587,17 @@ class Search:
                 frames.append(frame)
                 if c.lost(s, dead, tick + len(frames)):
                     return None
-        return (s, c.stops[last][0], costs, n, tuple(frames), down, tick + len(frames))
+        return self._way(s, c.stops[last][0], n, frames, down, tick + len(frames))
 
 
-def standing(s: tuple) -> bool:
+@compiled_reader
+def _stands(s: tuple) -> bool:
     """On the ground and not thrown by a dash. (Gravity lets go of the ground: it is
     touched every BEAT ticks only, with a fraction of a pixel in between.)"""
     return s[ph.AIR] < BEAT and 0 <= s[ph.VY] < 0.45 and s[ph.VX] == 0 and abs(s[ph.DASH]) <= DASH_MIN_ACTIVE_ABS
+
+
+standing = interpreted(_stands)
 
 
 def _places_to_rest(course: Course, frames: List[Frame]) -> Tuple[List[int], List[int]]:
@@ -523,22 +691,44 @@ def _rests_by_the_clock(course: Course, frames: List[Frame], total: int) -> Opti
     return None
 
 
+@compiled
+def _played(s: tuple, keys: np.ndarray, track: Track, ground: ph.Ground) -> tuple:
+    """How a run with these keys (move, jump, dash per tick) ends: (why, tick, x, y)."""
+    stepped_on = np.full(len(track.crumbling), -(10**9))  # per tile, if it crumbles: the tick it gave way
+    for k in range(len(keys)):
+        tick = k + 1
+        s, down, dead = _frame(s, int(keys[k, 0]), keys[k, 1] != 0, keys[k, 2] != 0, ground)
+        x, y = int(s[0]), int(s[1])
+        # To the replica the crumbling blocks are solid all the time
+        for bx in ((x - 1) // ph.TS, (x + ph.PW) // ph.TS):
+            for by in ((y - 1) // ph.TS, (y + ph.PH // 2) // ph.TS, (y + ph.PH) // ph.TS):
+                block = ph.tile(ground, bx, by)
+                if not track.crumbling[block]:
+                    continue
+                age = tick - stepped_on[block]
+                if CRUMBLE_DELAY - 2 <= age <= CRUMBLE_DELAY + CRUMBLE_RETURN + 2:
+                    return "fallen", tick, bx, by
+                if age > CRUMBLE_DELAY and down and by == (y + ph.PH) // ph.TS:
+                    stepped_on[block] = tick
+        if lost(s, dead, tick, track, ground):
+            return "dead", tick, x, y
+        if at_flag(s, track.flag):
+            return "flag", tick, x, y
+    return "", 0, 0, 0
+
+
 def _play(course: Course, frames: List[Frame], total: int) -> List[str]:
     """What is wrong with a run that is to touch the flag at tick `total`."""
-    s = course.start
-    fallen: Dict[tuple, int] = {}  # crumbling block -> the tick it was stepped on
-    for tick, frame in enumerate(frames, 1):
-        s, down, dead = ph.apply_frame(s, *frame, course.solids)
-        if course.crumbling:
-            tile = course.leans_on_fallen(s, down, tick, fallen)
-            if tile is not None:
-                return [f"is at the block {tile} at tick {tick}, which has fallen by then"]
-        if course.lost(s, dead, tick):
-            return [f"dies at tick {tick} at ({int(s[0])}, {int(s[1])})"]
-        if course.at_flag(s):
-            if tick != total or tick != len(frames):
-                return [f"is at the flag at tick {tick} of {len(frames)}, gold is {total}"]
-            return check_route(course.map.tilemap, course.spawn, frames, course.solids)
+    ground = ph.ground_of(course.solids)
+    why, tick, x, y = _played(ph.typed(course.start), _keys(frames), course.track, ground)
+    if why == "fallen":
+        return [f"is at the block {(x, y)} at tick {tick}, which has fallen by then"]
+    if why == "dead":
+        return [f"dies at tick {tick} at ({x}, {y})"]
+    if why == "flag":
+        if tick != total or tick != len(frames):
+            return [f"is at the flag at tick {tick} of {len(frames)}, gold is {total}"]
+        return check_route(course.map.tilemap, course.spawn, frames, course.solids)
     return ["does not reach the flag"]
 
 
