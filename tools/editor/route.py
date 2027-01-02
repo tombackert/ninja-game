@@ -19,10 +19,12 @@ from typing import Callable
 
 import pygame
 
+from scripts.hazards import MOVING_PLATFORM, MovingPlatform
 from scripts.tilemap import PHYSICS_TILES
 from tools.editor import jobs
 from tools.editor.document import Document
 from tools.worlds.mapfile import MapLevel, route_from_json, route_to_json
+from tools.worlds.physics import TS, Deck
 from tools.worlds.planner import Waypoint
 
 STOP = (40, 120, 255)
@@ -114,10 +116,12 @@ class RouteLayer:
 
     def add(self, a: tuple, b: tuple) -> int:
         """A stop over tiles a..b, after the selected one (else at the end); one to stand in
-        when rock lies under its bottom row. Returns its index."""
+        when rock lies under its bottom row or a platform comes through. Returns its index."""
         x0, x1 = sorted((a[0], b[0]))
         y0, y1 = sorted((a[1], b[1]))
         ground = any(self._solid(x, y1 + 1) and not self._solid(x, y1) for x in range(x0, x1 + 1))
+        decks = [Deck(MovingPlatform(tile, TS)) for _cell, tile in self.doc.objects(MOVING_PLATFORM)]
+        ground = ground or Waypoint(x0, y0, x1, y1).on_platform(decks)
         route = self.route
         at = len(route) if self.selected is None else self.selected + 1
         route.insert(at, Waypoint(x0, y0, x1, y1, ground, f"{x0};{y0}"))
