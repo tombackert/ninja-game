@@ -1,6 +1,6 @@
 # Guardians Led by a Net
 
-**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43), then the Stonebound (level 44), the Ember Keeper (level 45), the Tidebound (level 46) and the Stone King (level 47)
+**Trial:** 2026-12-25, branch `add/rl-boss-trial` (never merged) · **First one built:** 2027-01-01, the Red Shadow (level 43), then the Stonebound (level 44), the Ember Keeper (level 45), the Tidebound (level 46), the Stone King (level 47) and the Lamplighter (level 48)
 
 ## What the trial showed
 Could the next guardian be trained instead of scripted? The Gatekeeper's hall, pictures and hits stayed; only who decides changed. Fights that scripted ninjas with human flaws won on three lives (1000 a cell):
@@ -103,6 +103,27 @@ With attacks drawn at random under the same rules the average ninja won 50 %, th
 - **A climb takes longer than a dash, so it has to come more often.** Every second attack opens here (`StoneKing.OPEN_EVERY`), not every third, and nothing else moves while a hand is stuck.
 - **What looked too hard was the stand-in.** The good scripted ninja won 2 % at first, because it forgot in the middle of a jump which step it had jumped for. With that mended it won 67 %, against the same king. Watch a ninja lose before you make a guardian weaker.
 - No cheap trick turned up: a net that trained five minutes as the ninja wins 99 % of its fights, but it takes 62 seconds and climbs six times like everybody else.
+
+## The Lamplighter
+He fights with light. While he steers the great lamp nothing reaches him, and the only safe place is the shadow of a pillar. The rule for the ninja and the picture on the screen are the same lines of code: a ray ends at the first thing it meets, so what looks dark is dark.
+
+![His attacks](../media/guardians/lamplighter-attacks.webp)
+
+| Boss | Beginner | Average | Good | Only dashes at him | Length (average) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Gatekeeper | 0 % | 44 % | 98 % | 0 % | 39 s |
+| Stonebound | 3 % | 40 % | 92 % | 1 % | 56 s |
+| Ember Keeper | 3 % | 37 % | 88 % | 2 % | 54 s |
+| Tidebound | 3 % | 36 % | 88 % | 3 % | 46 s |
+| Stone King | 3 % | 40 % | 90 % | 0 % | 68 s |
+| **Lamplighter** | 2 % | 43 % | 92 % | 1 % | 72 s |
+| Red Shadow | 2 % | 40 % | 89 % | 1 % | 61 s |
+
+With attacks drawn at random under the same rules the average ninja won 50 %, the good one 95 %, and who only dashes at him 11 %. The net learned most about the last one: it stops him.
+
+- **The net finds what is unfair before a person does.** In the first version it sent moths more than anything else, two or three of them one after the other, and hardly a beginner won. Now one moth flies in the first phase, two in the second, three in the last.
+- **Take the lapses out of the scripted ninja** (`lapse=0`) and count what still hits it. What is left is the guardian's fault, not the player's: his second sweep came while the ninja was still coming down from the first jump.
+- No cheap trick turned up: a net that trained five minutes as the ninja wins 90 % of its fights in 34 seconds. It is quick because it strikes in every opening, and noon still catches it about once a fight.
 
 ## Try it
 ```bash
