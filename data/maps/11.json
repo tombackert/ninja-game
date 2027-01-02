@@ -239,7 +239,6 @@
   {"type": "coin", "variant": 0, "pos": [289, 14]},
   {"type": "flag", "variant": 0, "pos": [288, 16]},
   {"type": "heart", "variant": 0, "pos": [190, 24]},
-  {"type": "heart", "variant": 0, "pos": [277, 16]},
   {"type": "item_block", "variant": 0, "pos": [149, 42]},
   {"type": "item_block", "variant": 0, "pos": [180, 17]},
   {"type": "item_block", "variant": 0, "pos": [223, 10]}
