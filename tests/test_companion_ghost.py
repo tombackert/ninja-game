@@ -41,7 +41,7 @@ def test_gold_ghosts_file_covers_all_non_boss_campaign_levels():
             info = level_info(lid)
             if not info.solo and info.gold_ms > 0:
                 expected.append((lid, info))
-    assert len(expected) == 37
+    assert len(expected) == 38
     for lid, info in expected:
         assert str(lid) in levels, f"Missing gold ghost track for level {lid}"
         entry = levels[str(lid)]
