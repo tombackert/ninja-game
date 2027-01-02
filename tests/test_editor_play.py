@@ -67,6 +67,95 @@ def test_what_a_picture_shows_of_the_ground_is_kept_for_the_next(monkeypatch):
     assert len(built) < 5
 
 
+WINDOWS = [(1280, 720), (1760, 910), (2560, 1080), (1000, 1000)]
+
+
+@pytest.mark.parametrize("window", WINDOWS)
+@pytest.mark.parametrize("zoom", [3, 1, 0.75, 0.5, 0.0625])
+def test_the_picture_does_not_depend_on_the_shape_of_the_window(window, zoom):
+    """In one wider than 16:9 the game showed more at the sides, as on a phone. Zoomed out the editor
+    stopped there, nearer the picture was squeezed: a tile was not where the mouse painted it."""
+    pygame.display.set_mode(window)
+    look = GameLook(Document(41))
+    surf = pygame.Surface((700, 500))
+    x, y = look.doc.start
+    for _ in range(3):
+        assert look.draw(surf, (x * 16 - 350 / zoom, y * 16 - 250 / zoom), zoom), look.error
+        game = look.game
+        assert (game.view_w, game.view_h) == (game.BASE_W, game.BASE_H)
+    if zoom < 0.75:
+        assert any(img is not None and img.get_size() == (256, 256) for img in look.pieces.values())
+
+
+@pytest.mark.parametrize("window", WINDOWS)
+@pytest.mark.parametrize("camera", ["classic", "close", "closer"])
+def test_a_playtest_is_not_stretched_in_any_window(window, camera, monkeypatch):
+    from scripts.settings import settings
+
+    monkeypatch.setattr(settings, "_camera_zoom", camera)
+    surf = pygame.display.set_mode(window)
+    test = Playtest(Document(41))
+    test.update()
+    area = test.draw(surf)
+    game = test.game
+    assert (area.w / game.view_w) / (area.h / game.view_h) == pytest.approx(1, abs=0.01)
+
+
+def test_only_what_the_game_shows_makes_it_take_the_level_again():
+    look = GameLook(Document(41))
+    doc = look.doc
+    look.sync()
+    loads = look.game.loads
+    with doc.step("A note"):
+        doc.set("notes", [{"at": [1, 1, 2, 2], "text": "rest"}])
+    assert look.sync() and look.version == doc.version and look.game.loads == loads
+    with doc.step("A coin"):
+        doc.put(doc.start[:1] + (doc.start[1] - 3,), {"type": "coin", "variant": 0})
+    assert look.sync() and look.game.loads == loads + 1
+
+
+def test_an_object_between_the_tiles_is_drawn_again_where_it_is_and_nowhere_else():
+    look = GameLook(Document(41))
+    doc = look.doc
+    surf = pygame.Surface((700, 500))
+    x, y = doc.start
+    cam = (x * 16 - 700, y * 16 - 500)
+    for _ in range(60):
+        look.draw(surf, cam, 0.5)
+    place = pygame.Rect((x * 16 + 5 - cam[0]) // 2 + 2, (y * 16 - 60 - cam[1]) // 2 + 2, 4, 4)
+    sky, kept = pygame.transform.average_color(surf, place), dict(look.pieces)
+    with doc.step("A coin"):
+        doc.set("offgrid", [*doc.offgrid, {"type": "coin", "variant": 0, "pos": [x * 16 + 5, y * 16 - 60]}])
+    assert len(look.pieces) >= len(kept) - 4
+    for _ in range(10):
+        look.draw(surf, cam, 0.5)
+    assert pygame.transform.average_color(surf, place) != sky
+    doc.undo()
+    for _ in range(10):
+        look.draw(surf, cam, 0.5)
+    assert pygame.transform.average_color(surf, place) == sky
+
+
+@pytest.mark.parametrize("part", ["idle", "render"])
+def test_a_game_that_breaks_on_a_level_leaves_the_editor_its_tiles(part, monkeypatch, capsys):
+    look = GameLook(Document(41))
+    look.sync()
+    look.running = True
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("half a boss")
+
+    monkeypatch.setattr(look.game if part == "idle" else look.renderer, part, broken)
+    look.update()
+    assert not look.draw(pygame.Surface((300, 200)), (0, 0), 2)
+    assert "half a boss" in look.error and "Traceback" in capsys.readouterr().err
+    monkeypatch.undo()
+    assert not look.draw(pygame.Surface((300, 200)), (0, 0), 2)  # not again and again
+    with look.doc.step("A tile"):
+        look.doc.put((0, 0), {"type": "stone", "variant": 0})
+    assert look.draw(pygame.Surface((300, 200)), (0, 0), 2) and not look.error
+
+
 def test_the_background_is_never_stretched():
     look = GameLook(Document(41))
     look.sync()
@@ -179,7 +268,7 @@ def test_a_playtest_shows_the_same_picture_on_a_mac(level, monkeypatch):
     def picture(kind):
         with monkeypatch.context() as m:
             m.setattr(pygame, "Surface", kind)
-            m.setattr(renderer, "_FRAMES", {})
+            m.setattr(renderer, "_FRAMES", renderer.SizeCache())
             test.state._renderer = renderer.Renderer(show_perf=False)
             surf = plain((640, 360))
             surf.fill((255, 0, 255))

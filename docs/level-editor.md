@@ -130,6 +130,7 @@ The Level tab has the rest: name, story, the line on the level card, medal times
 ## Nothing Gets Lost
 
 - Every change can be undone, with `Cmd Z`, one level at a time.
+- While a mouse button is down in the level, keys that would change it wait until you let go. `Esc` takes back what the button did.
 - What is not saved is kept aside every few seconds, of every open level, with the words of its hints and its name and story. After a crash the editor offers it again, new drafts too: a yellow dot marks them in the campaign.
 - If a file changes on the disk while it is open, by a pull or by another program, the editor takes the change over. If you changed the level too, it asks, and saves nothing until you answered.
 - `Esc` closes one thing after the other. On an empty screen, twice saves and quits.

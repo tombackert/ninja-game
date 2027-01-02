@@ -41,6 +41,8 @@ import os
 import sys
 from typing import List, Optional
 
+from scripts import map_format
+
 LEVELS_FILE = os.path.join("data", "levels.json")
 MAPS_DIR = os.path.join("data", "maps")
 DOCS_FILE = os.path.join("docs", "campaign.md")
@@ -77,8 +79,7 @@ def dumps(data: dict) -> str:
 
 
 def save(data: dict, path: str = LEVELS_FILE) -> None:
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(dumps(data))
+    map_format.write_text(path, dumps(data))
 
 
 def order(data: dict) -> List[int]:
@@ -199,8 +200,7 @@ def load_strings(path: str = STRINGS_FILE) -> dict:
 
 
 def save_strings(strings: dict, path: str = STRINGS_FILE) -> None:
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(json.dumps(strings, ensure_ascii=False, indent=1) + "\n")
+    map_format.write_text(path, json.dumps(strings, ensure_ascii=False, indent=1) + "\n")
 
 
 def line_keys(data: dict, texts: dict) -> dict:
@@ -304,8 +304,7 @@ def write_docs(data: dict, path: str = DOCS_FILE) -> bool:
         old = f.read()
     new = docs_text(data, old)
     if new != old:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new)
+        map_format.write_text(path, new)
     return new != old
 
 
