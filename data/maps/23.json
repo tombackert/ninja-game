@@ -119,7 +119,7 @@
   {"type": "flag", "variant": 0, "pos": [63, -35]},
   {"type": "spikes", "variant": 0, "pos": [-7, 28]},
   {"type": "spikes", "variant": 0, "pos": [-6, 28]},
-  {"type": "spawners", "variant": 3, "pos": [32, 26]},
+  {"type": "spawners", "variant": 3, "pos": [33, 40]},
   {"type": "sawblade", "variant": 1, "pos": [49, 33], "dx": 0, "dy": 8, "period": 220, "phase": 0, "motion": "sine"},
   {"type": "spawners", "variant": 3, "pos": [76, 44]},
   {"type": "sawblade", "variant": 0, "pos": [89, 33], "dx": 4, "dy": 0, "period": 170, "phase": 0, "motion": "sine"},
@@ -423,5 +423,6 @@
   {"at": [68, 8, 106, 23], "name": "The gun deck"},
   {"at": [76, -13, 115, 7], "name": "The cabins"},
   {"at": [66, -37, 104, -14], "name": "The last yard"}
- ]
+ ],
+ "preview": {"tick": 884, "why": "the dragon's head, not the bare rock at the start"}
 }

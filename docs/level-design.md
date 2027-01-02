@@ -108,3 +108,9 @@ They are drafts and not part of the packed game. Open them with `ninja-editor <n
 | ![A stone face with horns in the jungle](media/level-design/idol.jpg) | **`idol`**, the jungle. The flag lies in the mouth of a stone face, right above your head at the start. The way goes over a hand that rises from the water, up to the ear, past an eye that follows you, through a crack in the forehead, over a horn into a long fall, and back through the other eye and the nose. |
 | ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
 | ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
+
+One level of the campaign is built the same way, and it shows how far pictures behind the tiles can go (`Level.stand`, `tools/gen_galleon_art.py`):
+
+![A dragon ship, broken in two on the sea floor, her masts in the sun](media/level-design/galleon.jpg)
+
+**Sunken Galleon** (`ninja-editor 23`), the sea. The whole level is one ship. Her planks are the ground, and the way leads through all of her: along the bowsprit, down with a current into the dragon's mouth, over the guns, through the break and the hold, up through the cabins and along the last yard to the crow's nest.
