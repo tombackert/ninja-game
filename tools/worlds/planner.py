@@ -84,6 +84,15 @@ class Waypoint:
     def distance(self, s: tuple) -> float:
         return _straight(self.box, s)
 
+    def on_platform(self, decks) -> bool:
+        """One of the moving platforms `decks` (physics.Deck) carries who stands on it through the box."""
+        x0, x1, y0, y1, _ground = self.box
+        return any(
+            x - ph.PW / 2 < x1 and x0 < x + deck.w + ph.PW / 2 and y0 <= y - ph.PH / 2 <= y1
+            for deck in decks
+            for x, y in deck.path
+        )
+
 
 @dataclass
 class SegmentResult:

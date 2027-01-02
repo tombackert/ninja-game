@@ -1050,6 +1050,15 @@ def test_route_mode_edits_stops_with_undo_and_saves(ed, home):
     assert len(saved["map_data"].get("route", [])) == n and not ed.doc.unsaved
 
 
+def test_a_stop_on_a_platform_is_one_to_stand_in(ed):
+    x, y = _room(ed)
+    with ed.doc.step("A platform"):
+        ed.doc.put((x, y), {"type": "moving_platform", "variant": 1, "dy": -2})
+    above = ed.route.add((x, y - 3), (x, y - 2))
+    beside = ed.route.add((x + 6, y - 3), (x + 6, y - 2))
+    assert ed.route.route[above].ground and not ed.route.route[beside].ground
+
+
 def _move_start(e, dx=1):
     x, y = e.doc.start
     with e.doc.step("Move the start"):
