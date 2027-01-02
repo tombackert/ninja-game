@@ -111,6 +111,26 @@ WORLDS: Dict[str, dict] = {
         },
         "light": {"color": (34, 14, 54), "strength": 112, "inner": 130, "outer": 360, "edge_dim": 0.0},
     },
+    # The evening over the Fire Mountain: what flies here is no longer petals but embers
+    "fire": {
+        "grade": {"tint": (255, 234, 224), "haze": (226, 92, 70), "haze_a": 0.05, "vignette": 0.22},
+        "glow_scale": 1.0,
+        "background": "background-fire.png",
+        "layers": [
+            {"depth": 0.05, "y": 20, "anchor": "free"},
+            {"depth": 0.10, "y": 218, "anchor": "bottom", "drift": 0.02},
+            {"depth": 0.20, "y": 60, "anchor": "free"},
+            {"depth": 0.28, "y": 296, "anchor": "bottom", "drift": 0.045},
+        ],
+        "particles": {
+            "kind": "mote",
+            "count": 34,
+            "colors": [(255, 176, 92), (244, 104, 60)],
+            "vx": (-0.5, -0.1),
+            "vy": (-0.42, -0.12),
+        },
+        "light": {"color": (40, 12, 42), "strength": 84, "inner": 150, "outer": 400, "edge_dim": 0.0},
+    },
     "desert": {
         "grade": {"tint": (255, 246, 232), "haze": (196, 222, 236), "haze_a": 0.06, "vignette": 0.18},
         "glow_scale": 0.75,
@@ -230,7 +250,7 @@ WORLDS: Dict[str, dict] = {
 # Background image -> world. Maps without a background show the sky.
 _BY_BACKGROUND = {spec["background"]: name for name, spec in WORLDS.items()}
 _BY_BACKGROUND["background.png"] = "sky"
-LOOK_OF = {"dusk": "sky"}  # looks that are another world in a different light
+LOOK_OF = {"dusk": "sky", "fire": "sky"}  # looks that are another world in a different light
 
 
 def look_for(background: Optional[str]) -> str:
