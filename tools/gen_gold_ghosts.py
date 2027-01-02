@@ -35,7 +35,7 @@ _ACTION_INDEX = {name: i for i, name in enumerate(ACTIONS)}
 
 def _infer_action(state: tuple, move_x: int, water: dict) -> str:
     """Mirror Player.update animation choice from a physics replica state."""
-    if water and ph.water_at(state[ph.X], state[ph.Y], water) is not None:
+    if water and ph.water_at(state[ph.X], state[ph.Y], water)[0] is not None:
         return "swim"
     if abs(state[ph.DASH]) > DASH_MIN_ACTIVE_ABS:
         return "dash"
