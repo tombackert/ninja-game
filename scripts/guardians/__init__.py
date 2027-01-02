@@ -2,10 +2,11 @@
 
 from scripts.guardians.ember import EmberKeeper
 from scripts.guardians.king import StoneKing
+from scripts.guardians.lamp import Lamplighter
 from scripts.guardians.shadow import RedShadow
 from scripts.guardians.stone import Stonebound
 from scripts.guardians.tide import Tidebound
 
-GUARDIANS = {cls.KIND: cls for cls in (Stonebound, EmberKeeper, Tidebound, StoneKing, RedShadow)}
+GUARDIANS = {cls.KIND: cls for cls in (Stonebound, EmberKeeper, Tidebound, StoneKing, Lamplighter, RedShadow)}
 
-__all__ = ["EmberKeeper", "GUARDIANS", "RedShadow", "StoneKing", "Stonebound", "Tidebound"]
+__all__ = ["EmberKeeper", "GUARDIANS", "Lamplighter", "RedShadow", "StoneKing", "Stonebound", "Tidebound"]

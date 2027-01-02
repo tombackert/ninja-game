@@ -10,6 +10,7 @@ fight is their middle (x = 320).
     fire_hall     the caldera: falls of fire from its rim, a gate in the lake, old forges
     tide_hall     the bay: limestone towers, a fleet, a gate in the sea, a wave about to break
     king_hall     the desert: pyramids under a great sun, a buried city, a caravan on the dunes
+    lamp_hall     Mars at dusk: a volcano, slabs that hover, a harbour without a sea
 
 Usage:
     python tools/gen_hall_views.py [HALL ...] [--preview PATH]
@@ -573,6 +574,138 @@ def king_beads(s: Scene) -> None:
             s.put(r < 2.5, gold, 0.6 - 0.2 * (s.y - long))
 
 
+# --- Mars --------------------------------------------------------------------------------------
+def lamp_sky(s: Scene) -> None:
+    air.gradient(s, ((0, (152, 68, 62)), (36, (196, 104, 76)), (70, (230, 158, 106)), (112, (248, 206, 152))))
+    rng = np.random.default_rng(17)
+    for _ in range(70):
+        x, y = rng.uniform(0, W), 52 * rng.random() ** 1.4
+        s.veil(
+            (np.abs(s.dx(x)) < 0.5) & (np.abs(s.y - y) < 0.5), (255, 234, 210), rng.uniform(0.3, 0.75) * (1 - y / 70)
+        )
+    for r, color, k in ((70, (232, 190, 160), 0.22), (52, (226, 204, 190), 0.3), (36, (222, 220, 216), 0.42),
+                        (20, (255, 252, 244), 1.0)):  # fmt: skip
+        s.veil(np.hypot(s.dx(MID), s.y - 56) < r, color, k)  # the small sun, the dust pale around it
+    moon = rgb("c88c78", "e8bc9c", "fbe4c8")
+    for x, y, r in ((262, 24, 11), (384, 19, 5), (70, 26, 11), (190, 18, 5), (560, 24, 11)):
+        d, lit = np.hypot(s.dx(x), s.y - y), np.hypot(s.dx(x + r * 0.35), s.y - y + r * 0.3)
+        s.put(d <= r, moon, np.where(lit < r * 0.86, 0.9, np.where(lit < r * 1.12, 0.5, 0.1)))
+        for cx, cy, cr in ((-0.3, 0.1, 0.22), (0.28, -0.3, 0.17), (0.2, 0.42, 0.18)):
+            s.put((np.hypot(s.dx(x + cx * r), s.y - y - cy * r) < cr * r) & (d < r - 0.6), moon[:2], 0.3)
+    for x, y, length, thick in ((300, 44, 120, 4), (430, 36, 130, 4), (110, 46, 150, 5), (560, 50, 120, 4)):
+        air.wisp(s, x, y, length, thick, (255, 226, 190), 0.3, x + y)
+
+
+def lamp_far(s: Scene) -> None:
+    """The great volcano, and the rims of old craters."""
+    tones = rgb("b06a5c", "bf7a66", "d08e74", "e4aa88")
+    for cx, half, peak in ((236, 150, 40), (540, 170, 46)):
+        d = s.dx(cx)
+        u = np.abs(d) / half
+        top = np.where(u < 0.13, peak + 2 + 1.2 * np.cos(d / 3), peak + 46 * np.clip((u - 0.13) / 0.87, 0, 1) ** 0.66)
+        m = (s.y >= top + 1.4 * noise(s.x, 9, 4)) & (u < 1)
+        folds = noise(s.x - d * (s.y - peak) / 120, 7, 8)
+        s.put(m, tones, 0.44 + 0.22 * np.sign(d) * np.minimum(u * 5, 1) + 0.34 * (folds - 0.5))
+        s.put(m & (s.y < top + 1.6), tones[-1:])
+    for cx, half, high, seed in ((420, 34, 17, 5), (384, 22, 11, 7), (40, 36, 15, 9)):
+        butte(s, cx, 88 - high, 94, half, tones, seed, 0.5)
+    air.haze(s, 50, 96, (244, 190, 142), 0.6)
+    low = 91 - 5 * noise(s.x, 64, 14) - 2 * noise(s.x, 20, 15)
+    s.put(s.y >= low, [(206, 138, 108)])
+    s.put((s.y >= low) & (s.y < low + 1), [(236, 178, 138)])
+
+
+def lamp_slabs(s: Scene) -> None:
+    """Slabs that hover over the plain. Nobody knows who set them up."""
+    dark = rgb("3a1e34", "54304a", "7a4c62", "b47c80")
+    for x, top, half, high in ((278, 50, 4.4, 26), (354, 44, 5.4, 32), (378, 60, 3.4, 18), (474, 48, 5, 28),
+                               (120, 46, 5.4, 32),
+                               (150, 62, 3, 17), (604, 52, 4.6, 26)):  # fmt: skip
+        m = (np.abs(s.dx(x)) < half) & (s.y > top + 0.3 * s.dx(x)) & (s.y < top + high + 0.3 * s.dx(x))
+        s.put(m, dark, np.where(s.dx(x) > half * 0.5, 0.8, 0.3) - 0.004 * (s.y - top))
+        s.put(m & (s.y < top + 1.4 + 0.3 * s.dx(x)), dark[3:])
+    air.haze(s, 40, 100, (232, 164, 124), 0.3)
+
+
+def lamp_dust(s: Scene) -> None:
+    """Dust devils that wander over the plain."""
+    for x, top, lean in ((296, 52, 0.14), (420, 64, -0.1), (90, 58, 0.1), (520, 54, 0.14)):
+        t = np.clip((98 - s.y) / (98 - top), 0, 1)
+        d = s.dx(x) - lean * (98 - s.y) - 2.4 * np.sin(s.y * 0.17 + x)
+        wide = 1.6 + 6 * t**1.5
+        m = (np.abs(d) < wide) & (s.y > top + 2 * noise(s.x, 3, 3)) & (s.y < 98)
+        s.put(m & (np.mod(s.y * 0.9 + d * 0.7, 5) < 2.6), rgb("d89c7c", "ecb890"), 0.5 + 0.1 * d)
+
+
+def lamp_docks(s: Scene) -> None:
+    """A harbour: quays, a crane, rings to moor to, and not a drop of water."""
+    stone = rgb("5c2c34", "7c4040", "a05c4c", "c8845e", "ecb47c")
+    brass = rgb("7c4430", "c88c48", "ffdc90")
+    ground = 99 - 3 * noise(s.x, 70, 3)
+    for x0, x1, top in ((196, 292, 84), (346, 452, 81), (20, 130, 83), (512, 610, 85)):  # quays
+        m = (s.x > x0) & (s.x < x1) & (s.y > top) & (s.y < 104)
+        s.put(m, stone, 0.52 - 0.012 * (s.y - top) + 0.1 * (noise(np.floor(s.x / 9), 1, 5) - 0.5))
+        s.put(m & (((s.x - x0) % 9 < 0.6) | ((s.y - top) % 6 < 0.6)), stone[:1])
+        s.put((s.x > x0 - 2) & (s.x < x1 + 2) & (np.abs(s.y - top) < 1.5), stone[3:], 0.6)
+        for k in range(3):  # posts to moor to
+            px = x0 + 14 + k * (x1 - x0 - 28) / 2
+            s.put((np.abs(s.dx(px)) < 2.1) & (s.y > top - 8) & (s.y < top), stone, 0.5 + 0.12 * s.dx(px))
+            s.put(np.hypot(s.dx(px) / 3, (s.y - top + 8) / 1.7) < 1, brass, 0.5 + 0.1 * s.dx(px))
+    for x, top, way in ((224, 42, 1), (430, 38, -1), (64, 44, 1), (578, 42, -1)):  # cranes that wait
+        t = (s.y - top) / (84 - top)
+        d = s.dx(x)
+        legs = np.abs(np.abs(d) - 2 - 5 * t) < 1.0
+        s.put(legs & (t > 0) & (t < 1), stone, 0.3 + 0.3 * (d > 0))
+        cross = np.abs(np.mod(s.y * 1.0 + d * way, 9) - 4) < 0.6
+        s.put(cross & (np.abs(d) < 2 + 5 * t) & (t > 0) & (t < 1), stone[:2], 0.4)
+        s.line([(x - way * 14, top + 4), (x, top), (x + way * 34, top - 5)], 1.6, 0.8, stone)
+        s.line([(x, top - 8), (x + way * 33, top - 5)], 0.5, 0.5, stone[1:])
+        s.line([(x + way * 31, top - 5), (x + way * 31, top + 13)], 0.45, 0.45, stone[1:])
+        r = np.hypot(s.dx(x + way * 31), s.y - top - 15)
+        s.put(np.abs(r - 2.2) < 0.8, brass, 0.6)
+    s.put(s.y >= ground, stone, 0.44 - 0.02 * (s.y - ground))
+    s.put((s.y >= ground) & (s.y < ground + 1), stone[3:4])
+
+
+def lamp_near(s: Scene) -> None:
+    tones = rgb("5a2430", "743436", "964c40", "bc6c50", "e4986a")
+    top = 102 - 7 * noise(s.x, 91, 21) - 2 * noise(s.x, 30, 22)
+    for cx, peak, half in (
+        (206, 46, 13),
+        (226, 74, 10),
+        (442, 52, 14),
+        (420, 80, 8),
+        (24, 50, 13),
+        (620, 66, 10),
+    ):  # needles
+        t = np.clip((s.y - peak) / (106 - peak), 0, 1)
+        d = s.dx(cx) + 2 * np.sin(t * 3 + cx) - 2 * math.sin(cx)
+        ledge = np.floor(t * 6 + 0.6 * noise(s.x, 12, cx)) / 6
+        edge = half * (0.14 + 0.5 * ledge + 0.25 * t + 1.5 * np.clip(t - 0.66, 0, 1) ** 1.3)
+        m = (np.abs(d) < edge) & (s.y >= peak + np.abs(d) * 1.4)
+        s.put(m, tones, 0.44 + 0.34 * d / np.maximum(edge, 1) + 0.3 * (noise(s.x + 0.1 * s.y, 4, cx + 1, False) - 0.5))
+        s.put(m & (np.mod(t * 6, 1) < 0.06) & (t < 0.7), tones[:1])
+    s.put(s.y >= top, tones[1:2])
+    s.put((s.y >= top) & (s.y < top + 1.4), tones[4:])
+    for cx, r in ((290, 16), (372, 20), (110, 22), (520, 20)):  # craters
+        y = 103
+        d = np.hypot(s.dx(cx) / r, (s.y - y) / (r * 0.26))
+        s.put((d < 1.2) & (s.y > top), tones, np.where(s.y < y, 0.5, 0.8))
+        s.put((d < 1) & (s.y > top), tones[:1])
+
+
+def lamp_prisms(s: Scene) -> None:
+    """Drops of glass on threads of brass: they ring when the lamp turns."""
+    cord, glass = rgb("7c4c34"), rgb("5c5c88", "90b0c8", "d4f0f0", "ffffff")
+    for base in (0, 214, 428):
+        for dx, long in ((10, 13), (19, 21), (28, 16), (37, 25), (178, 24), (187, 15), (196, 20), (205, 12)):
+            x = (base + dx) % W
+            s.line([(x, 0), (x, long)], 0.4, 0.4, cord)
+            d = np.abs(s.dx(x)) / 2.4 + np.abs(s.y - long - 3) / 4.6
+            s.put(d < 1, glass, 0.5 + 0.2 * s.dx(x) - 0.07 * (s.y - long - 3))
+            s.put(np.hypot(s.dx(x), s.y - long * 0.5) < 1.2, glass, 0.6)
+
+
 VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
     "shadow_hall": {
         "sky": shadow_sky,
@@ -615,6 +748,15 @@ VIEWS: dict[str, dict[str, Callable[[Scene], None]]] = {
         "dunes": king_dunes,
         "beads": king_beads,
     },
+    "lamp_hall": {
+        "sky": lamp_sky,
+        "far": lamp_far,
+        "slabs": lamp_slabs,
+        "dust": lamp_dust,
+        "docks": lamp_docks,
+        "near": lamp_near,
+        "prisms": lamp_prisms,
+    },
 }
 
 
@@ -624,6 +766,7 @@ RED = {
     "stone_hall": rgb("16041e", "4a0c3c", "8c1c54", "d03a6c", "ff7488", "ffb8a8", "fff0dc"),
     "fire_hall": rgb("060a24", "101c54", "1c3c9c", "2c78dc", "58b8ff", "b0e8ff", "f4feff"),  # the hottest fire is blue
     "tide_hall": rgb("1a0618", "4a1028", "8c1e30", "c8402c", "f47a3c", "ffbc6c", "fff0c0"),
+    "lamp_hall": rgb("080820", "18184c", "2c3484", "3c68bc", "64acdc", "a8e4f0", "f4ffff"),  # dusk on Mars is blue
     "king_hall": rgb("200618", "54102a", "981f2c", "d84a2c", "ff8a40", "ffc874", "fff2c8"),
 }
 
