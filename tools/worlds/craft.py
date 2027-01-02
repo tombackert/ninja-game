@@ -11,6 +11,8 @@ level good, and how to go about one.
     python -m tools.worlds.craft try wheel               check it, plan its route, play it, measure it
     python -m tools.worlds.craft film wheel              what a player sees on the way, as one sheet
     python -m tools.worlds.craft measure wheel           its numbers beside those of the levels drawn by hand
+    python -m tools.worlds.craft balance wheel           enemies, coins, blocks: what it has and what it needs
+    python -m tools.worlds.craft balance                 the same for the whole campaign, a line each
 
 `try` is the loop: after each change it says in a few lines what is wrong and where, how
 far the route gets and what the level is like. Pictures go to out/craft/<level>/.
@@ -165,9 +167,17 @@ def _bounds(ml: MapLevel) -> tuple:
     return min(xs) - 3, min(ys) - 4, max(xs) + 3, max(ys) + 3
 
 
-def see(level, box: tuple | None = None, plain: bool = False, frames: list | None = None, name: str = "see") -> str:
+def see(
+    level,
+    box: tuple | None = None,
+    plain: bool = False,
+    frames: list | None = None,
+    name: str = "see",
+    drawn=None,
+) -> str:
     """A picture of tiles `box` (default: the level) as the game draws them, with numbered
-    tiles, the route's stops, the way of the planned run and the tracks of what moves."""
+    tiles, the route's stops, the way of the planned run and the tracks of what moves.
+    `drawn`(surf, at, zoom) draws something else over it, `at` turns px of the world into the picture's."""
     import pygame
 
     from tools.editor.look import PIECE
@@ -234,6 +244,8 @@ def see(level, box: tuple | None = None, plain: bool = False, frames: list | Non
             frame.bottomright = surf.get_width() - 6, surf.get_height() - 6
             pygame.draw.rect(surf, (255, 255, 255), frame, 1)
             label("what a player sees", (frame.centerx, frame.bottom - 10))
+    if drawn is not None:
+        drawn(surf, at, zoom)
     path = os.path.join(_path_of(level), f"{name}.png")
     pygame.image.save(surf, path)
     return path
@@ -292,6 +304,70 @@ def film(level, frames: list, n: int = 12, cols: int = 3) -> str:
     path = os.path.join(_path_of(level), "film.png")
     pygame.image.save(sheet, path)
     return path
+
+
+# --- how much of everything -----------------------------------------------------------------
+
+CALM, BY_LEVEL, BY_FOE, NEW = (120, 255, 170), (255, 200, 60), (255, 60, 80), (255, 255, 255)
+EDGE = (16, 18, 26)
+
+
+def show_balance(level, scale, more: list, name: str = "balance") -> str:
+    """The level with its planned way: green where it is calm, yellow where the level itself is
+    tense, red where an enemy is. A white ring is an enemy proposed."""
+    import pygame
+
+    def drawn(surf, at, zoom) -> None:
+        wide = max(2, round(4 * zoom))
+        way = list(zip(scale.moments, scale.moments[1:], scale.hurts))
+        for a, b, _hurt in way:
+            pygame.draw.line(surf, EDGE, at(*a.at), at(*b.at), wide + 3)
+        for a, b, hurt in way:
+            color = BY_FOE if hurt else BY_LEVEL if a.level else CALM
+            pygame.draw.line(surf, color, at(*a.at), at(*b.at), wide)
+        for foe in more:
+            spot, r = at(foe.tile[0] * TS + 8, foe.tile[1] * TS + 8), max(8, round(14 * zoom))
+            pygame.draw.circle(surf, EDGE, spot, r + 1, 5)
+            pygame.draw.circle(surf, NEW, spot, r, 3)
+
+    return see(level, plain=True, name=name, drawn=drawn)
+
+
+def say_balance(level, want: float | None = None) -> int:
+    """What a level has and needs; 1 if something is out of balance, so it serves as a check."""
+    from tools.worlds import balance
+    from tools.worlds.route import load_plan
+
+    ml = MapLevel.load(level)
+    scale = balance.weigh(ml, load_plan(level)["frame_list"])
+    lines, more, right = balance.report(ml, scale, want)
+    print("\n".join(lines))
+    print(f"  {show_balance(level, scale, more)}")
+    return 0 if right else 1
+
+
+def balance_table() -> int:
+    """Every level of the campaign that has a share of calm to aim for, a line each."""
+    from scripts.level_info import campaign_order, level_name
+    from tools.worlds import balance
+    from tools.worlds.route import load_plan
+
+    print(f"{'':25} calm  aim  enemies   coins        blocks  hearts")
+    for level in campaign_order():
+        want = balance.wanted_calm(level)
+        if want is None:
+            continue
+        ml = MapLevel.load(level)
+        scale = balance.weigh(ml, load_plan(level)["frame_list"])
+        give = balance.gifts(balance.tension_due(scale, want))
+        few = balance.verdict(scale, want)
+        more = len(balance.advise(ml, scale, want)) if few in ("too quiet", "too few enemies") else 0
+        print(
+            f"{level:3} {level_name(level)[:20]:20}  {scale.calm:4.0%} {want:4.0%}  {scale.foes:3}"
+            f"{f' +{more}' if more else '':5} {scale.coins:4} ({give['coins'][0]}-{give['coins'][1]})".ljust(58)
+            + f"{scale.blocks:2} (-{give['item blocks'][1]})  {scale.hearts} (-{give['hearts'][1]})  {few}"
+        )
+    return 0
 
 
 # --- the loop ------------------------------------------------------------------------------
@@ -373,6 +449,12 @@ def attempt(level, thorough: bool = False) -> int:
     for f in late[:12]:
         print(f"  {f}")
     print("\n".join(measure_lines(measure(ml, trail))))
+    from tools.worlds import balance
+
+    scale = balance.weigh(ml, trail)
+    lines, more, _right = balance.report(ml, scale)
+    print("\n".join(lines))
+    print(f"  {show_balance(level, scale, more)}")
     print(f"  {see(level, frames=trail)}")
     print(f"  {film(level, trail)}")
     return 0 if won and not lint.errors([*broken, *late]) else 1
@@ -380,13 +462,18 @@ def attempt(level, thorough: bool = False) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("see", "rows", "try", "film", "measure"))
-    ap.add_argument("levels", nargs="+", type=level_id)
+    ap.add_argument("what", choices=("see", "rows", "try", "film", "measure", "balance"))
+    ap.add_argument("levels", nargs="*", type=level_id)
     ap.add_argument("--box", nargs=4, type=int, metavar=("X0", "Y0", "X1", "Y1"), help="tiles")
     ap.add_argument("--plain", action="store_true", help="the picture without numbers, route and tracks")
     ap.add_argument("--n", type=int, default=12, help="pictures on the sheet of `film`")
     ap.add_argument("--hard", action="store_true", help="try: search for minutes where a stop is hard to get to")
+    ap.add_argument("--calm", type=int, metavar="PERCENT", help="balance: the calm this level is meant to have")
     args = ap.parse_args(argv)
+    if not args.levels:
+        if args.what == "balance":
+            return balance_table()
+        ap.error("which level?")
     failed = 0
     hand = hand_made() if args.what == "measure" else None
     for level in args.levels:
@@ -394,6 +481,9 @@ def main(argv=None) -> int:
             print(f"{level}:")
         if args.what == "rows":
             print(rows(level, args.box))
+            continue
+        if args.what == "balance":
+            failed += say_balance(level, args.calm and args.calm / 100)
             continue
         if args.what == "try":
             failed += attempt(level, args.hard)
