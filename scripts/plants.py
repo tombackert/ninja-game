@@ -68,6 +68,7 @@ CELLS: Dict[str, Cell] = {
     "sprig": Cell(34, 20, 17, 19),
     "lily": Cell(46, 22, 23, 15),  # (anchored at the water's surface)
     "wings": Cell(26, 20, 13, 13),  # butterflies and parrots (scripts/wildlife.py)
+    "fish": Cell(18, 10, 9, 5),  # (scripts/shoal.py)
 }
 CHOCHIN_LIGHT_DX = 3  # where a paper lantern hangs, right of its post
 

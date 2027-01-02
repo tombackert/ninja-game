@@ -234,6 +234,13 @@ class DecorPlan:
             return (x, y) not in self._grid and (x, y) in self._water
         return f"{x};{y}" not in self.tilemap.tilemap and (x, y) in self._water
 
+    def still(self, x: int, y: int) -> bool:
+        """Open water without a current; a coin may lie in it."""
+        if self._water.get((x, y)) != 0:
+            return False
+        tile = self._tile(x, y)
+        return tile is None or tile["type"] == "coin"
+
     def _ledge(self, x: int, y: int, rows: int, wet: bool = False) -> bool:
         """Ground three tiles wide at (x - 1..x + 1, y), `rows` free cells above all of it."""
         solids = self._solid_tiles
