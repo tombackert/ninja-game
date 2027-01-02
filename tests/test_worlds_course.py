@@ -11,9 +11,11 @@ import pytest  # noqa: E402
 from tools.worlds import compose as CP  # noqa: E402
 from tools.worlds import course as CO  # noqa: E402
 from tools.worlds import library as L  # noqa: E402
+from tools.worlds import physics as ph  # noqa: E402
 from tools.worlds import shortcuts as SC  # noqa: E402
 from tools.worlds import windows as W  # noqa: E402
 from tools.worlds.builder import Level  # noqa: E402
+from tools.worlds.planner import Waypoint  # noqa: E402
 
 # --- the library's test levels ----------------------------------------------------------------
 
@@ -196,6 +198,15 @@ def test_an_obstacle_with_a_way_round_is_proven():
     f = SC.probe_obstacle(r, r.obstacles[0], nodes=40000)
     assert f.verdict in (SC.PROVEN, SC.NOT_PROVEN)
     assert SC.tile_path(r.states[r.arrivals[0]], r.waypoints[1], r.solids, frozenset({(15, 19)}), (9, 15, 21, 19))
+
+
+def test_a_goal_walled_off_from_the_open_sky_has_no_way():
+    """(The look for one used to go on and on into the sky.)"""
+    solids = {(x, 20) for x in range(30)}
+    start, goal = ph.spawn_state(5 * 16, 19 * 16), Waypoint(20, 19, 20, 19)
+    ring = {(x, y) for x in range(18, 23) for y in range(17, 22)} - {(20, 19)}
+    assert not SC.tile_path(start, goal, solids, frozenset(ring))
+    assert SC.tile_path(start, goal, solids, frozenset(ring - {(20, 18), (20, 17)}))
 
 
 def test_the_place_decides_when_a_banner_was_jumped_past():

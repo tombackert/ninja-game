@@ -1,5 +1,6 @@
 """The route planner's fixes F1-F5 (docs/design/level-building-process.md, 3.2)."""
 
+import math
 import os
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -39,12 +40,12 @@ def _slab():
 
 def test_the_distance_field_goes_round_the_rock():
     solids, goal = _slab()
-    field = distance_field(goal, solids)
-    under = (20, 19)  # right under the goal, but the slab is in the way
-    assert field[(20, 16)] == 0
+    x0, y0, frames = distance_field(goal, solids)
+    assert frames[16 - y0, 20 - x0] == 0
     straight = 3 * 16 / 1.5  # three rows up
-    assert field[under] > 10 * 16 > straight  # out from under the slab and back on top
-    assert (20, 17) not in field  # rock
+    # Right under the goal the slab is in the way: out from under it and back on top
+    assert frames[19 - y0, 20 - x0] > 10 * 16 > straight
+    assert frames[17 - y0, 20 - x0] == math.inf  # rock
 
 
 def test_the_field_heuristic_finds_the_way_out_from_under_a_slab():
