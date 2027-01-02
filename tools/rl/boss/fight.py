@@ -16,7 +16,8 @@ from game import Game  # noqa: E402
 from scripts.guardians import GUARDIANS  # noqa: E402
 from scripts.training_env import _SilentAudio, _SilentReplay  # noqa: E402
 
-LEVELS = {"gatekeeper": 42, "deep_warden": 43, "rock_warden": 44, "fire_warden": 45, "tide_warden": 46}
+LEVELS = {"gatekeeper": 42, "deep_warden": 43, "rock_warden": 44, "fire_warden": 45, "tide_warden": 46,
+          "king_warden": 47}  # fmt: skip
 LIVES = 3
 LIMIT = 150 * 60  # frames
 TRIES = 3  # fights in a row in which a guardian keeps what he learned

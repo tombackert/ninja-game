@@ -19,6 +19,7 @@ import numpy as np
 from scripts.boss import FLAME_W, HARMLESS, W
 from scripts.constants import DASH_MIN_ACTIVE_ABS
 from scripts.guardians.ember import CHAINS, PLATE_W, PLATES, SEARS, SWING, WARMS
+from scripts.guardians.king import DROP, HOVER
 from scripts.guardians.shadow import EACH, LOCK, MIRROR_LINE, PLUNGE, SPLIT
 from scripts.guardians.stone import DROP_WARN
 from scripts.guardians.tide import CAST, FALLING, HIGH_TIDE, LET_GO, LUNGE, LUNGE_TO, NEXT_SNAP, REACH_X, RISE, TAUT
@@ -694,6 +695,113 @@ class TideNinja(ShadowNinja):
         game.movement = [go < 0, go > 0]
 
 
+class KingNinja(ShadowNinja):
+    """Knows the Stone King: runs from a fist, jumps a hand, the crown and the dunes, stays down
+    under the high crown, runs against the sand, and climbs the arm that is stuck."""
+
+    DANGERS = ("fist", "hand", "clap", "low", "high", "wave")
+    aim: Optional[float] = None  # the step it jumps for
+    way = 1  # where it runs under a fist
+
+    def _look(self, game) -> tuple:
+        b = game.boss
+        now = (b.state, b.step, b.again)
+        if now != self.last:
+            self.last = now
+            self.entries += 1
+        c = b.crown
+        crown = None
+        if c is not None and 0 <= c.leg < len(c.lanes):
+            crown = ((b.step, c.leg), c.x, -c.side, c.speed, c.lanes[c.leg] > 20)
+        fists = []  # (x, frames until it is down)
+        if b.state in ("hang", "drop"):
+            phase = b.PHASES[b.phase - 1]
+            follow = phase.follow if b.attack == "slam" and b.again == phase.fists - 1 else phase.follow * 3 // 4
+            fists.append((b.hand.x, follow + DROP - b.t if b.state == "hang" else DROP - b.t))
+        elif b.state == "storm":
+            for hand in b.hands:
+                t = b._blow(hand)
+                if hand.pose == "fist" and 6 < t < HOVER + 18 + DROP:
+                    fists.append((hand.x, HOVER + 18 + DROP - t))
+        return (
+            b.state, self.entries, b.t, b.hand.x, b.hand.ahead, b.hand.side, b.flow, crown, fists,
+            [((b.tick - w.age, w.direction), w.x, w.direction, w.speed) for w in b.waves],
+        )  # fmt: skip
+
+    def act(self, game) -> None:
+        b, p = game.boss, game.player
+        self.seen.append(self._look(game))
+        state, entry, since, hx, ahead, side, flow, crown, fists, waves = self.seen[0]
+        late = len(self.seen) - 1
+        r = p.rect()
+        x, ground, ready = r.centerx, p.collisions["down"], not p.dashing
+        left, right = b.arena.left, b.arena.right
+        phase = b.PHASES[b.phase - 1]
+        inward = 1 if x < b.arena.centerx else -1
+        go, jump = 0, False
+
+        def dash(way: int) -> None:
+            p.flip = way < 0
+            p.dash()
+
+        if state == "stuck" and b.held is not None:
+            _, slip, brave = self._roll((entry, "open"), "")
+            if brave < 0.55 + 0.45 * self.skill.nerve:  # there is time to see it
+                go, jump = self._climb(b, r, ground, ready, slip, dash)
+        elif fists:
+            miss, slip, _ = self._roll((entry, "fist"), "fist")
+            if not miss:
+                # Keeps running; only a wall turns it round
+                if (x < left + 34 and self.way < 0) or (x > right - 34 and self.way > 0):
+                    self.way = -self.way
+                go = self.way
+                if ready and any(abs(x - fx) < 27 and -4 < frames - late + slip < 16 for fx, frames in fists):
+                    dash(go)
+        elif state == "wipe":
+            miss, slip, _ = self._roll((entry, "hand"), "hand")
+            near = (x - hx - ahead * phase.wipe * late) * ahead - 19
+            jump = not miss and 0 < near / phase.wipe < 24 + slip
+        elif state == "closing":
+            miss, slip, _ = self._roll((entry, "clap"), "clap")
+            jump = not miss and phase.clap - since - late < 20 + slip / 2
+        elif state == "flowing" or flow:
+            go = -side if ground else 0
+        elif abs(x - b.arena.centerx) > 60:
+            go = inward
+        if crown is not None:
+            key, cx, way, speed, high = crown
+            miss, slip, _ = self._roll(key, "high" if high else "low")
+            near = ((x - cx - way * speed * late) * way - 19) / speed
+            jump = jump or (0 < near < 22 + slip and high == miss)
+        for key, wx, direction, speed in waves:
+            miss, slip, _ = self._roll(key, "wave")
+            near = (x - (wx + direction * speed * late)) * direction + slip
+            jump = jump or (not miss and 0 < near < 30)
+        if jump and ground:
+            p.jump()
+        game.movement = [go < 0, go > 0]
+
+    def _climb(self, b, r, ground, ready, slip, dash) -> tuple[int, bool]:
+        """From step to step to his shoulder, then at the crown."""
+        x, high, me = r.centerx, b.floor - r.bottom, b.rect()
+        gap = me.centerx - x
+        toward = 1 if gap > 0 else -1
+        if high > b.floor - me.bottom - 6 and abs(gap) < 72 + slip and ready:
+            dash(toward)
+            return toward, False
+        if ground or self.aim is None:  # the highest step a jump reaches from here
+            tops = [(s.rect.centerx, b.floor - s.rect.top) for s in b.steps]
+            above = [t for t in tops if high + 3 < t[1] <= high + 41]
+            near = [t for t in above if abs(t[0] - x) < 46]
+            self.aim = near[-1][0] if near else above[0][0] if above else me.centerx
+            if not near:
+                if abs(self.aim - x) > 90 and ready:
+                    dash(1 if self.aim > x else -1)
+                return (1 if self.aim > x else -1), False
+        way = self.aim - x
+        return (0 if abs(way) < 4 else 1 if way > 0 else -1), ground
+
+
 class Masher:
     """Knows one trick: run at him and dash whenever the dash is ready. Sees him 200 ms late."""
 
@@ -846,11 +954,36 @@ def sees_tide(game) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
+KING = ("rest", "hang", "drop", "lift", "stuck", "pull", "wind", "wipe", "doff", "bare", "dig", "flowing", "spread",
+        "closing", "storm", "recover", "hop", "hurt", "roar")  # fmt: skip
+
+
+def sees_king(game) -> np.ndarray:
+    """A fight against the Stone King as numbers."""
+    b, p, s = game.boss, game.player, side(game)
+    r, half = p.rect(), b.arena.w / 2
+    out = [
+        (r.centerx - b.arena.centerx) / half * s, (b.x - r.centerx) / half * s, (b.floor - r.bottom) / 60,
+        (b.floor - b.y) / 90, p.velocity[1] / 3, p.dashing / 60, float(p.collisions["down"]), p.invulnerable / 90,
+        p.lives / 3, b.hp / b.HITS, b.phase / 3, min(b.t, 240) / 120, b.flow * s, b.hand.ahead * s,
+        *(float(b.state == name) for name in KING),
+    ]  # fmt: skip
+    for hand in b.hands[::s]:
+        out += [(hand.x - r.centerx) / 80 * s, (b.floor - hand.y) / 90, float(hand is b.hand), float(hand is b.held)]
+    for step in b.steps:
+        out += [(step.rect.centerx - r.centerx) / 80 * s, (r.bottom - step.rect.top) / 60] if b.held else [0.0] * 2
+    c = b.crown
+    out += [0.0] * 4 if c is None else [1.0, (c.x - r.centerx) / 80 * s, (b.floor - c.y) / 40, -c.side * s]
+    for w in sorted(b.waves, key=lambda w: abs(w.x - r.centerx))[:2]:
+        out += [1.0, (w.x - r.centerx) / 80 * s, w.direction * s]
+    out += [0.0] * 3 * (2 - min(2, len(b.waves)))
+    return np.asarray(out, dtype=np.float32)
+
+
 def sees(game) -> np.ndarray:
     """A fight as numbers, for a net at the ninja's controls."""
-    return {"rock_warden": sees_stone, "fire_warden": sees_ember, "tide_warden": sees_tide}.get(
-        game.boss.kind, sees_shadow
-    )(game)
+    return {"rock_warden": sees_stone, "fire_warden": sees_ember, "tide_warden": sees_tide,
+            "king_warden": sees_king}.get(game.boss.kind, sees_shadow)(game)  # fmt: skip
 
 
 def sees_shadow(game) -> np.ndarray:
@@ -891,6 +1024,7 @@ SCRIPTED = {
     "rock_warden": StoneNinja,
     "fire_warden": EmberNinja,
     "tide_warden": TideNinja,
+    "king_warden": KingNinja,
 }
 
 
@@ -904,5 +1038,5 @@ def make(name: str, seed: int, brain: Optional[Any] = None, kind: str = "gatekee
     return TrainedNinja(brain, sees, side)
 
 
-__all__ = ["EmberNinja", "HumanNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja", "TideNinja",
-           "TrainedNinja", "make", "sees", "side"]  # fmt: skip
+__all__ = ["EmberNinja", "HumanNinja", "KingNinja", "MOVES", "Masher", "SKILLS", "ShadowNinja", "StoneNinja",
+           "TideNinja", "TrainedNinja", "make", "sees", "side"]  # fmt: skip
