@@ -130,6 +130,7 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 
 - One start, one flag on the ground, one banner between 30 and 67 % of the way, on the ground where everybody passes.
 - No enemy beside the start, the banner or the flag, and none where the player lands without having seen it.
+- At most one heart in a level, off the way. More make it trivial. A trail of coins that shows a jump is good; over half a level it is too much.
 - Water is held by rock on both sides and below. Spikes and springs are fixed to rock. What moves has a free track.
 - A saw or a flame in a narrow place leaves time to stand somewhere and watch it once.
 - The tutorial, level 0, explains everything the campaign asks for. Who adds an enemy, a hazard, a helper or an action gives it a place and a hint there, too: `tests/test_training_grounds.py` asks for it.
@@ -140,11 +141,13 @@ Leave a tile to spare on what everybody has to do. What only the best can do bel
 
 They are drafts and not part of the packed game. Open them with `ninja-editor <name>`.
 
+![Enemies in the eleven drafts, each on the way and seen in time](media/level-design/enemies-drafts.jpg)
+
 | | |
 | --- | --- |
 | ![An anchor hanging on three links of a chain in the sky](media/level-design/anchor.jpg) | **`anchor`**, the Sky Islands. The flag is behind the wall you start at. You jump off the edge, fall the whole length of a chain, walk once through the anchor and climb back up link by link. |
 | ![A tree that grows down from the roof of a cave](media/level-design/tree.jpg) | **`tree`**, the Underground. A hollow tree grows downwards. The flag lies in a nest right under its trunk, and the way leads around the whole crown before you may fall through it. |
-| ![A tortoise with a temple on its back at dusk](media/level-design/tortoise.jpg) | **`tortoise`**, the journey across the world. In at the tail, hall by hall under the shell, out at the mouth, back over the head and up the temple. |
+| ![A tortoise with a temple on its back at dusk](media/level-design/tortoise.jpg) | **`tortoise`**, the Fire Mountain. In at the tail, hall by hall under the shell, out at the mouth, back over the head and up the temple. |
 | ![A breaking wave of stone over a lagoon](media/level-design/wave.jpg) | **`wave`**, the sea. The flag is on an island in the curl of a wave that stands still. The way goes under the wave, up inside it and down its claws. |
 | ![A pair of scales with a heart and a feather in the desert](media/level-design/scales.jpg) | **`scales`**, the desert of kings. A heart of stone weighs more than a feather. You climb the heart, run up the beam, fall through the hollow column and come back over the lighter side. |
 | ![A moon broken in two halves over Mars](media/level-design/moon.jpg) | **`moon`**, Mars. The flag is on the core between the halves, under a hood of rock that is open only from below. Up through one half, down through the other. |

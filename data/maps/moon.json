@@ -134,7 +134,14 @@
   {"type": "spawners", "variant": 2, "pos": [-16, -14]},
   {"type": "spawners", "variant": 2, "pos": [17, -16]},
   {"type": "spawners", "variant": 3, "pos": [30, 7]},
-  {"type": "spawners", "variant": 5, "pos": [15, -27]}
+  {"type": "spawners", "variant": 5, "pos": [15, -27]},
+  {"type": "spawners", "variant": 3, "pos": [-46, -17]},
+  {"type": "spawners", "variant": 1, "pos": [-27, -15]},
+  {"type": "spawners", "variant": 2, "pos": [32, -15]},
+  {"type": "spawners", "variant": 2, "pos": [15, 16]},
+  {"type": "spawners", "variant": 3, "pos": [10, -8]},
+  {"type": "spawners", "variant": 3, "pos": [-32, -4]},
+  {"type": "spawners", "variant": 3, "pos": [28, -7]}
  ],
  "offgrid": [
   {"type": "checkpoint", "variant": 0, "pos": [-176, -368]}

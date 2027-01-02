@@ -142,7 +142,19 @@
   {"type": "coin", "variant": 0, "pos": [29, 31]},
   {"type": "coin", "variant": 0, "pos": [25, 20]},
   {"type": "coin", "variant": 0, "pos": [21, 17]},
-  {"type": "moving_platform", "variant": 1, "pos": [23, 15], "dx": 0, "dy": -9, "width": 2, "period": 300, "phase": 0, "motion": "sine"}
+  {"type": "moving_platform", "variant": 1, "pos": [23, 15], "dx": 0, "dy": -9, "width": 2, "period": 300, "phase": 0, "motion": "sine"},
+  {"type": "spawners", "variant": 2, "pos": [3, 23]},
+  {"type": "spawners", "variant": 3, "pos": [-1, 30]},
+  {"type": "spawners", "variant": 2, "pos": [-8, 22]},
+  {"type": "spawners", "variant": 1, "pos": [-20, -1]},
+  {"type": "spawners", "variant": 3, "pos": [-21, -7]},
+  {"type": "spawners", "variant": 2, "pos": [-13, -21]},
+  {"type": "spawners", "variant": 1, "pos": [-5, -21]},
+  {"type": "spawners", "variant": 3, "pos": [24, -7]},
+  {"type": "spawners", "variant": 3, "pos": [35, 35]},
+  {"type": "spawners", "variant": 3, "pos": [16, -1]},
+  {"type": "spawners", "variant": 3, "pos": [-2, 4]},
+  {"type": "spawners", "variant": 2, "pos": [8, 13]}
  ],
  "offgrid": [
   {"type": "checkpoint", "variant": 0, "pos": [32, -352]}

@@ -151,7 +151,14 @@
   {"type": "coin", "variant": 0, "pos": [-24, -21]},
   {"type": "coin", "variant": 0, "pos": [-28, -18]},
   {"type": "coin", "variant": 0, "pos": [-27, -18]},
-  {"type": "sawblade", "variant": 0, "pos": [-28, -20], "dx": 4, "dy": 0, "period": 170, "phase": 0, "motion": "sine"}
+  {"type": "sawblade", "variant": 0, "pos": [-28, -20], "dx": 4, "dy": 0, "period": 170, "phase": 0, "motion": "sine"},
+  {"type": "spawners", "variant": 2, "pos": [-16, 0]},
+  {"type": "spawners", "variant": 3, "pos": [43, 16]},
+  {"type": "spawners", "variant": 2, "pos": [58, 8]},
+  {"type": "spawners", "variant": 1, "pos": [28, -23]},
+  {"type": "spawners", "variant": 2, "pos": [17, -23]},
+  {"type": "spawners", "variant": 3, "pos": [-24, -10]},
+  {"type": "spawners", "variant": 3, "pos": [-30, -36]}
  ],
  "offgrid": [
   {"type": "checkpoint", "variant": 0, "pos": [592, 240]}

@@ -184,7 +184,18 @@
   {"type": "coin", "variant": 0, "pos": [-33, -15]},
   {"type": "coin", "variant": 0, "pos": [-32, -15]},
   {"type": "coin", "variant": 0, "pos": [-31, -15]},
-  {"type": "spawners", "variant": 2, "pos": [-16, 36]}
+  {"type": "spawners", "variant": 2, "pos": [-16, 36]},
+  {"type": "spawners", "variant": 1, "pos": [-9, 8]},
+  {"type": "spawners", "variant": 2, "pos": [5, 40]},
+  {"type": "spawners", "variant": 2, "pos": [19, 34]},
+  {"type": "spawners", "variant": 3, "pos": [9, 0]},
+  {"type": "spawners", "variant": 2, "pos": [9, -11]},
+  {"type": "spawners", "variant": 1, "pos": [8, -20]},
+  {"type": "spawners", "variant": 1, "pos": [-2, -29]},
+  {"type": "spawners", "variant": 2, "pos": [8, -32]},
+  {"type": "spawners", "variant": 3, "pos": [3, -39]},
+  {"type": "spawners", "variant": 2, "pos": [10, -51]},
+  {"type": "spawners", "variant": 3, "pos": [3, 1]}
  ],
  "offgrid": [
   {"type": "checkpoint", "variant": 0, "pos": [112, 112]}
