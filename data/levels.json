@@ -48,12 +48,13 @@
    {"id": 30, "name": "The Colossus", "setting": "A king carved out of a mountain, sitting on his throne", "gameplay": "Climb him: foot, knee overhang, arm and scepter, shoulder, crown", "targets": [50, 75, 110]},
    {"id": 47, "name": "The Throne of Sand", "setting": "A king too large for his hall guards the gate (finale)", "gameplay": "Over sandstone piers to a buried palace, then the Stone King (`scripts/guardians/king.py`): a giant behind the hall, and the fight is against his hands. When one is stuck in the floor his arm is a stairway to the crown: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
-  {"name": "Ancient Mars", "world": "Ancient Mars", "arc": "Structures nobody can explain; ends at the top of the Beacon", "levels": [
+  {"name": "Ancient Mars", "world": "Ancient Mars", "arc": "Structures nobody can explain: to the top of the Beacon, then before the one who still lights its lamp", "levels": [
    {"id": 31, "name": "Rift Bridge", "setting": "A rock bridge over a bottomless rift in the crust", "gameplay": "Under the bridge from hook to hook, six crossings", "targets": [80, 120, 165]},
    {"id": 32, "name": "The Geode", "setting": "A lava bubble lined with crystal under the red plain", "gameplay": "Round and round up the inside wall to the hole at the top", "targets": [50, 75, 110]},
    {"id": 33, "name": "The Monolith Field", "setting": "Black slabs, some hovering; nobody knows who set them up", "gameplay": "Climbs between monoliths, through a window, over drifting fragments", "targets": [45, 70, 100]},
    {"id": 34, "name": "The Polar Layers", "setting": "The ice cap, a million years of ice and dust sheets", "gameplay": "Storey by storey up through offset cracks, each storey a new obstacle", "targets": [55, 80, 115]},
-   {"id": 35, "name": "The Beacon", "setting": "A lighthouse for ships nobody has seen (finale)", "gameplay": "Up the tower, outside along its antenna mast, to the lamp", "targets": [55, 85, 120]}
+   {"id": 35, "name": "The Beacon", "setting": "A lighthouse for ships nobody has seen", "gameplay": "Up the tower, outside along its antenna mast, to the lamp", "targets": [55, 85, 120]},
+   {"id": 48, "name": "The Beacon Lamp", "setting": "Over a harbour without a sea somebody still tends the lamp (finale)", "gameplay": "Over piers of red rock to the lamp room, then the Lamplighter (`scripts/guardians/lamp.py`): a monk of clockwork who steers the great lamp. Only the shadow of a pillar is safe from its light, and when it goes out he is open: six hits in three phases. Single player only (`solo` in `data/levels.json`)", "targets": [110, 145, 190], "solo": true}
   ]},
   {"name": "The Deep Sea", "world": "The deep sea", "arc": "From the tide pools down to the leviathan and the deepest gate; the open road lies beyond", "levels": [
    {"id": 36, "name": "Tide Pools", "setting": "Low tide on a headland", "gameplay": "Leaps out of pools whose rims the waves undercut", "targets": [95, 140, 195]},

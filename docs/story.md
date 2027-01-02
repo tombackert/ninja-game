@@ -56,8 +56,8 @@ The road starts in the light and leads down, out and back in time: the farther i
 | Journey Across the World | The road winds through every land | Homura, Oni | **The Ember Keeper**, the smith of the volcano, whose hammer the seal swings (in the game). The Red Clan's fire was once stolen from this hearth |
 | The Sea | The road goes under | Shadow | **The Tidebound**, a crab who wears the face of her drowned captain and keeps his anchor. The seal drums the tide through her (in the game) |
 | The Desert of Kings | Older than any clan | Shogun | **The Stone King**, too large for his own hall. The seal sits on his crown and makes him guard a gate that was his (in the game) |
-| Ancient Mars | Someone was here before everybody | Chrome | *Idea:* the lamplighter of the Beacon, a machine still waiting for its ships |
-| The Deep Sea | Where the road began, and where they say it ends | Kitsune | *Idea:* no seal. One of the Red Clan who stands there of their own will, and falls back through the gate |
+| Ancient Mars | Someone was here before everybody | Chrome | **The Lamplighter**, a machine that still lights the Beacon for ships that never come. The seal makes it burn whoever comes instead (in the game) |
+| The Deep Sea | Where the road began, and where they say it ends | Kitsune | **The Red Shadow**, no seal. One of the Red Clan who stands there of their own will, and falls back through the gate (in the game) |
 
 Built, but without a place on the road yet, so no level of the campaign plays there and no line speaks of it. It can be chosen in the [level editor](level-editor.md) for drafts:
 

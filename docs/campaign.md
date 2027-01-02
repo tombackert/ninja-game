@@ -35,7 +35,7 @@ The road starts on the floating islands over the clouds and leads down into the 
 | 3 | 11-20, 45 | Journey across the world | Sky ruins, caverns, desert, Mars, jungle; ends at the smithy over the caldera of Olympus Mons |
 | 4 | 21-25, 46 | The sea | Learn to swim, breathe and ride currents; from the lagoon to the abyss, and up again to the tide's own gate |
 | 5 | 26-30, 47 | The desert of kings | A buried civilisation: up to the crown of the Colossus, then before the king who sits under the sand |
-| 6 | 31-35 | Ancient Mars | Structures nobody can explain; ends at the top of the Beacon |
+| 6 | 31-35, 48 | Ancient Mars | Structures nobody can explain: to the top of the Beacon, then before the one who still lights its lamp |
 | 7 | 36-40, 43 | The deep sea | From the tide pools down to the leviathan and the deepest gate; the open road lies beyond |
 
 <!-- /chapters -->
@@ -108,7 +108,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 30 | The Colossus | A king carved out of a mountain, sitting on his throne | Climb him: foot, knee overhang, arm and scepter, shoulder, crown |
 | 47 | The Throne of Sand | A king too large for his hall guards the gate (finale) | Over sandstone piers to a buried palace, then the Stone King (`scripts/guardians/king.py`): a giant behind the hall, and the fight is against his hands. When one is stuck in the floor his arm is a stairway to the crown: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
-### Chapter 6: Ancient Mars (31-35)
+### Chapter 6: Ancient Mars (31-35, 48)
 
 | # | Name | Story setting | Gameplay |
 | --- | --- | --- | --- |
@@ -116,7 +116,8 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 32 | The Geode | A lava bubble lined with crystal under the red plain | Round and round up the inside wall to the hole at the top |
 | 33 | The Monolith Field | Black slabs, some hovering; nobody knows who set them up | Climbs between monoliths, through a window, over drifting fragments |
 | 34 | The Polar Layers | The ice cap, a million years of ice and dust sheets | Storey by storey up through offset cracks, each storey a new obstacle |
-| 35 | The Beacon | A lighthouse for ships nobody has seen (finale) | Up the tower, outside along its antenna mast, to the lamp |
+| 35 | The Beacon | A lighthouse for ships nobody has seen | Up the tower, outside along its antenna mast, to the lamp |
+| 48 | The Beacon Lamp | Over a harbour without a sea somebody still tends the lamp (finale) | Over piers of red rock to the lamp room, then the Lamplighter (`scripts/guardians/lamp.py`): a monk of clockwork who steers the great lamp. Only the shadow of a pillar is safe from its light, and when it goes out he is open: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
 
 ### Chapter 7: The Deep Sea (36-40, 43)
 
