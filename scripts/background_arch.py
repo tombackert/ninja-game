@@ -250,11 +250,12 @@ class BackgroundArchSystem:
 
         # 0. Scenery set by hand (map_data["scenery"])
         for sprite, sx, ground in getattr(tm, "scenery", None) or ():
-            left, top = (sx - 3) * ts - chunk_wx, (ground - 6) * ts - chunk_wy
-            if left < chunk_px and left + 7 * ts > 0 and top < chunk_px and top + 7 * ts > 0:
+            w, h = shrine.size(sprite)
+            left, foot = sx * ts + (ts - w) // 2 - chunk_wx, ground * ts - chunk_wy
+            if left < chunk_px and left + w > 0 and foot + 1 - h < chunk_px and foot + 1 > 0:
                 if surf is None:
                     surf = new_chunk()
-                shrine.stand(surf, sprite, left, 7 * ts, ground * ts - chunk_wy, density)
+                shrine.stand(surf, sprite, left, w, foot, density)
 
         # 1. Support Pillars / Columns (hanging from solid ceilings / bridges)
         # Scan up to MAX_PILLAR_SPAN rows above chunk so tall pillars cross seamlessly

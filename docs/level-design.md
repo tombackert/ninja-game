@@ -109,3 +109,23 @@ They are drafts and not part of the packed game. Open them with `ninja-editor <n
 | ![A wheel of moving platforms in the evening sky](media/level-design/wheel.jpg) | **`wheel`**, the Sky Islands in the evening. Six platforms run straight to and fro, each a little later than the one before, and together they turn like a Ferris wheel. You cross it, come back under it and ride through its middle to get out at the top. |
 | ![A shell half in the sea](media/level-design/ammonite.jpg) | **`ammonite`**, the lagoon. A shell lies half in the sea. Every turn of its spiral is a run over the top, a fall, a dive and a climb, and every turn is tighter than the one before. |
 | ![A temple with faces in every wall, and a serpent in it](media/level-design/serpent.jpg) | **`serpent`**, the jungle. A causeway of old steps leads to a temple with faces in every wall. The gate falls shut, and the temple serpent looks out of a stone mouth: a whole fight, ready for the end of a chapter in the jungle (`scripts/guardians/serpent.py`). |
+
+Two levels of the campaign are built the same way, and they show how far pictures behind the tiles can go (`Level.stand`, `tools/gen_galleon_art.py`, `tools/gen_bridge_art.py`):
+
+![A dragon ship, broken in two on the sea floor, her masts in the sun](media/level-design/galleon.jpg)
+
+**Sunken Galleon** (`ninja-editor 23`), the sea. The whole level is one ship. Her planks are the ground, and the way leads through all of her: along the bowsprit, down with a current into the dragon's mouth, over the guns, through the break and the hold, up through the cabins and along the last yard to the crow's nest.
+
+![A stone bridge over the clouds, broken in the middle](media/level-design/bridge.jpg)
+
+**Broken Bridge** (`ninja-editor 2`), the Sky Islands. You start under the break. The way leads beneath the arches to the left, over the road to the right, and back to the middle over what is left of the gallery.
+
+### What May Stand Behind the Tiles
+
+A weak picture behind a strong level makes the whole level look weak. So paint little, and only what passes all three:
+
+1. **It is the place.** A hull, a sail, an arch, a railing: without it the silhouette is not what the name says. No furniture, cargo or windows to fill a wall.
+2. **The game does not have it yet.** Pillars, gates, walls, banners, lanterns, trees, kelp and coral stand and grow by themselves, in the style of every other level. An empty wall wants more of those, not a picture.
+3. **It holds up beside the tiles.** As many shades, a dark edge, the same pixels. Look at it in the game at full size, under water too, where flat colors turn to grey.
+
+Plants carry the life of a level: they bend when the ninja passes. Count them on the way; a strong level in the sky or the sea shows 25 to 45 at a time. They grow on what you build by themselves, except around a gate or a banner set by hand. Give them ground to grow on: grass for trees, reef for coral.

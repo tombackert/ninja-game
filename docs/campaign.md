@@ -53,7 +53,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | 0 | Training Grounds | A quiet island in the clouds, where the ninja learns to move | The tutorial: everything the campaign asks for, once, on three floors that fold back over each other. Below, the moves: run, jump, wall slide, wall-jump, dash and roll. In the middle, a lift, a moving platform, spikes, a giant shuriken, crumbling blocks, a flame jet, a heart and the checkpoint, then a dive under the rock and a ride up a current. Above, ? blocks and all six enemy kinds, each in an arena seen from a hill first. Every one has its hint, and a shadow shows the hard moves to whoever stays |
 | 41 | First Steps | A small island in the clouds, where the journey starts | Run, jump and collect coins on a few grass islands; the first enemies, explained on screen: walkers, and one turret |
 | 1 | Island Hop | Islands drift apart over the void | Hops between islands, out to the east and back up over the start to the flag in the west; the way around and the first gunners explained on screen |
-| 2 | Broken Bridge | A chain of islands where a stone bridge once ran | Longer hops over floating rocks, a broken bridge block that crumbles (first crumbling blocks) |
+| 2 | Broken Bridge | A stone bridge in the sky, broken in the middle | Under its arches to the left, up a tower, over the road to the right and home over what is left of the gallery; the first crumbling blocks and a first ride over the break |
 | 3 | The Cliff | A stone cliff hanging under the islands | Ledges along the cliff and islands below it; a fall from the start island lands in a hollow with a way back up |
 | 4 | Sky Course | Rock walls standing in the open sky | Wall jumps and coin trails along walls and platforms |
 | 5 | The Ramparts | Ruined stone walls float in the clouds | Wall-jump shafts, ramps and platform chains |
@@ -86,7 +86,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | --- | --- | --- | --- |
 | 21 | Coral Lagoon | A shallow lagoon behind a lighthouse | Learn to swim: wading, diving, a reef tunnel with one breathing hole |
 | 22 | Kelp Currents | A kelp sea under rock islands | Currents that carry, geysers, a drain into a flooded cave |
-| 23 | Sunken Galleon | A shipwreck on the sea floor | Down through the holds, air behind the bulkheads, up the stern tower |
+| 23 | Sunken Galleon | A dragon ship, broken in two on the sea floor | Down with the current into the dragon's mouth, over the guns and through the hold from one pocket of air to the next, then up through the cabins and along the last yard to the crow's nest |
 | 24 | Undertow Caves | Flooded caves | Breath management in a flooded labyrinth, drains, a geyser shaft |
 | 25 | The Abyss | The deepest trench of the sea | A drain to the bottom, a current along the floor, a geyser up the whole depth |
 | 46 | The Sunken Arch | The tide guards the gate in a junk she set down keel up (finale) | Over stacks in the surf to a stranded war junk, then the Tidebound (`scripts/guardians/tide.py`): a crab with a drowned captain's face and his anchor. When she drums the water rises, and the fight goes on from three rafts; on her back she is open: six hits in three phases. Single player only (`solo` in `data/levels.json`) |
