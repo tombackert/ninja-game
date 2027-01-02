@@ -31,6 +31,7 @@ so a level looks the same on every start and machine. A plan is built per
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
 import pygame
@@ -179,7 +180,7 @@ class DecorPlan:
         self._water = getattr(tilemap, "water", None) or {}
         # places kept free of decor (Tilemap.is_bare), None if the map has none
         by_hand = getattr(tilemap, "boss", None) or getattr(tilemap, "scenery", None)
-        self._bare = tilemap.is_bare if by_hand else None
+        self._bare = partial(tilemap.is_bare, plants=True) if by_hand else None
         # big prop -> the ground kinds it stands on in this world (empty: none grow here)
         self._ground: Dict[str, Collection[str]] = {
             "tree": ("jungle",) if world == "jungle" else ("grass",) if world in TREE_WORLDS else (),

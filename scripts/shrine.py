@@ -12,6 +12,7 @@ import pygame
 
 from scripts import hd
 
+OVERGROWN = ("galleon/",)  # walls behind a level's own tiles: plants grow there as anywhere
 SHAFT_SPARE = 16  # px of the shaft's strip a pillar of full height leaves over
 
 
@@ -56,11 +57,16 @@ def choose(tiles: int, room: int, pick: int) -> tuple[str, str, int]:
     return "fence", f"fence/{tiles}", 1
 
 
-def stand(surf: pygame.Surface, sprite: str, x: int, width: int, ground: int, density: int) -> None:
-    """Put `sprite` in the middle of `width` pixels from `x`, its foot one pixel in the ground."""
+def size(sprite: str) -> tuple[int, int]:
+    """How wide and how high `sprite` is, in game pixels."""
     from scripts.asset_manager import AssetManager
 
-    w, h = AssetManager.get().get_image_alpha(f"shrine/{sprite}.png").get_size()
+    return AssetManager.get().get_image_alpha(f"shrine/{sprite}.png").get_size()
+
+
+def stand(surf: pygame.Surface, sprite: str, x: int, width: int, ground: int, density: int) -> None:
+    """Put `sprite` in the middle of `width` pixels from `x`, its foot one pixel in the ground."""
+    w, h = size(sprite)
     _put(surf, sprite, x + (width - w) // 2, ground + 1 - h, density)
 
 

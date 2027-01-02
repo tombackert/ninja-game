@@ -86,7 +86,7 @@ Hazards are placed only where the setting explains them. Steel spikes are traps 
 | --- | --- | --- | --- |
 | 21 | Coral Lagoon | A shallow lagoon behind a lighthouse | Learn to swim: wading, diving, a reef tunnel with one breathing hole |
 | 22 | Kelp Currents | A kelp sea under rock islands | Currents that carry, geysers, a drain into a flooded cave |
-| 23 | Sunken Galleon | A shipwreck on the sea floor | Down through the holds, air behind the bulkheads, up the stern tower |
+| 23 | Sunken Galleon | A dragon ship, broken in two on the sea floor | Down with the current into the dragon's mouth, over the guns and through the hold from one pocket of air to the next, then up through the cabins and along the last yard to the crow's nest |
 | 24 | Undertow Caves | Flooded caves | Breath management in a flooded labyrinth, drains, a geyser shaft |
 | 25 | The Abyss | The deepest trench of the sea | A drain to the bottom, a current along the floor, a geyser up the whole depth |
 | 46 | The Sunken Arch | The tide guards the gate in a junk she set down keel up (finale) | Over stacks in the surf to a stranded war junk, then the Tidebound (`scripts/guardians/tide.py`): a crab with a drowned captain's face and his anchor. When she drums the water rises, and the fight goes on from three rafts; on her back she is open: six hits in three phases. Single player only (`solo` in `data/levels.json`) |

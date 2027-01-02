@@ -172,7 +172,7 @@ Full 16:9 (no letterbox bars), zero menus, varied worlds/skins/weapons shown dir
 ## Verified Alternate Candidates Pool
 
 - **Cave Labyrinths:** `L9` (`dev @ 600`), `L10` (`dev @ 2100`), `L9` kills (`869`, `1392`, `1953`, `2308`, `3565`).
-- **Underwater:** `L23` (`plan @ 1100`, Sunken Galleon god rays), `L39` (`plan @ 2400`, Drowned City), `L40` (`plan @ 1600`, Leviathan's Bones).
+- **Underwater:** `L23` (`plan @ 1100`, Sunken Galleon, between the guns), `L39` (`plan @ 2400`, Drowned City), `L40` (`plan @ 1600`, Leviathan's Bones).
 - **Desert (distinct landmarks):** `L28` (`plan @ 900`, The Sinkhole), `L30` (`plan @ 2595`, The Colossus climb).
 - **8-Skins One-Take:** `L6` (`dev @ 2100`, Cloud Gardens, `TIGHT`, `follow=True`), `L26` (`plan @ 3650`, Buried City).
 - **Wall-Jump Chains:** `L13` (`plan @ 905`, 8×), `L4` (`evening @ 1620`, 7× Sky Course), `hoodoos` (`plan @ 4174`, 8×).
