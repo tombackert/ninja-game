@@ -127,6 +127,8 @@ class Words:
 
     def take_text(self, i: int, name: str) -> None:
         """Hint `i` shows a text that is there already."""
+        if i >= len(self.doc.get("hints", ())):
+            return  # (it went while the text was chosen: the file has changed)
         with self.doc.step("Take another text for a hint"):
             rows = sel_.rows_of(self.doc, "hints")
             rows[i] = {**rows[i], "text": name}

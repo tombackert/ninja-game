@@ -40,6 +40,7 @@ import pygame
 
 from scripts import gpu_renderer, hd, web_runtime
 from scripts.settings import settings
+from scripts.size_cache import SizeCache
 from scripts.transitions import iris_closed, zoom_crop
 from scripts.upscale import row_scaler
 
@@ -74,23 +75,25 @@ _log = get_logger("renderer")
 # against it, ~2.5 ms on a level's first frame.
 # (Buffers for whole pictures ask for 32 bits: a plain Surface has the format of the
 # window, and that of a Mac has an alpha channel, so part of the picture would be see-through)
-_FRAMES: dict = {}
-_SCALED_WORLDS: dict = {}
+_FRAMES = SizeCache()
+_SCALED_WORLDS = SizeCache()
 
 
 def _frame_buffer(size) -> pygame.Surface:
-    frame = _FRAMES.get(size)
+    made = _FRAMES.at(size)
+    frame = made.get("frame")
     if frame is None:
-        frame = _FRAMES[size] = pygame.Surface(size, 0, 32)
+        frame = made["frame"] = pygame.Surface(size, 0, 32)
     return frame
 
 
 def _scaled_world_buffer(size, src: pygame.Surface) -> pygame.Surface:
     flags = src.get_flags() & pygame.SRCALPHA
-    key = (size, src.get_bitsize(), src.get_masks(), flags)
-    buf = _SCALED_WORLDS.get(key)
+    key = (src.get_bitsize(), src.get_masks(), flags)
+    made = _SCALED_WORLDS.at(size)
+    buf = made.get(key)
     if buf is None:
-        buf = _SCALED_WORLDS[key] = pygame.Surface(size, flags, src)
+        buf = made[key] = pygame.Surface(size, flags, src)
     return buf
 
 

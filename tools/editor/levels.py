@@ -13,6 +13,7 @@ import json
 import os
 import time
 from dataclasses import dataclass
+from typing import Any, Callable, Hashable
 
 import pygame
 
@@ -30,6 +31,7 @@ from tools.editor.tiles import WorldView
 from tools.editor.words import names_in
 
 DISK_SECONDS = 1.0  # between two looks at the map file
+DRAWN = 3  # levels that keep their pictures, up to 100 MB each: the one in front and those before it
 
 
 @dataclass
@@ -60,15 +62,15 @@ class OpenLevel:
         self.zoom_f = self.zoom
         self.banner: Banner | None = None
         self.hot = None  # the finding a click brought into view
-        self.facts = (-1, "")  # (version, what is in the level)
+        self._known: tuple = ((), {})  # (the state of the level, what was worked out from it)
         doc.listeners.append(self._changed)
         self.fill_side()
 
-    def _changed(self, cells: set | None) -> None:
+    def _changed(self, cells: set | None, tiles: bool) -> None:
         if cells is None:
             self.tiles.invalidate_all()
         else:
-            self.tiles.invalidate_tiles(cells)
+            self.tiles.invalidate_tiles(cells, objects=not tiles)
 
     @property
     def sel(self) -> Selection:
@@ -83,6 +85,22 @@ class OpenLevel:
     @sel.setter
     def sel(self, value: Selection) -> None:
         self._sel, self._sel_of = value, (self.doc.version, list_lengths(self.doc))
+
+    def once(self, what: Hashable, make: Callable[[], Any]) -> Any:
+        """`make()`, worked out once for each state of the level and of what is selected in it:
+        the window is drawn 60 times a second, a level has 20,000 tiles."""
+        key = (self.doc.version, self.sel.revision)
+        if self._known[0] != key:
+            self._known = (key, {})
+        known = self._known[1]
+        if what not in known:
+            known[what] = make()
+        return known[what]
+
+    def let_go(self) -> None:
+        """Give back the pictures: another level is in front. What was drawn in it, and its undo, stay."""
+        self.look.let_go()
+        self.tiles.invalidate_all()
 
     def fill_side(self) -> None:
         """The level's entry in the campaign, and which texts its hints show."""
@@ -166,6 +184,10 @@ class Levels:
                     [("Bring it back", back), ("Forget it", lambda: self._forget(level))],
                 )
         self.level = self.levels[name]
+        self.recent = [self.level, *(level for level in self.recent if level is not self.level)]
+        for level in self.recent[DRAWN:]:
+            level.let_go()
+        del self.recent[DRAWN:]
         if self.level.cam == [0.0, 0.0]:
             self.center_on_start()
         pygame.display.set_caption(" · ".join(t for t in ("Ninja Editor", self.place_of(name), self.level.title) if t))
@@ -231,8 +253,9 @@ class Levels:
         try:
             doc.save()
             self._save_side(level)
-        except (OSError, ValueError, SystemExit) as e:
-            self.flash(f"Could not save {doc.path}: {e}", ui.ERR)
+        except (OSError, ValueError, KeyError, SystemExit) as e:
+            doc.not_saved()  # (the map may be: its name, its story or its hints are not)
+            self.flash(f"Could not save {doc.path}: {type(e).__name__}: {e}", ui.ERR)
             return False
         self.flash(f"Saved {doc.path}  ·  {time.strftime('%H:%M:%S')}", ui.OK)
         level.plan_due = plan

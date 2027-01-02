@@ -444,6 +444,8 @@ def _hint(ml):
             yield f"this hint names an unknown action [{names[0]}]", tuple(h["box"])
         elif wrong := hints.too_large(text):
             yield f"this hint is {wrong}", tuple(h["box"])
+        if h.get("show") and h["show"] not in [stop.label for stop in ml.route[1:]]:
+            yield f"this hint shows the way to {h['show']!r}, which is no stop of the route", tuple(h["box"])
 
 
 @rule("look", "the sky and the music exist")

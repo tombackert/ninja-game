@@ -9,6 +9,8 @@ from typing import Dict, List, Tuple
 
 import pygame
 
+from scripts.size_cache import SizeCache
+
 
 class RowScaler:
     """Scales surfaces of one size and format to `size`."""
@@ -48,15 +50,16 @@ class RowScaler:
         dst.fblits(blits)
 
 
-_scalers: Dict[tuple, RowScaler] = {}
+_scalers = SizeCache()
 
 
 def row_scaler(src: pygame.Surface, size: Tuple[int, int]) -> RowScaler:
     """The scaler for surfaces like `src`, built once per size and format."""
-    key = (src.get_size(), src.get_bitsize(), src.get_masks(), src.get_flags() & pygame.SRCALPHA, size)
-    scaler = _scalers.get(key)
+    key = (src.get_size(), src.get_bitsize(), src.get_masks(), src.get_flags() & pygame.SRCALPHA)
+    made = _scalers.at(size)
+    scaler = made.get(key)
     if scaler is None:
-        scaler = _scalers[key] = RowScaler(src, size)
+        scaler = made[key] = RowScaler(src, size)
     return scaler
 
 

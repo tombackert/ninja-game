@@ -14,6 +14,7 @@ from collections import OrderedDict
 
 import pygame
 
+from tools.editor import catalog
 from tools.editor.ui import TS, scale_image
 
 CHUNK = 16  # tiles per chunk side
@@ -46,16 +47,12 @@ class WorldView:
         self.scaled_px = 0
         self._offgrid_index = None
 
-    def invalidate_tiles(self, tiles) -> None:
-        for tx, ty in tiles:
-            self._drop((tx // CHUNK, ty // CHUNK))
-
-    def invalidate_px_rect(self, rect: pygame.Rect) -> None:
-        """Chunks under a world-px rect (an offgrid tile) and the offgrid index."""
-        self._offgrid_index = None
-        for cx in range(rect.left // CHUNK_PX, (rect.right - 1) // CHUNK_PX + 1):
-            for cy in range(rect.top // CHUNK_PX, (rect.bottom - 1) // CHUNK_PX + 1):
-                self._drop((cx, cy))
+    def invalidate_tiles(self, tiles, objects: bool = False) -> None:
+        """Draw these tiles again; `objects`: because of the objects between the tiles there."""
+        if objects:
+            self._offgrid_index = None
+        for key in {(tx // CHUNK, ty // CHUNK) for tx, ty in tiles}:
+            self._drop(key)
 
     def _drop(self, key) -> None:
         self.raw.pop(key, None)
@@ -68,8 +65,7 @@ class WorldView:
         imgs = self.assets.get(tile["type"])
         if not imgs:
             return None
-        v = tile.get("variant", 0)
-        return imgs[v] if 0 <= v < len(imgs) else None
+        return catalog.image_of(imgs, tile.get("variant", 0))
 
     def offgrid_rect(self, tile: dict) -> pygame.Rect | None:
         img = self.image(tile)

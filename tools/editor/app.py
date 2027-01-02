@@ -27,6 +27,7 @@ import warnings
 
 import pygame
 
+from scripts import map_format
 from scripts.localization import LocalizationService
 from scripts.settings import settings
 from tools import campaign
@@ -74,6 +75,7 @@ DEFAULTS = {
     "last": "",
     "tab": "level",
 }
+CHOICES = {"look": ("game", "tiles"), "tab": tuple(panels.TABS)}
 
 
 class Editor(Actions, Levels, Words):
@@ -158,6 +160,7 @@ class Editor(Actions, Levels, Words):
         self.job_level: OpenLevel  # the level it is for
         self.levels: dict[str, OpenLevel] = {}  # every level that was opened, by name
         self.level: OpenLevel
+        self.recent: list[OpenLevel] = []  # those that keep their pictures, the one in front first
         wanted = str(name) if name not in (None, "") else ""
         names = [wanted] if wanted else [self._last_level(), *map(str, campaign.order(campaign.load()))]
         for first in names:
@@ -176,11 +179,13 @@ class Editor(Actions, Levels, Words):
     def _canvas() -> pygame.Surface:
         """What everything is drawn on: the window, or a surface of its size if the window has an
         alpha channel, as on a Mac. A copy of a scaled picture can bring an alpha of 0 into such
-        a window, and there it shows black."""
+        a window, and there it shows black. Where a window gets smaller than MIN_SIZE (not every
+        desktop keeps to it), it shows a part: the bars always have their room."""
         window = pygame.display.get_surface()
-        if not window.get_masks()[3]:
+        size = tuple(max(have, least) for have, least in zip(window.get_size(), MIN_SIZE, strict=True))
+        if size == window.get_size() and not window.get_masks()[3]:
             return window
-        return pygame.Surface(window.get_size(), 0, 32, (0xFF0000, 0xFF00, 0xFF, 0))
+        return pygame.Surface(size, 0, 32, (0xFF0000, 0xFF00, 0xFF, 0))
 
     @staticmethod
     def _start_size() -> tuple:
@@ -198,15 +203,17 @@ class Editor(Actions, Levels, Words):
                 kept = json.load(f)
         except (OSError, ValueError):
             return {}
-        return {k: v for k, v in kept.items() if type(v) is type(DEFAULTS.get(k))}
+        if not isinstance(kept, dict):
+            return {}
+        known = {k: v for k, v in kept.items() if type(v) is type(DEFAULTS.get(k))}
+        return {k: v for k, v in known.items() if k not in CHOICES or v in CHOICES[k]}
 
     def save_prefs(self) -> None:
         self.prefs["tab"] = self.panel_tab
         self.prefs["last"] = self.doc.name
         try:
             os.makedirs(os.path.dirname(PREFS), exist_ok=True)
-            with open(PREFS, "w", encoding="utf-8") as f:
-                json.dump(self.prefs, f, indent=1)
+            map_format.write_text(PREFS, json.dumps(self.prefs, indent=1))
         except OSError:
             pass  # (it only remembers less)
 
@@ -456,7 +463,7 @@ class Editor(Actions, Levels, Words):
         look.running = not look.running
         self.flash("Everything moves" if look.running else "Everything stands still at its start")
         if not look.running:
-            look.version = -1  # back to where they start
+            look.restart()
 
     def toggle_reach(self) -> None:
         self.show_reach = not self.show_reach
@@ -610,9 +617,11 @@ class Editor(Actions, Levels, Words):
         if self.page is None and (event.button == 2 or (event.button == 1 and self.space)) and in_view:
             self.panning_from = (event.pos, tuple(self.cam))
             return
+        if self.busy is not None:
+            return  # (one button at a time: the other one is still drawing)
         if event.button == 1 and self.ui.press(event.pos):
             return
-        if not in_view or self.busy is not None:
+        if not in_view:
             return
         self.ui.blur()  # what is typed counts before the level changes
         cell, world = self.tile_at(event.pos), self.world_at(event.pos)
@@ -694,6 +703,9 @@ class Editor(Actions, Levels, Words):
         if plain and event.key in ARROWS and self._arrow(event):
             return True
         if command is not None:
+            if self.drawing and not command.always:
+                self.flash("Let go of the mouse button first (Esc takes back what it did)", ui.WARN)
+                return True
             if first or command.repeats:
                 return command.run() is not False
             return True
@@ -703,6 +715,11 @@ class Editor(Actions, Levels, Words):
             self.space = True
         return True
 
+    @property
+    def drawing(self) -> bool:
+        """A button is down in the level: a stroke, a box, a move or a new stop is not finished yet."""
+        return self.busy is not None or self.route.drag_start is not None
+
     def _arrow(self, event) -> bool:
         """Arrows move a path's end (with Shift, over a platform or saw) or the selection."""
         dx, dy = ARROWS[event.key]
@@ -710,7 +727,7 @@ class Editor(Actions, Levels, Words):
         if event.mod & pygame.KMOD_SHIFT and mover is not None:
             self.nudge_path(mover, dx, dy)
             return True
-        if self.sel and self.tool.name == "select" and not self.route.active:
+        if self.sel and self.tool.name == "select" and not self.route.active and not self.drawing:
             far = 5 if event.mod & pygame.KMOD_SHIFT else 1
             self.nudge(dx * far, dy * far)
             return True
@@ -733,10 +750,8 @@ class Editor(Actions, Levels, Words):
         if self.play is not None:
             try:
                 self.play.update()
-            except Exception as e:  # what a half drawn level does to the game ends the test, not the editor
-                traceback.print_exc()
-                self.stop_play()
-                self.flash(f"The game stopped here: {type(e).__name__}: {e}", ui.ERR)
+            except Exception as e:
+                self._play_broke(e)
                 return
             if self.play.over:
                 self.stop_play()
@@ -787,10 +802,20 @@ class Editor(Actions, Levels, Words):
             self.page.draw(self.ui)
         self.ui.tooltip()
 
+    def _play_broke(self, e: Exception) -> None:
+        """What a half drawn level does to the game ends the test, not the editor."""
+        traceback.print_exc()
+        self.stop_play()
+        self.flash(f"The game stopped here: {type(e).__name__}: {e}", ui.ERR)
+
     def draw_play(self) -> None:
         """The game in the whole window. Its bar is over it, for as long as the mouse moves."""
         assert self.play is not None
-        self.play.draw(self.screen)
+        try:
+            self.play.draw(self.screen)
+        except Exception as e:
+            self._play_broke(e)
+            return
         left = BAR_SECONDS - (0 if self.away else time.monotonic() - self.bar_at)
         pygame.mouse.set_visible(left > 0)
         if left > 0:  # (at the bottom: hearts, coins and time are at the top)
@@ -813,7 +838,7 @@ class Editor(Actions, Levels, Words):
             for _cell, tile in doc.objects(*catalog.MOVERS):
                 overlays.mover(c, self.pics, tile, True, tick)
             overlays.characters(c, doc, self.pics)
-        overlays.grid(c, faint=game)
+        overlays.grid(c, self.pics, faint=game)
 
         route = self.route.active
         hovered = self.hovered_mover() if inside or self.sel else None
@@ -841,7 +866,7 @@ class Editor(Actions, Levels, Words):
         if self.show_reach and inside:
             self.draw_reach(c, cell)
         if not route:
-            overlays.selection(c, doc, self.sel)
+            overlays.selection(c, doc, self.sel, level.once("edge", lambda: overlays.edge_of(doc, self.sel)))
         if route:
             self.route.render(surf, self.cam, self.fonts.small, cell if inside else None, TS, zoom=self.zoom)
         elif (inside or self.busy is not None) and self.panning_from is None and not self.space:
@@ -916,8 +941,9 @@ class Editor(Actions, Levels, Words):
         try:
             while left and self.frame(self.clock.tick(60) / 1000):
                 left -= 1
-        except Exception:
+        except BaseException:  # (Ctrl C in the terminal, too)
             self.keep_aside(now_too=True)  # nothing drawn is lost: the next start offers it
+            self.stop_jobs()
             raise
         self.close()
 
@@ -940,12 +966,16 @@ class Editor(Actions, Levels, Words):
             window.blit(self.screen, (0, 0))
         pygame.display.flip()
 
-    def close(self) -> None:
+    def stop_jobs(self) -> None:
+        """What works for the editor in the background ends with it."""
         for level in self.levels.values():
             if level.route.job is not None:
                 level.route.stop()
         if self.job is not None:
             self.job.stop()
+
+    def close(self) -> None:
+        self.stop_jobs()
         self.save_prefs()
         settings.save_settings()
         pygame.quit()

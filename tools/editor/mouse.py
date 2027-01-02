@@ -25,6 +25,7 @@ from tools.editor.words import FIELDS
 
 TS = ui.TS
 FILL_LIMIT = 6000  # tiles a fill may touch
+BOX_LIMIT = 20_000  # tiles of a box: as many as the largest levels have
 FILL_EDGE = 3  # tiles around the map a fill may go: beyond it the place is open to the sky
 SLACK = 4  # screen px the mouse may move before a press is a drag
 
@@ -321,6 +322,11 @@ class Rect(Tool):
     def release(self, cell, world):
         if self.start is None:
             return
+        x0, y0, x1, y1 = span(self.start, cell)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > BOX_LIMIT:
+            self.start = None
+            self.ed.flash(f"A box has at most {BOX_LIMIT:,} tiles: draw a smaller one", ui.WARN)
+            return
         cells = self.cells(cell)
         self.start = None
         with self.ed.doc.step(f"Box of {catalog.GROUP_NAMES.get(self.ed.group, self.ed.group).lower()}"):
@@ -333,7 +339,8 @@ class Rect(Tool):
 
     def draw(self, c, cell, world):
         ed = self.ed
-        overlays.brush(c, ed.pics, ed.group, ed.variant, [cell] if self.start is None else self.cells(cell))
+        hollow = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        overlays.brush_box(c, ed.pics, ed.group, ed.variant, span(self.start or cell, cell), hollow)
         if self.start is not None:
             x0, y0, x1, y1 = span(self.start, cell)
             r = c.box(x0, y0, x1, y1)
