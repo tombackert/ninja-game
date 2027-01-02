@@ -191,7 +191,14 @@
   {"type": "coin", "variant": 0, "pos": [69, -31]},
   {"type": "coin", "variant": 0, "pos": [69, -33]},
   {"type": "item_block", "variant": 0, "pos": [51, 43]},
-  {"type": "item_block", "variant": 0, "pos": [78, 4]}
+  {"type": "item_block", "variant": 0, "pos": [78, 4]},
+  {"type": "spawners", "variant": 3, "pos": [5, 28]},
+  {"type": "spawners", "variant": 3, "pos": [70, 33]},
+  {"type": "spawners", "variant": 3, "pos": [64, 21]},
+  {"type": "spawners", "variant": 3, "pos": [80, 6]},
+  {"type": "spawners", "variant": 2, "pos": [91, -5]},
+  {"type": "spawners", "variant": 2, "pos": [110, -7]},
+  {"type": "spawners", "variant": 2, "pos": [104, -14]}
  ],
  "offgrid": [
   {"type": "checkpoint", "variant": 0, "pos": [1344, 416]}
